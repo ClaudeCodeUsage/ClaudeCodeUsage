@@ -20,7 +20,7 @@ import { API_HEATMAP_COPY } from './apiHeatmapCopy';
 import { escapeSvgAttribute, escapeSvgText } from './svgEscape';
 import { SupportedLanguage } from './types';
 
-export type ApiHeatmapProvider = 'claude' | 'codex' | 'both';
+export type ApiHeatmapProvider = 'claude' | 'codex' | 'antigravity' | 'both' | 'all';
 export type ApiHeatmapMetric = 'tokens' | 'apiEquivalent';
 export type ApiHeatmapPresentation = 'standard' | 'compact';
 export type ApiHeatmapPricingStatus = 'empty' | 'unpriced' | 'partial' | 'complete';
@@ -45,6 +45,7 @@ export interface ApiHeatmapDailyUsage {
 export type ApiHeatmapDaily = Readonly<Record<string, {
   readonly claude?: ApiHeatmapDailyUsage;
   readonly codex?: ApiHeatmapDailyUsage;
+  readonly antigravity?: ApiHeatmapDailyUsage;
 }>>;
 
 export interface ApiHeatmapOptions {
@@ -135,7 +136,12 @@ export function normalizeApiHeatmapConfig(options: ApiHeatmapOptions): ApiHeatma
   return {
     endDateISO,
     startDateISO: addCalendarDays(endDateISO, -(combinedHeatmapRangeDays(range) - 1)),
-    provider: options.provider === 'claude' || options.provider === 'codex' ? options.provider : 'both',
+    provider: options.provider === 'claude' ||
+      options.provider === 'codex' ||
+      options.provider === 'antigravity' ||
+      options.provider === 'all'
+      ? options.provider
+      : 'both',
     metric: showAmounts ? 'apiEquivalent' : 'tokens',
     showAmounts,
     presentation: showAmounts && options.presentation === 'compact' ? 'compact' : 'standard',
@@ -154,7 +160,13 @@ export function normalizeApiHeatmapConfig(options: ApiHeatmapOptions): ApiHeatma
   };
 }
 
-type Provider = Exclude<ApiHeatmapProvider, 'both'>;
+type Provider = Exclude<ApiHeatmapProvider, 'both' | 'all'>;
+
+function apiHeatmapProviderDisplayName(provider: Provider): string {
+  if (provider === 'claude') return 'Claude';
+  if (provider === 'codex') return 'Codex';
+  return 'Antigravity (Beta)';
+}
 interface SelectedDay {
   dateISO: string;
   tokens: number;
@@ -292,7 +304,7 @@ function activityScale(config: ApiHeatmapConfig): string[] {
 
 function renderAmountBlock(days: readonly SelectedDay[], provider: Provider, config: ApiHeatmapConfig): { svg: string; summary: string } {
   const copy = API_HEATMAP_COPY[config.locale];
-  const name = provider === 'claude' ? 'Claude' : 'Codex';
+  const name = apiHeatmapProviderDisplayName(provider);
   const label = provider === 'claude' ? copy.estimated : copy.exact;
   const summary = `${name} · ${copy.apiEquivalent} · ${label} · ${pricingSummary(days, config)}`;
   const byDate = new Map(days.map(day => [day.dateISO, day]));
@@ -306,7 +318,7 @@ function renderAmountBlock(days: readonly SelectedDay[], provider: Provider, con
   const title = compact
     ? `${amountLabel} ${copy.apiEquivalent} · ${name} · ${copy.compactRange[config.range]}${config.title ? ' · ' + config.title : ''}`
     : config.title || summary;
-  const backend = provider === 'claude' ? config.claudeBackend : 'openai';
+  const backend = provider === 'claude' ? config.claudeBackend : provider === 'codex' ? 'openai' : 'antigravity';
   const footer = `${copy.currentPricing}: ${backend} · ${copy.notBill}`;
   const options: HeatmapSvgOptions = {
     metric: 'cost', startDateISO: config.startDateISO, endDateISO: config.endDateISO,
@@ -344,7 +356,12 @@ function renderAmountBlock(days: readonly SelectedDay[], provider: Provider, con
   return { svg, summary };
 }
 
-function composeAmountBlocks(blocks: readonly { svg: string; summary: string }[], title: string, interactive = false): string {
+function composeAmountBlocks(
+  blocks: readonly { svg: string; summary: string }[],
+  title: string,
+  interactive = false,
+  providers: readonly Provider[] = ['claude', 'codex'],
+): string {
   const widths = blocks.map(block => Number(/width="([\d.]+)"/.exec(block.svg)![1]));
   const heights = blocks.map(block => Number(/height="([\d.]+)"/.exec(block.svg)![1]));
   const width = Math.max(...widths);
@@ -358,7 +375,8 @@ function composeAmountBlocks(blocks: readonly { svg: string; summary: string }[]
   ];
   let offset = 0;
   for (let index = 0; index < blocks.length; index++) {
-    parts.push(blocks[index].svg.replace(/^<svg /, `<svg x="0" y="${offset}" data-provider="${index === 0 && blocks.length === 2 ? 'claude' : 'codex'}" `));
+    const providerTag = providers[index] ?? 'codex';
+    parts.push(blocks[index].svg.replace(/^<svg /, `<svg x="0" y="${offset}" data-provider="${providerTag}" `));
     offset += heights[index] + gap;
   }
   parts.push('</svg>');
@@ -371,7 +389,11 @@ function composeAmountBlocks(blocks: readonly { svg: string; summary: string }[]
  */
 export function buildApiHeatmapArtifact(daily: ApiHeatmapDaily, options: ApiHeatmapOptions): ApiHeatmapArtifact {
   const config = normalizeApiHeatmapConfig(options);
-  const providers: Provider[] = config.provider === 'both' ? ['claude', 'codex'] : [config.provider];
+  const providers: Provider[] = config.provider === 'both'
+    ? ['claude', 'codex']
+    : config.provider === 'all'
+      ? ['claude', 'codex', 'antigravity']
+      : [config.provider];
   const selections = providers.map(provider => ({ provider, days: selectDays(daily, config, provider) }));
   const copy = API_HEATMAP_COPY[config.locale];
   let svg: string;
@@ -379,26 +401,36 @@ export function buildApiHeatmapArtifact(daily: ApiHeatmapDaily, options: ApiHeat
   if (config.metric === 'apiEquivalent') {
     const blocks = selections.map(({ provider, days }) => renderAmountBlock(days, provider, config));
     summary = blocks.map(block => block.summary).join('; ');
-    svg = blocks.length === 2 ? composeAmountBlocks(blocks, config.title, config.presentation === 'compact')
+    svg = blocks.length > 1
+      ? composeAmountBlocks(blocks, config.title, config.presentation === 'compact', providers)
       : blocks[0].svg.replace(/^<svg /, `<svg data-provider="${providers[0]}" `);
   } else {
     summary = selections.map(({ provider, days }) =>
-      `${provider === 'claude' ? 'Claude' : 'Codex'} ${compact(totalTokens(days), config)} ${copy.tokens}`,
+      `${apiHeatmapProviderDisplayName(provider)} ${compact(totalTokens(days), config)} ${copy.tokens}`,
     ).join(' · ');
-    if (config.provider === 'both') {
+    if (config.provider === 'both' || config.provider === 'all') {
+      const includeAntigravity = config.provider === 'all';
       const combined: Record<string, CombinedDayUsage> = {};
-      for (let index = 0; index < selections[0].days.length; index++) {
+      const dayCount = selections[0]?.days.length ?? 0;
+      for (let index = 0; index < dayCount; index++) {
         const claude = selections[0].days[index];
         const codex = selections[1].days[index];
+        const ag = includeAntigravity ? selections[2].days[index] : undefined;
         // Omit missing zero days exactly as the existing producer does.
-        if (claude.tokens === 0 && codex.tokens === 0) continue;
+        if (claude.tokens === 0 && codex.tokens === 0 && (!ag || ag.tokens === 0)) continue;
         combined[claude.dateISO] = {
-          dateISO: claude.dateISO, claudeProcessed: claude.tokens, codexProcessed: codex.tokens,
-          combinedProcessed: addTotal(claude.tokens, codex.tokens),
+          dateISO: claude.dateISO,
+          claudeProcessed: claude.tokens,
+          codexProcessed: codex.tokens,
+          ...(includeAntigravity ? { antigravityProcessed: ag?.tokens ?? 0 } : {}),
+          combinedProcessed: addTotal(addTotal(claude.tokens, codex.tokens), ag?.tokens ?? 0),
         };
       }
       // Exact established combined Token renderer output, including palette.
-      addTotal(totalTokens(selections[0].days), totalTokens(selections[1].days));
+      addTotal(
+        addTotal(totalTokens(selections[0].days), totalTokens(selections[1].days)),
+        includeAntigravity ? totalTokens(selections[2].days) : 0,
+      );
       svg = renderCombinedHeatmapSvg(combined, {
         range: config.range, endDateISO: config.endDateISO, locale: config.locale,
         title: config.title || undefined, palette: config.palette,
@@ -406,6 +438,7 @@ export function buildApiHeatmapArtifact(daily: ApiHeatmapDaily, options: ApiHeat
       });
     } else {
       const usage: Record<string, DayUsage> = {};
+      const singleName = apiHeatmapProviderDisplayName(selections[0].provider);
       for (const day of selections[0].days) usage[day.dateISO] = { tokens: day.tokens, cost: 0, sessions: 0 };
       svg = renderHeatmapSvg(usage, {
         startDateISO: config.startDateISO, endDateISO: config.endDateISO, locale: config.locale,
@@ -413,7 +446,7 @@ export function buildApiHeatmapArtifact(daily: ApiHeatmapDaily, options: ApiHeat
         subtitle: config.title ? summary : undefined,
         ariaLabel: config.title ? `${config.title}. ${summary}` : summary,
         scale: activityScale(config), intensityMode: config.intensityMode,
-        tooltip: (date: string) => `${date} · ${config.provider === 'claude' ? 'Claude' : 'Codex'} ${compact(usage[date].tokens, config)} ${copy.tokens}`,
+        tooltip: (date: string) => `${date} · ${singleName} ${compact(usage[date].tokens, config)} ${copy.tokens}`,
       });
     }
   }

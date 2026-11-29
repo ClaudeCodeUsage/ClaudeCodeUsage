@@ -55,7 +55,7 @@ import {
 import { buildResumeCommand, isUsableCwd, isValidSessionId, isUnderDir } from './sessionResume';
 import { renderHeatmapSvg } from './heatmapSvg';
 import { buildApiHeatmapArtifact, normalizeApiHeatmapConfig, type ApiHeatmapArtifact,
-  type ApiHeatmapConfig, type ApiHeatmapOptions } from './apiHeatmap';
+  type ApiHeatmapConfig, type ApiHeatmapOptions, type ApiHeatmapProvider } from './apiHeatmap';
 import { buildApiHeatmapDaily } from './apiHeatmapDaily';
 import {
   CombinedHeatmapRange,
@@ -4013,11 +4013,16 @@ export class UsageWebviewProvider {
       palette: normalizeCombinedHeatmapPalette(paletteInput),
       customAccent: normalizeCombinedHeatmapAccent(customAccentInput),
       intensityMode: normalizeCombinedHeatmapIntensityMode(intensityModeInput),
-      provider: providerInput === 'claude' || providerInput === 'codex' ? providerInput : 'both',
+      provider: providerInput === 'claude' ||
+        providerInput === 'codex' ||
+        providerInput === 'antigravity' ||
+        providerInput === 'all'
+        ? providerInput
+        : 'both',
       metric: metricInput === 'apiEquivalent' ? 'apiEquivalent' : 'tokens', showAmounts: showAmountsInput === true,
       presentation: presentationInput === 'compact' ? 'compact' : 'standard',
       claudeBackend: getPricingBackend(), dataRevision: this.apiHeatmapRevision,
-      pricingRevision: getPricingLastFetched()?.time ?? 0,
+      pricingRevision: (getPricingLastFetched()?.time ?? 0) + getPricingRevision(),
     };
     return normalizeApiHeatmapConfig(options);
   }
@@ -4031,19 +4036,29 @@ export class UsageWebviewProvider {
     const config = this.apiHeatmapConfigFor(rangeInput,titleInput,paletteInput,customAccentInput,intensityModeInput,
       providerInput,metricInput,showAmountsInput,presentationInput);
     if (config.metric === 'apiEquivalent' && this.apiHeatmapPricingPending) throw new Error('Pricing refresh pending');
-    if ((config.provider !== 'codex' && this.achievementCalendarTimeZone !== undefined &&
-        resolveTimeZone(this.achievementCalendarTimeZone) !== config.timezone) ||
-        (config.provider !== 'claude' && this.codexView &&
+    if (((config.provider === 'claude' || config.provider === 'both' || config.provider === 'all') &&
+          this.achievementCalendarTimeZone !== undefined &&
+          resolveTimeZone(this.achievementCalendarTimeZone) !== config.timezone) ||
+        ((config.provider === 'codex' || config.provider === 'both' || config.provider === 'all') &&
+          this.codexView &&
           this.codexView.periodCoverage.timeZone !== config.timezone)) throw new Error('Stale daily timezone');
-    const daily = buildApiHeatmapDaily(this.dailyDataForEveryDay,this.codexView?.daily ?? [],config);
+    const daily = buildApiHeatmapDaily(
+      this.dailyDataForEveryDay,
+      this.codexView?.daily ?? [],
+      config,
+      undefined,
+      this.antigravityView?.dailyForHeatmap ?? [],
+    );
     if (config.metric === 'apiEquivalent') {
       const claudeComplete = this.providerAvailability.claude && !this.error;
       const codexComplete = this.codexView?.currentManifestVerified === true &&
         this.codexView.periodCoverage.allTime?.complete === true &&
         this.codexView.periodCoverage.asOfDay === config.endDateISO;
+      const antigravityComplete = this.antigravityView?.coverage.complete === true;
       for (const day of Object.values(daily)) {
         if (day.claude) (day as {claude:typeof day.claude}).claude = {...day.claude,sourceComplete:claudeComplete};
         if (day.codex) (day as {codex:typeof day.codex}).codex = {...day.codex,sourceComplete:codexComplete};
+        if (day.antigravity) (day as {antigravity:typeof day.antigravity}).antigravity = {...day.antigravity,sourceComplete:antigravityComplete};
       }
     }
     const artifact = buildApiHeatmapArtifact(daily,config);
@@ -4057,7 +4072,7 @@ export class UsageWebviewProvider {
     const previous = this.acceptedApiHeatmapPreview;
     if (previous?.artifact.cacheKey === artifact.cacheKey && previous.documentId === this.dashboardDocumentId) return previous;
     const accepted = {id:randomBytes(24).toString('hex'),documentId:this.dashboardDocumentId,artifact,
-      sources:[this.dailyDataForEveryDay,this.codexView?.daily]};
+      sources:[this.dailyDataForEveryDay,this.codexView?.daily,this.antigravityView?.dailyForHeatmap]};
     this.acceptedApiHeatmapPreview = accepted;
     return accepted;
   }
@@ -4067,7 +4082,9 @@ export class UsageWebviewProvider {
     if (!accepted || !this.panel || this.panel.visible !== true || !this.webviewClientReady ||
         !(this.setting<boolean>('enableShareCard',true) || this.sharingWorkspaceRequested) || message.documentId !== this.dashboardDocumentId ||
         accepted.documentId !== this.dashboardDocumentId || message.previewId !== accepted.id ||
-        accepted.sources[0] !== this.dailyDataForEveryDay || accepted.sources[1] !== this.codexView?.daily) return;
+        accepted.sources[0] !== this.dailyDataForEveryDay ||
+        accepted.sources[1] !== this.codexView?.daily ||
+        accepted.sources[2] !== this.antigravityView?.dailyForHeatmap) return;
     const config = this.apiHeatmapConfigFor(message.range,message.title,message.palette,message.customAccent,
       message.intensityMode,message.provider,message.metric,message.showAmounts,message.presentation);
     return JSON.stringify(config) === JSON.stringify(accepted.artifact.config) ? accepted : undefined;
@@ -4079,9 +4096,14 @@ export class UsageWebviewProvider {
     const workspaceCopy = I18n.sharingWorkspace;
     const claudeAvailable = this.providerAvailability.claude || this.dailyDataForEveryDay.length > 0;
     const codexAvailable = this.providerAvailability.codexData === true;
-    const combinedAvailable = claudeAvailable || codexAvailable;
+    const antigravityAvailable = this.providerAvailability.antigravityData === true;
+    const combinedAvailable = claudeAvailable || codexAvailable || antigravityAvailable;
     const achievementsAvailable = this.setting<boolean>('enableAchievements', true);
-    const fallback: SharingTemplate = claudeAvailable ? 'claudeShareCard' : codexAvailable ? 'combinedHeatmap' : 'achievements';
+    const fallback: SharingTemplate = claudeAvailable
+      ? 'claudeShareCard'
+      : (codexAvailable || antigravityAvailable)
+        ? 'combinedHeatmap'
+        : 'achievements';
     const selected: SharingTemplate =
       (this.sharingTemplate === 'combinedHeatmap' && !combinedAvailable) ||
       ((this.sharingTemplate === 'claudeShareCard' || this.sharingTemplate === 'claudeHeatmap') && !claudeAvailable) ||
@@ -4092,7 +4114,16 @@ export class UsageWebviewProvider {
     const selectedOption = (template: SharingTemplate): string => template === selected ? ' selected' : '';
     const presentationState = (template: SharingTemplate): string =>
       ' data-sharing-presentation="' + template + '"' + (template === selected ? '' : ' hidden');
-    const defaultProvider = claudeAvailable && codexAvailable ? 'both' : codexAvailable ? 'codex' : 'claude';
+    const availableCount = Number(claudeAvailable) + Number(codexAvailable) + Number(antigravityAvailable);
+    const defaultProvider: ApiHeatmapProvider = antigravityAvailable && availableCount >= 2
+      ? 'all'
+      : claudeAvailable && codexAvailable
+        ? 'both'
+        : codexAvailable
+          ? 'codex'
+          : antigravityAvailable
+            ? 'antigravity'
+            : 'claude';
     let artifact: ReturnType<UsageWebviewProvider['buildCombinedHeatmapArtifact']> | undefined;
     let previewFailure = false;
     if (selected === 'combinedHeatmap') {
@@ -4148,11 +4179,33 @@ export class UsageWebviewProvider {
       '<div class="combined-heatmap-controls">' +
       '<label class="sc-field" for="combinedHeatmapProvider"><span>' + this.escapeHtml(apiCopy.providerLabel) + '</span>' +
       '<select id="combinedHeatmapProvider" data-default-value="' + defaultProvider + '" onchange="combinedHeatmapConfigChanged()">' +
-      (['claude','codex','both'] as const).map(value => '<option value="' + value + '"' +
-        (value === defaultProvider ? ' selected' : '') +
-        (value === 'claude' && !claudeAvailable || value === 'codex' && !codexAvailable ||
-          value === 'both' && !(claudeAvailable && codexAvailable) ? ' disabled' : '') + '>' +
-        this.escapeHtml(value === 'both' ? apiCopy.bothProviders : value === 'claude' ? 'Claude' : 'Codex') + '</option>').join('') + '</select></label>' +
+      ([
+        ...(antigravityAvailable ? (['all'] as const) : []),
+        'claude',
+        'codex',
+        ...(antigravityAvailable ? (['antigravity'] as const) : []),
+        'both',
+      ] as const).map(value => {
+        const disabled =
+          (value === 'claude' && !claudeAvailable) ||
+          (value === 'codex' && !codexAvailable) ||
+          (value === 'antigravity' && !antigravityAvailable) ||
+          (value === 'both' && !(claudeAvailable && codexAvailable)) ||
+          (value === 'all' && availableCount < 2);
+        const optionLabel = value === 'all'
+          ? I18n.t.providers.compare
+          : value === 'both'
+            ? apiCopy.bothProviders
+            : value === 'claude'
+              ? I18n.t.providers.claude
+              : value === 'codex'
+                ? I18n.t.providers.codexBeta
+                : I18n.t.providers.antigravityBeta;
+        return '<option value="' + value + '"' +
+          (value === defaultProvider ? ' selected' : '') +
+          (disabled ? ' disabled' : '') + '>' +
+          this.escapeHtml(optionLabel) + '</option>';
+      }).join('') + '</select></label>' +
       '<label class="sc-field" for="combinedHeatmapMetric"><span>' + this.escapeHtml(apiCopy.metricLabel) + '</span>' +
       '<select id="combinedHeatmapMetric" data-default-value="tokens" onchange="combinedHeatmapMetricChanged()">' +
       '<option value="tokens" selected>' + this.escapeHtml(apiCopy.tokens) + '</option>' +
@@ -4295,23 +4348,38 @@ export class UsageWebviewProvider {
       ? this.renderSharingWorkspace()
       : '';
     const summaryGrid = '<div class="summary-grid">' +
-      card(
-        I18n.t.providers.claude,
-        copy.claudeTokenAccounting,
-        claude?.totalInputTokens ?? 0,
-        (claude?.totalCacheCreationTokens ?? 0) + (claude?.totalCacheReadTokens ?? 0),
-        claude?.totalOutputTokens ?? 0,
-      ) +
-      card(
-        I18n.t.providers.codexBeta,
-        copy.codexTokenAccounting,
-        codexTotals.input,
-        codexTotals.cache,
-        codexTotals.output,
-      ) +
+      (this.providerAvailability.claude || claude
+        ? card(
+            I18n.t.providers.claude,
+            copy.claudeTokenAccounting,
+            claude?.totalInputTokens ?? 0,
+            (claude?.totalCacheCreationTokens ?? 0) + (claude?.totalCacheReadTokens ?? 0),
+            claude?.totalOutputTokens ?? 0,
+          )
+        : '') +
+      (this.providerAvailability.codexData || codexAllTime
+        ? card(
+            I18n.t.providers.codexBeta,
+            copy.codexTokenAccounting,
+            codexTotals.input,
+            codexTotals.cache,
+            codexTotals.output,
+          )
+        : '') +
+      (this.providerAvailability.antigravityData || this.antigravityView
+        ? card(
+            I18n.t.providers.antigravityBeta,
+            I18n.t.providers.antigravity.processed,
+            this.antigravityView?.allTime.totals.input ?? 0,
+            this.antigravityView?.allTime.totals.cachedInput ?? 0,
+            this.antigravityView?.allTime.totals.output ?? 0,
+          )
+        : '') +
       '</div>';
-    const weeklyPanels = this.renderWeeklyValuePanel('claude') +
-      this.renderWeeklyValuePanel('codex');
+    const weeklyPanels =
+      (this.providerAvailability.claude || claude ? this.renderWeeklyValuePanel('claude') : '') +
+      (this.providerAvailability.codexData || codexAllTime ? this.renderWeeklyValuePanel('codex') : '') +
+      (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
     const renderKey = createHash('sha256')
       .update(sharingWorkspace + summaryGrid + weeklyPanels, 'utf8')
       .digest('hex');
