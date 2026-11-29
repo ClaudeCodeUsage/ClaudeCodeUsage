@@ -37,13 +37,16 @@ const server = createServer(async (request, response) => {
     const requestedLocale = url.searchParams.get('locale') ?? 'en';
     const locale = locales.has(requestedLocale) ? requestedLocale : 'en';
     const requestedProvider = url.searchParams.get('provider');
-    const provider = requestedProvider === 'claude' || requestedProvider === 'compare'
+    const provider = requestedProvider === 'claude' ||
+      requestedProvider === 'antigravity' ||
+      requestedProvider === 'compare'
       ? requestedProvider
       : 'codex';
     const requestedTheme = url.searchParams.get('theme');
     const theme = ['dark', 'highContrast'].includes(requestedTheme) ? requestedTheme : 'light';
     const requestedFixture = url.searchParams.get('fixture') ?? 'default';
     const fixture = [
+      'antigravity', 'antigravity-quota', 'three-provider',
       'usage-diagnostics-on', 'usage-diagnostics-off', 'usage-diagnostics-updated',
       'default',
       'complete-index',
@@ -120,6 +123,10 @@ const server = createServer(async (request, response) => {
     const codexMonth = /^\d{4}-\d{2}$/.test(requestedCodexMonth)
       ? requestedCodexMonth
       : '';
+    const requestedAgMonth = url.searchParams.get('antigravityMonth') ?? '';
+    const antigravityMonth = /^\d{4}-\d{2}$/.test(requestedAgMonth)
+      ? requestedAgMonth
+      : '';
     const claudeOnly = url.searchParams.get('claudeOnly') === 'true';
     const codexOnly = url.searchParams.get('codexOnly') === 'true';
     const requestedCommandTemplate = url.searchParams.get('commandTemplate') ?? '';
@@ -145,6 +152,7 @@ const server = createServer(async (request, response) => {
       adviceFeedback,
       timeZone,
       codexMonth,
+      antigravityMonth,
       claudeOnly,
       codexOnly,
       commandTemplate,

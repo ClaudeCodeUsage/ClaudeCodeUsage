@@ -1,0 +1,127 @@
+import { test, expect, openAntigravity, openCompare } from './support/app.mjs';
+
+test('provider tabs include Antigravity (Beta) and support 4-tab keyboard navigation', async ({ page }) => {
+  await openAntigravity(page, { fixture: 'antigravity-quota' });
+
+  await expect(page.locator('#provider-tab-claude')).toHaveText('Claude');
+  await expect(page.locator('#provider-tab-codex')).toHaveText('Codex');
+  await expect(page.locator('#provider-tab-antigravity')).toHaveText('Antigravity (Beta)');
+  await expect(page.locator('#provider-tab-compare')).toHaveText('Share & compare');
+
+  await page.locator('#provider-tab-antigravity').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#provider-tab-compare')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#provider-tab-antigravity')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home');
+  await expect(page.locator('#provider-tab-claude')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(page.locator('#provider-tab-compare')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Antigravity navigates all 6 allowed tabs and omits unsupported Claude/Codex tabs', async ({ page }) => {
+  await openAntigravity(page);
+
+  for (const tab of ['month', 'all', 'sessions', 'projects', 'settings', 'today']) {
+    await page.locator(`#tab-${tab}`).click();
+    await expect(page.locator(`#${tab}`)).toHaveClass(/active/);
+    await expect(page.locator(`#tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
+  }
+
+  for (const hiddenTab of ['branches', 'workflows', 'content', 'achievements']) {
+    await expect(page.locator(`#tab-${hiddenTab}`)).toHaveCount(0);
+  }
+});
+
+test('Last 30 Days Day->Hour expands zero-IPC and All Time Month->Day loads via host round-trip', async ({ page }) => {
+  await openAntigravity(page);
+
+  // Zero-IPC Day -> Hour in Last 30 Days
+  await page.locator('#tab-month').click();
+  const hourlyToggle = page.locator('#month [data-codex-hourly-toggle][data-date="2026-07-20"]');
+  await hourlyToggle.click();
+  await expect(hourlyToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#codex-hourly-detail-2026-07-20')).toBeVisible();
+
+  // All Time Month -> Day host round-trip
+  await page.locator('#tab-all').click();
+  const monthBtn = page.locator('#all .daily-row[data-date="2026-07"] .detail-button');
+  await monthBtn.click();
+
+  const messages = await page.evaluate(() => window.__ccuPostedMessages);
+  const req = messages.find((m) => m.command === 'getDailyData' && m.provider === 'antigravity' && m.month === '2026-07');
+  expect(req).toBeTruthy();
+
+  const detailUrl = new URL(page.url());
+  detailUrl.searchParams.set('antigravityMonth', '2026-07');
+  const html = await (await page.context().request.get(detailUrl.toString())).text();
+  await page.evaluate((monthHtml) => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: {
+        command: 'dailyDataResponse',
+        provider: 'antigravity',
+        month: '2026-07',
+        html: monthHtml,
+      },
+    }));
+  }, html);
+
+  await expect(page.locator('#monthly-detail-2026-07 [data-codex-alltime-daily]')).toBeVisible();
+});
+
+test('Sessions filters by role and model, Projects shows Unattributed, and Settings shows inline customModelPricing errors', async ({ page }) => {
+  await openAntigravity(page);
+
+  await page.locator('#tab-sessions').click();
+  const rows = page.locator('#sessions tr.sort-row');
+  await expect(rows).toHaveCount(2);
+
+  await page.locator('#sessions .sess-filter-btn[data-role="subagent"]').click();
+  await expect(rows.filter({ hasText: 'ag-sub-2' })).toBeVisible();
+  await expect(rows.filter({ hasText: 'ag-root-1' })).toBeHidden();
+
+  await page.locator('#sessions .sess-filter-btn[data-role="root"]').click();
+  await expect(rows.filter({ hasText: 'ag-root-1' })).toBeVisible();
+  await expect(rows.filter({ hasText: 'ag-sub-2' })).toBeHidden();
+
+  await page.locator('#sessions .sess-filter-btn[data-role="all"]').click();
+  await page.locator('#sessions .sess-model-select').selectOption('gemini-4-neon-xhigh');
+  await expect(rows.filter({ hasText: 'ag-root-1' })).toBeVisible();
+  await expect(rows.filter({ hasText: 'ag-sub-2' })).toBeHidden();
+
+  await page.locator('#tab-projects').click();
+  await expect(page.locator('#projects')).toContainText('Unattributed');
+  await expect(page.locator('#projects')).toContainText('Antigravity transcripts do not record workspace paths');
+
+  await page.locator('#tab-settings').click();
+  const pricingInput = page.locator('#set_customModelPricing');
+  await expect(pricingInput).toBeVisible();
+  const alertBox = page.locator('#set_customModelPricing_error');
+  await expect(alertBox).toBeHidden();
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: {
+        command: 'settingValidationError',
+        key: 'customModelPricing',
+        message: 'Custom model pricing must be valid JSON',
+      },
+    }));
+  });
+  await expect(alertBox).toBeVisible();
+  await expect(alertBox).toHaveText('Custom model pricing must be valid JSON');
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { command: 'settingValidationError', key: 'customModelPricing', message: '' },
+    }));
+  });
+  await expect(alertBox).toBeHidden();
+});
+
+test('Share & compare includes Antigravity (Beta) and 3-provider option when three providers exist', async ({ page }) => {
+  await openCompare(page, { fixture: 'three-provider' });
+  await expect(page.locator('#provider-panel')).toContainText('Antigravity (Beta)');
+  await expect(page.locator('#combinedHeatmapProvider option[value="all"]')).toHaveCount(1);
+  await expect(page.locator('#combinedHeatmapProvider option[value="antigravity"]')).toHaveCount(1);
+});

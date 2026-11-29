@@ -2007,7 +2007,7 @@ export class ClaudeCodeUsageExtension {
 
   private async clearAntigravityDerivedIndex(rebuild: boolean): Promise<void> {
     const generation = ++this.configurationGeneration;
-    this.antigravityRefreshSuspensionDepth += 1;
+    this.antigravityRefreshSuspensionDepth = (this.antigravityRefreshSuspensionDepth ?? 0) + 1;
     try {
       this.stopAntigravityWatching();
       const retiring = this.antigravityProvider;
@@ -2016,17 +2016,21 @@ export class ClaudeCodeUsageExtension {
         await retiring.whenIdle();
         await retiring.dispose();
       }
-      while (this.activeAntigravityRefreshes.size > 0) {
+      while ((this.activeAntigravityRefreshes?.size ?? 0) > 0) {
         await Promise.allSettled([...this.activeAntigravityRefreshes]);
       }
-      const indexPath = this.antigravityIndexPath(this.getConfiguration());
-      await this.removeDerivedFileFamily(indexPath, 'antigravity-index');
+      if (this.context?.globalStorageUri?.fsPath && this.antigravitySalt) {
+        const indexPath = this.antigravityIndexPath(this.getConfiguration());
+        await this.removeDerivedFileFamily(indexPath, 'antigravity-index');
+      }
       this.antigravitySnapshot = null;
       this.antigravityView = null;
       this.antigravityHasData = false;
       this.antigravityRefreshing = false;
       this.antigravityProgress = null;
-      this.antigravityProvider = this.createAntigravityProvider(this.getConfiguration());
+      if (retiring || this.antigravitySalt) {
+        this.antigravityProvider = this.createAntigravityProvider(this.getConfiguration());
+      }
       this.syncProviderUiSafely();
     } finally {
       this.antigravityRefreshSuspensionDepth -= 1;
@@ -4164,12 +4168,16 @@ export class ClaudeCodeUsageExtension {
     if (config.customModelPricing !== undefined) {
       setCustomModelPricing(config.customModelPricing);
     }
-    const pricingChanged = pricingBackendChanged ||
-      (this.activePricingRevision !== undefined && this.activePricingRevision !== getPricingRevision());
+    const customPricingChanged =
+      this.activePricingRevision !== undefined && this.activePricingRevision !== getPricingRevision();
     this.activePricingRevision = getPricingRevision();
-    if (pricingChanged) {
+    if (pricingBackendChanged) {
       this.invalidateClaudeUsagePricingCache();
-      this.webviewProvider.invalidateShareCardPreview({pricingChanged:true});
+      this.webviewProvider.invalidateShareCardPreview({ pricingChanged: true });
+    }
+    if (customPricingChanged && !pricingBackendChanged) {
+      this.invalidateClaudeUsagePricingCache();
+      this.webviewProvider.invalidateShareCardPreview({ pricingChanged: true });
     }
     this.applyFormattingConfiguration(config);
     this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
