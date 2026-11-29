@@ -193,8 +193,9 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
     const agHtml = provider.getMainContent();
     const agClasses = renderedClasses(agHtml);
 
+    const conditionalShared = new Set(['weekly-value-details']);
     const antigravityOnly = [...agClasses]
-      .filter((className) => !claudeClasses.has(className))
+      .filter((className) => !claudeClasses.has(className) && !conditionalShared.has(className))
       .sort();
     assert.deepEqual(antigravityOnly, []);
 

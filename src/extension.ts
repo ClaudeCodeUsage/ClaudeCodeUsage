@@ -38,6 +38,7 @@ import {
 } from './pricing';
 import type { UsageProvider } from './providers/providerTypes';
 import { AntigravityProvider } from './providers/antigravity/antigravityProvider';
+import { AntigravityQuotaFetcherService } from './providers/antigravity/antigravityQuota';
 import { AntigravityIndexProgress } from './providers/antigravity/antigravityIndex';
 import {
   antigravityIndexCanonicalName,
@@ -70,6 +71,8 @@ import {
   WeeklyQuotaObservation,
 } from './weeklyValue';
 import {
+  antigravityQuotaCapturesFromLimits,
+  antigravityWeeklyObservations,
   claudeQuotaCapturesFromUsage,
   claudeQuotaScopeLabels,
   codexQuotaCapturesFromWeeklyObservations,
@@ -576,6 +579,7 @@ export class ClaudeCodeUsageExtension {
   private readonly quotaFingerprintSalt: string;
   private activeClaudeQuotaFingerprint: string | undefined;
   private readonly claudeQuotaPaceSource = new ClaudeQuotaPaceSource();
+  private readonly antigravityQuotaFetcher = new AntigravityQuotaFetcherService();
   private activePricingBackend: ExtensionConfig['pricingBackend'] = 'anthropic';
   private codexProvider: CodexProvider;
   private readonly codexSalt: string;
@@ -2668,14 +2672,18 @@ export class ClaudeCodeUsageExtension {
   }
 
   private createAntigravityProvider(config: ExtensionConfig): AntigravityProvider {
-    return new AntigravityProvider({
-      enabled: config.antigravityEnabled !== false,
-      dataDirectory: config.antigravityDataDirectory ?? '',
-      indexPath: this.antigravityIndexPath(config),
-      salt: this.antigravitySalt,
-      quotaEnabled: config.antigravityQuotaEnabled === true,
-      quotaCliPath: config.antigravityQuotaCliPath ?? '',
-    });
+    return new AntigravityProvider(
+      {
+        enabled: config.antigravityEnabled !== false,
+        dataDirectory: config.antigravityDataDirectory ?? '',
+        indexPath: this.antigravityIndexPath(config),
+        salt: this.antigravitySalt,
+        quotaEnabled: config.antigravityQuotaEnabled === true,
+        quotaCliPath: config.antigravityQuotaCliPath ?? '',
+      },
+      undefined,
+      this.antigravityQuotaFetcher?.fetcher,
+    );
   }
 
   private createCodexProvider(config: ExtensionConfig): CodexProvider {
@@ -4768,6 +4776,13 @@ export class ClaudeCodeUsageExtension {
           });
           this.antigravityHasData = result.snapshot.index.coverage.totalFiles > 0;
           this.antigravityAvailable = this.antigravityHasData || available;
+          if (config.antigravityQuotaEnabled === true && result.snapshot.limits.length > 0) {
+            await this.recordAntigravityQuotaObservations(
+              result.snapshot.limits,
+              () => !this.disposed && generation === this.configurationGeneration && provider === this.antigravityProvider,
+            );
+          }
+          this.refreshQuotaObservationViews();
           this.recordRefreshState('antigravity', false, trigger);
         }
       } catch {
@@ -5232,6 +5247,24 @@ export class ClaudeCodeUsageExtension {
         ),
       };
     }
+    if (typeof (this.webviewProvider as unknown as { updateAntigravityWeeklyQuotaHistory?: unknown }).updateAntigravityWeeklyQuotaHistory === 'function') {
+      const antigravityHistory = this.quotaObservationStore && this.quotaFingerprintSalt
+        ? antigravityWeeklyObservations(this.quotaObservationStore, this.quotaFingerprintSalt)
+        : [];
+      this.webviewProvider.updateAntigravityWeeklyQuotaHistory(antigravityHistory);
+    }
+  }
+
+  private async recordAntigravityQuotaObservations(
+    limits: readonly import('./providers/providerTypes').ProviderLimitSnapshot[],
+    shouldPersist: () => boolean,
+  ): Promise<void> {
+    if (!shouldPersist() || !this.quotaObservationRepository) return;
+    const additions = antigravityQuotaCapturesFromLimits(limits, 'refresh');
+    if (additions.length === 0) return;
+    const store = await this.quotaObservationRepository.append(additions, { shouldPersist });
+    if (!shouldPersist()) return;
+    this.quotaObservationStore = store;
   }
 
   private async recordClaudeQuotaObservation(

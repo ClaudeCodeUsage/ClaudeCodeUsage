@@ -157,6 +157,7 @@ import {
   buildAntigravityMonthDailyView,
 } from './providers/antigravity/antigravityUsage';
 import { AntigravityIndexProgress } from './providers/antigravity/antigravityIndex';
+import { buildAntigravityWeeklyValue } from './providers/antigravity/antigravityQuota';
 import { createCodexLocalizedFormatters } from './codexFormat';
 import { getProviderNavClientScript } from './providerNavClient';
 import { getDashboardRefreshClientScript } from './dashboardRefreshClient';
@@ -8429,7 +8430,11 @@ export class UsageWebviewProvider {
   private weeklyValuePoints(provider: SettingProvider): WeeklyValuePoint[] {
     const now = Date.now();
     if (provider === 'antigravity') {
-      return [];
+      return buildAntigravityWeeklyValue(
+        this.antigravitySnapshot,
+        this.antigravityWeeklyQuotaHistory,
+        { now },
+      );
     }
     if (provider === 'claude' && (this.weeklyUsageCache?.records !== this.allRecords ||
       this.weeklyUsageCache.pricing !== getPricingLastFetched() || this.weeklyUsageCache.backend !== getPricingBackend())) {
@@ -8474,6 +8479,9 @@ export class UsageWebviewProvider {
         : []),
       ...(provider === 'codex' && this.codexView && !this.codexView.periodCoverage.allTime.complete
         ? [copy.indexedSubtotal]
+        : []),
+      ...(provider === 'antigravity'
+        ? [I18n.t.providers.antigravity.weeklyPoolDisclosure]
         : []),
     ].map((line) => this.escapeHtml(line)).join('<br>');
     if (points.length === 0) {

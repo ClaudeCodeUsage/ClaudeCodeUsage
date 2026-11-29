@@ -10,7 +10,7 @@ import {
 } from 'node:fs/promises';
 import * as path from 'node:path';
 
-import type { UsageProvider } from './providers/providerTypes';
+import type { ProviderLimitSnapshot, UsageProvider } from './providers/providerTypes';
 import { acquireCodexIndexLease } from './providers/codex/codexIndexLease';
 import type { ClaudeApiUsageResponse } from './types';
 import { normalizeQuotaWindows } from './quotaWindows';
@@ -1336,4 +1336,77 @@ export function codexQuotaCapturesFromWeeklyObservations(
       flags: orderedUniqueFlags(item.flags),
     };
   });
+}
+
+export function antigravityQuotaCapturesFromLimits(
+  limits: readonly ProviderLimitSnapshot[],
+  captureReason: QuotaCaptureReason = 'refresh',
+): QuotaCapture[] {
+  const captures: QuotaCapture[] = [];
+  for (const snapshot of limits) {
+    const groupText = (snapshot.limitName ?? snapshot.limitId ?? '').toLowerCase();
+    const pool = groupText.includes('gemini') ? 'gemini' : 'claude-gpt';
+    for (const win of snapshot.windows) {
+      if (win.windowMinutes !== 10_080 || !win.resetsAt || win.resetsAt <= 0) {
+        continue;
+      }
+      captures.push({
+        provider: 'antigravity',
+        unattributedEpochSignal: `antigravity|${pool}|${win.resetsAt}`,
+        accountAttribution: 'unattributed',
+        observedAt: snapshot.observedAt,
+        periodType: 'provider-scoped-seven-day',
+        sourceWindowId: `pool:${pool}`,
+        usedFraction: Math.max(0, Math.min(1, win.usedPercent / 100)),
+        resetAt: win.resetsAt,
+        source: 'antigravity-cli-usage',
+        confidence: 'medium',
+        captureReason,
+      });
+    }
+  }
+  return captures;
+}
+
+export function antigravityWeeklyObservations(
+  store: QuotaObservationStoreV2,
+  salt: string,
+): WeeklyQuotaObservation[] {
+  const geminiFingerprint = providerWindowFingerprint(salt, {
+    provider: 'antigravity',
+    periodType: 'provider-scoped-seven-day',
+    sourceWindowId: 'pool:gemini',
+  });
+  const claudeGptFingerprint = providerWindowFingerprint(salt, {
+    provider: 'antigravity',
+    periodType: 'provider-scoped-seven-day',
+    sourceWindowId: 'pool:claude-gpt',
+  });
+  return store.observations
+    .filter((item) =>
+      item.provider === 'antigravity' &&
+      item.periodType === 'provider-scoped-seven-day' &&
+      item.resetAt !== null,
+    )
+    .flatMap((item): WeeklyQuotaObservation[] => {
+      const pool = item.providerWindowFingerprint === geminiFingerprint
+        ? 'gemini'
+        : item.providerWindowFingerprint === claudeGptFingerprint
+          ? 'claude-gpt'
+          : null;
+      if (!pool) return [];
+      return [{
+        provider: 'antigravity',
+        seriesKey: `antigravity-${pool}-weekly`,
+        seriesLabel: pool === 'gemini' ? 'Gemini Models' : 'Claude and GPT models',
+        observedAt: item.observedAt,
+        resetAt: item.resetAt as number,
+        usedPercent: item.usedFraction * 100,
+        accountAttribution: item.accountAttribution,
+        windowId: `antigravity:${pool}`,
+        sourceKey: pool,
+        observationConfidence: item.confidence,
+        flags: [...item.flags],
+      }];
+    });
 }
