@@ -107,6 +107,13 @@ AI 个性化仍为可选项。自备 `advice.apiKey` 后，默认请求只含聚
 
 日期覆盖、导出、存储与额度限制详见[更新日志](CHANGELOG.md)及[本地数据与隐私](LOCAL-DATA.zh-CN.md)。
 
+## Antigravity (Beta)
+
+- **只读本地对话日志索引** — 支持读取 `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` 与 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`（或自定义的 `antigravity.dataDirectory`），仅在扩展存储中保留增量偏移与派生索引，不触碰 Antigravity 的 SQLite 状态文件。
+- **可选官方 `agy` 额度查询** — 默认关闭（`antigravity.quota.enabled`）；开启后仅以只读子进程执行本地 `agy -p /usage --output-format json`（带冷却防抖），展示各模型池剩余额度与按池匹配的周等值（满额/超额桶自动剔除或降级提示）。
+- **自定义模型单价覆盖** — 可在设置或面板 Settings 中填写 `customModelPricing` JSON 为未定价模型补充单价；未配置时保持「未定价（—）」，绝不猜测价格。
+- **三端热力图与对比视图** — 新增 `Antigravity (Beta)` 与 `Compare` 导航标签，支持 `Claude`、`Codex`、`Antigravity`、`两者` 与 `全部三端` 热力图分享，并支持独立清除 Antigravity 派生索引。详见[本地数据与隐私](LOCAL-DATA.zh-CN.md)。
+
 ## 2.4 新功能
 
 <details>

@@ -84,6 +84,13 @@
 
 日期涵蓋、匯出、儲存與額度限制詳見[更新日誌](CHANGELOG.md)及[本機資料與隱私](LOCAL-DATA.zh-CN.md)。
 
+## Antigravity (Beta)
+
+- **唯讀本機對話日誌索引** — 支援讀取 `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` 與 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`（或自訂 `antigravity.dataDirectory`），僅在擴充功能儲存區保存增量位移與衍生索引，不觸碰 Antigravity SQLite 狀態檔。
+- **選填官方 `agy` 額度查詢** — 預設關閉（`antigravity.quota.enabled`）；開啟後以唯讀子行程呼叫本機 `agy -p /usage --output-format json`（含冷卻快取），顯示模型池剩餘額度與依模型池對齊的每週等值估算。
+- **自訂模型單價覆寫** — 可透過 `customModelPricing` JSON 為未定價模型設定費率；未設定時維持 Unpriced（`—`）。
+- **三端分享與比對** — 提供 `Antigravity (Beta)` 與 `Compare` 分頁，以及三供應商熱力圖匯出（`claude`、`codex`、`antigravity`、`both`、`all`）。詳見[本機資料與隱私](LOCAL-DATA.zh-CN.md)。
+
 ## v2.4 新功能
 
 <details>

@@ -87,6 +87,13 @@
 日付の範囲、書き出し、保存、クォータの制限は[変更履歴](CHANGELOG.md)と
 [ローカルデータとプライバシー](LOCAL-DATA.md)をご覧ください。
 
+## Antigravity (Beta)
+
+- **読み取り専用のローカルログ索引** — `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` と `~/.gemini/antigravity-cli/...`（または `antigravity.dataDirectory`）を増分読み取りし、Antigravity の SQLite 状態ファイルには一切触れません。
+- **任意有効の公式 `agy` クォータ取得** — 既定では無効（`antigravity.quota.enabled`）です。有効時はローカルの `agy -p /usage --output-format json` を読み取り専用で実行し、モデルプール別クォータと週次相当額を表示します。
+- **`customModelPricing` 上書き設定** — 未設定モデルの単価を JSON で任意指定でき、未設定時は推測せず Unpriced（`—`）のまま表示します。
+- **3プロバイダーの比較とヒートマップ共有** — `Antigravity (Beta)` と `Compare` タブ、3プロバイダー対応ヒートマップ（`claude`・`codex`・`antigravity`・`both`・`all`）を追加しました。[ローカルデータとプライバシー](LOCAL-DATA.md)をご覧ください。
+
 ## v2.4 の新機能
 
 <details>

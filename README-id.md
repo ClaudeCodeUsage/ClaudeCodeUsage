@@ -87,6 +87,13 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 Lihat [catatan perubahan](CHANGELOG.md) dan [data lokal dan privasi](LOCAL-DATA.md)
 untuk batas cakupan tanggal, ekspor, penyimpanan, dan kuota.
 
+## Antigravity (Beta)
+
+- **Pengindeksan transkrip lokal baca-saja** — membaca `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` dan `~/.gemini/antigravity-cli/...` (atau `antigravity.dataDirectory`) secara inkremental tanpa menyentuh berkas SQLite Antigravity.
+- **Kuota resmi `agy` opsional** — nonaktif secara default (`antigravity.quota.enabled`); bila diaktifkan, menjalankan `agy -p /usage --output-format json` lokal secara baca-saja untuk kuota pool dan Nilai Setara Mingguan.
+- **Harga model kustom (`customModelPricing`)** — JSON opsional untuk menetapkan tarif model yang belum memiliki harga; model tanpa harga tetap ditandai Unpriced (`—`).
+- **Perbandingan & peta panas 3 penyedia** — menambah tab `Antigravity (Beta)` dan `Compare` serta berbagi peta panas 3 penyedia (`claude`, `codex`, `antigravity`, `both`, `all`). Lihat [data lokal dan privasi](LOCAL-DATA.md).
+
 ## Yang baru di v2.4
 
 <details>
