@@ -222,11 +222,15 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
   }
 });
 
-test('dashboard provider defaults preserve Claude and support Codex-only installs', () => {
+test('dashboard provider defaults preserve Claude and support Codex-only and Antigravity-only installs', () => {
   assert.equal(defaultDashboardProvider(true, false), 'claude');
   assert.equal(defaultDashboardProvider(false, true), 'codex');
   assert.equal(defaultDashboardProvider(true, true), 'claude');
   assert.equal(defaultDashboardProvider(false, false), 'claude');
+  assert.equal(defaultDashboardProvider(false, false, true), 'antigravity');
+  assert.equal(defaultDashboardProvider(false, true, true), 'codex');
+  assert.equal(defaultDashboardProvider(true, false, true), 'claude');
+  assert.equal(defaultDashboardProvider(false, false, false), 'claude');
 });
 
 test('Codex tab stays visible while its first index is still running', () => {

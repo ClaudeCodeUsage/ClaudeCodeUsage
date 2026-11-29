@@ -346,9 +346,19 @@ export const CODEX_COPY_EN: CodexViewCopy = {
   },
 };
 
+export function defaultDashboardProvider(hasClaude: boolean, hasCodex: boolean): 'claude' | 'codex';
 export function defaultDashboardProvider(
   hasClaude: boolean,
   hasCodex: boolean,
-): 'claude' | 'codex' {
-  return hasClaude || !hasCodex ? 'claude' : 'codex';
+  hasAntigravity: boolean,
+): 'claude' | 'codex' | 'antigravity';
+export function defaultDashboardProvider(
+  hasClaude: boolean,
+  hasCodex: boolean,
+  hasAntigravity = false,
+): 'claude' | 'codex' | 'antigravity' {
+  if (hasClaude) return 'claude';
+  if (hasCodex) return 'codex';
+  if (hasAntigravity) return 'antigravity';
+  return 'claude';
 }

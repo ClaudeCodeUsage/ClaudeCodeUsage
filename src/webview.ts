@@ -44,7 +44,7 @@ import {
 import { achievementCalendarSignals, claudeAchievementDayEvidence, AchievementDayEvidence,
   CalendarPeakEvidence, calendarPeakContext, parseCalendarPeakEvidence,
   readCalendarPeakEvidence, updateCalendarPeakEvidence } from './achievementCalendar';
-import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched } from './pricing';
+import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
 import {
   SETTINGS,
   SettingsStore,
@@ -147,6 +147,16 @@ import {
   CodexUsageView,
   tokenComposition,
 } from './providers/codex/codexUsage';
+import {
+  AntigravityDailyUsageView,
+  AntigravityHourlyUsageView,
+  AntigravityMetricTotals,
+  AntigravityProviderSnapshot,
+  AntigravityScopeView,
+  AntigravityUsageView,
+  buildAntigravityMonthDailyView,
+} from './providers/antigravity/antigravityUsage';
+import { AntigravityIndexProgress } from './providers/antigravity/antigravityIndex';
 import { createCodexLocalizedFormatters } from './codexFormat';
 import { getProviderNavClientScript } from './providerNavClient';
 import { getDashboardRefreshClientScript } from './dashboardRefreshClient';
@@ -338,7 +348,7 @@ function inlineScriptJson(value: unknown): string {
 }
 
 interface DashboardLivePatch {
-  provider: 'claude' | 'codex' | 'compare';
+  provider: 'claude' | 'codex' | 'antigravity' | 'compare';
   tab: string;
   panelHtml: string;
   structureKey: string;
@@ -1045,7 +1055,7 @@ export class UsageWebviewProvider {
   private webviewClientReady = false;
   private dashboardDocumentId = randomBytes(24).toString('hex');
   private achievementUnreadPacket?: { id: string; documentId: string; generation: number;
-    provider: 'claude' | 'codex' | 'compare'; batch: AchievementUnreadBatch };
+    provider: 'claude' | 'codex' | 'antigravity' | 'compare'; batch: AchievementUnreadBatch };
   private dashboardLivePatchRevision = 0;
   private pendingDashboardLivePatch: PendingDashboardLivePatch | undefined;
   private scheduledDashboardLivePatch: PendingDashboardLivePatch | undefined;
@@ -1074,11 +1084,16 @@ export class UsageWebviewProvider {
   private projectChartCache?: WeakMap<ProjectUsageMatrixSnapshot, Map<string, ReturnType<typeof projectChartProjection>>>;
   private projectChartHandleScopes?: Partial<Record<SettingProvider,string>>;
   private projectChartEpochs: Partial<Record<SettingProvider,string>> = {};
-  private currentProvider: 'claude' | 'codex' | 'compare' = 'claude';
+  private currentProvider: 'claude' | 'codex' | 'antigravity' | 'compare' = 'claude';
   private sharingTemplate: SharingTemplate = 'combinedHeatmap';
   private sharingWorkspaceRequested = false;
   private readonly sharingCommandIntents = new SharingCommandIntentLedger();
   private codexView: CodexUsageView | null = null;
+  private antigravityView: AntigravityUsageView | null = null;
+  private antigravitySnapshot: AntigravityProviderSnapshot | null = null;
+  private antigravityLoading = false;
+  private antigravityProgress: AntigravityIndexProgress | null = null;
+  private antigravityWeeklyQuotaHistory: WeeklyQuotaObservation[] = [];
   private codexAchievementSignals: CodexAchievementSignals = {
     modelCount: 0, efforts: [], familyRootCounts: { astra: 0, sol: 0, luna: 0 },
   };
@@ -1131,7 +1146,7 @@ export class UsageWebviewProvider {
   private achievementCalibrationCompleted=false;
   private achievementCalibrationPartial=false;
   private achievementOverviewSelection?: AchievementOverviewSelection;
-  private achievementOverviewProvider?: 'claude' | 'codex' | 'compare';
+  private achievementOverviewProvider?: 'claude' | 'codex' | 'antigravity' | 'compare';
   private achievementOverviewPinsSignature?: string;
   private clearingAchievements = false;
   private achievementWrite: Promise<unknown> = Promise.resolve();
@@ -1190,7 +1205,13 @@ export class UsageWebviewProvider {
   private readonly acceptedAchievementPreview = new AchievementSharePreview();
   private achievementExportPending = false;
   private codexInsights: CodexScopedInsights = emptyCodexScopedInsights();
-  private providerAvailability = { claude: false, codex: false, codexData: false };
+  private providerAvailability = {
+    claude: false,
+    codex: false,
+    codexData: false,
+    antigravity: false,
+    antigravityData: false,
+  };
   private codexLoading = false;
   private codexProgress: CodexRenderProgress | null = null;
   private providerSelectionInitialized = false;
@@ -2467,7 +2488,11 @@ export class UsageWebviewProvider {
     if (tab) {
       this.currentTab = tab;
       if (tab === 'settings' && this.currentProvider === 'compare') {
-        this.currentProvider = this.providerAvailability.claude ? 'claude' : 'codex';
+        this.currentProvider = defaultDashboardProvider(
+          this.providerAvailability.claude,
+          this.providerAvailability.codex,
+          this.providerAvailability.antigravity,
+        );
       }
     }
     if (this.panel) {
@@ -2940,20 +2965,22 @@ export class UsageWebviewProvider {
             (requested === 'claude' &&
               (this.providerAvailability.claude || message.tab === 'settings')) ||
             (requested === 'codex' && this.providerAvailability.codex) ||
-            (requested === 'compare' &&
-              this.providerAvailability.claude &&
-              this.providerAvailability.codexData);
+            (requested === 'antigravity' && this.providerAvailability.antigravity) ||
+            (requested === 'compare' && this.canShowCompare());
           if (allowed) {
             this.achievementUnreadPacket = undefined;
-            this.currentProvider = requested as 'claude' | 'codex' | 'compare';
+            this.currentProvider = requested as 'claude' | 'codex' | 'antigravity' | 'compare';
             const sharedTabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'settings'];
             if (this.setting<boolean>('enableAchievements', true)) sharedTabs.push('achievements');
+            const antigravityTabs = ['today', 'month', 'all', 'sessions', 'projects', 'settings'];
             const allowedTabs = requested === 'claude'
               ? [...sharedTabs, 'branches', 'workflows']
-              : sharedTabs;
+              : requested === 'antigravity'
+                ? antigravityTabs
+                : sharedTabs;
             if (typeof message.tab === 'string' && allowedTabs.includes(message.tab)) {
               this.currentTab = message.tab;
-            } else if (requested === 'codex' && !allowedTabs.includes(this.currentTab)) {
+            } else if ((requested === 'codex' || requested === 'antigravity') && !allowedTabs.includes(this.currentTab)) {
               this.currentTab = 'today';
             }
             this.updateWebview();
@@ -3039,7 +3066,25 @@ export class UsageWebviewProvider {
           if (this.settings && typeof message.key === 'string') {
             const trackSetting = isAchievementSettingKey(message.key);
             const previous = trackSetting ? this.settings.get(message.key) : undefined;
-            await this.settings.set(message.key, message.value);
+            try {
+              await this.settings.set(message.key, message.value);
+            } catch (error) {
+              if (this.panel) {
+                void this.panel.webview.postMessage({
+                  command: 'settingValidationError',
+                  key: message.key,
+                  message: error instanceof Error ? error.message : String(error),
+                });
+              }
+              break;
+            }
+            if (message.key === 'customModelPricing' && this.panel) {
+              void this.panel.webview.postMessage({
+                command: 'settingValidationError',
+                key: message.key,
+                message: '',
+              });
+            }
             if ((message.key === 'enableAchievements' || message.key === 'enableShareCard') &&
                 this.settings.get(message.key) === false) this.acceptedAchievementPreview.clear();
             if (trackSetting) {
@@ -3119,12 +3164,14 @@ export class UsageWebviewProvider {
         }
         case 'getDailyData': {
           const monthString = typeof message.month === 'string' ? message.month : '';
-          const requestedProvider = message.provider === 'codex' || message.provider === 'claude'
+          const requestedProvider = message.provider === 'codex' ||
+            message.provider === 'antigravity' ||
+            message.provider === 'claude'
             ? message.provider
             : '';
           // Claude's materialized all-time month rows use YYYY-MM-01, while
-          // Codex rows use YYYY-MM. Keep the response key unchanged so the
-          // matching detail row can consume it after the host round-trip.
+          // Codex and Antigravity rows use YYYY-MM. Keep the response key unchanged
+          // so the matching detail row can consume it after the host round-trip.
           const validMonth = requestedProvider === 'claude'
             ? /^\d{4}-\d{2}(?:-01)?$/.test(monthString)
             : /^\d{4}-\d{2}$/.test(monthString);
@@ -3140,6 +3187,26 @@ export class UsageWebviewProvider {
               provider: 'codex',
               month: monthString,
               html: this.renderCodexMonthDailyDetail(monthString, dailyRows),
+            });
+            break;
+          }
+          if (requestedProvider === 'antigravity') {
+            const detail = this.antigravitySnapshot
+              ? buildAntigravityMonthDailyView(
+                  this.antigravitySnapshot,
+                  monthString,
+                  I18n.getTimezone(),
+                )
+              : { month: monthString, days: [], hourlyByDay: Object.create(null) };
+            await this.panel.webview.postMessage({
+              command: 'dailyDataResponse',
+              provider: 'antigravity',
+              month: monthString,
+              html: this.renderAntigravityMonthDailyDetail(
+                monthString,
+                detail.days,
+                detail.hourlyByDay,
+              ),
             });
             break;
           }
@@ -3172,9 +3239,13 @@ export class UsageWebviewProvider {
     this.sharingWorkspaceRequested = true;
     this.sharingCommandIntents.issue(template);
     this.currentTab = 'all';
-    this.currentProvider = this.providerAvailability.claude && this.providerAvailability.codexData
+    this.currentProvider = this.canShowCompare()
       ? 'compare'
-      : 'claude';
+      : defaultDashboardProvider(
+          this.providerAvailability.claude,
+          this.providerAvailability.codex,
+          this.providerAvailability.antigravity,
+        );
     this.show();
   }
 
@@ -3269,6 +3340,29 @@ export class UsageWebviewProvider {
     }
   }
 
+  private canShowCompare(): boolean {
+    const readyCount = Number(this.providerAvailability.claude) +
+      Number(this.providerAvailability.codexData) +
+      Number(this.providerAvailability.antigravityData);
+    return readyCount >= 2;
+  }
+
+  private normalizeCurrentProvider(): void {
+    const active =
+      (this.currentProvider === 'claude' && this.providerAvailability.claude) ||
+      (this.currentProvider === 'codex' && this.providerAvailability.codex) ||
+      (this.currentProvider === 'antigravity' && this.providerAvailability.antigravity) ||
+      (this.currentProvider === 'compare' && this.canShowCompare());
+    if (!this.providerSelectionInitialized || !active) {
+      this.currentProvider = defaultDashboardProvider(
+        this.providerAvailability.claude,
+        this.providerAvailability.codex,
+        this.providerAvailability.antigravity,
+      );
+      this.providerSelectionInitialized = true;
+    }
+  }
+
   updateProviderData(
     codexView: CodexUsageView | null,
     insights: CodexScopedInsights,
@@ -3278,6 +3372,8 @@ export class UsageWebviewProvider {
       codexData?: boolean;
       codexLoading?: boolean;
       codexProgress?: CodexRenderProgress | null;
+      antigravity?: boolean;
+      antigravityData?: boolean;
     },
     codexAchievementSignals?: CodexAchievementSignals,
     awardEvidenceCurrent = true,
@@ -3306,26 +3402,62 @@ export class UsageWebviewProvider {
       claude: providerAvailability.claude,
       codex: providerAvailability.codex,
       codexData: providerAvailability.codexData ?? providerAvailability.codex,
+      antigravity: providerAvailability.antigravity ?? this.providerAvailability.antigravity,
+      antigravityData: providerAvailability.antigravityData ?? this.providerAvailability.antigravityData,
     };
     this.scheduleAdviceComparisonProduction();
-    if (!this.providerSelectionInitialized) {
-      this.currentProvider = defaultDashboardProvider(
-        providerAvailability.claude,
-        providerAvailability.codex,
-      );
-      this.providerSelectionInitialized = true;
-    } else if (
-      (this.currentProvider === 'claude' && !providerAvailability.claude) ||
-      (this.currentProvider === 'codex' && !providerAvailability.codex) ||
-      (this.currentProvider === 'compare' &&
-        (!providerAvailability.claude || !this.providerAvailability.codexData))
-    ) {
-      this.currentProvider = defaultDashboardProvider(
-        providerAvailability.claude,
-        providerAvailability.codex,
-      );
+    this.normalizeCurrentProvider();
+    if (this.panel) {
+      this.updateWebview();
+    }
+  }
+
+  updateAntigravityData(
+    antigravityView: AntigravityUsageView | null,
+    providerAvailability: {
+      antigravity: boolean;
+      antigravityData?: boolean;
+      antigravityLoading?: boolean;
+      antigravityProgress?: AntigravityIndexProgress | null;
+    },
+    snapshot: AntigravityProviderSnapshot | null = null,
+  ): void {
+    if (this.antigravityView?.dailyForHeatmap !== antigravityView?.dailyForHeatmap) {
+      this.invalidateSharingCaches();
+    }
+    this.antigravityView = antigravityView;
+    this.antigravitySnapshot = snapshot;
+    this.antigravityLoading = providerAvailability.antigravityLoading ?? false;
+    this.antigravityProgress = providerAvailability.antigravityProgress ?? null;
+    this.providerAvailability = {
+      ...this.providerAvailability,
+      antigravity: providerAvailability.antigravity,
+      antigravityData: providerAvailability.antigravityData ?? Boolean(antigravityView && antigravityView.allTime.totals.processed > 0),
+    };
+    this.normalizeCurrentProvider();
+    if (this.currentProvider === 'antigravity' && !this.isDashboardTabAllowed(this.currentTab)) {
+      this.currentTab = 'today';
     }
     if (this.panel) {
+      this.updateWebview();
+    }
+  }
+
+  updateAntigravityProgress(progress: AntigravityIndexProgress): void {
+    this.antigravityProgress = progress;
+    if (this.panel && this.currentProvider === 'antigravity') {
+      void this.panel.webview.postMessage({
+        command: 'antigravityIndexProgress',
+        text: this.antigravityProgressText(progress),
+      });
+    }
+  }
+
+  updateAntigravityWeeklyQuotaHistory(history: WeeklyQuotaObservation[]): void {
+    const changed = JSON.stringify(history) !== JSON.stringify(this.antigravityWeeklyQuotaHistory);
+    if (!changed) return;
+    this.antigravityWeeklyQuotaHistory = history.map((item) => ({ ...item }));
+    if (this.panel && !this.isLoading && this.setting<boolean>('dashboardAutoRefresh', true)) {
       this.updateWebview();
     }
   }
@@ -3479,6 +3611,7 @@ export class UsageWebviewProvider {
   }
 
   private renderWeeklyQuotaPace(provider: SettingProvider): string {
+    if (provider === 'antigravity') return '';
     if (this.setting<boolean>('showWeeklyQuotaPace', false) !== true ||
         this.setting<boolean>('usageLimitTracking', true) !== true) return '';
     const copy = weeklyQuotaPaceCopy(I18n.getCurrentLanguage());
@@ -3540,9 +3673,40 @@ export class UsageWebviewProvider {
       return '';
     }
     const warnPercent = this.setting<number>('workflowQuotaWarnPercent', 50);
+    if (!warnPercent || warnPercent <= 0) {
+      return '';
+    }
+    if (provider === 'antigravity') {
+      if (!this.setting<boolean>('antigravity.quota.enabled', false)) {
+        return '';
+      }
+      const fiveHour = (this.antigravityView?.limits ?? []).flatMap((limit) =>
+        limit.windows.filter((w) =>
+          w.windowMinutes === 300 &&
+          (w.resetsAt === undefined || w.resetsAt > Date.now()),
+        ),
+      );
+      if (fiveHour.length === 0) {
+        return '';
+      }
+      const lowestRemaining = Math.min(
+        ...fiveHour.map((w) => Math.max(0, Math.round(100 - w.usedPercent))),
+      );
+      if (lowestRemaining >= warnPercent) {
+        return '';
+      }
+      const text = I18n.t.popup.quotaWarnBanner.replace('{remaining}', String(lowestRemaining));
+      return (
+        '<div class="quota-banner">' +
+        '<span class="quota-banner-text">⚠ ' + this.escapeHtml(text) + '</span>' +
+        '<button class="quota-banner-dismiss" title="' + this.escapeHtml(I18n.t.popup.dismiss) +
+        '" onclick="dismissQuotaWarn()">✕</button>' +
+        '</div>'
+      );
+    }
     // Via the normalizer, so this keeps working on either payload generation.
     const session = normalizeQuotaWindows(this.usageLimits).find((w) => w.kind === 'session');
-    if (!warnPercent || warnPercent <= 0 || !session) {
+    if (!session) {
       return '';
     }
     // An already-reset window means a fresh quota — never warn on stale data.
@@ -3695,6 +3859,9 @@ export class UsageWebviewProvider {
   private isDashboardTabAllowed(tab: unknown): tab is string {
     if (typeof tab !== 'string') return false;
     if (this.currentProvider === 'compare') return tab === 'all';
+    if (this.currentProvider === 'antigravity') {
+      return ['today', 'month', 'all', 'sessions', 'projects', 'settings'].includes(tab);
+    }
     const tabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'settings'];
     if (this.currentProvider === 'claude') tabs.push('branches', 'workflows');
     if (this.setting<boolean>('enableAchievements', true)) tabs.push('achievements');
@@ -3711,7 +3878,7 @@ export class UsageWebviewProvider {
       return this.getLoadingContent();
     }
 
-    if (this.error && !this.providerAvailability.codex) {
+    if (this.error && !this.providerAvailability.codex && !this.providerAvailability.antigravity) {
       return this.getErrorContent();
     }
 
@@ -3719,7 +3886,8 @@ export class UsageWebviewProvider {
       !this.currentSessionData &&
       !this.todayData &&
       !this.rolling30DayData &&
-      !this.providerAvailability.codex
+      !this.providerAvailability.codex &&
+      !this.providerAvailability.antigravity
     ) {
       return this.getNoDataContent();
     }
@@ -3802,7 +3970,7 @@ export class UsageWebviewProvider {
 
   private renderProviderTabs(): string {
     const button = (
-      provider: 'claude' | 'codex' | 'compare',
+      provider: 'claude' | 'codex' | 'antigravity' | 'compare',
       label: string,
     ): string => {
       const selected = this.currentProvider === provider;
@@ -3816,7 +3984,10 @@ export class UsageWebviewProvider {
     if (this.providerAvailability.codex) {
       html += button('codex', labels.codexBeta);
     }
-    if (this.providerAvailability.claude && this.providerAvailability.codexData) {
+    if (this.providerAvailability.antigravity) {
+      html += button('antigravity', labels.antigravityBeta);
+    }
+    if (this.canShowCompare()) {
       html += button('compare', labels.compare);
     }
     return html + '</nav>';
@@ -4189,23 +4360,44 @@ export class UsageWebviewProvider {
     if (!this.setting<boolean>('enableAchievements', true) && this.currentTab === 'achievements') {
       this.currentTab = 'today';
     }
+    if (provider === 'antigravity' && !this.isDashboardTabAllowed(this.currentTab)) {
+      this.currentTab = 'today';
+    }
     const codexCopy = I18n.t.providers.codex;
+    const antigravityCopy = I18n.t.providers.antigravity;
     // Pre-resolve I18n values to avoid template literal issues
     const title = provider === 'codex' ? codexCopy.title : I18n.t.popup.title;
+    const documentTitle = provider === 'antigravity' ? antigravityCopy.title : title;
     const refresh = I18n.t.popup.refresh;
     const settings = I18n.t.popup.settings;
-    // Keep the navigation familiar across providers. Codex still renders the
-    // provider-native "Recent task" heading and aggregation inside this tab.
+    // Keep the navigation familiar across providers. Codex and Antigravity still render
+    // their provider-native headings and aggregations inside this tab.
     const today = I18n.t.popup.today;
-    const middleRangeLabel = provider === 'codex' ? codexCopy.last30Days : I18n.t.popup.last30days;
-    const allTime = provider === 'codex' ? codexCopy.allTime : I18n.t.popup.allTime;
-    const sessions = provider === 'codex' ? codexCopy.sessions : I18n.t.popup.sessions;
-    const projects = provider === 'codex' ? codexCopy.projects : I18n.t.popup.projects;
+    const middleRangeLabel = provider === 'codex'
+      ? codexCopy.last30Days
+      : provider === 'antigravity'
+        ? antigravityCopy.last30Days
+        : I18n.t.popup.last30days;
+    const allTime = provider === 'codex'
+      ? codexCopy.allTime
+      : provider === 'antigravity'
+        ? antigravityCopy.allTime
+        : I18n.t.popup.allTime;
+    const sessions = provider === 'codex'
+      ? codexCopy.sessions
+      : provider === 'antigravity'
+        ? antigravityCopy.sessions
+        : I18n.t.popup.sessions;
+    const projects = provider === 'codex'
+      ? codexCopy.projects
+      : provider === 'antigravity'
+        ? antigravityCopy.projects
+        : I18n.t.popup.projects;
     const contentTab = provider === 'codex' ? codexCopy.recommendations : I18n.t.popup.contentAnalysis;
     const branchesTab = I18n.t.popup.branches;
     const workflowsTab = I18n.t.popup.workflows;
     const settingsTab = I18n.t.popup.settingsTab;
-    const achievementsEnabled = this.setting<boolean>('enableAchievements', true);
+    const achievementsEnabled = provider !== 'antigravity' && this.setting<boolean>('enableAchievements', true);
     const achievementsTab = achievementCopyFor(I18n.getLocale()).tab;
 
     const todayActive = this.currentTab === 'today' ? 'active' : '';
@@ -4237,11 +4429,13 @@ export class UsageWebviewProvider {
     // panel also hides the Content tab entirely. No source projection occurs.
     if (!this.setting<boolean>('showUsageThroughput', false) && !this.setting<boolean>('showUsageChange', false))
       this.usageDiagnosticsRenderCache = undefined;
-    const contentEnabled = provider === 'codex'
-      ? Boolean(this.codexView && (this.setting<boolean>('codex.optimization.enabled', true) ||
-        this.setting<boolean>('showUsageThroughput', false) || this.setting<boolean>('showUsageChange', false)))
-      : this.contentAnalysis !== null || this.setting<boolean>('showUsageThroughput', false) ||
-        this.setting<boolean>('showUsageChange', false);
+    const contentEnabled = provider === 'antigravity'
+      ? false
+      : provider === 'codex'
+        ? Boolean(this.codexView && (this.setting<boolean>('codex.optimization.enabled', true) ||
+          this.setting<boolean>('showUsageThroughput', false) || this.setting<boolean>('showUsageChange', false)))
+        : this.contentAnalysis !== null || this.setting<boolean>('showUsageThroughput', false) ||
+          this.setting<boolean>('showUsageChange', false);
     const contentTabButton = contentEnabled
       ? dashboardTab('content', contentTab, contentActive)
       : '';
@@ -4264,7 +4458,7 @@ export class UsageWebviewProvider {
         <meta charset="UTF-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: ${this.panel?.webview.cspSource ?? ''};">
         <title>` +
-      title +
+      documentTitle +
       `</title>
         <style>` +
       this.getStyles() +
@@ -4274,7 +4468,7 @@ export class UsageWebviewProvider {
         <div class="container">
           <header>
             <h1>` +
-      title +
+      documentTitle +
       `</h1>
             <div class="actions">
               <button onclick="refresh()" id="refreshNowBtn" class="btn-secondary btn-refresh-now" title="${this.escapeHtml(
@@ -4298,7 +4492,7 @@ export class UsageWebviewProvider {
       LIVE_PATCH_PANEL_START +
       this.renderQuotaBanner(provider) +
       `
-          <div class="tabs" role="tablist" aria-label="${this.escapeHtml(title)}">
+          <div class="tabs" role="tablist" aria-label="${this.escapeHtml(documentTitle)}">
             ` + dashboardTab('today', today, todayActive) +
       dashboardTab('month', middleRangeLabel, rolling30Active) +
       dashboardTab('all', allTime, allActive) +
@@ -4348,16 +4542,20 @@ export class UsageWebviewProvider {
     const refs: unknown[] = provider === 'codex'
       ? [this.codexView, this.codexInsights,
           this.codexView ? this.codexLoading && Boolean(this.codexProgress) : this.codexLoading]
-      : [this.currentSessionData, this.todayData, this.rolling30DayData, this.allTimeData,
-          this.dailyDataForRolling30Days, this.dailyDataForAllTime, this.dailyDataForEveryDay,
-          this.hourlyDataForToday, this.hourlyDataForRolling30DaysByDay, this.allRecords,
-          this.sessionBreakdown, this.projectBreakdown, this.claudeProjectUsageMatrix,
-          this.contentAnalysis, this.branchBreakdown, this.workflowBreakdown, this.costliestMessages,
-          this.usageLimits, this.claudeWeeklyQuotaHistory];
-    refs.push(getPricingLastFetched());
+      : provider === 'antigravity'
+        ? [this.antigravityView, this.antigravitySnapshot,
+            this.antigravityView ? this.antigravityLoading && Boolean(this.antigravityProgress) : this.antigravityLoading,
+            this.antigravityWeeklyQuotaHistory]
+        : [this.currentSessionData, this.todayData, this.rolling30DayData, this.allTimeData,
+            this.dailyDataForRolling30Days, this.dailyDataForAllTime, this.dailyDataForEveryDay,
+            this.hourlyDataForToday, this.hourlyDataForRolling30DaysByDay, this.allRecords,
+            this.sessionBreakdown, this.projectBreakdown, this.claudeProjectUsageMatrix,
+            this.contentAnalysis, this.branchBreakdown, this.workflowBreakdown, this.costliestMessages,
+            this.usageLimits, this.claudeWeeklyQuotaHistory];
+    refs.push(getPricingLastFetched(), getPricingRevision());
     const displayKey = JSON.stringify([
       I18n.getLocale(), I18n.getTimezone(), I18n.getCurrencyDisplay(),
-      I18n.formatNumber(1234567.89), I18n.getDecimalPlaces(), getPricingBackend(),
+      I18n.formatNumber(1234567.89), I18n.getDecimalPlaces(), getPricingBackend(), getPricingRevision(),
       vscode.window.activeColorTheme?.kind,
       dayKeyInZone(now, I18n.getTimezone()),
       // Only Today contains a minute-sensitive quota countdown. Do not make
@@ -4366,7 +4564,10 @@ export class UsageWebviewProvider {
       // Quota reset expiry must not wait for an ordinary data mutation.
       normalizeQuotaWindows(this.usageLimits).map((w) => Date.parse(w.resetsAt) > now.getTime()),
       this.codexView?.limits.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime())),
-      provider === 'codex' ? this.codexProgress : null,
+      this.antigravityView?.limits.flatMap((limit) =>
+        limit.windows.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime())),
+      ),
+      provider === 'codex' ? this.codexProgress : provider === 'antigravity' ? this.antigravityProgress : null,
       this.settings?.snapshot?.().map((s) => [s.key, s.value]),
       this.providerAvailability, this.sharingTemplate, this.sharingWorkspaceRequested,
       this.lastShareCardConfig,
@@ -6431,8 +6632,13 @@ export class UsageWebviewProvider {
         onCh('number') +
         '>';
     } else if (it.multiline) {
+      const rows = it.key === 'customModelPricing' ? 4 : 2;
+      const placeholder = it.key === 'customModelPricing'
+        ? ' placeholder="' + esc('{"gemini-3-flash":{"input":0.5,"output":3.0,"cacheRead":0.05}}') + '"'
+        : '';
       control =
-        '<textarea id="' + id + '" rows="2"' + onCh('string') + '>' + esc(String(it.value)) + '</textarea>';
+        '<textarea id="' + id + '" rows="' + rows + '"' + placeholder + onCh('string') + '>' +
+        esc(String(it.value)) + '</textarea>';
     } else {
       control =
         '<input type="' +
@@ -6451,6 +6657,9 @@ export class UsageWebviewProvider {
         '>';
     }
     const helpHtml = help ? '<div class="set-help">' + esc(help) + '</div>' : '';
+    const validationHtml = it.key === 'customModelPricing'
+      ? '<div id="' + id + '_error" class="set-help" role="alert" aria-live="polite" hidden></div>'
+      : '';
     return (
       '<div class="set-row"><div class="set-label"><label for="' +
       id +
@@ -6458,13 +6667,603 @@ export class UsageWebviewProvider {
       esc(label) +
       '</label>' +
       helpHtml +
+      validationHtml +
       '</div><div class="set-control">' +
       control +
       '</div></div>'
     );
   }
 
+  private antigravityAsCodexTotals(totals: AntigravityMetricTotals): CodexMetricTotals {
+    return {
+      processed: totals.processed,
+      fresh: totals.fresh,
+      input: totals.input,
+      cachedInput: totals.cachedInput,
+      output: totals.output,
+      reasoning: 0,
+    };
+  }
+
+  private antigravityCostHelp(cost: EquivalentCostBreakdown): string {
+    const coverage = new Intl.NumberFormat(I18n.getLocale(), {
+      style: 'percent',
+      maximumFractionDigits: 0,
+    }).format(cost.pricingCoverage);
+    return I18n.t.providers.antigravity.apiEquivalentCostHelp.replace('{coverage}', coverage);
+  }
+
+  private antigravityCostLabel(cost: EquivalentCostBreakdown, processedTokens: number): string {
+    return cost.pricedTokens > 0 || processedTokens === 0
+      ? I18n.formatCurrency(cost.equivalentUsd)
+      : '—';
+  }
+
+  private antigravityProgressText(progress: AntigravityIndexProgress): string {
+    const copy = I18n.t.providers.antigravity;
+    const exactCount = new Intl.NumberFormat(I18n.getLocale(), { maximumFractionDigits: 0 });
+    const completedPercent = progress.totalFiles > 0
+      ? Math.min(100, Math.max(0, Math.round(progress.processedFiles / progress.totalFiles * 100)))
+      : 0;
+    const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
+    return `${copy.indexedFiles}: ${exactCount.format(progress.processedFiles)}/${exactCount.format(progress.totalFiles)}` +
+      (progress.totalFiles > 0 ? ` (${completedPercent}%)` : '') +
+      ` · ${copy.indexedStorage}: ${formatters.formatBytes(progress.indexedBytes)}/${formatters.formatBytes(progress.totalBytes)}`;
+  }
+
+  private renderAntigravityEmptyState(): string {
+    const copy = I18n.t.providers.antigravity;
+    const message = this.antigravityLoading
+      ? I18n.t.statusBar.loading
+      : copy.noRecentData;
+    const progress = this.antigravityLoading && this.antigravityProgress
+      ? '<p class="model-details"><span data-antigravity-index-progress-text>' +
+        this.escapeHtml(this.antigravityProgressText(this.antigravityProgress)) + '</span></p>'
+      : '';
+    return '<div class="no-data"><p>' + this.escapeHtml(message) + '</p>' + progress + '</div>';
+  }
+
+  private renderAntigravityScopeSummary(scope: AntigravityScopeView): string {
+    const copy = I18n.t.providers.antigravity;
+    const totals = scope.totals;
+    const equivalent = scope.apiEquivalent;
+    const equivalentHelp = this.antigravityCostHelp(equivalent);
+    const equivalentCost = equivalent.pricedTokens > 0
+      ? I18n.formatCurrency(equivalent.equivalentUsd)
+      : '—';
+    const metric = (label: string, value: number | string): string =>
+      '<div class="summary-item"><div class="label">' + this.escapeHtml(label) +
+      '</div><div class="value">' + this.escapeHtml(
+        typeof value === 'number' ? I18n.formatNumber(value) : value,
+      ) + '</div></div>';
+    const summaryGrid = '<div class="usage-summary"><div class="summary-grid">' +
+      '<div class="summary-item" title="' + this.escapeHtml(equivalentHelp) + '">' +
+      '<div class="label">' + this.escapeHtml(copy.apiEquivalentCost) + '</div>' +
+      '<div class="value cost">' + this.escapeHtml(equivalentCost) + '</div></div>' +
+      metric(copy.processed, totals.processed) +
+      metric(copy.fresh, totals.fresh) +
+      metric(copy.cachedInput, totals.cachedInput) +
+      metric(copy.output, totals.output) +
+      metric(copy.cacheHitRate, this.formatPercent(scope.cacheHitRate)) +
+      metric(copy.turns, totals.turns) +
+      metric(
+        copy.sessionsCount,
+        `${I18n.formatNumber(scope.sessions)} (${copy.rootSessions}: ${I18n.formatNumber(scope.rootSessions)} · ${copy.subagents}: ${I18n.formatNumber(scope.subagentSessions)})`,
+      ) +
+      '</div></div>';
+
+    const compTotal = totals.fresh + totals.cachedInput + totals.output;
+    const width = (value: number): string =>
+      (compTotal > 0 ? (value / compTotal) * 100 : 0).toFixed(2) + '%';
+    const legend = (className: string, label: string, value: number): string =>
+      '<span class="legend-item"><span class="legend-dot ' + className + '"></span>' +
+      this.escapeHtml(label) + ' ' + I18n.formatNumber(value) + '</span>';
+    const freshInput = Math.max(0, totals.input - totals.cachedInput);
+    const compositionHtml = '<div class="cost-composition"><div class="cost-comp-head">' +
+      '<span>' + this.escapeHtml(copy.tokenComposition) + '</span>' +
+      '<strong>' + this.escapeHtml(copy.fresh) + ' ' +
+      I18n.formatNumber(totals.fresh) + '</strong></div><div class="cost-comp-bar">' +
+      '<div class="cost-comp-seg seg-input" style="width:' + width(freshInput) + '"></div>' +
+      '<div class="cost-comp-seg seg-cache-read" style="width:' + width(totals.cachedInput) + '"></div>' +
+      '<div class="cost-comp-seg seg-output" style="width:' + width(totals.output) + '"></div>' +
+      '</div><div class="cost-comp-legend">' +
+      legend('seg-input', copy.freshInput, freshInput) +
+      legend('seg-cache-read', copy.cachedInput, totals.cachedInput) +
+      legend('seg-output', copy.output, totals.output) +
+      '</div></div>';
+
+    const pricingSourceLabel = (source: AntigravityScopeView['models'][number]['pricingSource']): string => {
+      if (source === 'custom') return copy.pricingSourceCustom;
+      if (source === 'runtime') return copy.pricingSourceRuntime;
+      if (source === 'builtin') return copy.pricingSourceBuiltin;
+      return copy.unpriced;
+    };
+    const modelsHtml = scope.models.length === 0
+      ? ''
+      : '<div class="model-breakdown"><div class="section-header"><h3>' +
+        this.escapeHtml(copy.models) + '</h3></div><div class="model-list">' +
+        scope.models.map((row, index) => {
+          const headline = row.priced && row.apiEquivalent.pricedTokens > 0
+            ? '<span class="model-metric model-cost">' + this.escapeHtml(I18n.formatCurrency(row.apiEquivalent.equivalentUsd)) + '</span>'
+            : '<span class="model-metric" title="' + this.escapeHtml(copy.unpricedHint) + '">' +
+              this.escapeHtml(copy.unpriced) + '</span>';
+          const modelTitle = row.effort ? `${row.baseModel} · ${row.effort}` : row.model;
+          const pricingHint = row.priced
+            ? pricingSourceLabel(row.pricingSource)
+            : copy.unpricedHint;
+          return '<details class="model-item"' + (index === 0 ? ' open' : '') + '><summary class="model-header">' +
+            '<span class="model-name">' + this.escapeHtml(modelTitle) + '</span>' + headline + '</summary>' +
+            '<div class="model-details model-details-stacked">' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.processed) + '</span><strong>' + I18n.formatNumber(row.totals.processed) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.fresh) + '</span><strong>' + I18n.formatNumber(row.totals.fresh) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.cachedInput) + '</span><strong>' + I18n.formatNumber(row.totals.cachedInput) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.output) + '</span><strong>' + I18n.formatNumber(row.totals.output) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.turns) + '</span><strong>' + I18n.formatNumber(row.totals.turns) + '</strong></span>' +
+            '</div><p class="model-details">' + this.escapeHtml(pricingHint) + '</p></details>';
+        }).join('') + '</div></div>';
+
+    return summaryGrid + compositionHtml + modelsHtml;
+  }
+
+  private renderAntigravityHourlyChart(rows: AntigravityHourlyUsageView[]): string {
+    const mapped: CodexHourlyUsageView[] = rows.map((row) => ({
+      hour: row.hour,
+      label: row.label,
+      total: this.antigravityAsCodexTotals(row.totals),
+      apiEquivalent: row.apiEquivalent,
+      threads: row.totals.turns,
+      rootTasks: row.totals.turns,
+    }));
+    return this.renderCodexHourlyChart(mapped);
+  }
+
+  private renderAntigravityHourlyBreakdown(
+    rows: AntigravityHourlyUsageView[],
+    partial: boolean,
+    day?: string,
+  ): string {
+    const copy = I18n.t.providers.antigravity;
+    if (rows.length === 0 && !partial && !day) {
+      return '';
+    }
+    const tabs = '<div class="chart-tabs">' +
+      '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+      '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+      '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+      '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+      '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+      '</div>';
+    const chart = rows.length > 0
+      ? '<div class="chart-content"' + (day ? '' : ' id="antigravityTodayHourlyChart"') + '>' +
+        this.renderAntigravityHourlyChart(rows) + '</div>' +
+        (day ? '' : '<p class="chart-selection-detail" id="antigravity-today-hour-selection-detail" ' +
+          'data-hour-selection-detail role="status" aria-live="polite" hidden></p>') +
+        this.renderCompositionChart(
+          rows.map((row) => ({ label: row.label, data: this.antigravityAsCodexTotals(row.totals) })),
+          'antigravity',
+        )
+      : '<div class="no-chart-data">' + this.escapeHtml(copy.noDailyData) + '</div>';
+    const table = rows.length > 0
+      ? '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(copy.hour) + '</th>' +
+        '<th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+        '<th>' + this.escapeHtml(copy.processed) + '</th>' +
+        '<th>' + this.escapeHtml(copy.fresh) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cachedInput) + '</th>' +
+        '<th>' + this.escapeHtml(copy.output) + '</th>' +
+        '<th>' + this.escapeHtml(copy.turns) + '</th></tr></thead><tbody>' +
+        rows.map((row) =>
+          '<tr data-hour="' + this.escapeHtml(row.hour) + '"><td class="date-cell">' +
+          this.escapeHtml(row.label) + '</td>' +
+          '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(row.apiEquivalent)) + '">' +
+          this.antigravityCostLabel(row.apiEquivalent, row.totals.processed) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.processed) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.fresh) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.cachedInput) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.output) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.turns) + '</td></tr>',
+        ).join('') + '</tbody></table></div>'
+      : '';
+    const heading = day
+      ? '<h4>' + this.escapeHtml(this.formatDate(day)) + ' · ' +
+        this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h4>'
+      : '<h3>' + this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h3>';
+    return '<div class="' + (day ? 'hourly-breakdown' : 'daily-breakdown') +
+      '" data-codex-time-series' + (day
+        ? ' data-codex-materialized-hours="true" data-date="' + this.escapeHtml(day) + '"'
+        : ' data-codex-today-hourly data-hourly-overview') + '>' +
+      heading + tabs + chart + table + '</div>';
+  }
+
+  private renderAntigravityTodayData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
+    const quotaEnabled = this.setting<boolean>('antigravity.quota.enabled', false);
+    const limits = view.limits.length > 0
+      ? '<div class="usage-summary"><div class="section-header"><h3>' + this.escapeHtml(copy.usageLimits) +
+        '</h3></div><p class="model-details">' + this.escapeHtml(copy.localCliNotLive) +
+        '</p><div class="summary-grid">' + view.limits.flatMap((limit) =>
+          limit.windows.map((win) => {
+            const fallbackWindow = win.windowMinutes === 300
+              ? copy.fiveHourWindow
+              : win.windowMinutes === 10_080 ? copy.weeklyWindow : copy.usageLimits;
+            const groupName = limit.limitName ?? '';
+            const label = groupName
+              ? `${groupName} (${win.label ?? fallbackWindow})`
+              : (win.label ?? fallbackWindow);
+            const used = Math.round(win.usedPercent * 10) / 10;
+            const remaining = Math.round(Math.max(0, 100 - used) * 10) / 10;
+            const value = `${I18n.formatNumber(used)}% ${copy.used} · ${I18n.formatNumber(remaining)}% ${copy.remaining}`;
+            const reset = win.resetsAt
+              ? '<div class="model-details">' + this.escapeHtml(copy.resets) + ': ' +
+                this.escapeHtml(formatters.formatDateTime(win.resetsAt)) + ' · ' +
+                this.escapeHtml(formatters.formatRelativeTime(win.resetsAt, Date.now())) + '</div>'
+              : '';
+            const observed = limit.observedAt
+              ? '<div class="model-details">' + this.escapeHtml(copy.lastCliCheck) + ': ' +
+                this.escapeHtml(formatters.formatDateTime(limit.observedAt)) + '</div>'
+              : '';
+            return '<div class="summary-item"><div class="label">' + this.escapeHtml(label) +
+              '</div><div class="value">' + this.escapeHtml(value) + '</div>' + reset + observed + '</div>';
+          }),
+        ).join('') + '</div></div>'
+      : '<div class="usage-summary"><div class="section-header"><h3>' + this.escapeHtml(copy.usageLimits) +
+        '</h3></div><p class="model-details">' + this.escapeHtml(
+          quotaEnabled ? copy.localCliNotLive : copy.quotaTrackingOff,
+        ) + '</p></div>';
+    const flagEntries = Object.entries(view.qualityFlags).filter(([, count]) => count > 0);
+    const qualityFlagsHtml = flagEntries.length > 0
+      ? '<ul class="model-details">' + flagEntries.map(([flag, count]) => {
+          const label = copy.qualityFlagLabels[flag as keyof typeof copy.qualityFlagLabels] ?? copy.qualityFlagUnknown;
+          return '<li>' + this.escapeHtml(label) + ' · ' + I18n.formatNumber(count) + '</li>';
+        }).join('') + '</ul>'
+      : '';
+    const coverage = '<details class="model-item"><summary>' + this.escapeHtml(copy.coverage) +
+      ' · ' + this.escapeHtml(copy.quality) + '</summary><p class="model-details">' +
+      this.escapeHtml(copy.indexedFiles) + ': ' + I18n.formatNumber(view.coverage.indexedFiles) + '/' +
+      I18n.formatNumber(view.coverage.totalFiles) + ' · ' + this.escapeHtml(copy.indexedStorage) + ': ' +
+      this.escapeHtml(formatters.formatBytes(view.coverage.indexedBytes)) + '/' +
+      this.escapeHtml(formatters.formatBytes(view.coverage.totalBytes)) + ' · ' +
+      this.escapeHtml(view.coverage.complete ? copy.complete : copy.partial) + '</p>' +
+      qualityFlagsHtml + '</details>';
+    const hourlyRows = completeDisplayRange(
+      clockHourKeys(),
+      view.today.hourly,
+      (row) => row.hour,
+      (hour): AntigravityHourlyUsageView => ({
+        hour,
+        label: `${hour}:00`,
+        totals: { processed: 0, fresh: 0, input: 0, cachedInput: 0, output: 0, turns: 0, checkpoints: 0 },
+        apiEquivalent: {
+          equivalentUsd: 0,
+          freshInputUsd: 0,
+          cachedInputUsd: 0,
+          outputUsd: 0,
+          pricedTokens: 0,
+          totalTokens: 0,
+          pricingCoverage: 0,
+        },
+      }),
+    ).map(({ value }) => value);
+    return this.renderAntigravityScopeSummary(view.today) +
+      this.renderAntigravityHourlyBreakdown(hourlyRows, view.today.partial) +
+      limits +
+      coverage;
+  }
+
+  private renderAntigravityDailyTable(
+    rows: AntigravityDailyUsageView[],
+    hourlyByDay: Record<string, AntigravityHourlyUsageView[]>,
+    detailIdPrefix: 'codex-hourly-detail-' | 'codex-alltime-hourly-detail-',
+    partial: boolean,
+  ): string {
+    const copy = I18n.t.providers.antigravity;
+    return rows.map((row) => {
+      const hourly = hourlyByDay[row.day];
+      const canExpand = hourly !== undefined;
+      const day = this.escapeHtml(row.day);
+      const detailId = detailIdPrefix + day;
+      const detailButton = canExpand
+        ? '<button class="detail-button" data-codex-hourly-toggle data-date="' + day + '" ' +
+          'onclick="toggleCodexHourlyDetail(\'' + day + '\', this)" aria-expanded="false" ' +
+          'aria-controls="' + detailId + '" title="' +
+          this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '">' +
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">' +
+          '<path class="expand-icon" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>' +
+          '</svg></button>'
+        : '';
+      const detailRow = canExpand
+        ? '<tr class="hourly-detail-row" data-codex-hourly-detail-row data-date="' + day +
+          '" style="display: none;"><td colspan="8"><div class="hourly-detail-container" ' +
+          'id="' + detailId + '" data-loaded="true">' +
+          this.renderAntigravityHourlyBreakdown(hourly, partial, row.day) +
+          '</div></td></tr>'
+        : '';
+      return '<tr class="daily-row" data-date="' + day + '"><td class="date-cell">' +
+        this.escapeHtml(detailIdPrefix === 'codex-alltime-hourly-detail-' ? this.formatDate(row.day) : row.day) + '</td>' +
+        '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(row.apiEquivalent)) + '">' +
+        this.antigravityCostLabel(row.apiEquivalent, row.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.fresh) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.cachedInput) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.output) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.turns) + '</td>' +
+        '<td class="detail-cell">' + detailButton + '</td></tr>' + detailRow;
+    }).join('');
+  }
+
+  private renderAntigravityMonthData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const rows = view.last30Days.daily;
+    const breakdown = rows.length === 0
+      ? '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>'
+      : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><h3>' + this.escapeHtml(copy.daily) + '</h3>' +
+        '<div class="chart-tabs">' +
+        '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+        '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+        '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+        '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+        '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+        '</div><div class="chart-content" id="dailyChart">' + this.renderDailyChart('antigravity') + '</div>' +
+        this.renderCompositionChart(
+          rows.map((row) => ({ label: row.day, data: this.antigravityAsCodexTotals(row.totals) })),
+          'antigravity',
+        ) +
+        '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+        '<th>' + this.escapeHtml(copy.processed) + '</th><th>' + this.escapeHtml(copy.fresh) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cachedInput) + '</th><th>' + this.escapeHtml(copy.output) + '</th>' +
+        '<th>' + this.escapeHtml(copy.turns) + '</th><th></th></tr></thead><tbody>' +
+        this.renderAntigravityDailyTable(rows, view.last30Days.hourlyByDay, 'codex-hourly-detail-', view.last30Days.partial) +
+        '</tbody></table></div></div>';
+    return this.renderAntigravityScopeSummary(view.last30Days) + breakdown;
+  }
+
+  private renderAntigravityMonthDailyDetail(
+    month: string,
+    rows: AntigravityDailyUsageView[],
+    hourlyByDay: Record<string, AntigravityHourlyUsageView[]>,
+  ): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view || rows.length === 0) {
+      return '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>';
+    }
+    const chartRows = rows.map((row) => ({
+      date: row.day,
+      data: {
+        total: this.antigravityAsCodexTotals(row.totals),
+        apiEquivalent: row.apiEquivalent,
+        threads: row.totals.turns,
+      },
+    }));
+    const partial = view.allTime.partial
+      ? '<p class="model-details">' + this.escapeHtml(copy.partial) + '</p>'
+      : '';
+    return '<div class="daily-breakdown" data-codex-time-series data-codex-alltime-daily ' +
+      'data-month="' + this.escapeHtml(month) + '"><h4>' +
+      this.escapeHtml(this.formatDate(month, true) + ' · ' + I18n.t.popup.dailyBreakdown) + '</h4>' +
+      partial + '<div class="chart-tabs">' +
+      '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+      '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+      '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+      '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+      '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+      '</div><div class="chart-content" id="antigravity-daily-chart-' + this.escapeHtml(month) + '">' +
+      this.renderMainCostChart(chartRows, false, 'antigravity') + '</div>' +
+      this.renderCompositionChart(rows.map((row) => ({
+        label: this.getShortDate(row.day),
+        data: this.antigravityAsCodexTotals(row.totals),
+        key: Object.prototype.hasOwnProperty.call(hourlyByDay, row.day) ? row.day : undefined,
+      })), 'antigravity', 'codex-hour') +
+      '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+      '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+      '<th>' + this.escapeHtml(copy.processed) + '</th><th>' + this.escapeHtml(copy.fresh) + '</th>' +
+      '<th>' + this.escapeHtml(copy.cachedInput) + '</th><th>' + this.escapeHtml(copy.output) + '</th>' +
+      '<th>' + this.escapeHtml(copy.turns) + '</th><th></th></tr></thead><tbody>' +
+      this.renderAntigravityDailyTable(rows, hourlyByDay, 'codex-alltime-hourly-detail-', view.allTime.partial) +
+      '</tbody></table></div></div>';
+  }
+
+  private renderAntigravityAllTimeData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const rows = view.allTime.monthly;
+    const breakdown = rows.length === 0
+      ? '<div class="no-data"><p>' + this.escapeHtml(copy.noMonthlyData) + '</p></div>'
+      : '<div class="daily-breakdown" data-codex-time-series><h3>' + this.escapeHtml(copy.monthly) + '</h3>' +
+        '<div class="chart-tabs">' +
+        '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+        '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+        '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+        '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+        '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+        '</div><div class="chart-content" id="allTimeChart">' + this.renderAllTimeChart('antigravity') + '</div>' +
+        this.renderCompositionChart(
+          rows.map((row) => ({ label: row.month, data: this.antigravityAsCodexTotals(row.totals), key: row.month })),
+          'antigravity',
+        ) +
+        '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+        '<th>' + this.escapeHtml(copy.processed) + '</th><th>' + this.escapeHtml(copy.fresh) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cachedInput) + '</th><th>' + this.escapeHtml(copy.output) + '</th>' +
+        '<th>' + this.escapeHtml(copy.turns) + '</th><th></th></tr></thead><tbody>' + rows.map((row) => {
+          const month = this.escapeHtml(row.month);
+          return '<tr class="daily-row" data-date="' + month + '"><td class="date-cell">' + month + '</td>' +
+            '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(row.apiEquivalent)) + '">' +
+            this.antigravityCostLabel(row.apiEquivalent, row.totals.processed) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.processed) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.fresh) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.cachedInput) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.output) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.turns) + '</td>' +
+            '<td class="detail-cell"><button class="detail-button" onclick="toggleMonthlyDetail(\'' + month + '\')" ' +
+            'aria-expanded="false" aria-controls="monthly-detail-' + month + '" title="' +
+            this.escapeHtml(I18n.t.popup.dailyBreakdown) + '">' +
+            '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">' +
+            '<path class="expand-icon" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>' +
+            '</svg></button></td></tr>' +
+            '<tr class="monthly-detail-row" data-date="' + month + '" style="display: none;">' +
+            '<td colspan="8"><div class="monthly-detail-container" id="monthly-detail-' + month + '">' +
+            '<div class="loading-indicator">' + this.escapeHtml(I18n.t.statusBar.loading) + '</div>' +
+            '</div></td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    const soleProvider = !this.providerAvailability.claude && !this.providerAvailability.codexData;
+    const sharingWorkspace = soleProvider &&
+      (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested)
+      ? this.renderSharingWorkspace() : '';
+    return this.renderAntigravityScopeSummary(view.allTime) +
+      this.renderWeeklyValuePanel('antigravity') +
+      breakdown +
+      sharingWorkspace;
+  }
+
+  private renderAntigravitySessionData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const sessions = view.sessions;
+    if (sessions.length === 0) {
+      return '<div class="no-data"><p>' + this.escapeHtml(copy.noSessionData) + '</p></div>';
+    }
+    const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
+    const roleLabel = (value: AntigravityUsageView['sessions'][number]['role']): string => {
+      if (value === 'root') return copy.rootRole;
+      if (value === 'subagent') return copy.subagentRole;
+      return copy.unknownRole;
+    };
+    const models = [...new Set(sessions.flatMap((session) => session.models))].sort();
+    const filterBar = '<div class="sess-filters">' +
+      '<div class="sess-filter" data-group="range">' +
+      '<button class="sess-filter-btn active" data-range="all" onclick="sessionRange(this)">' + this.escapeHtml(copy.all) + '</button>' +
+      '<button class="sess-filter-btn" data-range="7" onclick="sessionRange(this)">' + this.escapeHtml(copy.last7Days) + '</button>' +
+      '<button class="sess-filter-btn" data-range="30" onclick="sessionRange(this)">' + this.escapeHtml(copy.last30Days) + '</button>' +
+      '</div>' +
+      '<div class="sess-filter" data-group="role">' +
+      '<button class="sess-filter-btn active" data-role="all" onclick="sessionRole(this)">' + this.escapeHtml(copy.allRoles) + '</button>' +
+      '<button class="sess-filter-btn" data-role="root" onclick="sessionRole(this)">' + this.escapeHtml(copy.rootRole) + '</button>' +
+      '<button class="sess-filter-btn" data-role="subagent" onclick="sessionRole(this)">' + this.escapeHtml(copy.subagentRole) + '</button>' +
+      '</div>' +
+      (models.length > 0
+        ? '<select class="sess-model-select" title="' + this.escapeHtml(copy.models) +
+          '" aria-label="' + this.escapeHtml(copy.models) + '" onchange="sessionModel(this)">' +
+          '<option value="all">' + this.escapeHtml(copy.all + ' ' + copy.models) + '</option>' +
+          models.map((model) => '<option value="' + this.escapeHtml(model.toLowerCase()) + '">' + this.escapeHtml(model) + '</option>').join('') +
+          '</select>'
+        : '') +
+      '</div>';
+    const rows = sessions.map((session) => {
+      const roleText = roleLabel(session.role);
+      const model = session.models.join(', ') || '—';
+      const detailId = 'session-detail-' + session.shortId + '-' + session.sessionKey.slice(0, 8);
+      const detail = (label: string, value: string): string =>
+        '<span data-session-detail-item><span class="model-stat-label">' + this.escapeHtml(label) +
+        '</span><strong title="' + this.escapeHtml(value) + '">' + this.escapeHtml(value) + '</strong></span>';
+      const activeDay = session.lastTimestamp > 0
+        ? this.configuredDateTimeParts(new Date(session.lastTimestamp)).dayKey
+        : '';
+      const mainRow = '<tr class="sort-row" data-session-row data-sort-time="' + session.lastTimestamp + '" ' +
+        'data-day-key="' + this.escapeHtml(activeDay) + '" ' +
+        'data-sort-session="' + this.escapeHtml(session.shortId.toLowerCase()) + '" ' +
+        'data-sort-role="' + this.escapeHtml(session.role) + '" ' +
+        'data-sort-cost="' + session.apiEquivalent.equivalentUsd + '" ' +
+        'data-sort-processed="' + session.totals.processed + '" ' +
+        'data-sort-fresh="' + session.totals.fresh + '" ' +
+        'data-sort-output="' + session.totals.output + '" ' +
+        'data-sort-duration="' + session.durationMs + '" ' +
+        'data-models="' + this.escapeHtml(session.models.join('|').toLowerCase()) + '">' +
+        '<td class="date-cell">' + this.escapeHtml(session.lastTimestamp > 0 ? formatters.formatDateTime(session.lastTimestamp) : '—') + '</td>' +
+        '<td class="name-cell"><div class="model-header">' +
+        '<button class="session-action" data-session-detail-toggle type="button" aria-expanded="false" aria-controls="' +
+        this.escapeHtml(detailId) + '" title="' + this.escapeHtml(copy.expand) +
+        '" onclick="toggleSessionDetails(this)">▶</button><div class="model-details">' +
+        '<div class="model-name">' + this.escapeHtml(session.shortId) + '</div>' +
+        '<div class="model-details">' + this.escapeHtml(roleText) + '</div></div></div></td>' +
+        '<td>' + this.escapeHtml(model) + '</td>' +
+        '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(session.apiEquivalent)) + '">' +
+        this.antigravityCostLabel(session.apiEquivalent, session.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(session.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(session.totals.output) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(session.totals.turns) + '</td>' +
+        '<td class="number-cell">' + this.escapeHtml(formatters.formatDuration(session.durationMs)) + '</td></tr>';
+      const flagsText = session.qualityFlags.length > 0 ? session.qualityFlags.join(', ') : '—';
+      const detailRow = '<tr data-sort-child data-session-detail id="' + this.escapeHtml(detailId) +
+        '" data-expanded="false" style="display:none"><td colspan="8"><div class="model-details model-details-stacked">' +
+        detail(copy.role, roleText) +
+        detail(copy.fresh, I18n.formatNumber(session.totals.fresh)) +
+        detail(copy.cachedInput, I18n.formatNumber(session.totals.cachedInput)) +
+        detail(copy.cacheHitRate, this.formatPercent(session.cacheHitRate)) +
+        detail(copy.checkpoints, I18n.formatNumber(session.totals.checkpoints)) +
+        detail(copy.subagentCalls, I18n.formatNumber(session.subagentCalls)) +
+        detail(copy.quality, flagsText) +
+        '</div></td></tr>';
+      return mainRow + detailRow;
+    }).join('');
+    const th = (key: string, label: string): string =>
+      '<th class="sortable" data-sortkey="' + key + '">' + this.escapeHtml(label) + '</th>';
+    return '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
+      '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + filterBar +
+      '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
+      '<table class="daily-table sortable-table"><thead><tr>' +
+      th('time', copy.date) + th('session', copy.sessionTitle) +
+      '<th>' + this.escapeHtml(copy.model) + '</th>' +
+      th('cost', copy.apiEquivalentCost) + th('processed', copy.processed) +
+      th('output', copy.output) + '<th>' + this.escapeHtml(copy.turns) + '</th>' +
+      th('duration', copy.duration) + '</tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+  }
+
+  private renderAntigravityProjectData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    if (view.projects.length === 0) {
+      return '<div class="no-data"><p>' + this.escapeHtml(copy.noRecentData) + '</p></div>';
+    }
+    const rows = view.projects.map((project) =>
+      '<tr class="sort-row"><td class="project-cell"><div class="project-name">' +
+      this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) + '</div></td>' +
+      '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
+      this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.sessions) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.processed) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.fresh) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.cachedInput) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.output) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.turns) + '</td></tr>',
+    ).join('');
+    return '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
+      '<p class="table-hint">' + this.escapeHtml(copy.projectsUnattributedHint) + '</p>' +
+      '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+      '<th>' + this.escapeHtml(copy.projects) + '</th>' +
+      '<th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+      '<th>' + this.escapeHtml(copy.sessionsCount) + '</th>' +
+      '<th>' + this.escapeHtml(copy.processed) + '</th>' +
+      '<th>' + this.escapeHtml(copy.fresh) + '</th>' +
+      '<th>' + this.escapeHtml(copy.cachedInput) + '</th>' +
+      '<th>' + this.escapeHtml(copy.output) + '</th>' +
+      '<th>' + this.escapeHtml(copy.turns) + '</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div></div>';
+  }
+
   private renderTodayData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravityTodayData();
+    }
     if (provider === 'codex') {
       const view = this.codexView;
       const copy = I18n.t.providers.codex;
@@ -7211,6 +8010,9 @@ export class UsageWebviewProvider {
   }
 
   private renderMonthData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravityMonthData();
+    }
     if (provider === 'codex') {
       const view = this.codexView;
       const copy = I18n.t.providers.codex;
@@ -7462,6 +8264,9 @@ export class UsageWebviewProvider {
   }
 
   private renderAllTimeData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravityAllTimeData();
+    }
     if (provider === 'codex') {
       const view = this.codexView;
       const copy = I18n.t.providers.codex;
@@ -7623,6 +8428,9 @@ export class UsageWebviewProvider {
 
   private weeklyValuePoints(provider: SettingProvider): WeeklyValuePoint[] {
     const now = Date.now();
+    if (provider === 'antigravity') {
+      return [];
+    }
     if (provider === 'claude' && (this.weeklyUsageCache?.records !== this.allRecords ||
       this.weeklyUsageCache.pricing !== getPricingLastFetched() || this.weeklyUsageCache.backend !== getPricingBackend())) {
       this.weeklyUsageCache = { records: this.allRecords, pricing: getPricingLastFetched(), backend: getPricingBackend(), usage: claudeWeeklyEquivalentUsage(this.allRecords) };
@@ -7650,7 +8458,9 @@ export class UsageWebviewProvider {
     const points = this.weeklyValuePoints(provider);
     const providerLabel = provider === 'codex'
       ? I18n.t.providers.codexBeta
-      : I18n.t.providers.claude;
+      : provider === 'antigravity'
+        ? I18n.t.providers.antigravityBeta
+        : I18n.t.providers.claude;
     const heading = this.escapeHtml(`${copy.title} · ${providerLabel}`);
     const notes = [
       copy.description,
@@ -8039,6 +8849,9 @@ export class UsageWebviewProvider {
   }
 
   private renderSessionData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravitySessionData();
+    }
     if (provider === 'codex') {
       const copy = I18n.t.providers.codex;
       const sessions = this.codexView?.recentThreads ?? [];
@@ -8620,7 +9433,7 @@ export class UsageWebviewProvider {
   }
 
   private renderProjectUsageMatrix(provider: SettingProvider): string {
-    if (!this.setting<boolean>('showProjectUsageMatrix', true)) return '';
+    if (provider === 'antigravity' || !this.setting<boolean>('showProjectUsageMatrix', true)) return '';
     const snapshot = provider === 'codex' ? this.codexView?.projectUsageMatrix : this.claudeProjectUsageMatrix;
     if (!snapshot) return '';
     const copy = projectMatrixUiCopy(I18n.getLocale()), controls = I18n.projectChartControls, esc = (s: string) => this.escapeHtml(s);
@@ -8675,6 +9488,9 @@ export class UsageWebviewProvider {
 
   private renderProjectData(provider: SettingProvider = 'claude'): string {
     const matrix = this.renderProjectUsageMatrix(provider);
+    if (provider === 'antigravity') {
+      return this.renderAntigravityProjectData();
+    }
     if (provider === 'codex') {
       const copy = I18n.t.providers.codex;
       const projects = this.codexView?.projects ?? [];
@@ -10776,9 +11592,10 @@ export class UsageWebviewProvider {
 
     const t = I18n.t.popup;
     const codexCopy = I18n.t.providers.codex;
+    const antigravityCopy = I18n.t.providers.antigravity;
     const maxHeight = 120;
     const values = items.map((item) => {
-      if (provider === 'codex') {
+      if (provider === 'codex' || provider === 'antigravity') {
         const composition = tokenComposition(item.data as CodexMetricTotals);
         return {
           input: composition.freshInput,
@@ -10839,10 +11656,10 @@ export class UsageWebviewProvider {
         ': ' +
         I18n.formatNumber(total) +
         '">' +
-        seg(d.input, 'seg-input', provider === 'codex' ? codexCopy.freshInput : t.inputTokens) +
-        seg(d.cacheRead, 'seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : t.cacheRead) +
+        seg(d.input, 'seg-input', provider === 'codex' ? codexCopy.freshInput : provider === 'antigravity' ? antigravityCopy.freshInput : t.inputTokens) +
+        seg(d.cacheRead, 'seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : provider === 'antigravity' ? antigravityCopy.cachedInput : t.cacheRead) +
         (provider === 'claude' ? seg(d.cacheCreation, 'seg-cache-creation', t.cacheCreation) : '') +
-        seg(d.output, 'seg-output', provider === 'codex' ? codexCopy.output : t.outputTokens) +
+        seg(d.output, 'seg-output', provider === 'codex' ? codexCopy.output : provider === 'antigravity' ? antigravityCopy.output : t.outputTokens) +
         '</div>' +
         '</div>';
     });
@@ -10855,13 +11672,13 @@ export class UsageWebviewProvider {
     return (
       '<div class="composition-chart">' +
       '<h4>' +
-      (provider === 'codex' ? codexCopy.tokenComposition : t.tokenComposition) +
+      (provider === 'codex' ? codexCopy.tokenComposition : provider === 'antigravity' ? antigravityCopy.tokenComposition : t.tokenComposition) +
       '</h4>' +
       '<div class="stack-legend">' +
-      dot('seg-input', provider === 'codex' ? codexCopy.freshInput : t.inputTokens) +
-      dot('seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : t.cacheRead) +
+      dot('seg-input', provider === 'codex' ? codexCopy.freshInput : provider === 'antigravity' ? antigravityCopy.freshInput : t.inputTokens) +
+      dot('seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : provider === 'antigravity' ? antigravityCopy.cachedInput : t.cacheRead) +
       (provider === 'claude' ? dot('seg-cache-creation', t.cacheCreation) : '') +
-      dot('seg-output', provider === 'codex' ? codexCopy.output : t.outputTokens) +
+      dot('seg-output', provider === 'codex' ? codexCopy.output : provider === 'antigravity' ? antigravityCopy.output : t.outputTokens) +
       '</div>' +
       '<div class="hc-wrap">' +
       '<div class="hc-yaxis">' +
@@ -10902,6 +11719,21 @@ export class UsageWebviewProvider {
         provider,
       );
     }
+    if (provider === 'antigravity') {
+      const rows = this.antigravityView?.last30Days.daily ?? [];
+      return this.renderMainCostChart(
+        rows.map((row) => ({
+          date: row.day,
+          data: {
+            total: this.antigravityAsCodexTotals(row.totals),
+            apiEquivalent: row.apiEquivalent,
+            threads: row.totals.turns,
+          },
+        })),
+        false,
+        provider,
+      );
+    }
     const sortedData = [...claudeRows].sort((a, b) => a.date.localeCompare(b.date));
     return this.renderMainCostChart(sortedData, false, provider, claudeInteractiveDays);
   }
@@ -10913,6 +11745,21 @@ export class UsageWebviewProvider {
         rows.map((row) => ({
           date: row.period,
           data: { total: row.total, apiEquivalent: row.apiEquivalent, threads: row.threads },
+        })),
+        true,
+        provider,
+      );
+    }
+    if (provider === 'antigravity') {
+      const rows = this.antigravityView?.allTime.monthly ?? [];
+      return this.renderMainCostChart(
+        rows.map((row) => ({
+          date: row.month,
+          data: {
+            total: this.antigravityAsCodexTotals(row.totals),
+            apiEquivalent: row.apiEquivalent,
+            threads: row.totals.turns,
+          },
         })),
         true,
         provider,
@@ -11000,10 +11847,12 @@ export class UsageWebviewProvider {
     if (sortedData.length === 0) {
       const message = provider === 'codex'
         ? I18n.t.providers.codex.noDailyData
-        : I18n.t.statusBar.noData;
+        : provider === 'antigravity'
+          ? I18n.t.providers.antigravity.noDailyData
+          : I18n.t.statusBar.noData;
       return '<div class="no-chart-data" role="status">' + this.escapeHtml(message) + '</div>';
     }
-    if (provider === 'codex') {
+    if (provider === 'codex' || provider === 'antigravity') {
       const rows = sortedData as Array<{
         date: string;
         data: {
@@ -11018,12 +11867,20 @@ export class UsageWebviewProvider {
       const costAxisLabel = (value: number): string =>
         hasPricedCost || !hasUsage ? I18n.formatCurrency(value) : '—';
       const maxHeight = 120;
+      const hourlyMap = provider === 'codex'
+        ? this.codexView?.last30DaysHourlyByDay
+        : this.antigravityView?.last30Days.hourlyByDay;
       const bars = rows.map(({ date, data }) => {
         const cost = data.apiEquivalent;
         const height = maxCost > 0 ? (cost.equivalentUsd / maxCost) * maxHeight : 2;
-        const costLabel = this.codexCostLabel(cost, data.total.processed);
+        const costLabel = provider === 'codex'
+          ? this.codexCostLabel(cost, data.total.processed)
+          : this.antigravityCostLabel(cost, data.total.processed);
+        const costHelp = provider === 'codex'
+          ? this.codexCostHelp(cost)
+          : this.antigravityCostHelp(cost);
         const hasHourlyDetail = !monthly && Object.prototype.hasOwnProperty.call(
-          this.codexView?.last30DaysHourlyByDay ?? {},
+          hourlyMap ?? {},
           date,
         );
         const clickable = monthly || hasHourlyDetail;
@@ -11038,8 +11895,8 @@ export class UsageWebviewProvider {
           'data-messages="' + data.threads + '" ' +
           'data-cost-input="' + cost.freshInputUsd + '" data-cost-output="' + cost.outputUsd + '" ' +
           'data-cost-cachewrite="0" data-cost-cacheread="' + cost.cachedInputUsd + '" ' +
-          'data-cost-help="' + this.escapeHtml(this.codexCostHelp(cost)) + '" ' +
-          'title="' + this.escapeHtml(date + ': ' + costLabel + ' · ' + this.codexCostHelp(cost)) + '">' +
+          'data-cost-help="' + this.escapeHtml(costHelp) + '" ' +
+          'title="' + this.escapeHtml(date + ': ' + costLabel + ' · ' + costHelp) + '">' +
           this.codexCostStackHtml(cost, height) + '</div></div>';
       }).join('');
       const xlabels = rows.map(({ date }) =>
@@ -16325,10 +17182,12 @@ function viewConversation(btn) {
 function ccuSessState() {
   var pb = document.querySelector('.sess-filter[data-group="project"] .sess-filter-btn.active');
   var rb = document.querySelector('.sess-filter[data-group="range"] .sess-filter-btn.active');
+  var roleBtn = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn.active');
   var ms = document.querySelector('.sess-model-select');
   return {
     project: pb ? pb.getAttribute('data-mode') : 'all',
     range: rb ? rb.getAttribute('data-range') : 'all',
+    role: roleBtn ? roleBtn.getAttribute('data-role') : 'all',
     model: ms ? ms.value : 'all'
   };
 }
@@ -16374,8 +17233,9 @@ function applySessionFilters() {
     var okProject = st.project === 'all' || !tr.classList.contains('session-foreign');
     var rowDay = tr.getAttribute('data-day-key') || ccuDayKey(Number(tr.getAttribute('data-sort-time')));
     var okTime = !allowedDays || allowedDays.has(rowDay);
+    var okRole = !st.role || st.role === 'all' || (tr.getAttribute('data-sort-role') || '') === st.role;
     var okModel = st.model === 'all' || (tr.getAttribute('data-models') || '').split('|').indexOf(st.model) !== -1;
-    var visible = okProject && okTime && okModel;
+    var visible = okProject && okTime && okRole && okModel;
     tr.style.display = visible ? '' : 'none';
     var detail = tr.nextElementSibling;
     if (detail && detail.hasAttribute('data-session-detail')) {
@@ -16402,6 +17262,12 @@ function sessionRange(btn) {
   try { localStorage.setItem('ccu.sessionRange', btn.getAttribute('data-range')); } catch (e) {}
   applySessionFilters();
 }
+function sessionRole(btn) {
+  if (!btn) { return; }
+  ccuSetActive(btn);
+  try { localStorage.setItem('ccu.sessionRole', btn.getAttribute('data-role')); } catch (e) {}
+  applySessionFilters();
+}
 function sessionModel(sel) {
   if (!sel) { return; }
   try { localStorage.setItem('ccu.sessionModel', sel.value); } catch (e) {}
@@ -16420,6 +17286,11 @@ function restoreSessionFilter() {
     if (range) {
       var rb = document.querySelector('.sess-filter[data-group="range"] .sess-filter-btn[data-range="' + range + '"]');
       if (rb) { ccuSetActive(rb); }
+    }
+    var roleVal = localStorage.getItem('ccu.sessionRole');
+    if (roleVal) {
+      var roleEl = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn[data-role="' + roleVal + '"]');
+      if (roleEl) { ccuSetActive(roleEl); }
     }
     var model = localStorage.getItem('ccu.sessionModel');
     if (model) {
@@ -17656,10 +18527,25 @@ window.addEventListener('message', async function(event) {
     if (shareStatus) { shareStatus.hidden = false; shareStatus.textContent = __dashboardFeedbackCopy.previewDirty; }
   }
 
-  if (message.command === 'dashboardRefreshState' && (message.provider === 'claude' || message.provider === 'codex')) {
+  if (message.command === 'dashboardRefreshState' &&
+      (message.provider === 'claude' || message.provider === 'codex' || message.provider === 'antigravity')) {
+    var prefix = message.provider === 'codex' ? 'Codex · ' : message.provider === 'antigravity' ? 'Antigravity · ' : 'Claude · ';
     document.querySelectorAll('[data-refresh-feedback="' + message.provider + '"]').forEach(function(element) {
-      element.textContent = message.text ? (message.provider === 'codex' ? 'Codex · ' : 'Claude · ') + String(message.text) : '';
+      element.textContent = message.text ? prefix + String(message.text) : '';
       element.hidden = !message.text;
+    });
+  }
+  if (message.command === 'settingValidationError' && typeof message.key === 'string') {
+    var errId = 'set_' + message.key.replace(/[^a-zA-Z0-9]/g, '_') + '_error';
+    var errEl = document.getElementById(errId);
+    if (errEl) {
+      errEl.textContent = message.message ? String(message.message) : '';
+      errEl.hidden = !message.message;
+    }
+  }
+  if (message.command === 'antigravityIndexProgress' && typeof message.text === 'string') {
+    document.querySelectorAll('[data-antigravity-index-progress-text]').forEach(function(el) {
+      el.textContent = message.text;
     });
   }
 
@@ -17775,10 +18661,14 @@ window.addEventListener('message', async function(event) {
 
   if (message.command === 'dailyDataResponse') {
     const container = document.getElementById('monthly-detail-' + message.month);
-    const responseProvider = message.provider === 'codex' ? 'codex' : 'claude';
+    const responseProvider = message.provider === 'codex'
+      ? 'codex'
+      : message.provider === 'antigravity'
+        ? 'antigravity'
+        : 'claude';
     if (container && responseProvider === ccuProviderName() &&
         (Array.isArray(message.data) || typeof message.html === 'string')) {
-      container.innerHTML = responseProvider === 'codex'
+      container.innerHTML = responseProvider === 'codex' || responseProvider === 'antigravity'
         ? message.html
         : renderDailyData(message.data, message.month);
 

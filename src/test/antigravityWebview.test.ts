@@ -1,0 +1,273 @@
+import { test } from 'node:test';
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import Module = require('node:module');
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+import { I18n } from '../i18n';
+import { setCustomModelPricing } from '../pricing';
+import { AntigravityProvider } from '../providers/antigravity/antigravityProvider';
+import {
+  AntigravityProviderSnapshot,
+  buildAntigravityUsageView,
+} from '../providers/antigravity/antigravityUsage';
+import { ContentAnalysis, ProjectGroup, SessionUsage, UsageData } from '../types';
+import {
+  ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS,
+  ANTIGRAVITY_SUBAGENT_TRANSCRIPT_ROWS,
+  serializeTranscriptLines,
+} from './antigravityFixtures';
+
+function renderedClasses(html: string): Set<string> {
+  const classes = new Set<string>();
+  for (const match of html.matchAll(/\bclass=(['"])(.*?)\1/g)) {
+    for (const className of match[2].split(/\s+/).filter(Boolean)) {
+      classes.add(className);
+    }
+  }
+  return classes;
+}
+
+function claudeUsageFixture(now: Date): UsageData {
+  return {
+    totalInputTokens: 1_200,
+    totalOutputTokens: 300,
+    totalCacheCreationTokens: 200,
+    totalCacheReadTokens: 800,
+    totalCost: 1.25,
+    costBreakdown: { input: 0.3, output: 0.4, cacheWrite: 0.25, cacheRead: 0.3 },
+    messageCount: 4,
+    modelBreakdown: {
+      'claude-sonnet-4-5': {
+        inputTokens: 1_200,
+        outputTokens: 300,
+        cacheCreationTokens: 200,
+        cacheReadTokens: 800,
+        cost: 1.25,
+        count: 4,
+      },
+    },
+  };
+}
+
+async function antigravityFixtureSnapshot(rootDir: string): Promise<AntigravityProviderSnapshot> {
+  const rootConv = path.join(rootDir, '11111111-1111-4111-8111-111111111111', '.system_generated', 'logs');
+  const subConv = path.join(rootDir, '22222222-2222-4222-8222-222222222222', '.system_generated', 'logs');
+  await fs.mkdir(rootConv, { recursive: true });
+  await fs.mkdir(subConv, { recursive: true });
+  await fs.writeFile(
+    path.join(rootConv, 'transcript.jsonl'),
+    serializeTranscriptLines(ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS),
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(subConv, 'transcript.jsonl'),
+    serializeTranscriptLines(ANTIGRAVITY_SUBAGENT_TRANSCRIPT_ROWS),
+    'utf8',
+  );
+  // Add a priced Gemini turn on a different day for Last 30 Days & All Time charts
+  const extraConv = path.join(rootDir, '33333333-3333-4333-8333-333333333333', '.system_generated', 'logs');
+  await fs.mkdir(extraConv, { recursive: true });
+  await fs.writeFile(
+    path.join(extraConv, 'transcript.jsonl'),
+    serializeTranscriptLines([
+      {
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-11-28T10:00:00Z',
+        content: '[synthetic prompt]',
+      },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: '2026-11-28T10:01:00Z',
+        model: 'gemini-2.5-pro',
+        input_tokens: 10_000,
+        cache_read_tokens: 2_000,
+        output_tokens: 500,
+      },
+    ]),
+    'utf8',
+  );
+
+  const provider = new AntigravityProvider({
+    enabled: true,
+    dataDirectory: rootDir,
+    indexPath: path.join(rootDir, 'storage', 'index.json'),
+    salt: 'webview-test-salt',
+  });
+  const result = await provider.refresh({ profile: 'foreground' });
+  await provider.dispose();
+  return result.snapshot;
+}
+
+test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and renders all 6 tabs cleanly', async () => {
+  const originalLoad = (Module as any)._load;
+  const originalNow = Date.now;
+  const originalLang = I18n.getCurrentLanguage();
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccu-ag-web-'));
+  (Module as any)._load = function(request: string, parent: unknown, isMain: boolean) {
+    if (request === 'vscode') {
+      return { workspace: { workspaceFolders: [] }, window: { activeColorTheme: { kind: 1 } } };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    I18n.setLanguage('en');
+    setCustomModelPricing('');
+    const fixedNow = Date.parse('2026-11-29T12:00:00Z');
+    Date.now = () => fixedNow;
+
+    const snapshot = await antigravityFixtureSnapshot(tmpDir);
+    const agView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now: fixedNow });
+
+    const { UsageWebviewProvider } = require('../webview') as typeof import('../webview');
+    const provider = new UsageWebviewProvider({} as any) as any;
+    const now = new Date(fixedNow);
+    const usage = claudeUsageFixture(now);
+    const session: SessionUsage = {
+      sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      title: 'Claude dashboard fixture',
+      projectName: 'ClaudeCodeUsage',
+      projectPath: '/fixture/ClaudeCodeUsage',
+      startTime: new Date(now.getTime() - 600_000),
+      endTime: now,
+      data: usage,
+      peakContextTokens: 2_200,
+    };
+    const project: ProjectGroup = {
+      groupName: 'ClaudeCodeUsage',
+      groupPath: '/fixture/ClaudeCodeUsage',
+      isGitRepo: true,
+      projectCount: 1,
+      sessionCount: 1,
+      firstSeen: session.startTime,
+      lastSeen: session.endTime,
+      data: usage,
+      children: [{
+        projectName: session.projectName,
+        projectPath: session.projectPath,
+        sessionCount: 1,
+        firstSeen: session.startTime,
+        lastSeen: session.endTime,
+        data: usage,
+      }],
+    };
+    const content: ContentAnalysis = {
+      categories: [
+        { key: 'assistantText', estimatedTokens: 300, charCount: 1_200, count: 1 },
+        { key: 'toolResults', estimatedTokens: 100, charCount: 400, count: 1 },
+      ],
+      toolResultBreakdown: [{ key: 'Read', estimatedTokens: 100, charCount: 400, count: 1 }],
+      totalEstimatedTokens: 400,
+      recentPrompts: [],
+      thinkingBySession: {},
+      thinkingByDay: {},
+      skillUses: [],
+    };
+    provider.todayData = usage;
+    provider.rolling30DayData = usage;
+    provider.allTimeData = usage;
+    provider.hourlyDataForToday = [{ hour: '12:00', data: usage }];
+    provider.dailyDataForRolling30Days = [{ date: '2026-11-29', data: usage }];
+    provider.hourlyDataForRolling30DaysByDay = {
+      '2026-11-29': [{ hour: '12:00', data: usage }],
+    };
+    provider.dailyDataForAllTime = [{ date: '2026-11-01', data: usage }];
+    provider.sessionBreakdown = [session];
+    provider.projectBreakdown = [project];
+    provider.contentAnalysis = content;
+    provider.updateProviderData(null, {} as any, { claude: true, codex: false });
+    provider.updateAntigravityData(agView, { antigravity: true, antigravityData: true }, snapshot);
+
+    provider.currentProvider = 'claude';
+    const claudeHtml = provider.getMainContent();
+    const claudeClasses = renderedClasses(claudeHtml);
+
+    provider.currentProvider = 'antigravity';
+    const agHtml = provider.getMainContent();
+    const agClasses = renderedClasses(agHtml);
+
+    const antigravityOnly = [...agClasses]
+      .filter((className) => !claudeClasses.has(className))
+      .sort();
+    assert.deepEqual(antigravityOnly, []);
+
+    assert.match(agHtml, /id="provider-tab-antigravity"[^>]*>Antigravity \(Beta\)</);
+    assert.match(agHtml, /Antigravity Usage \(Beta\)/);
+    assert.match(agHtml, /id="tab-today"/);
+    assert.match(agHtml, /id="tab-month"/);
+    assert.match(agHtml, /id="tab-all"/);
+    assert.match(agHtml, /id="tab-sessions"/);
+    assert.match(agHtml, /id="tab-projects"/);
+    assert.match(agHtml, /id="tab-settings"/);
+    assert.doesNotMatch(agHtml, /id="tab-branches"/);
+    assert.doesNotMatch(agHtml, /id="tab-workflows"/);
+    assert.doesNotMatch(agHtml, /id="tab-content"/);
+    assert.doesNotMatch(agHtml, /id="tab-achievements"/);
+
+    // Unpriced models show Unpriced hint + zero-IPC Last 30 Days hourly drilldown
+    assert.match(agHtml, /Unpriced/);
+    assert.match(agHtml, /data-codex-hourly-toggle/);
+    assert.match(agHtml, /id="codex-hourly-detail-2026-11-29"/);
+    // Sessions role filter buttons
+    assert.match(agHtml, /data-role="root"/);
+    assert.match(agHtml, /data-role="subagent"/);
+    // Projects Unattributed row
+    assert.match(agHtml, /Unattributed/);
+    assert.match(agHtml, /Antigravity transcripts do not record workspace paths/);
+
+    // Month -> Day host drilldown HTML for All Time
+    const monthHtml = provider.renderAntigravityMonthDailyDetail(
+      '2026-11',
+      agView.last30Days.daily,
+      agView.last30Days.hourlyByDay,
+    );
+    assert.match(monthHtml, /data-codex-alltime-daily/);
+    assert.match(monthHtml, /id="codex-alltime-hourly-detail-2026-11-29"/);
+  } finally {
+    setCustomModelPricing('');
+    I18n.setLanguage(originalLang);
+    Date.now = originalNow;
+    (Module as any)._load = originalLoad;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('customModelPricing live updates Antigravity view pricing and rejects invalid JSON with inline error', async () => {
+  const originalLoad = (Module as any)._load;
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccu-ag-price-'));
+  (Module as any)._load = function(request: string, parent: unknown, isMain: boolean) {
+    if (request === 'vscode') {
+      return { workspace: { workspaceFolders: [] }, window: { activeColorTheme: { kind: 1 } } };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const snapshot = await antigravityFixtureSnapshot(tmpDir);
+    setCustomModelPricing('');
+    const beforeView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now: Date.parse('2026-11-29T12:00:00Z') });
+    const neonBefore = beforeView.today.models.find((m) => m.baseModel === 'gemini-4-neon');
+    assert.ok(neonBefore);
+    assert.equal(neonBefore.priced, false);
+
+    setCustomModelPricing(JSON.stringify({
+      'gemini-4-neon': { input: 2.0, output: 10.0, cacheRead: 0.2 },
+    }));
+    const afterView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now: Date.parse('2026-11-29T12:00:00Z') });
+    const neonAfter = afterView.today.models.find((m) => m.baseModel === 'gemini-4-neon');
+    assert.ok(neonAfter);
+    assert.equal(neonAfter.priced, true);
+    assert.equal(neonAfter.pricingSource, 'custom');
+    assert.ok(neonAfter.apiEquivalent.equivalentUsd > 0);
+  } finally {
+    setCustomModelPricing('');
+    (Module as any)._load = originalLoad;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});

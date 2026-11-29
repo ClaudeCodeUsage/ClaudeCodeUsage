@@ -6,6 +6,7 @@ import {
   resolveCurrencyDisplay,
 } from './currencyDisplay';
 import { CODEX_COPY_EN, CodexViewCopy } from './codexView';
+import { ANTIGRAVITY_COPY_EN, AntigravityViewCopy } from './antigravityView';
 import type { AchievementId } from './achievements';
 import { API_ACHIEVEMENT_DEFINITIONS, type AchievementMoneyId } from './achievementMoneyCatalog';
 import { API_HEATMAP_COPY } from './apiHeatmapCopy';
@@ -1694,8 +1695,10 @@ export const DASHBOARD_FEEDBACK_TRANSLATIONS: Record<SupportedLanguage, {
 export interface ProviderTranslations {
   claude: string;
   codexBeta: string;
+  antigravityBeta: string;
   compare: string;
   codex: CodexViewCopy;
+  antigravity: AntigravityViewCopy;
 }
 
 /** Complete copy contract for the preview-first sharing workspace. Keeping the
@@ -2634,9 +2637,10 @@ const TASK8_CODEX_COPY: Record<
 };
 
 function providerTranslations(
-  labels: { claude: string; codexBeta: string; compare: string },
+  labels: { claude: string; codexBeta: string; antigravityBeta?: string; compare: string },
   overrides: CodexCopyOverrides,
   task5Overrides: CodexCopyOverrides = {},
+  antigravityOverrides: Partial<AntigravityViewCopy> = {},
 ): ProviderTranslations {
   const {
     constraintTests: _legacyConstraintTests,
@@ -2646,6 +2650,7 @@ function providerTranslations(
   const merged = { ...safeOverrides, ...task5Overrides };
   return {
     ...labels,
+    antigravityBeta: labels.antigravityBeta ?? 'Antigravity (Beta)',
     codex: {
       ...CODEX_COPY_EN,
       ...merged,
@@ -2673,6 +2678,14 @@ function providerTranslations(
         ...CODEX_COPY_EN.indexingReasons,
         ...overrides.indexingReasons,
         ...task5Overrides.indexingReasons,
+      },
+    },
+    antigravity: {
+      ...ANTIGRAVITY_COPY_EN,
+      ...antigravityOverrides,
+      qualityFlagLabels: {
+        ...ANTIGRAVITY_COPY_EN.qualityFlagLabels,
+        ...antigravityOverrides.qualityFlagLabels,
       },
     },
   };
