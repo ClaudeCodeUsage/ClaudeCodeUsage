@@ -770,7 +770,7 @@ export const SETTINGS: SettingDef[] = [
     multiline: true,
     maxLength: 16_384,
     label: 'Custom model pricing (USD / 1M tokens)',
-    help: 'Optional JSON map for unpriced or custom models, e.g. {"gemini-4-neon":{"input":2.5,"output":15,"cacheRead":0.25}}. Empty keeps unverified models Unpriced.',
+    help: 'Optional JSON map for custom/unpriced or gateway models (supports 0 / "ignore" and prefix wildcards), e.g. {"gateway/*":0,"gemini-4-neon":{"input":3,"output":15,"cacheRead":0.15}}.',
     providers: ['claude', 'codex', 'antigravity'],
   },
   {

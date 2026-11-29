@@ -255,17 +255,18 @@ test('customModelPricing live updates Antigravity view pricing and rejects inval
     const beforeView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now: Date.parse('2026-11-29T12:00:00Z') });
     const neonBefore = beforeView.today.models.find((m) => m.baseModel === 'gemini-4-neon');
     assert.ok(neonBefore);
-    assert.equal(neonBefore.priced, false);
+    assert.equal(neonBefore.priced, true);
+    assert.equal(neonBefore.pricingSource, 'builtin');
 
     setCustomModelPricing(JSON.stringify({
-      'gemini-4-neon': { input: 2.0, output: 10.0, cacheRead: 0.2 },
+      'gemini-4-neon': { input: 6.0, output: 30.0, cacheRead: 0.6 },
     }));
     const afterView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now: Date.parse('2026-11-29T12:00:00Z') });
     const neonAfter = afterView.today.models.find((m) => m.baseModel === 'gemini-4-neon');
     assert.ok(neonAfter);
     assert.equal(neonAfter.priced, true);
     assert.equal(neonAfter.pricingSource, 'custom');
-    assert.ok(neonAfter.apiEquivalent.equivalentUsd > 0);
+    assert.ok(neonAfter.apiEquivalent.equivalentUsd > neonBefore.apiEquivalent.equivalentUsd);
   } finally {
     setCustomModelPricing('');
     (Module as any)._load = originalLoad;

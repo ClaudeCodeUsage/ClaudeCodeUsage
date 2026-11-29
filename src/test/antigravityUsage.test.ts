@@ -81,36 +81,36 @@ test('buildAntigravityUsageView preserves today <= last30Days <= allTime and exa
   assert.equal(monthDetail.hourlyByDay['2026-11-28']?.length, 24);
 });
 
-test('buildAntigravityUsageView keeps unverified models unpriced unless customModelPricing is set', async (t) => {
+test('buildAntigravityUsageView prices builtin Gemini 4 models, leaves checkpoint unpriced, and honors customModelPricing', async (t) => {
   const snapshot = await buildSnapshotFromFixtures(t);
   const now = Date.parse('2026-11-29T10:00:00Z');
 
   try {
     setCustomModelPricing('');
-    const unpricedView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now });
-    const neonBefore = unpricedView.allTime.models.find((m) => m.model === 'gemini-4-neon-xhigh');
-    const ckptBefore = unpricedView.allTime.models.find((m) => m.model === 'checkpoint');
-    const proBefore = unpricedView.allTime.models.find((m) => m.model === 'gemini-2.5-pro');
+    const builtinView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now });
+    const neonBuiltin = builtinView.allTime.models.find((m) => m.model === 'gemini-4-neon-xhigh');
+    const ckptBuiltin = builtinView.allTime.models.find((m) => m.model === 'checkpoint');
+    const proBuiltin = builtinView.allTime.models.find((m) => m.model === 'gemini-2.5-pro');
 
-    assert.equal(neonBefore?.priced, false);
-    assert.equal(neonBefore?.pricingSource, 'unpriced');
-    assert.equal(neonBefore?.apiEquivalent.equivalentUsd, 0);
-    assert.equal(ckptBefore?.priced, false);
-    assert.equal(proBefore?.priced, true);
-    assert.equal(proBefore?.pricingSource, 'builtin');
-    assert.ok((proBefore?.apiEquivalent.equivalentUsd ?? 0) > 0);
+    assert.equal(neonBuiltin?.priced, true);
+    assert.equal(neonBuiltin?.pricingSource, 'builtin');
+    assert.ok((neonBuiltin?.apiEquivalent.equivalentUsd ?? 0) > 0);
+    assert.equal(ckptBuiltin?.priced, false);
+    assert.equal(proBuiltin?.priced, true);
+    assert.equal(proBuiltin?.pricingSource, 'builtin');
+    assert.ok((proBuiltin?.apiEquivalent.equivalentUsd ?? 0) > 0);
 
     setCustomModelPricing(
       JSON.stringify({
-        'gemini-4-neon': { input: 4, output: 20, cacheRead: 0.4 },
+        'gemini-4-neon': { input: 6, output: 30, cacheRead: 0.6 },
       }),
     );
     const customView = buildAntigravityUsageView(snapshot, { timeZone: 'UTC', now });
     const neonAfter = customView.allTime.models.find((m) => m.model === 'gemini-4-neon-xhigh');
     assert.equal(neonAfter?.priced, true);
     assert.equal(neonAfter?.pricingSource, 'custom');
-    assert.ok((neonAfter?.apiEquivalent.equivalentUsd ?? 0) > 0);
-    assert.ok(customView.allTime.apiEquivalent.equivalentUsd > unpricedView.allTime.apiEquivalent.equivalentUsd);
+    assert.ok((neonAfter?.apiEquivalent.equivalentUsd ?? 0) > (neonBuiltin?.apiEquivalent.equivalentUsd ?? 0));
+    assert.ok(customView.allTime.apiEquivalent.equivalentUsd > builtinView.allTime.apiEquivalent.equivalentUsd);
   } finally {
     setCustomModelPricing('');
   }

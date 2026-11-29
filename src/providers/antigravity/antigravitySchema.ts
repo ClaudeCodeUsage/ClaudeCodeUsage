@@ -26,11 +26,13 @@ export interface AntigravityModelIdentity {
 }
 
 const EFFORT_SUFFIX_RE = /^(.*)-(xhigh|high|medium|low|max)$/i;
+const TIERED_SUFFIX_RE = /^(.*)-tiered$/i;
 const UNSAFE_MODEL_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
- * Split optional Antigravity effort suffix (e.g. `gemini-4-neon-xhigh`)
- * into `{ model, baseModel, effort }` without losing the exact model ID.
+ * Split optional Antigravity effort/tiered suffixes (e.g. `gemini-4-neon-xhigh`,
+ * `gemini-4-hydrogen-tiered-high`) into `{ model, baseModel, effort }` without
+ * losing the exact displayed model ID.
  */
 export function parseAntigravityModelEffort(rawModel: unknown): AntigravityModelIdentity {
   if (typeof rawModel !== 'string') {
@@ -42,13 +44,18 @@ export function parseAntigravityModelEffort(rawModel: unknown): AntigravityModel
   }
   const match = EFFORT_SUFFIX_RE.exec(trimmed);
   if (match && match[1]) {
+    const tieredMatch = TIERED_SUFFIX_RE.exec(match[1]);
     return {
       model: trimmed,
-      baseModel: match[1],
+      baseModel: tieredMatch && tieredMatch[1] ? tieredMatch[1] : match[1],
       effort: match[2].toLowerCase() as AntigravityModelEffort,
     };
   }
-  return { model: trimmed, baseModel: trimmed };
+  const tieredMatch = TIERED_SUFFIX_RE.exec(trimmed);
+  return {
+    model: trimmed,
+    baseModel: tieredMatch && tieredMatch[1] ? tieredMatch[1] : trimmed,
+  };
 }
 
 export function emptyProviderTokens(): ProviderTokenCounts {

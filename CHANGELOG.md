@@ -27,10 +27,16 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   `agy -p /usage --output-format json`（支持单飞合并、冷却退避、`~/.local/bin/agy` 兜底与 30s 超时），
   展示模型池余量及按池匹配的周等值估算（满额/AI Credits 超额桶自动剔除并诚实回退 `usage-only`）。
 - **Optional `customModelPricing` JSON override & 3-provider Share / Compare** — configure optional
-  USD/1M rates (`input`, `output`, `cacheRead`) in Dashboard Settings for unverified or internal models
-  (otherwise left strictly `Unpriced (—)`), switch across `Claude` / `Codex` / `Antigravity (Beta)` / `Compare`,
+  USD/1M rates (`input`, `output`, `cacheRead`), or `0` / `"ignore"` and prefix wildcards (`"gateway/*"`)
+  to suppress or override gateway/proxy model billing (#151) in Dashboard Settings; built-in rates also cover
+  Google Gemini 4 (`gemini-4-carbon`, `gemini-4-argon`, `gemini-4-neon`, `gemini-4-hydrogen` including
+  `-tiered` variants) and Gemini 3.1 / 3.8 alongside existing Gemini 2.5 models, while unverified models remain
+  strictly `Unpriced (—)`. Switch across `Claude` / `Codex` / `Antigravity (Beta)` / `Compare`,
   and export 3-provider activity heatmaps (`claude`, `codex`, `antigravity`, `both`, `all`) across all 8 UI locales.
-  中文：支持可选 `customModelPricing` 自定义单价（未配置保持 `Unpriced (—)` 不猜价）、4 标签导航与三端热力图导出及全部 8 种界面语言。
+  中文：支持 `customModelPricing` 自定义单价，以及对网关/代理模型（#151）通过 `0` / `"ignore"` 和前缀通配
+  （如 `"gateway/*"`）显式忽略计费或覆盖单价（优先级高于内置及 Bedrock 表）；同时内置补齐 Google Gemini 4
+  （`carbon`/`argon`/`neon`/`hydrogen` 及 `-tiered` 后缀）与 Gemini 3.1 / 3.8 官方定价，未认证模型仍保持
+  `Unpriced (—)`；支持 4 标签切换与三端热力图分享及全部 8 种界面语言。
 
 ### Fixed
 - **Windows `.cmd`/`.bat` `agy` shim execution & full salted index cleanup** — safely route

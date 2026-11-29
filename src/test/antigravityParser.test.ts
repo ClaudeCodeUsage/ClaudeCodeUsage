@@ -15,6 +15,11 @@ test('parseAntigravityModelEffort splits effort suffixes while preserving full m
     baseModel: 'gemini-4-neon',
     effort: 'xhigh',
   });
+  assert.deepEqual(parseAntigravityModelEffort('gemini-4-hydrogen-tiered-high'), {
+    model: 'gemini-4-hydrogen-tiered-high',
+    baseModel: 'gemini-4-hydrogen',
+    effort: 'high',
+  });
   assert.deepEqual(parseAntigravityModelEffort('gemini-2.5-pro'), {
     model: 'gemini-2.5-pro',
     baseModel: 'gemini-2.5-pro',
