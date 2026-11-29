@@ -64,6 +64,22 @@ test('resolveAgyBinary respects custom safe path, rejects shell metacharacters, 
     platform: 'darwin',
   });
   assert.equal(detected, '/opt/homebrew/bin/agy');
+
+  const darwinLocalBin = resolveAgyBinary('', {
+    existsSync: (candidate) => candidate === path.join('/home/test', '.local', 'bin', 'agy'),
+    envPath: '',
+    homedir: '/home/test',
+    platform: 'darwin',
+  });
+  assert.equal(darwinLocalBin, path.join('/home/test', '.local', 'bin', 'agy'));
+
+  const linuxLocalBin = resolveAgyBinary('', {
+    existsSync: (candidate) => candidate === path.join('/home/test', '.local', 'bin', 'agy'),
+    envPath: '',
+    homedir: '/home/test',
+    platform: 'linux',
+  });
+  assert.equal(linuxLocalBin, path.join('/home/test', '.local', 'bin', 'agy'));
 });
 
 test('AntigravityQuotaFetcherService enforces single-flight coalescing, cooldown, manual floor, and failure backoff', async () => {

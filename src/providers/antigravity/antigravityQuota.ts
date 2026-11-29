@@ -42,7 +42,7 @@ export type AgyExecRunner = (
   options: { timeout: number; maxBuffer: number; windowsHide: boolean },
 ) => Promise<AgyExecResult>;
 
-const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_BUFFER = 512 * 1024;
 const AUTO_COOLDOWN_MS = 5 * 60_000;
 const MANUAL_FLOOR_MS = 15_000;
@@ -138,11 +138,13 @@ export function resolveAgyBinary(
       ? [
           '/Applications/Antigravity.app/Contents/Resources/app/bin/agy',
           path.join(home, '.antigravity', 'antigravity', 'bin', 'agy'),
+          path.join(home, '.local', 'bin', 'agy'),
           '/opt/homebrew/bin/agy',
           '/usr/local/bin/agy',
         ]
       : [
           path.join(home, '.antigravity', 'antigravity', 'bin', 'agy'),
+          path.join(home, '.local', 'bin', 'agy'),
           '/usr/local/bin/agy',
           '/usr/bin/agy',
         ];
