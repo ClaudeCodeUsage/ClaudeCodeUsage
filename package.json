@@ -61,6 +61,11 @@
           "default": "",
           "description": "Custom Codex data directory (leave empty for CODEX_HOME or ~/.codex)"
         },
+        "claudeCodeUsage.antigravity.dataDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "Custom Antigravity brain directory (leave empty for ~/.gemini/antigravity/brain and ~/.gemini/antigravity-cli/brain)"
+        },
         "claudeCodeUsage.language": {
           "type": "string",
           "enum": [
@@ -143,6 +148,11 @@
       {
         "command": "claudeCodeUsage.rebuildCodexIndex",
         "title": "Rebuild Codex Derived Index",
+        "category": "Claude Code Usage"
+      },
+      {
+        "command": "claudeCodeUsage.rebuildAntigravityIndex",
+        "title": "Rebuild Antigravity Derived Index",
         "category": "Claude Code Usage"
       },
       {

@@ -31,7 +31,15 @@ import {
   visibleCodexQuotaWindows,
 } from './codexStatus';
 import { CodexUsageScopeView } from './providers/codex/codexUsage';
-import { ProviderLimitSnapshot } from './providers/providerTypes';
+import { AntigravityUsageView } from './providers/antigravity/antigravityUsage';
+import {
+  AntigravityStatusMetric,
+  antigravityQuotaWarningPercent,
+  antigravityQuotaWindowLabel,
+  formatAntigravityStatus,
+  visibleAntigravityQuotaWindows,
+} from './antigravityStatus';
+import { ProviderLimitSnapshot, UsageProvider } from './providers/providerTypes';
 import {
   adaptClaudeQuotaPace,
   adaptCodexQuotaPace,
@@ -65,7 +73,7 @@ export class StatusBarManager {
   private showResetInBar: boolean = false;    // append reset countdown to the bar
   private resetCountdownFormat: ResetCountdownFormat = 'decimal'; // style of that countdown (#74)
   private quotaFormat: string = '';           // statusBarQuotaFormat; '' keeps the built-in layout
-  private provider: 'claude' | 'codex' = 'claude';
+  private provider: UsageProvider = 'claude';
   private lastClaudeUsage: {
     todayData: UsageData | null;
     workspaceTodayData: UsageData | null;
@@ -80,6 +88,12 @@ export class StatusBarManager {
     limit: ProviderLimitSnapshot | null;
     pace: QuotaPaceAdapterSnapshot | null;
     previousPace: QuotaPaceAdapterSnapshot | null;
+  } | null = null;
+  private lastAntigravity: {
+    view: AntigravityUsageView;
+    metric: AntigravityStatusMetric;
+    limits: ProviderLimitSnapshot[];
+    limit: ProviderLimitSnapshot | null;
   } | null = null;
 
   constructor() {
@@ -104,13 +118,14 @@ export class StatusBarManager {
 
   setLoading(loading: boolean): void {
     this.isLoading = loading;
-    if (this.provider === 'codex' && this.lastCodex) {
+    if ((this.provider === 'codex' && this.lastCodex) ||
+        (this.provider === 'antigravity' && this.lastAntigravity)) {
       return;
     }
     this.updateStatusBar();
   }
 
-  setProvider(provider: 'claude' | 'codex'): void {
+  setProvider(provider: UsageProvider): void {
     this.provider = provider;
     if (provider === 'codex') {
       this.contextItem.hide();
@@ -125,6 +140,24 @@ export class StatusBarManager {
       } else {
         this.statusBarItem.text = 'CX —';
         this.statusBarItem.tooltip = I18n.t.providers.codex.noDailyData;
+        this.statusBarItem.backgroundColor = undefined;
+        this.quotaItem.hide();
+        this.applyCostVisibility();
+      }
+      return;
+    }
+    if (provider === 'antigravity') {
+      this.contextItem.hide();
+      if (this.lastAntigravity) {
+        this.renderAntigravity(
+          this.lastAntigravity.view,
+          this.lastAntigravity.metric,
+          this.lastAntigravity.limits,
+          this.lastAntigravity.limit,
+        );
+      } else {
+        this.statusBarItem.text = 'AG —';
+        this.statusBarItem.tooltip = 'Antigravity';
         this.statusBarItem.backgroundColor = undefined;
         this.quotaItem.hide();
         this.applyCostVisibility();
@@ -195,6 +228,13 @@ export class StatusBarManager {
         this.lastCodex.pace,
         this.lastCodex.previousPace,
       );
+    } else if (this.provider === 'antigravity' && this.lastAntigravity) {
+      this.renderAntigravity(
+        this.lastAntigravity.view,
+        this.lastAntigravity.metric,
+        this.lastAntigravity.limits,
+        this.lastAntigravity.limit,
+      );
     } else if (this.provider === 'claude' && this.lastClaudeQuota) {
       this.updateQuota(this.lastClaudeQuota, this.lastClaudePace, this.previousClaudePace);
     }
@@ -237,7 +277,7 @@ export class StatusBarManager {
       error,
       monthData: monthData ?? null,
     };
-    if (this.provider === 'codex') {
+    if (this.provider !== 'claude') {
       return;
     }
     // Quota is account-level and decoupled from local-data state: the caller
@@ -311,7 +351,7 @@ export class StatusBarManager {
    */
   updateContext(info: ContextWindowInfo | null): void {
     this.lastClaudeContext = info;
-    if (this.provider === 'codex') {
+    if (this.provider !== 'claude') {
       this.contextItem.hide();
       return;
     }
@@ -366,7 +406,7 @@ export class StatusBarManager {
     this.lastClaudeQuota = usageLimits;
     this.lastClaudePace = this.showWeeklyQuotaPace && this.usageLimitTracking ? pace : null;
     this.previousClaudePace = this.lastClaudePace ? previousPace : null;
-    if (this.provider === 'codex') {
+    if (this.provider !== 'claude') {
       return;
     }
     if (!this.usageLimitTracking) {
@@ -472,6 +512,119 @@ export class StatusBarManager {
     this.quotaItem.tooltip = undefined;
     this.quotaItem.backgroundColor = undefined;
     this.setProvider('codex');
+  }
+
+  updateAntigravity(
+    view: AntigravityUsageView,
+    metric: AntigravityStatusMetric,
+    limits: ProviderLimitSnapshot[],
+    limit: ProviderLimitSnapshot | null,
+  ): void {
+    this.lastAntigravity = { view, metric, limits, limit };
+    if (this.provider === 'antigravity') {
+      this.renderAntigravity(view, metric, limits, limit);
+    }
+  }
+
+  clearAntigravity(): void {
+    const hadSnapshot = this.lastAntigravity !== null;
+    this.lastAntigravity = null;
+    if (this.provider !== 'antigravity' || !hadSnapshot) return;
+    this.quotaItem.text = '';
+    this.quotaItem.tooltip = undefined;
+    this.quotaItem.backgroundColor = undefined;
+    this.setProvider('antigravity');
+  }
+
+  private renderAntigravity(
+    view: AntigravityUsageView,
+    metric: AntigravityStatusMetric,
+    limits: ProviderLimitSnapshot[],
+    limit: ProviderLimitSnapshot | null,
+  ): void {
+    const now = Date.now();
+    const quotaOptions = {
+      quotaFiveHourOnly: this.quotaFiveHourOnly,
+      showResetInBar: this.showResetInBar,
+      resetCountdownFormat: this.resetCountdownFormat,
+    };
+    const formatted = formatAntigravityStatus(view.today, metric, limit, now, quotaOptions);
+    this.isLoading = false;
+    this.statusBarItem.text = formatted.text;
+    this.statusBarItem.backgroundColor = undefined;
+
+    const md = new vscode.MarkdownString();
+    md.supportThemeIcons = true;
+    md.appendMarkdown(`**Antigravity — ${I18n.t.popup.today}**\n\n`);
+    if (view.today.partial) {
+      md.appendMarkdown(`_${I18n.t.providers.codex.indexedSubtotal}_\n\n`);
+    }
+    md.appendMarkdown(`| ${I18n.t.popup.totalTokens} | ${I18n.formatNumber(view.today.totals.processed)} |\n`);
+    md.appendMarkdown('|:--|--:|\n');
+    md.appendMarkdown(`| Fresh Input | ${I18n.formatNumber(view.today.totals.input - view.today.totals.cachedInput)} |\n`);
+    md.appendMarkdown(`| ${I18n.t.popup.cacheRead} | ${I18n.formatNumber(view.today.totals.cachedInput)} |\n`);
+    md.appendMarkdown(`| ${I18n.t.popup.outputTokens} | ${I18n.formatNumber(view.today.totals.output)} |\n`);
+    if (view.today.apiEquivalent.pricedTokens > 0) {
+      md.appendMarkdown(`| API-equivalent | ${I18n.formatCurrency(view.today.apiEquivalent.equivalentUsd)} |\n`);
+    }
+    this.statusBarItem.tooltip = md;
+    this.applyCostVisibility();
+
+    if (this.usageLimitTracking && formatted.limitText && limit) {
+      this.quotaItem.text = `$(dashboard) ${formatted.limitText}`;
+      this.quotaItem.tooltip = this.createAntigravityQuotaTooltip(limits.length > 0 ? limits : [limit], now);
+      this.quotaItem.backgroundColor = this.fillBackground(
+        fillLevel(antigravityQuotaWarningPercent(limit, quotaOptions), QUOTA_FILL_THRESHOLDS),
+      );
+      this.quotaItem.show();
+    } else {
+      this.quotaItem.hide();
+    }
+    this.contextItem.hide();
+  }
+
+  private createAntigravityQuotaTooltip(
+    limits: readonly ProviderLimitSnapshot[],
+    now: number,
+  ): vscode.MarkdownString {
+    const t = I18n.t.popup;
+    const md = new vscode.MarkdownString();
+    md.supportThemeIcons = true;
+    md.supportHtml = true;
+    md.appendMarkdown(`**Antigravity ${I18n.t.providers.codex.usageLimits}**\n\n`);
+    for (const group of limits) {
+      if (group.limitName) {
+        md.appendMarkdown(`**${this.escapeTooltipHtml(group.limitName)}**\n\n`);
+      }
+      const windows = visibleAntigravityQuotaWindows(group.windows, {
+        quotaFiveHourOnly: this.quotaFiveHourOnly,
+      });
+      md.appendMarkdown(`<table>\n`);
+      md.appendMarkdown(
+        `<tr><th align="left">${t.quotaWindow}</th>` +
+        `<th></th><th align="right">${t.share}</th>` +
+        `<th align="right">${t.resets}</th></tr>\n`,
+      );
+      for (const window of windows) {
+        const pct = Math.max(0, Math.min(100, window.usedPercent));
+        const label = window.windowMinutes === 5 * 60
+          ? t.quota5h
+          : window.windowMinutes === 7 * 24 * 60
+            ? t.quotaWeekly
+            : antigravityQuotaWindowLabel(window.windowMinutes, window.label);
+        const reset = window.resetsAt === undefined
+          ? '—'
+          : formatResetCell(new Date(window.resetsAt).toISOString(), {
+              format: this.resetCountdownFormat,
+              now,
+            });
+        md.appendMarkdown(
+          this.quotaRowHtml(this.escapeTooltipHtml(label), `${Math.round(pct)}%`, pct, reset),
+        );
+      }
+      md.appendMarkdown(`</table>\n\n`);
+    }
+    return md;
   }
 
   private renderCodex(

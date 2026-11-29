@@ -40,7 +40,8 @@ export type QuotaAccountAttribution =
   | 'unattributed';
 export type QuotaObservationSource =
   | 'claude-official-api'
-  | 'codex-local-structured-event';
+  | 'codex-local-structured-event'
+  | 'antigravity-cli-usage';
 export type QuotaEvidenceConfidence = 'high' | 'medium' | 'low';
 export type QuotaCaptureReason =
   | 'refresh'
@@ -162,6 +163,7 @@ const ATTRIBUTIONS = new Set<QuotaAccountAttribution>([
 const SOURCES = new Set<QuotaObservationSource>([
   'claude-official-api',
   'codex-local-structured-event',
+  'antigravity-cli-usage',
 ]);
 const CONFIDENCES = new Set<QuotaEvidenceConfidence>(['high', 'medium', 'low']);
 const CAPTURE_REASONS = new Set<QuotaCaptureReason>([
@@ -238,7 +240,7 @@ export function createEmptyQuotaObservationStore(): QuotaObservationStoreV2 {
 
 function validCapture(capture: QuotaCapture, now: number): boolean {
   return (
-    (capture.provider === 'claude' || capture.provider === 'codex') &&
+    (capture.provider === 'claude' || capture.provider === 'codex' || capture.provider === 'antigravity') &&
     ATTRIBUTIONS.has(capture.accountAttribution) &&
     PERIOD_TYPES.has(capture.periodType) &&
     SOURCES.has(capture.source) &&
@@ -736,7 +738,7 @@ function parseObservation(value: unknown, now: number): QuotaObservationV2 | nul
   const flags = parseFlags(item.flags);
   if (
     item.schemaVersion !== 2 ||
-    (item.provider !== 'claude' && item.provider !== 'codex') ||
+    (item.provider !== 'claude' && item.provider !== 'codex' && item.provider !== 'antigravity') ||
     !validFingerprint(item.accountFingerprint) ||
     typeof item.accountAttribution !== 'string' ||
     !ATTRIBUTIONS.has(item.accountAttribution as QuotaAccountAttribution) ||

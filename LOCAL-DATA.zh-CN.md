@@ -576,3 +576,10 @@ Codex 可选状态栏格式沿既有逐文件解析检查点增加一个可选�
 到运行期范围。只有全部保留贡献的输入均有明确有效缓存字段才可显示缓存数值／命中率；
 缺失字段或旧检查点保持未知。它仅随普通解析更新，不触发强制重扫，不增文件、定时器，
 也不改变 Token 数值及旧界面的计算口径。
+
+## Antigravity (Beta) 供应商补充说明
+
+- **源日志（`R3`）**：严格只读读取 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` 或 `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`（或用户配置的 `claudeCodeUsage.antigravity.dataDirectory`），绝不改写或删除源文件。
+- **派生增量索引（`P1b`）**：原子写入 `globalStorageUri/antigravity-index-v1-<hmac>.json`，仅保留 HMAC 匿名化的 `fileKey` / `sessionKey`、数值 Token 汇总、UTC 小时桶与质量标记；绝不持久化原始提示词、回复正文、thinking 文本、工具参数、会话标题或绝对路径。可通过 `claudeCodeUsage.rebuildAntigravityIndex` 或 `claudeCodeUsage.clearAllDerivedData` 清除。
+- **可选额度追踪（`antigravity.quota.enabled`，默认 `false`）**：仅当用户显式开启时，无 shell 调用官方 `agy -p /usage --output-format json` 读取模型池剩余比例与重置时间；原始输出与账号信息绝不落盘或打日志，脱敏后的数值观测记入 `quota-observations-v2.json`（`source: "antigravity-cli-usage"`），支持按 `clearQuotaHistory` / `clearAllDerivedData` 清除。
+- **可选自定义模型单价（`customModelPricing`，默认 `""`）**：仅存于扩展 `globalState`（`ccu.setting.customModelPricing`），用于本地估值，可随重置或清除全部数据一并清理。

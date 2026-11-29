@@ -387,6 +387,7 @@ interface LocalDataUiCopy {
   clearability: string;
   actions: string;
   rebuildIndex: string;
+  rebuildAntigravityIndex: string;
   quotaScope: string;
   clearQuota: string;
   clearAdvice: string;
@@ -417,6 +418,7 @@ function localDataUiCopy(locale: string): LocalDataUiCopy {
       clearability: '清除方式',
       actions: '安全清除与重建',
       rebuildIndex: '重建 Codex 索引…',
+      rebuildAntigravityIndex: '重建 Antigravity 索引…',
       quotaScope: '额度历史范围',
       clearQuota: '清除所选额度历史…',
       clearAdvice: '清除建议数据…',
@@ -445,6 +447,7 @@ function localDataUiCopy(locale: string): LocalDataUiCopy {
     clearability: 'Clearing route',
     actions: 'Safe clearing and rebuild',
     rebuildIndex: 'Rebuild Codex index…',
+    rebuildAntigravityIndex: 'Rebuild Antigravity index…',
     quotaScope: 'Quota-history scope',
     clearQuota: 'Clear selected quota history…',
     clearAdvice: 'Clear advice data…',
@@ -6315,6 +6318,7 @@ export class UsageWebviewProvider {
       '<div class="local-data-heading"><h4>' + esc(copy.actions) + '</h4></div>' +
       '<div class="local-data-actions" role="group" aria-label="' + esc(copy.actions) + '">' +
       '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'rebuild-codex-index\')">' + esc(copy.rebuildIndex) + '</button>' +
+      '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'rebuild-antigravity-index\')">' + esc(copy.rebuildAntigravityIndex) + '</button>' +
       '<label class="local-data-scope-label" for="localDataQuotaScope">' + esc(copy.quotaScope) + '</label>' +
       '<select id="localDataQuotaScope" aria-label="' + esc(copy.quotaScope) + '"></select>' +
       '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'clear-quota-history\')">' + esc(copy.clearQuota) + '</button>' +

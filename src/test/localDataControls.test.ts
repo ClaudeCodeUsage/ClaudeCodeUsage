@@ -27,6 +27,7 @@ import type { UsageProvider } from '../providers/providerTypes';
 
 const DATA_ACTION_COMMANDS = [
   { action: 'rebuild-codex-index', command: 'claudeCodeUsage.rebuildCodexIndex' },
+  { action: 'rebuild-antigravity-index', command: 'claudeCodeUsage.rebuildAntigravityIndex' },
   { action: 'clear-quota-history', command: 'claudeCodeUsage.clearQuotaHistory' },
   { action: 'clear-advice-data', command: 'claudeCodeUsage.clearAdviceData' },
   { action: 'reset-ui-state', command: 'claudeCodeUsage.resetUiState' },
