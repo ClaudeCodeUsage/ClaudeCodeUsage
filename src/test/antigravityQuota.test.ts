@@ -9,6 +9,7 @@ import { AntigravityProvider } from '../providers/antigravity/antigravityProvide
 import {
   antigravityPoolForModel,
   AntigravityQuotaFetcherService,
+  buildAgyExecInvocation,
   buildAntigravityWeeklyValue,
   parseAgyUsageOutput,
   resolveAgyBinary,
@@ -254,4 +255,40 @@ test('buildAntigravityWeeklyValue enforces pool matching, 100%-cap protection, a
   const persisted = antigravityWeeklyObservations(store, 'hmac-test-salt');
   assert.equal(persisted.length, 1);
   assert.equal(persisted[0].sourceKey, 'gemini');
+});
+
+test('buildAgyExecInvocation safely wraps Windows .cmd/.bat shims and leaves native binaries direct', () => {
+  const winCmd = buildAgyExecInvocation(
+    'C:\\Program Files\\Antigravity\\bin\\agy.cmd',
+    ['-p', '/usage', '--output-format', 'json'],
+    'win32',
+    'C:\\Windows\\System32\\cmd.exe',
+  );
+  assert.equal(winCmd.file, 'C:\\Windows\\System32\\cmd.exe');
+  assert.deepEqual(winCmd.args, [
+    '/d',
+    '/s',
+    '/c',
+    '""C:\\Program Files\\Antigravity\\bin\\agy.cmd" -p /usage --output-format json"',
+  ]);
+  assert.equal(winCmd.windowsVerbatimArguments, true);
+
+  const winBat = buildAgyExecInvocation('C:\\Tools\\agy.BAT', ['-p', '/usage'], 'win32', '');
+  assert.equal(winBat.file, 'cmd.exe');
+  assert.equal(winBat.windowsVerbatimArguments, true);
+
+  for (const unsafe of [
+    'C:\\bad%PATH%\\agy.cmd',
+    'C:\\bad^caret\\agy.cmd',
+    'C:\\bad"quote\\agy.cmd',
+    'C:\\bad!bang\\agy.cmd',
+  ]) {
+    assert.throws(() => buildAgyExecInvocation(unsafe, ['-p', '/usage'], 'win32'), /cli-invalid-path/);
+  }
+
+  const winExe = buildAgyExecInvocation('C:\\Antigravity\\agy.exe', ['-p', '/usage'], 'win32');
+  assert.deepEqual(winExe, { file: 'C:\\Antigravity\\agy.exe', args: ['-p', '/usage'] });
+
+  const macBin = buildAgyExecInvocation('/Users/test/.local/bin/agy', ['-p', '/usage'], 'darwin');
+  assert.deepEqual(macBin, { file: '/Users/test/.local/bin/agy', args: ['-p', '/usage'] });
 });

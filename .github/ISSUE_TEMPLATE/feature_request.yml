@@ -25,6 +25,7 @@ body:
       options:
         - Claude Code
         - Codex
+        - Antigravity (Beta)
         - Both / shared feature
         - Not sure / general
   - type: textarea

@@ -9,6 +9,7 @@ import {
 const catalog = {
   '2.3.0': { version: '2.3.0' },
   '2.3.1': { version: '2.3.1' },
+  '2.5.2': { version: '2.5.2' },
 };
 
 test('upgrade resolves only the exact current version', () => {
@@ -19,6 +20,10 @@ test('upgrade resolves only the exact current version', () => {
   assert.deepEqual(
     announcementForUpgrade('2.3.1', '2.3.0', true, catalog),
     catalog['2.3.1'],
+  );
+  assert.deepEqual(
+    announcementForUpgrade('2.5.2', '2.5.1', true, catalog),
+    catalog['2.5.2'],
   );
   assert.equal(announcementForUpgrade('2.2.9', '2.1.0', true, catalog), null);
 });

@@ -5,6 +5,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { AntigravityProvider } from '../providers/antigravity/antigravityProvider';
 import {
+  antigravityIndexCanonicalName,
+  antigravityIndexStoragePath,
+} from '../providers/antigravity/antigravityIndexStorage';
+import {
   ANTIGRAVITY_ROOT_EXPECTED,
   ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS,
   serializeTranscriptLines,
@@ -74,4 +78,17 @@ test('AntigravityProvider returns unavailable when disabled', async () => {
   } finally {
     await provider.dispose();
   }
+});
+
+test('antigravityIndexCanonicalName matches unsalted, salted, and tmp index files for cleanup', () => {
+  const saltedPath = antigravityIndexStoragePath('/tmp/storage', ['/tmp/brain-a'], 'salt-1');
+  const saltedName = path.basename(saltedPath);
+  assert.equal(antigravityIndexCanonicalName(saltedName), saltedName);
+  assert.equal(antigravityIndexCanonicalName('antigravity-index-v1.json'), 'antigravity-index-v1.json');
+  assert.equal(
+    antigravityIndexCanonicalName(`${saltedName}.tmp-1234-12345678-1234-4234-8234-1234567890ab`),
+    saltedName,
+  );
+  assert.equal(antigravityIndexCanonicalName('codex-index-v1.json'), null);
+  assert.equal(antigravityIndexCanonicalName('unrelated.json'), null);
 });

@@ -33,7 +33,9 @@
     "token-usage",
     "quota",
     "usage-tracker",
-    "token-tracker"
+    "token-tracker",
+    "antigravity",
+    "gemini"
   ],
   "engines": {
     "vscode": "^1.74.0"

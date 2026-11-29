@@ -2185,7 +2185,9 @@ test('Today and rolling 30 days share the configured local-day map across DST', 
 
 test('Claude project-day aggregates stay incremental and feed the 90-day matrix without body rereads', async () => {
   const previousTimeZone = I18n.getTimezone();
+  const previousNow = Date.now;
   I18n.setTimezone('UTC');
+  Date.now = () => Date.parse('2026-08-22T12:00:00.000Z');
   try {
     const { root, first } = await fixture();
     const cold = await updateClaudeUsageIndex(createClaudeUsageIndex(), root, {
@@ -2235,6 +2237,7 @@ test('Claude project-day aggregates stay incremental and feed the 90-day matrix 
       ],
     );
   } finally {
+    Date.now = previousNow;
     I18n.setTimezone(previousTimeZone);
   }
 });

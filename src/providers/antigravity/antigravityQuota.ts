@@ -48,6 +48,33 @@ const AUTO_COOLDOWN_MS = 5 * 60_000;
 const MANUAL_FLOOR_MS = 15_000;
 const BACKOFF_STEPS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
 const UNSAFE_CLI_PATH_CHARS = /[;\n\r\0|&`<>]/;
+const UNSAFE_WIN_CMD_CHARS = /[%\^"!]/;
+
+export function buildAgyExecInvocation(
+  file: string,
+  args: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+  comSpec = process.env.ComSpec,
+): { file: string; args: string[]; windowsVerbatimArguments?: boolean } {
+  if (UNSAFE_CLI_PATH_CHARS.test(file)) {
+    throw new Error('cli-invalid-path');
+  }
+  if (platform === 'win32' && /\.(?:cmd|bat)$/i.test(file)) {
+    if (
+      UNSAFE_WIN_CMD_CHARS.test(file) ||
+      args.some((arg) => UNSAFE_CLI_PATH_CHARS.test(arg) || UNSAFE_WIN_CMD_CHARS.test(arg))
+    ) {
+      throw new Error('cli-invalid-path');
+    }
+    const quotedCommand = `"${file}"${args.length > 0 ? ` ${args.join(' ')}` : ''}`;
+    return {
+      file: (comSpec && comSpec.trim()) || 'cmd.exe',
+      args: ['/d', '/s', '/c', `"${quotedCommand}"`],
+      windowsVerbatimArguments: true,
+    };
+  }
+  return { file, args: [...args] };
+}
 
 function defaultExecRunner(
   file: string,
@@ -55,16 +82,31 @@ function defaultExecRunner(
   options: { timeout: number; maxBuffer: number; windowsHide: boolean },
 ): Promise<AgyExecResult> {
   return new Promise((resolve, reject) => {
-    execFile(file, [...args], options, (error, stdout, stderr) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      resolve({
-        stdout: String(stdout ?? ''),
-        stderr: String(stderr ?? ''),
-      });
-    });
+    let invocation: ReturnType<typeof buildAgyExecInvocation>;
+    try {
+      invocation = buildAgyExecInvocation(file, args);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    execFile(
+      invocation.file,
+      invocation.args,
+      {
+        ...options,
+        ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve({
+          stdout: String(stdout ?? ''),
+          stderr: String(stderr ?? ''),
+        });
+      },
+    );
   });
 }
 

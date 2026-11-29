@@ -6,6 +6,39 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+- **Antigravity (Beta) local usage provider** — read-only incremental indexing of
+  `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` and
+  `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
+  (or custom `claudeCodeUsage.antigravity.dataDirectory`), keeping extension-derived
+  offsets isolated in extension storage without touching Antigravity's SQLite state.
+  Beta limitation: session project paths are not inferred from SQLite, so the Projects
+  tab displays `Unattributed` unless attributed fields exist in retained transcripts.
+  中文：新增 **Antigravity (Beta)** 本地用量支持，以只读增量方式索引本机
+  `transcript.jsonl`（默认 `~/.gemini/antigravity` 与 `~/.gemini/antigravity-cli`
+  或自定义 `antigravity.dataDirectory`），仅在扩展存储中保存增量偏移，不触碰
+  Antigravity 的 SQLite 状态库；因对话日志不含可靠项目路径，Beta 版 Projects 页暂统一显示为 `Unattributed`。
+- **Opt-in official `agy` quota lookup** — off by default (`antigravity.quota.enabled`).
+  When enabled, invokes local `agy -p /usage --output-format json` read-only with single-flight
+  coalescing, cooldown backoff, `~/.local/bin/agy` fallback detection, and 30s timeout to render
+  model pool quotas and pool-matched Weekly Equivalent Value (excluding 100%-saturated / AI Credits
+  overage windows and falling back to `usage-only` when unpriced or saturated).
+  中文：新增默认关闭的官方 `agy` 配额开关（`antigravity.quota.enabled`）；开启后以只读方式执行本地
+  `agy -p /usage --output-format json`（支持单飞合并、冷却退避、`~/.local/bin/agy` 兜底与 30s 超时），
+  展示模型池余量及按池匹配的周等值估算（满额/AI Credits 超额桶自动剔除并诚实回退 `usage-only`）。
+- **Optional `customModelPricing` JSON override & 3-provider Share / Compare** — configure optional
+  USD/1M rates (`input`, `output`, `cacheRead`) in Dashboard Settings for unverified or internal models
+  (otherwise left strictly `Unpriced (—)`), switch across `Claude` / `Codex` / `Antigravity (Beta)` / `Compare`,
+  and export 3-provider activity heatmaps (`claude`, `codex`, `antigravity`, `both`, `all`) across all 8 UI locales.
+  中文：支持可选 `customModelPricing` 自定义单价（未配置保持 `Unpriced (—)` 不猜价）、4 标签导航与三端热力图导出及全部 8 种界面语言。
+
+### Fixed
+- **Windows `.cmd`/`.bat` `agy` shim execution & full salted index cleanup** — safely route
+  Windows `.cmd`/`.bat` wrappers through `cmd.exe /d /s /c` with metacharacter validation to avoid Node
+  `EINVAL` errors, and sweep all historical salted `antigravity-index-v1-*.json` files during
+  `Clear All Extension-Derived Data`.
+  中文：修复 Windows 下 `execFile` 直接调用 `agy.cmd` 可能触发 `EINVAL` 的问题，并在清除全部派生数据时一并清扫历史加盐 `antigravity-index-v1-*.json` 文件。
+
 ## [2.5.1] - 2026-10-29
 
 ### Added

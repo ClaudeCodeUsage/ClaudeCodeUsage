@@ -464,6 +464,10 @@ const WHATS_NEW: ReleaseAnnouncementCatalog<LocalizedReleaseAnnouncement> = {
     version: '2.5.0',
     body: () => achievementCopyFor(I18n.getLocale()).upgradeOn,
   },
+  '2.5.2': {
+    version: '2.5.2',
+    body: () => I18n.t.releaseAnnouncement.v252,
+  },
 };
 
 const EMPTY_CODEX_ACHIEVEMENT_SIGNALS: CodexAchievementSignals = Object.freeze({
@@ -1263,6 +1267,18 @@ export class ClaudeCodeUsageExtension {
     try {
       const names = await fs.promises.readdir(directory);
       return [...new Set(names.map(codexIndexCanonicalName).filter((name): name is string => name !== null))]
+        .sort().map(name => path.join(directory, name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  private async antigravityDerivedIndexPaths(): Promise<string[]> {
+    const directory = this.context.globalStorageUri.fsPath;
+    try {
+      const names = await fs.promises.readdir(directory);
+      return [...new Set(names.map(antigravityIndexCanonicalName).filter((name): name is string => name !== null))]
         .sort().map(name => path.join(directory, name));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
@@ -2122,10 +2138,15 @@ export class ClaudeCodeUsageExtension {
       for (const indexPath of await this.codexDerivedIndexPaths()) {
         await this.removeDerivedFileFamilyWithLease(indexPath, 'codex-index');
       }
-      await this.removeDerivedFileFamily(
-        path.join(this.context.globalStorageUri.fsPath, 'antigravity-index-v1.json'),
-        'antigravity-index',
-      );
+      for (const indexPath of await this.antigravityDerivedIndexPaths()) {
+        await this.removeDerivedFileFamily(indexPath, 'antigravity-index');
+      }
+      if ((await this.antigravityDerivedIndexPaths()).length === 0) {
+        await this.removeDerivedFileFamily(
+          path.join(this.context.globalStorageUri.fsPath, 'antigravity-index-v1.json'),
+          'antigravity-index',
+        );
+      }
       this.quotaObservationStore = await this.quotaObservationRepository.clear({});
       await this.webviewProvider.clearAdviceLocalData();
       this.webviewProvider.clearSharingRuntimeState();
