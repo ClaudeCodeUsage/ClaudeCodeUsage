@@ -823,3 +823,10 @@ missing fields or older checkpoints remain unknown. Normal parsing updates it;
 there is no forced rescan, new file, timer, or change to numeric token accounting.
 中文：新状态栏仅沿既有逐文件解析检查点保留一个可选缓存字段可用性布尔值；缺失字段及
 旧检查点保持未知，由普通解析更新，不强制重扫、不增加文件／定时器，也不改变数值统计。
+
+## Antigravity (Beta) Provider Supplement
+
+- **Source logs (`R3`)**: Strictly read-only local `transcript.jsonl` files under `~/.gemini/antigravity/brain/<id>/.system_generated/logs/` or `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/` (or user-configured `claudeCodeUsage.antigravity.dataDirectory`). Never modified or deleted.
+- **Derived incremental index (`P1b`)**: Stored atomically in `globalStorageUri/antigravity-index-v1-<hmac>.json` with HMAC-pseudonymized `fileKey` and `sessionKey`, numeric token totals, UTC hour buckets, and quality flags. Raw prompts, response bodies, thinking text, tool arguments, conversation titles, and absolute filesystem paths are never persisted. Cleared via `claudeCodeUsage.rebuildAntigravityIndex` or `claudeCodeUsage.clearAllDerivedData`.
+- **Opt-in quota tracking (`antigravity.quota.enabled`, default `false`)**: When explicitly enabled, invokes the documented `agy -p /usage --output-format json` command without a shell to read remaining fraction windows (`5h`, `weekly`). Raw stdout/stderr and account details are never logged or persisted; sanitized numeric observations stored in `quota-observations-v2.json` (`source: "antigravity-cli-usage"`) are cleared by `clearQuotaHistory` / `clearAllDerivedData`.
+- **Custom model pricing (`customModelPricing`, default `""`)**: Optional user-edited JSON map stored in extension `globalState` (`ccu.setting.customModelPricing`) to price unverified or custom models locally without network calls. Cleared by `clearAllDerivedData` or setting reset.

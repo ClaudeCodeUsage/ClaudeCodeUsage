@@ -89,6 +89,13 @@ These five v2.3 captures use the production renderer, synthetic fixtures, and VS
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md)
 for date coverage, export, storage and quota limits.
 
+## Antigravity (Beta)
+
+- **Read-only local transcript indexing** — discovers `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` and `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` (or `antigravity.dataDirectory`), storing only incremental derived offsets in extension storage without touching Antigravity's SQLite state.
+- **Opt-in official `agy` quota** — disabled by default (`antigravity.quota.enabled`). When enabled, runs local `agy -p /usage --output-format json` read-only with cooldown caching to render pool quotas and Weekly Equivalent Value (with overage exclusion).
+- **Custom model pricing override** — configure optional `customModelPricing` JSON to supply rates for unpriced models; unpriced models remain marked Unpriced (`—`) instead of guessing.
+- **Three-provider Share & Compare** — includes `Antigravity (Beta)` and `Compare` navigation tabs plus 3-provider heatmap sharing (`claude`, `codex`, `antigravity`, `both`, `all`). See [local data and privacy](LOCAL-DATA.md).
+
 ## What's new in v2.4
 
 <details>

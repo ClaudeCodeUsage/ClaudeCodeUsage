@@ -10,7 +10,7 @@ import {compactAchievementLevelNotes,achievementCurrentValue} from './achievemen
 import {achievementHistoryDates,achievementHistoryCatalogSignature,claudeAchievementHistoryEvidence,
   claudeAchievementSessionHistory,type AchievementHistoryDate} from './achievementHistoryDates';
 import type { ClaudeAchievementUsageDelta } from './claudeIncrementalIndex';
-import { I18n, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from './i18n';
+import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from './i18n';
 import {CODEX_ACHIEVEMENT_EFFORTS,EFFORT_STATISTICS_PRICEBOOK_VERSION} from './achievementEffortStatistics';
 import {EFFORT_PROCESSED,EFFORT_OUTPUT,EFFORT_ROOTS} from './achievementCollaboration';
 import {adaptClaudeQuotaPace,adaptCodexQuotaPace,QUOTA_PACE_MAX_WINDOWS,type QuotaPaceAdapterSnapshot} from './quotaPaceAdapters';
@@ -44,7 +44,7 @@ import {
 import { achievementCalendarSignals, claudeAchievementDayEvidence, AchievementDayEvidence,
   CalendarPeakEvidence, calendarPeakContext, parseCalendarPeakEvidence,
   readCalendarPeakEvidence, updateCalendarPeakEvidence } from './achievementCalendar';
-import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched } from './pricing';
+import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
 import {
   SETTINGS,
   SettingsStore,
@@ -55,7 +55,7 @@ import {
 import { buildResumeCommand, isUsableCwd, isValidSessionId, isUnderDir } from './sessionResume';
 import { renderHeatmapSvg } from './heatmapSvg';
 import { buildApiHeatmapArtifact, normalizeApiHeatmapConfig, type ApiHeatmapArtifact,
-  type ApiHeatmapConfig, type ApiHeatmapOptions } from './apiHeatmap';
+  type ApiHeatmapConfig, type ApiHeatmapOptions, type ApiHeatmapProvider } from './apiHeatmap';
 import { buildApiHeatmapDaily } from './apiHeatmapDaily';
 import {
   CombinedHeatmapRange,
@@ -78,7 +78,7 @@ import { DEFAULT_SECTIONS, ShareSections, buildShareCardData, shareCardFilename 
 import { renderShareCardSvg, ShareCardTheme } from './shareCardSvg';
 import { AchievementSharePreview, highestEarnedAchievements, renderAchievementShareSvg, selectShareAchievements } from './achievementShare';
 import { getAchievementMoneyPricebook } from './achievementMoney';
-import { ACHIEVEMENT_IMAGE_FILES, achievementImageDataUrl, achievementImagePath, renderAchievementWebviewIcon } from './achievementIcons';
+import { ACHIEVEMENT_IMAGE_FILES, achievementImageDataUrl, renderAchievementWebviewIcon } from './achievementIcons';
 import { formatAchievementCompact, formatAchievementInteger } from './achievementFormat';
 import { nextAchievementStage } from './achievementStages';
 import { ACHIEVEMENT_GALLERY, achievementGalleryKey, achievementStatisticsDestination } from './achievementGallery';
@@ -134,6 +134,7 @@ import {
   defaultDashboardProvider,
 } from './codexView';
 import {
+  CodexInsight,
   CodexScopedInsights,
   emptyCodexScopedInsights,
 } from './providers/codex/codexInsights';
@@ -147,6 +148,17 @@ import {
   CodexUsageView,
   tokenComposition,
 } from './providers/codex/codexUsage';
+import {
+  AntigravityDailyUsageView,
+  AntigravityHourlyUsageView,
+  AntigravityMetricTotals,
+  AntigravityProviderSnapshot,
+  AntigravityScopeView,
+  AntigravityUsageView,
+  buildAntigravityMonthDailyView,
+} from './providers/antigravity/antigravityUsage';
+import { AntigravityIndexProgress } from './providers/antigravity/antigravityIndex';
+import { buildAntigravityWeeklyValue } from './providers/antigravity/antigravityQuota';
 import { createCodexLocalizedFormatters } from './codexFormat';
 import { getProviderNavClientScript } from './providerNavClient';
 import { getDashboardRefreshClientScript } from './dashboardRefreshClient';
@@ -338,7 +350,7 @@ function inlineScriptJson(value: unknown): string {
 }
 
 interface DashboardLivePatch {
-  provider: 'claude' | 'codex' | 'compare';
+  provider: 'claude' | 'codex' | 'antigravity' | 'compare';
   tab: string;
   panelHtml: string;
   structureKey: string;
@@ -387,6 +399,7 @@ interface LocalDataUiCopy {
   clearability: string;
   actions: string;
   rebuildIndex: string;
+  rebuildAntigravityIndex: string;
   quotaScope: string;
   clearQuota: string;
   clearAdvice: string;
@@ -417,6 +430,7 @@ function localDataUiCopy(locale: string): LocalDataUiCopy {
       clearability: '清除方式',
       actions: '安全清除与重建',
       rebuildIndex: '重建 Codex 索引…',
+      rebuildAntigravityIndex: '重建 Antigravity 索引…',
       quotaScope: '额度历史范围',
       clearQuota: '清除所选额度历史…',
       clearAdvice: '清除建议数据…',
@@ -445,6 +459,7 @@ function localDataUiCopy(locale: string): LocalDataUiCopy {
     clearability: 'Clearing route',
     actions: 'Safe clearing and rebuild',
     rebuildIndex: 'Rebuild Codex index…',
+    rebuildAntigravityIndex: 'Rebuild Antigravity index…',
     quotaScope: 'Quota-history scope',
     clearQuota: 'Clear selected quota history…',
     clearAdvice: 'Clear advice data…',
@@ -1042,7 +1057,7 @@ export class UsageWebviewProvider {
   private webviewClientReady = false;
   private dashboardDocumentId = randomBytes(24).toString('hex');
   private achievementUnreadPacket?: { id: string; documentId: string; generation: number;
-    provider: 'claude' | 'codex' | 'compare'; batch: AchievementUnreadBatch };
+    provider: 'claude' | 'codex' | 'antigravity' | 'compare'; batch: AchievementUnreadBatch };
   private dashboardLivePatchRevision = 0;
   private pendingDashboardLivePatch: PendingDashboardLivePatch | undefined;
   private scheduledDashboardLivePatch: PendingDashboardLivePatch | undefined;
@@ -1071,11 +1086,16 @@ export class UsageWebviewProvider {
   private projectChartCache?: WeakMap<ProjectUsageMatrixSnapshot, Map<string, ReturnType<typeof projectChartProjection>>>;
   private projectChartHandleScopes?: Partial<Record<SettingProvider,string>>;
   private projectChartEpochs: Partial<Record<SettingProvider,string>> = {};
-  private currentProvider: 'claude' | 'codex' | 'compare' = 'claude';
+  private currentProvider: 'claude' | 'codex' | 'antigravity' | 'compare' = 'claude';
   private sharingTemplate: SharingTemplate = 'combinedHeatmap';
   private sharingWorkspaceRequested = false;
   private readonly sharingCommandIntents = new SharingCommandIntentLedger();
   private codexView: CodexUsageView | null = null;
+  private antigravityView: AntigravityUsageView | null = null;
+  private antigravitySnapshot: AntigravityProviderSnapshot | null = null;
+  private antigravityLoading = false;
+  private antigravityProgress: AntigravityIndexProgress | null = null;
+  private antigravityWeeklyQuotaHistory: WeeklyQuotaObservation[] = [];
   private codexAchievementSignals: CodexAchievementSignals = {
     modelCount: 0, efforts: [], familyRootCounts: { astra: 0, sol: 0, luna: 0 },
   };
@@ -1128,7 +1148,7 @@ export class UsageWebviewProvider {
   private achievementCalibrationCompleted=false;
   private achievementCalibrationPartial=false;
   private achievementOverviewSelection?: AchievementOverviewSelection;
-  private achievementOverviewProvider?: 'claude' | 'codex' | 'compare';
+  private achievementOverviewProvider?: 'claude' | 'codex' | 'antigravity' | 'compare';
   private achievementOverviewPinsSignature?: string;
   private clearingAchievements = false;
   private achievementWrite: Promise<unknown> = Promise.resolve();
@@ -1187,7 +1207,13 @@ export class UsageWebviewProvider {
   private readonly acceptedAchievementPreview = new AchievementSharePreview();
   private achievementExportPending = false;
   private codexInsights: CodexScopedInsights = emptyCodexScopedInsights();
-  private providerAvailability = { claude: false, codex: false, codexData: false };
+  private providerAvailability = {
+    claude: false,
+    codex: false,
+    codexData: false,
+    antigravity: false,
+    antigravityData: false,
+  };
   private codexLoading = false;
   private codexProgress: CodexRenderProgress | null = null;
   private providerSelectionInitialized = false;
@@ -2464,7 +2490,11 @@ export class UsageWebviewProvider {
     if (tab) {
       this.currentTab = tab;
       if (tab === 'settings' && this.currentProvider === 'compare') {
-        this.currentProvider = this.providerAvailability.claude ? 'claude' : 'codex';
+        this.currentProvider = defaultDashboardProvider(
+          this.providerAvailability.claude,
+          this.providerAvailability.codex,
+          this.providerAvailability.antigravity,
+        );
       }
     }
     if (this.panel) {
@@ -2937,20 +2967,22 @@ export class UsageWebviewProvider {
             (requested === 'claude' &&
               (this.providerAvailability.claude || message.tab === 'settings')) ||
             (requested === 'codex' && this.providerAvailability.codex) ||
-            (requested === 'compare' &&
-              this.providerAvailability.claude &&
-              this.providerAvailability.codexData);
+            (requested === 'antigravity' && this.providerAvailability.antigravity) ||
+            (requested === 'compare' && this.canShowCompare());
           if (allowed) {
             this.achievementUnreadPacket = undefined;
-            this.currentProvider = requested as 'claude' | 'codex' | 'compare';
+            this.currentProvider = requested as 'claude' | 'codex' | 'antigravity' | 'compare';
             const sharedTabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'settings'];
             if (this.setting<boolean>('enableAchievements', true)) sharedTabs.push('achievements');
+            const antigravityTabs = ['today', 'month', 'all', 'sessions', 'projects', 'settings'];
             const allowedTabs = requested === 'claude'
               ? [...sharedTabs, 'branches', 'workflows']
-              : sharedTabs;
+              : requested === 'antigravity'
+                ? antigravityTabs
+                : sharedTabs;
             if (typeof message.tab === 'string' && allowedTabs.includes(message.tab)) {
               this.currentTab = message.tab;
-            } else if (requested === 'codex' && !allowedTabs.includes(this.currentTab)) {
+            } else if ((requested === 'codex' || requested === 'antigravity') && !allowedTabs.includes(this.currentTab)) {
               this.currentTab = 'today';
             }
             this.updateWebview();
@@ -3036,7 +3068,25 @@ export class UsageWebviewProvider {
           if (this.settings && typeof message.key === 'string') {
             const trackSetting = isAchievementSettingKey(message.key);
             const previous = trackSetting ? this.settings.get(message.key) : undefined;
-            await this.settings.set(message.key, message.value);
+            try {
+              await this.settings.set(message.key, message.value);
+            } catch (error) {
+              if (this.panel) {
+                void this.panel.webview.postMessage({
+                  command: 'settingValidationError',
+                  key: message.key,
+                  message: error instanceof Error ? error.message : String(error),
+                });
+              }
+              break;
+            }
+            if (message.key === 'customModelPricing' && this.panel) {
+              void this.panel.webview.postMessage({
+                command: 'settingValidationError',
+                key: message.key,
+                message: '',
+              });
+            }
             if ((message.key === 'enableAchievements' || message.key === 'enableShareCard') &&
                 this.settings.get(message.key) === false) this.acceptedAchievementPreview.clear();
             if (trackSetting) {
@@ -3116,12 +3166,14 @@ export class UsageWebviewProvider {
         }
         case 'getDailyData': {
           const monthString = typeof message.month === 'string' ? message.month : '';
-          const requestedProvider = message.provider === 'codex' || message.provider === 'claude'
+          const requestedProvider = message.provider === 'codex' ||
+            message.provider === 'antigravity' ||
+            message.provider === 'claude'
             ? message.provider
             : '';
           // Claude's materialized all-time month rows use YYYY-MM-01, while
-          // Codex rows use YYYY-MM. Keep the response key unchanged so the
-          // matching detail row can consume it after the host round-trip.
+          // Codex and Antigravity rows use YYYY-MM. Keep the response key unchanged
+          // so the matching detail row can consume it after the host round-trip.
           const validMonth = requestedProvider === 'claude'
             ? /^\d{4}-\d{2}(?:-01)?$/.test(monthString)
             : /^\d{4}-\d{2}$/.test(monthString);
@@ -3137,6 +3189,26 @@ export class UsageWebviewProvider {
               provider: 'codex',
               month: monthString,
               html: this.renderCodexMonthDailyDetail(monthString, dailyRows),
+            });
+            break;
+          }
+          if (requestedProvider === 'antigravity') {
+            const detail = this.antigravitySnapshot
+              ? buildAntigravityMonthDailyView(
+                  this.antigravitySnapshot,
+                  monthString,
+                  I18n.getTimezone(),
+                )
+              : { month: monthString, days: [], hourlyByDay: Object.create(null) };
+            await this.panel.webview.postMessage({
+              command: 'dailyDataResponse',
+              provider: 'antigravity',
+              month: monthString,
+              html: this.renderAntigravityMonthDailyDetail(
+                monthString,
+                detail.days,
+                detail.hourlyByDay,
+              ),
             });
             break;
           }
@@ -3169,9 +3241,13 @@ export class UsageWebviewProvider {
     this.sharingWorkspaceRequested = true;
     this.sharingCommandIntents.issue(template);
     this.currentTab = 'all';
-    this.currentProvider = this.providerAvailability.claude && this.providerAvailability.codexData
+    this.currentProvider = this.canShowCompare()
       ? 'compare'
-      : 'claude';
+      : defaultDashboardProvider(
+          this.providerAvailability.claude,
+          this.providerAvailability.codex,
+          this.providerAvailability.antigravity,
+        );
     this.show();
   }
 
@@ -3266,6 +3342,29 @@ export class UsageWebviewProvider {
     }
   }
 
+  private canShowCompare(): boolean {
+    const readyCount = Number(this.providerAvailability.claude) +
+      Number(this.providerAvailability.codexData) +
+      Number(this.providerAvailability.antigravityData);
+    return readyCount >= 2;
+  }
+
+  private normalizeCurrentProvider(): void {
+    const active =
+      (this.currentProvider === 'claude' && this.providerAvailability.claude) ||
+      (this.currentProvider === 'codex' && this.providerAvailability.codex) ||
+      (this.currentProvider === 'antigravity' && this.providerAvailability.antigravity) ||
+      (this.currentProvider === 'compare' && this.canShowCompare());
+    if (!this.providerSelectionInitialized || !active) {
+      this.currentProvider = defaultDashboardProvider(
+        this.providerAvailability.claude,
+        this.providerAvailability.codex,
+        this.providerAvailability.antigravity,
+      );
+      this.providerSelectionInitialized = true;
+    }
+  }
+
   updateProviderData(
     codexView: CodexUsageView | null,
     insights: CodexScopedInsights,
@@ -3275,6 +3374,8 @@ export class UsageWebviewProvider {
       codexData?: boolean;
       codexLoading?: boolean;
       codexProgress?: CodexRenderProgress | null;
+      antigravity?: boolean;
+      antigravityData?: boolean;
     },
     codexAchievementSignals?: CodexAchievementSignals,
     awardEvidenceCurrent = true,
@@ -3303,26 +3404,62 @@ export class UsageWebviewProvider {
       claude: providerAvailability.claude,
       codex: providerAvailability.codex,
       codexData: providerAvailability.codexData ?? providerAvailability.codex,
+      antigravity: providerAvailability.antigravity ?? this.providerAvailability.antigravity,
+      antigravityData: providerAvailability.antigravityData ?? this.providerAvailability.antigravityData,
     };
     this.scheduleAdviceComparisonProduction();
-    if (!this.providerSelectionInitialized) {
-      this.currentProvider = defaultDashboardProvider(
-        providerAvailability.claude,
-        providerAvailability.codex,
-      );
-      this.providerSelectionInitialized = true;
-    } else if (
-      (this.currentProvider === 'claude' && !providerAvailability.claude) ||
-      (this.currentProvider === 'codex' && !providerAvailability.codex) ||
-      (this.currentProvider === 'compare' &&
-        (!providerAvailability.claude || !this.providerAvailability.codexData))
-    ) {
-      this.currentProvider = defaultDashboardProvider(
-        providerAvailability.claude,
-        providerAvailability.codex,
-      );
+    this.normalizeCurrentProvider();
+    if (this.panel) {
+      this.updateWebview();
+    }
+  }
+
+  updateAntigravityData(
+    antigravityView: AntigravityUsageView | null,
+    providerAvailability: {
+      antigravity: boolean;
+      antigravityData?: boolean;
+      antigravityLoading?: boolean;
+      antigravityProgress?: AntigravityIndexProgress | null;
+    },
+    snapshot: AntigravityProviderSnapshot | null = null,
+  ): void {
+    if (this.antigravityView?.dailyForHeatmap !== antigravityView?.dailyForHeatmap) {
+      this.invalidateSharingCaches();
+    }
+    this.antigravityView = antigravityView;
+    this.antigravitySnapshot = snapshot;
+    this.antigravityLoading = providerAvailability.antigravityLoading ?? false;
+    this.antigravityProgress = providerAvailability.antigravityProgress ?? null;
+    this.providerAvailability = {
+      ...this.providerAvailability,
+      antigravity: providerAvailability.antigravity,
+      antigravityData: providerAvailability.antigravityData ?? Boolean(antigravityView && antigravityView.allTime.totals.processed > 0),
+    };
+    this.normalizeCurrentProvider();
+    if (this.currentProvider === 'antigravity' && !this.isDashboardTabAllowed(this.currentTab)) {
+      this.currentTab = 'today';
     }
     if (this.panel) {
+      this.updateWebview();
+    }
+  }
+
+  updateAntigravityProgress(progress: AntigravityIndexProgress): void {
+    this.antigravityProgress = progress;
+    if (this.panel && this.currentProvider === 'antigravity') {
+      void this.panel.webview.postMessage({
+        command: 'antigravityIndexProgress',
+        text: this.antigravityProgressText(progress),
+      });
+    }
+  }
+
+  updateAntigravityWeeklyQuotaHistory(history: WeeklyQuotaObservation[]): void {
+    const changed = JSON.stringify(history) !== JSON.stringify(this.antigravityWeeklyQuotaHistory);
+    if (!changed) return;
+    this.antigravityWeeklyQuotaHistory = history.map((item) => ({ ...item }));
+    if (this.panel && !this.isLoading && this.setting<boolean>('dashboardAutoRefresh', true)) {
       this.updateWebview();
     }
   }
@@ -3476,6 +3613,7 @@ export class UsageWebviewProvider {
   }
 
   private renderWeeklyQuotaPace(provider: SettingProvider): string {
+    if (provider === 'antigravity') return '';
     if (this.setting<boolean>('showWeeklyQuotaPace', false) !== true ||
         this.setting<boolean>('usageLimitTracking', true) !== true) return '';
     const copy = weeklyQuotaPaceCopy(I18n.getCurrentLanguage());
@@ -3537,9 +3675,40 @@ export class UsageWebviewProvider {
       return '';
     }
     const warnPercent = this.setting<number>('workflowQuotaWarnPercent', 50);
+    if (!warnPercent || warnPercent <= 0) {
+      return '';
+    }
+    if (provider === 'antigravity') {
+      if (!this.setting<boolean>('antigravity.quota.enabled', false)) {
+        return '';
+      }
+      const fiveHour = (this.antigravityView?.limits ?? []).flatMap((limit) =>
+        limit.windows.filter((w) =>
+          w.windowMinutes === 300 &&
+          (w.resetsAt === undefined || w.resetsAt > Date.now()),
+        ),
+      );
+      if (fiveHour.length === 0) {
+        return '';
+      }
+      const lowestRemaining = Math.min(
+        ...fiveHour.map((w) => Math.max(0, Math.round(100 - w.usedPercent))),
+      );
+      if (lowestRemaining >= warnPercent) {
+        return '';
+      }
+      const text = I18n.t.popup.quotaWarnBanner.replace('{remaining}', String(lowestRemaining));
+      return (
+        '<div class="quota-banner">' +
+        '<span class="quota-banner-text">⚠ ' + this.escapeHtml(text) + '</span>' +
+        '<button class="quota-banner-dismiss" title="' + this.escapeHtml(I18n.t.popup.dismiss) +
+        '" onclick="dismissQuotaWarn()">✕</button>' +
+        '</div>'
+      );
+    }
     // Via the normalizer, so this keeps working on either payload generation.
     const session = normalizeQuotaWindows(this.usageLimits).find((w) => w.kind === 'session');
-    if (!warnPercent || warnPercent <= 0 || !session) {
+    if (!session) {
       return '';
     }
     // An already-reset window means a fresh quota — never warn on stale data.
@@ -3692,6 +3861,9 @@ export class UsageWebviewProvider {
   private isDashboardTabAllowed(tab: unknown): tab is string {
     if (typeof tab !== 'string') return false;
     if (this.currentProvider === 'compare') return tab === 'all';
+    if (this.currentProvider === 'antigravity') {
+      return ['today', 'month', 'all', 'sessions', 'projects', 'settings'].includes(tab);
+    }
     const tabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'settings'];
     if (this.currentProvider === 'claude') tabs.push('branches', 'workflows');
     if (this.setting<boolean>('enableAchievements', true)) tabs.push('achievements');
@@ -3708,7 +3880,7 @@ export class UsageWebviewProvider {
       return this.getLoadingContent();
     }
 
-    if (this.error && !this.providerAvailability.codex) {
+    if (this.error && !this.providerAvailability.codex && !this.providerAvailability.antigravity) {
       return this.getErrorContent();
     }
 
@@ -3716,7 +3888,8 @@ export class UsageWebviewProvider {
       !this.currentSessionData &&
       !this.todayData &&
       !this.rolling30DayData &&
-      !this.providerAvailability.codex
+      !this.providerAvailability.codex &&
+      !this.providerAvailability.antigravity
     ) {
       return this.getNoDataContent();
     }
@@ -3799,7 +3972,7 @@ export class UsageWebviewProvider {
 
   private renderProviderTabs(): string {
     const button = (
-      provider: 'claude' | 'codex' | 'compare',
+      provider: 'claude' | 'codex' | 'antigravity' | 'compare',
       label: string,
     ): string => {
       const selected = this.currentProvider === provider;
@@ -3813,7 +3986,10 @@ export class UsageWebviewProvider {
     if (this.providerAvailability.codex) {
       html += button('codex', labels.codexBeta);
     }
-    if (this.providerAvailability.claude && this.providerAvailability.codexData) {
+    if (this.providerAvailability.antigravity) {
+      html += button('antigravity', labels.antigravityBeta);
+    }
+    if (this.canShowCompare()) {
       html += button('compare', labels.compare);
     }
     return html + '</nav>';
@@ -3838,11 +4014,16 @@ export class UsageWebviewProvider {
       palette: normalizeCombinedHeatmapPalette(paletteInput),
       customAccent: normalizeCombinedHeatmapAccent(customAccentInput),
       intensityMode: normalizeCombinedHeatmapIntensityMode(intensityModeInput),
-      provider: providerInput === 'claude' || providerInput === 'codex' ? providerInput : 'both',
+      provider: providerInput === 'claude' ||
+        providerInput === 'codex' ||
+        providerInput === 'antigravity' ||
+        providerInput === 'all'
+        ? providerInput
+        : 'both',
       metric: metricInput === 'apiEquivalent' ? 'apiEquivalent' : 'tokens', showAmounts: showAmountsInput === true,
       presentation: presentationInput === 'compact' ? 'compact' : 'standard',
       claudeBackend: getPricingBackend(), dataRevision: this.apiHeatmapRevision,
-      pricingRevision: getPricingLastFetched()?.time ?? 0,
+      pricingRevision: (getPricingLastFetched()?.time ?? 0) + getPricingRevision(),
     };
     return normalizeApiHeatmapConfig(options);
   }
@@ -3856,19 +4037,29 @@ export class UsageWebviewProvider {
     const config = this.apiHeatmapConfigFor(rangeInput,titleInput,paletteInput,customAccentInput,intensityModeInput,
       providerInput,metricInput,showAmountsInput,presentationInput);
     if (config.metric === 'apiEquivalent' && this.apiHeatmapPricingPending) throw new Error('Pricing refresh pending');
-    if ((config.provider !== 'codex' && this.achievementCalendarTimeZone !== undefined &&
-        resolveTimeZone(this.achievementCalendarTimeZone) !== config.timezone) ||
-        (config.provider !== 'claude' && this.codexView &&
+    if (((config.provider === 'claude' || config.provider === 'both' || config.provider === 'all') &&
+          this.achievementCalendarTimeZone !== undefined &&
+          resolveTimeZone(this.achievementCalendarTimeZone) !== config.timezone) ||
+        ((config.provider === 'codex' || config.provider === 'both' || config.provider === 'all') &&
+          this.codexView &&
           this.codexView.periodCoverage.timeZone !== config.timezone)) throw new Error('Stale daily timezone');
-    const daily = buildApiHeatmapDaily(this.dailyDataForEveryDay,this.codexView?.daily ?? [],config);
+    const daily = buildApiHeatmapDaily(
+      this.dailyDataForEveryDay,
+      this.codexView?.daily ?? [],
+      config,
+      undefined,
+      this.antigravityView?.dailyForHeatmap ?? [],
+    );
     if (config.metric === 'apiEquivalent') {
       const claudeComplete = this.providerAvailability.claude && !this.error;
       const codexComplete = this.codexView?.currentManifestVerified === true &&
         this.codexView.periodCoverage.allTime?.complete === true &&
         this.codexView.periodCoverage.asOfDay === config.endDateISO;
+      const antigravityComplete = this.antigravityView?.coverage.complete === true;
       for (const day of Object.values(daily)) {
         if (day.claude) (day as {claude:typeof day.claude}).claude = {...day.claude,sourceComplete:claudeComplete};
         if (day.codex) (day as {codex:typeof day.codex}).codex = {...day.codex,sourceComplete:codexComplete};
+        if (day.antigravity) (day as {antigravity:typeof day.antigravity}).antigravity = {...day.antigravity,sourceComplete:antigravityComplete};
       }
     }
     const artifact = buildApiHeatmapArtifact(daily,config);
@@ -3882,7 +4073,7 @@ export class UsageWebviewProvider {
     const previous = this.acceptedApiHeatmapPreview;
     if (previous?.artifact.cacheKey === artifact.cacheKey && previous.documentId === this.dashboardDocumentId) return previous;
     const accepted = {id:randomBytes(24).toString('hex'),documentId:this.dashboardDocumentId,artifact,
-      sources:[this.dailyDataForEveryDay,this.codexView?.daily]};
+      sources:[this.dailyDataForEveryDay,this.codexView?.daily,this.antigravityView?.dailyForHeatmap]};
     this.acceptedApiHeatmapPreview = accepted;
     return accepted;
   }
@@ -3892,7 +4083,9 @@ export class UsageWebviewProvider {
     if (!accepted || !this.panel || this.panel.visible !== true || !this.webviewClientReady ||
         !(this.setting<boolean>('enableShareCard',true) || this.sharingWorkspaceRequested) || message.documentId !== this.dashboardDocumentId ||
         accepted.documentId !== this.dashboardDocumentId || message.previewId !== accepted.id ||
-        accepted.sources[0] !== this.dailyDataForEveryDay || accepted.sources[1] !== this.codexView?.daily) return;
+        accepted.sources[0] !== this.dailyDataForEveryDay ||
+        accepted.sources[1] !== this.codexView?.daily ||
+        accepted.sources[2] !== this.antigravityView?.dailyForHeatmap) return;
     const config = this.apiHeatmapConfigFor(message.range,message.title,message.palette,message.customAccent,
       message.intensityMode,message.provider,message.metric,message.showAmounts,message.presentation);
     return JSON.stringify(config) === JSON.stringify(accepted.artifact.config) ? accepted : undefined;
@@ -3904,9 +4097,14 @@ export class UsageWebviewProvider {
     const workspaceCopy = I18n.sharingWorkspace;
     const claudeAvailable = this.providerAvailability.claude || this.dailyDataForEveryDay.length > 0;
     const codexAvailable = this.providerAvailability.codexData === true;
-    const combinedAvailable = claudeAvailable || codexAvailable;
+    const antigravityAvailable = this.providerAvailability.antigravityData === true;
+    const combinedAvailable = claudeAvailable || codexAvailable || antigravityAvailable;
     const achievementsAvailable = this.setting<boolean>('enableAchievements', true);
-    const fallback: SharingTemplate = claudeAvailable ? 'claudeShareCard' : codexAvailable ? 'combinedHeatmap' : 'achievements';
+    const fallback: SharingTemplate = claudeAvailable
+      ? 'claudeShareCard'
+      : (codexAvailable || antigravityAvailable)
+        ? 'combinedHeatmap'
+        : 'achievements';
     const selected: SharingTemplate =
       (this.sharingTemplate === 'combinedHeatmap' && !combinedAvailable) ||
       ((this.sharingTemplate === 'claudeShareCard' || this.sharingTemplate === 'claudeHeatmap') && !claudeAvailable) ||
@@ -3917,7 +4115,16 @@ export class UsageWebviewProvider {
     const selectedOption = (template: SharingTemplate): string => template === selected ? ' selected' : '';
     const presentationState = (template: SharingTemplate): string =>
       ' data-sharing-presentation="' + template + '"' + (template === selected ? '' : ' hidden');
-    const defaultProvider = claudeAvailable && codexAvailable ? 'both' : codexAvailable ? 'codex' : 'claude';
+    const availableCount = Number(claudeAvailable) + Number(codexAvailable) + Number(antigravityAvailable);
+    const defaultProvider: ApiHeatmapProvider = antigravityAvailable && availableCount >= 2
+      ? 'all'
+      : claudeAvailable && codexAvailable
+        ? 'both'
+        : codexAvailable
+          ? 'codex'
+          : antigravityAvailable
+            ? 'antigravity'
+            : 'claude';
     let artifact: ReturnType<UsageWebviewProvider['buildCombinedHeatmapArtifact']> | undefined;
     let previewFailure = false;
     if (selected === 'combinedHeatmap') {
@@ -3954,30 +4161,58 @@ export class UsageWebviewProvider {
       paletteChoice('codexBlue', copy.codexBlue, ['#eff6ff', '#93c5fd', '#3b82f6', '#1d4ed8']) +
       paletteChoice('githubGreen', copy.githubGreen, ['#dafbe1', '#6fdd8b', '#2da44e', '#116329']) +
       paletteChoice('custom', copy.customPalette, ['#eee8f8', '#bca5e6', '#8668c7', '#4f2f87']);
+    const notesSummaryLabel: Record<string, string> = {
+      'zh-CN': '口径与隐私说明',
+      'zh-TW': '口徑與隱私說明',
+      'de-DE': 'Hinweise & Methodik',
+      ja: '注記と集計基準',
+      ko: '참고 및 집계 기준',
+      'pt-BR': 'Notas e metodologia',
+      id: 'Catatan & metodologi',
+    };
     const combinedPresentation = artifact ? '<section class="sharing-presentation combined-sharing-presentation"' +
       presentationState('combinedHeatmap') + ' aria-labelledby="combinedPresentationHeading">' +
       '<h3 id="combinedPresentationHeading" class="sharing-presentation-title">' +
       this.escapeHtml(workspaceCopy.combinedPresentation) + '</h3>' +
-      '<p class="sharing-presentation-description">' +
-      this.escapeHtml(workspaceCopy.combinedPresentationDescription) + '</p>' +
       '<div class="combined-share-layout">' +
       '<div class="combined-preview-column">' +
       '<div class="combined-preview-toolbar"><strong>' + this.escapeHtml(copy.previewLabel) + '</strong>' +
       '<span id="combinedHeatmapStatus" role="status" aria-live="polite"></span></div>' +
       '<div id="combinedHeatmapPreview" class="heatmap-svg combined-heatmap-preview" role="region" tabindex="0" data-preview-id="' +
       (accepted?.id ?? '') + '" aria-label="' + this.escapeHtml(copy.previewLabel) + '">' + preview + '</div>' +
-      '<p class="combined-activity-disclaimer">' + this.escapeHtml(copy.activityDisclaimer) + '</p>' +
       '</div>' +
       '<div class="combined-config-card sharing-controls-panel" aria-label="' + this.escapeHtml(copy.settingsLabel) + '">' +
       '<h4>' + this.escapeHtml(copy.settingsLabel) + '</h4>' +
       '<div class="combined-heatmap-controls">' +
       '<label class="sc-field" for="combinedHeatmapProvider"><span>' + this.escapeHtml(apiCopy.providerLabel) + '</span>' +
       '<select id="combinedHeatmapProvider" data-default-value="' + defaultProvider + '" onchange="combinedHeatmapConfigChanged()">' +
-      (['claude','codex','both'] as const).map(value => '<option value="' + value + '"' +
-        (value === defaultProvider ? ' selected' : '') +
-        (value === 'claude' && !claudeAvailable || value === 'codex' && !codexAvailable ||
-          value === 'both' && !(claudeAvailable && codexAvailable) ? ' disabled' : '') + '>' +
-        this.escapeHtml(value === 'both' ? apiCopy.bothProviders : value === 'claude' ? 'Claude' : 'Codex') + '</option>').join('') + '</select></label>' +
+      ([
+        ...(antigravityAvailable ? (['all'] as const) : []),
+        'claude',
+        'codex',
+        ...(antigravityAvailable ? (['antigravity'] as const) : []),
+        'both',
+      ] as const).map(value => {
+        const disabled =
+          (value === 'claude' && !claudeAvailable) ||
+          (value === 'codex' && !codexAvailable) ||
+          (value === 'antigravity' && !antigravityAvailable) ||
+          (value === 'both' && !(claudeAvailable && codexAvailable)) ||
+          (value === 'all' && availableCount < 2);
+        const optionLabel = value === 'all'
+          ? I18n.t.providers.compare
+          : value === 'both'
+            ? apiCopy.bothProviders
+            : value === 'claude'
+              ? I18n.t.providers.claude
+              : value === 'codex'
+                ? I18n.t.providers.codexBeta
+                : I18n.t.providers.antigravityBeta;
+        return '<option value="' + value + '"' +
+          (value === defaultProvider ? ' selected' : '') +
+          (disabled ? ' disabled' : '') + '>' +
+          this.escapeHtml(optionLabel) + '</option>';
+      }).join('') + '</select></label>' +
       '<label class="sc-field" for="combinedHeatmapMetric"><span>' + this.escapeHtml(apiCopy.metricLabel) + '</span>' +
       '<select id="combinedHeatmapMetric" data-default-value="tokens" onchange="combinedHeatmapMetricChanged()">' +
       '<option value="tokens" selected>' + this.escapeHtml(apiCopy.tokens) + '</option>' +
@@ -4008,7 +4243,6 @@ export class UsageWebviewProvider {
       this.escapeHtml(apiCopy.showAmounts) + '</label>' +
       '<p id="combinedHeatmapAmountDisclosure" class="table-hint" hidden>' + this.escapeHtml(apiCopy.amountDisclosure) + '</p>' +
       '<p id="combinedHeatmapCompactDisclosure" class="table-hint" hidden>' + this.escapeHtml(apiCopy.compactDisclosure) + '</p>' +
-      '<p class="table-hint">' + this.escapeHtml(apiCopy.titleDisclosure) + '</p>' +
       '<label class="sc-check combined-privacy-toggle"><input type="checkbox" id="combinedHeatmapPrivacy" checked onchange="toggleCombinedHeatmapPrivacy(true)"> ' +
       this.escapeHtml(copy.privacyToggle) + '</label>' +
       '<div id="combinedHeatmapPrivacyPreview" class="combined-privacy-preview" role="note">' +
@@ -4019,6 +4253,10 @@ export class UsageWebviewProvider {
       '<button id="combinedHeatmapExport" class="btn-secondary btn-small" onclick="exportCombinedHeatmap()"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.exportSvg) + '</button>' +
       '<button id="combinedHeatmapCopy" class="btn-secondary btn-small" onclick="copyCombinedHeatmapMarkdown()"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.copyMarkdown) + '</button>' +
       '<button class="btn-secondary btn-small" onclick="resetCombinedHeatmapPreferences()">' + this.escapeHtml(copy.resetSharing) + '</button></div>' +
+      '<details class="combined-notes-details" data-persist="combined-notes"><summary>' +
+      this.escapeHtml(notesSummaryLabel[I18n.getLocale()] ?? 'Notes & methodology') + '</summary>' +
+      '<p class="table-hint">' + this.escapeHtml(copy.activityDisclaimer) + '</p>' +
+      '<p class="table-hint">' + this.escapeHtml(apiCopy.titleDisclosure) + '</p></details>' +
       '</div></div>' +
       '<details class="combined-output-panel"><summary>' + this.escapeHtml(copy.markdownLabel) + '</summary>' +
       '<textarea id="combinedHeatmapMarkdown" class="combined-markdown" rows="2" readonly aria-label="' + this.escapeHtml(copy.markdownLabel) + '">' + this.escapeHtml(artifact.markdown) + '</textarea>' +
@@ -4120,23 +4358,38 @@ export class UsageWebviewProvider {
       ? this.renderSharingWorkspace()
       : '';
     const summaryGrid = '<div class="summary-grid">' +
-      card(
-        I18n.t.providers.claude,
-        copy.claudeTokenAccounting,
-        claude?.totalInputTokens ?? 0,
-        (claude?.totalCacheCreationTokens ?? 0) + (claude?.totalCacheReadTokens ?? 0),
-        claude?.totalOutputTokens ?? 0,
-      ) +
-      card(
-        I18n.t.providers.codexBeta,
-        copy.codexTokenAccounting,
-        codexTotals.input,
-        codexTotals.cache,
-        codexTotals.output,
-      ) +
+      (this.providerAvailability.claude || claude
+        ? card(
+            I18n.t.providers.claude,
+            copy.claudeTokenAccounting,
+            claude?.totalInputTokens ?? 0,
+            (claude?.totalCacheCreationTokens ?? 0) + (claude?.totalCacheReadTokens ?? 0),
+            claude?.totalOutputTokens ?? 0,
+          )
+        : '') +
+      (this.providerAvailability.codexData || codexAllTime
+        ? card(
+            I18n.t.providers.codexBeta,
+            copy.codexTokenAccounting,
+            codexTotals.input,
+            codexTotals.cache,
+            codexTotals.output,
+          )
+        : '') +
+      (this.providerAvailability.antigravityData || this.antigravityView
+        ? card(
+            I18n.t.providers.antigravityBeta,
+            I18n.t.providers.antigravity.processed,
+            this.antigravityView?.allTime.totals.input ?? 0,
+            this.antigravityView?.allTime.totals.cachedInput ?? 0,
+            this.antigravityView?.allTime.totals.output ?? 0,
+          )
+        : '') +
       '</div>';
-    const weeklyPanels = this.renderWeeklyValuePanel('claude') +
-      this.renderWeeklyValuePanel('codex');
+    const weeklyPanels =
+      (this.providerAvailability.claude || claude ? this.renderWeeklyValuePanel('claude') : '') +
+      (this.providerAvailability.codexData || codexAllTime ? this.renderWeeklyValuePanel('codex') : '') +
+      (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
     const renderKey = createHash('sha256')
       .update(sharingWorkspace + summaryGrid + weeklyPanels, 'utf8')
       .digest('hex');
@@ -4186,23 +4439,44 @@ export class UsageWebviewProvider {
     if (!this.setting<boolean>('enableAchievements', true) && this.currentTab === 'achievements') {
       this.currentTab = 'today';
     }
+    if (provider === 'antigravity' && !this.isDashboardTabAllowed(this.currentTab)) {
+      this.currentTab = 'today';
+    }
     const codexCopy = I18n.t.providers.codex;
+    const antigravityCopy = I18n.t.providers.antigravity;
     // Pre-resolve I18n values to avoid template literal issues
     const title = provider === 'codex' ? codexCopy.title : I18n.t.popup.title;
+    const documentTitle = provider === 'antigravity' ? antigravityCopy.title : title;
     const refresh = I18n.t.popup.refresh;
     const settings = I18n.t.popup.settings;
-    // Keep the navigation familiar across providers. Codex still renders the
-    // provider-native "Recent task" heading and aggregation inside this tab.
+    // Keep the navigation familiar across providers. Codex and Antigravity still render
+    // their provider-native headings and aggregations inside this tab.
     const today = I18n.t.popup.today;
-    const middleRangeLabel = provider === 'codex' ? codexCopy.last30Days : I18n.t.popup.last30days;
-    const allTime = provider === 'codex' ? codexCopy.allTime : I18n.t.popup.allTime;
-    const sessions = provider === 'codex' ? codexCopy.sessions : I18n.t.popup.sessions;
-    const projects = provider === 'codex' ? codexCopy.projects : I18n.t.popup.projects;
+    const middleRangeLabel = provider === 'codex'
+      ? codexCopy.last30Days
+      : provider === 'antigravity'
+        ? antigravityCopy.last30Days
+        : I18n.t.popup.last30days;
+    const allTime = provider === 'codex'
+      ? codexCopy.allTime
+      : provider === 'antigravity'
+        ? antigravityCopy.allTime
+        : I18n.t.popup.allTime;
+    const sessions = provider === 'codex'
+      ? codexCopy.sessions
+      : provider === 'antigravity'
+        ? antigravityCopy.sessions
+        : I18n.t.popup.sessions;
+    const projects = provider === 'codex'
+      ? codexCopy.projects
+      : provider === 'antigravity'
+        ? antigravityCopy.projects
+        : I18n.t.popup.projects;
     const contentTab = provider === 'codex' ? codexCopy.recommendations : I18n.t.popup.contentAnalysis;
     const branchesTab = I18n.t.popup.branches;
     const workflowsTab = I18n.t.popup.workflows;
     const settingsTab = I18n.t.popup.settingsTab;
-    const achievementsEnabled = this.setting<boolean>('enableAchievements', true);
+    const achievementsEnabled = provider !== 'antigravity' && this.setting<boolean>('enableAchievements', true);
     const achievementsTab = achievementCopyFor(I18n.getLocale()).tab;
 
     const todayActive = this.currentTab === 'today' ? 'active' : '';
@@ -4234,11 +4508,13 @@ export class UsageWebviewProvider {
     // panel also hides the Content tab entirely. No source projection occurs.
     if (!this.setting<boolean>('showUsageThroughput', false) && !this.setting<boolean>('showUsageChange', false))
       this.usageDiagnosticsRenderCache = undefined;
-    const contentEnabled = provider === 'codex'
-      ? Boolean(this.codexView && (this.setting<boolean>('codex.optimization.enabled', true) ||
-        this.setting<boolean>('showUsageThroughput', false) || this.setting<boolean>('showUsageChange', false)))
-      : this.contentAnalysis !== null || this.setting<boolean>('showUsageThroughput', false) ||
-        this.setting<boolean>('showUsageChange', false);
+    const contentEnabled = provider === 'antigravity'
+      ? false
+      : provider === 'codex'
+        ? Boolean(this.codexView && (this.setting<boolean>('codex.optimization.enabled', true) ||
+          this.setting<boolean>('showUsageThroughput', false) || this.setting<boolean>('showUsageChange', false)))
+        : this.contentAnalysis !== null || this.setting<boolean>('showUsageThroughput', false) ||
+          this.setting<boolean>('showUsageChange', false);
     const contentTabButton = contentEnabled
       ? dashboardTab('content', contentTab, contentActive)
       : '';
@@ -4261,7 +4537,7 @@ export class UsageWebviewProvider {
         <meta charset="UTF-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: ${this.panel?.webview.cspSource ?? ''};">
         <title>` +
-      title +
+      documentTitle +
       `</title>
         <style>` +
       this.getStyles() +
@@ -4271,7 +4547,7 @@ export class UsageWebviewProvider {
         <div class="container">
           <header>
             <h1>` +
-      title +
+      documentTitle +
       `</h1>
             <div class="actions">
               <button onclick="refresh()" id="refreshNowBtn" class="btn-secondary btn-refresh-now" title="${this.escapeHtml(
@@ -4295,7 +4571,7 @@ export class UsageWebviewProvider {
       LIVE_PATCH_PANEL_START +
       this.renderQuotaBanner(provider) +
       `
-          <div class="tabs" role="tablist" aria-label="${this.escapeHtml(title)}">
+          <div class="tabs" role="tablist" aria-label="${this.escapeHtml(documentTitle)}">
             ` + dashboardTab('today', today, todayActive) +
       dashboardTab('month', middleRangeLabel, rolling30Active) +
       dashboardTab('all', allTime, allActive) +
@@ -4345,16 +4621,20 @@ export class UsageWebviewProvider {
     const refs: unknown[] = provider === 'codex'
       ? [this.codexView, this.codexInsights,
           this.codexView ? this.codexLoading && Boolean(this.codexProgress) : this.codexLoading]
-      : [this.currentSessionData, this.todayData, this.rolling30DayData, this.allTimeData,
-          this.dailyDataForRolling30Days, this.dailyDataForAllTime, this.dailyDataForEveryDay,
-          this.hourlyDataForToday, this.hourlyDataForRolling30DaysByDay, this.allRecords,
-          this.sessionBreakdown, this.projectBreakdown, this.claudeProjectUsageMatrix,
-          this.contentAnalysis, this.branchBreakdown, this.workflowBreakdown, this.costliestMessages,
-          this.usageLimits, this.claudeWeeklyQuotaHistory];
-    refs.push(getPricingLastFetched());
+      : provider === 'antigravity'
+        ? [this.antigravityView, this.antigravitySnapshot,
+            this.antigravityView ? this.antigravityLoading && Boolean(this.antigravityProgress) : this.antigravityLoading,
+            this.antigravityWeeklyQuotaHistory]
+        : [this.currentSessionData, this.todayData, this.rolling30DayData, this.allTimeData,
+            this.dailyDataForRolling30Days, this.dailyDataForAllTime, this.dailyDataForEveryDay,
+            this.hourlyDataForToday, this.hourlyDataForRolling30DaysByDay, this.allRecords,
+            this.sessionBreakdown, this.projectBreakdown, this.claudeProjectUsageMatrix,
+            this.contentAnalysis, this.branchBreakdown, this.workflowBreakdown, this.costliestMessages,
+            this.usageLimits, this.claudeWeeklyQuotaHistory];
+    refs.push(getPricingLastFetched(), getPricingRevision());
     const displayKey = JSON.stringify([
       I18n.getLocale(), I18n.getTimezone(), I18n.getCurrencyDisplay(),
-      I18n.formatNumber(1234567.89), I18n.getDecimalPlaces(), getPricingBackend(),
+      I18n.formatNumber(1234567.89), I18n.getDecimalPlaces(), getPricingBackend(), getPricingRevision(),
       vscode.window.activeColorTheme?.kind,
       dayKeyInZone(now, I18n.getTimezone()),
       // Only Today contains a minute-sensitive quota countdown. Do not make
@@ -4363,7 +4643,10 @@ export class UsageWebviewProvider {
       // Quota reset expiry must not wait for an ordinary data mutation.
       normalizeQuotaWindows(this.usageLimits).map((w) => Date.parse(w.resetsAt) > now.getTime()),
       this.codexView?.limits.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime())),
-      provider === 'codex' ? this.codexProgress : null,
+      this.antigravityView?.limits.flatMap((limit) =>
+        limit.windows.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime())),
+      ),
+      provider === 'codex' ? this.codexProgress : provider === 'antigravity' ? this.antigravityProgress : null,
       this.settings?.snapshot?.().map((s) => [s.key, s.value]),
       this.providerAvailability, this.sharingTemplate, this.sharingWorkspaceRequested,
       this.lastShareCardConfig,
@@ -4540,6 +4823,7 @@ export class UsageWebviewProvider {
     if (!ids.length || observation.generation === undefined || observation.sequence === undefined ||
         !scope?.pricebookVersion || !scope.backend) return;
     const provider=scope.provider,backend=scope.backend,basis=scope.pricebookVersion;
+    if (provider !== 'claude' && provider !== 'codex') return;
     const sourceGuard=observation.guard;
     const referencePricebooks = Object.freeze(Object.fromEntries(ids.map(id=>[id,basis]))) as Partial<Record<AchievementMoneyId,string>>;
     const guard = () => sourceGuard() && !this.revokedAchievementEvidence.has(provider) && ids.every(id=>{
@@ -5664,6 +5948,18 @@ export class UsageWebviewProvider {
       this.escapeHtml(copy.note) + '</p></section>';
   }
 
+  private achievementWebviewIconSrc(id: AchievementId): string {
+    const webview = this.panel?.webview;
+    if (webview?.asWebviewUri && this.context.extensionPath) {
+      // Derive from context.extensionPath rather than __dirname so symlinked
+      // extension roots (e.g. /tmp -> /private/tmp or custom symlinks) match
+      // VS Code's default localResourceRoots under context.extensionUri.
+      const assetPath = path.join(this.context.extensionPath, 'assets', 'achievements', ACHIEVEMENT_IMAGE_FILES[id]);
+      return webview.asWebviewUri(vscode.Uri.file(assetPath)).toString();
+    }
+    return achievementImageDataUrl(id);
+  }
+
   private renderAchievementData(): string {
     const copy = achievementCopyFor(I18n.getLocale());
     const appearance = achievementAppearanceCopyFor(I18n.getLocale());
@@ -5796,10 +6092,7 @@ export class UsageWebviewProvider {
         cumulativeLowerBound && (cumulativeVolume || result.group === 'codex')) ? '≥' : '';
       const levelName = series && earnedTiers > 0
         ? copy.levels[tierOrder.indexOf(tier)] : earned ? copy.milestone : copy.locked;
-      const webview = this.panel?.webview;
-      const iconSrc = webview?.asWebviewUri && this.context.extensionPath
-        ? webview.asWebviewUri(vscode.Uri.file(achievementImagePath(result.id))).toString()
-        : achievementImageDataUrl(result.id);
+      const iconSrc = this.achievementWebviewIconSrc(result.id);
       const seriesAttrs = series
         ? ' data-achievement-series="' + series + '" data-achievement-tier="' + tier + '"'
         : '';
@@ -5871,8 +6164,7 @@ export class UsageWebviewProvider {
       const milestoneRules = milestones.length ? '<h5>' + this.escapeHtml(copy.milestone) +
         '</h5><ul class="achievement-level-rules achievement-milestones">' + milestones.map(entry => {
           const metadata=dated(entry);
-          const src = webview?.asWebviewUri && this.context.extensionPath
-            ? webview.asWebviewUri(vscode.Uri.file(achievementImagePath(entry.id))).toString() : achievementImageDataUrl(entry.id);
+          const src = this.achievementWebviewIconSrc(entry.id);
           return '<li data-achievement-milestone="' + entry.id + '" data-achievement-level="' + entry.id + '">' +
             renderAchievementWebviewIcon(entry.id, src, isEarned(entry) ? 'earned' : 'locked', undefined, 'detail') + '<strong>' + this.escapeHtml(copy.titles[entry.id]) +
             '</strong><span>' + this.escapeHtml(compact(entry.target) + ' ' + unitFor(entry.id)) + '</span>'+
@@ -5998,9 +6290,7 @@ export class UsageWebviewProvider {
               cumulativeLowerBound && (entry.series === 'cumulative-volume' || entry.result.group === 'codex') ? '≥' : '') +
             compactValue(entry.nextResult.id,state.progress) + ' / ' + compactValue(entry.nextResult.id,state.target) : proofLabel);
           const displayId = kind === 'next' ? entry.nextResult.id : entry.result.id;
-          const imagePath = achievementImagePath(displayId);
-          const iconSrc = this.panel?.webview?.asWebviewUri && this.context.extensionPath ?
-            this.panel.webview.asWebviewUri(vscode.Uri.file(imagePath)).toString() : achievementImageDataUrl(displayId);
+          const iconSrc = this.achievementWebviewIconSrc(displayId);
           const selectedPin = pins.find(pin => achievementGalleryKey(pin) === key);
           const pinKey = selectedPin ?? (currentPin(key) ? key : entry.milestones.find(row => currentPin(row.id))?.id);
           return '<div class="achievement-overview-item">' + (kind === 'badges' && pinKey ?
@@ -6025,9 +6315,7 @@ export class UsageWebviewProvider {
       visibleResults.filter(isEarned).map(row => row.id));
     const recordButton = (record: AchievementRecord): string => {
       const key = achievementGalleryKey(record.id)!;
-      const iconSrc = this.panel?.webview?.asWebviewUri && this.context.extensionPath
-        ? this.panel.webview.asWebviewUri(vscode.Uri.file(achievementImagePath(record.id))).toString()
-        : achievementImageDataUrl(record.id);
+      const iconSrc = this.achievementWebviewIconSrc(record.id);
       const stamp = record.recordedDay === null ? this.escapeHtml(copy.historicalAward)
         : '<time datetime="' + record.recordedDay + '" title="' + this.escapeHtml(record.timeZone ?? '') + '">' +
           this.escapeHtml(copy.recordedDay + ': ' + record.recordedDay) + '</time>';
@@ -6212,8 +6500,7 @@ export class UsageWebviewProvider {
     const chosen = selectShareAchievements(results, this.achievementShareSelection);
     const accepted = selected === 'achievements' ? this.acceptedAchievementPreview.read(chosen, I18n.getLocale()) : undefined;
     const preview = accepted?.svg ?? '';
-    const iconSrc = (id: AchievementId): string => this.panel?.webview?.asWebviewUri && this.context.extensionPath
-      ? this.panel.webview.asWebviewUri(vscode.Uri.file(achievementImagePath(id))).toString() : achievementImageDataUrl(id);
+    const iconSrc = (id: AchievementId): string => this.achievementWebviewIconSrc(id);
     const choices = results.map((result) => {
       const series=Object.values(ACHIEVEMENT_SERIES).find(ids=>ids.includes(result.id));
       const rank=series?copy.levels[series.indexOf(result.id)]:copy.milestone;
@@ -6314,6 +6601,7 @@ export class UsageWebviewProvider {
       '<div class="local-data-heading"><h4>' + esc(copy.actions) + '</h4></div>' +
       '<div class="local-data-actions" role="group" aria-label="' + esc(copy.actions) + '">' +
       '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'rebuild-codex-index\')">' + esc(copy.rebuildIndex) + '</button>' +
+      '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'rebuild-antigravity-index\')">' + esc(copy.rebuildAntigravityIndex) + '</button>' +
       '<label class="local-data-scope-label" for="localDataQuotaScope">' + esc(copy.quotaScope) + '</label>' +
       '<select id="localDataQuotaScope" aria-label="' + esc(copy.quotaScope) + '"></select>' +
       '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'clear-quota-history\')">' + esc(copy.clearQuota) + '</button>' +
@@ -6426,8 +6714,13 @@ export class UsageWebviewProvider {
         onCh('number') +
         '>';
     } else if (it.multiline) {
+      const rows = it.key === 'customModelPricing' ? 4 : 2;
+      const placeholder = it.key === 'customModelPricing'
+        ? ' placeholder="' + esc('{"gemini-3-flash":{"input":0.5,"output":3.0,"cacheRead":0.05}}') + '"'
+        : '';
       control =
-        '<textarea id="' + id + '" rows="2"' + onCh('string') + '>' + esc(String(it.value)) + '</textarea>';
+        '<textarea id="' + id + '" rows="' + rows + '"' + placeholder + onCh('string') + '>' +
+        esc(String(it.value)) + '</textarea>';
     } else {
       control =
         '<input type="' +
@@ -6446,6 +6739,9 @@ export class UsageWebviewProvider {
         '>';
     }
     const helpHtml = help ? '<div class="set-help">' + esc(help) + '</div>' : '';
+    const validationHtml = it.key === 'customModelPricing'
+      ? '<div id="' + id + '_error" class="set-help" role="alert" aria-live="polite" hidden></div>'
+      : '';
     return (
       '<div class="set-row"><div class="set-label"><label for="' +
       id +
@@ -6453,13 +6749,603 @@ export class UsageWebviewProvider {
       esc(label) +
       '</label>' +
       helpHtml +
+      validationHtml +
       '</div><div class="set-control">' +
       control +
       '</div></div>'
     );
   }
 
+  private antigravityAsCodexTotals(totals: AntigravityMetricTotals): CodexMetricTotals {
+    return {
+      processed: totals.processed,
+      fresh: totals.fresh,
+      input: totals.input,
+      cachedInput: totals.cachedInput,
+      output: totals.output,
+      reasoning: 0,
+    };
+  }
+
+  private antigravityCostHelp(cost: EquivalentCostBreakdown): string {
+    const coverage = new Intl.NumberFormat(I18n.getLocale(), {
+      style: 'percent',
+      maximumFractionDigits: 0,
+    }).format(cost.pricingCoverage);
+    return I18n.t.providers.antigravity.apiEquivalentCostHelp.replace('{coverage}', coverage);
+  }
+
+  private antigravityCostLabel(cost: EquivalentCostBreakdown, processedTokens: number): string {
+    return cost.pricedTokens > 0 || processedTokens === 0
+      ? I18n.formatCurrency(cost.equivalentUsd)
+      : '—';
+  }
+
+  private antigravityProgressText(progress: AntigravityIndexProgress): string {
+    const copy = I18n.t.providers.antigravity;
+    const exactCount = new Intl.NumberFormat(I18n.getLocale(), { maximumFractionDigits: 0 });
+    const completedPercent = progress.totalFiles > 0
+      ? Math.min(100, Math.max(0, Math.round(progress.processedFiles / progress.totalFiles * 100)))
+      : 0;
+    const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
+    return `${copy.indexedFiles}: ${exactCount.format(progress.processedFiles)}/${exactCount.format(progress.totalFiles)}` +
+      (progress.totalFiles > 0 ? ` (${completedPercent}%)` : '') +
+      ` · ${copy.indexedStorage}: ${formatters.formatBytes(progress.indexedBytes)}/${formatters.formatBytes(progress.totalBytes)}`;
+  }
+
+  private renderAntigravityEmptyState(): string {
+    const copy = I18n.t.providers.antigravity;
+    const message = this.antigravityLoading
+      ? I18n.t.statusBar.loading
+      : copy.noRecentData;
+    const progress = this.antigravityLoading && this.antigravityProgress
+      ? '<p class="model-details"><span data-antigravity-index-progress-text>' +
+        this.escapeHtml(this.antigravityProgressText(this.antigravityProgress)) + '</span></p>'
+      : '';
+    return '<div class="no-data"><p>' + this.escapeHtml(message) + '</p>' + progress + '</div>';
+  }
+
+  private renderAntigravityScopeSummary(scope: AntigravityScopeView): string {
+    const copy = I18n.t.providers.antigravity;
+    const totals = scope.totals;
+    const equivalent = scope.apiEquivalent;
+    const equivalentHelp = this.antigravityCostHelp(equivalent);
+    const equivalentCost = equivalent.pricedTokens > 0
+      ? I18n.formatCurrency(equivalent.equivalentUsd)
+      : '—';
+    const metric = (label: string, value: number | string): string =>
+      '<div class="summary-item"><div class="label">' + this.escapeHtml(label) +
+      '</div><div class="value">' + this.escapeHtml(
+        typeof value === 'number' ? I18n.formatNumber(value) : value,
+      ) + '</div></div>';
+    const summaryGrid = '<div class="usage-summary"><div class="summary-grid">' +
+      '<div class="summary-item" title="' + this.escapeHtml(equivalentHelp) + '">' +
+      '<div class="label">' + this.escapeHtml(copy.apiEquivalentCost) + '</div>' +
+      '<div class="value cost">' + this.escapeHtml(equivalentCost) + '</div></div>' +
+      metric(copy.processed, totals.processed) +
+      metric(copy.fresh, totals.fresh) +
+      metric(copy.cachedInput, totals.cachedInput) +
+      metric(copy.output, totals.output) +
+      metric(copy.cacheHitRate, this.formatPercent(scope.cacheHitRate)) +
+      metric(copy.turns, totals.turns) +
+      metric(
+        copy.sessionsCount,
+        `${I18n.formatNumber(scope.sessions)} (${copy.rootSessions}: ${I18n.formatNumber(scope.rootSessions)} · ${copy.subagents}: ${I18n.formatNumber(scope.subagentSessions)})`,
+      ) +
+      '</div></div>';
+
+    const compTotal = totals.fresh + totals.cachedInput + totals.output;
+    const width = (value: number): string =>
+      (compTotal > 0 ? (value / compTotal) * 100 : 0).toFixed(2) + '%';
+    const legend = (className: string, label: string, value: number): string =>
+      '<span class="legend-item"><span class="legend-dot ' + className + '"></span>' +
+      this.escapeHtml(label) + ' ' + I18n.formatNumber(value) + '</span>';
+    const freshInput = Math.max(0, totals.input - totals.cachedInput);
+    const compositionHtml = '<div class="cost-composition"><div class="cost-comp-head">' +
+      '<span>' + this.escapeHtml(copy.tokenComposition) + '</span>' +
+      '<strong>' + this.escapeHtml(copy.fresh) + ' ' +
+      I18n.formatNumber(totals.fresh) + '</strong></div><div class="cost-comp-bar">' +
+      '<div class="cost-comp-seg seg-input" style="width:' + width(freshInput) + '"></div>' +
+      '<div class="cost-comp-seg seg-cache-read" style="width:' + width(totals.cachedInput) + '"></div>' +
+      '<div class="cost-comp-seg seg-output" style="width:' + width(totals.output) + '"></div>' +
+      '</div><div class="cost-comp-legend">' +
+      legend('seg-input', copy.freshInput, freshInput) +
+      legend('seg-cache-read', copy.cachedInput, totals.cachedInput) +
+      legend('seg-output', copy.output, totals.output) +
+      '</div></div>';
+
+    const pricingSourceLabel = (source: AntigravityScopeView['models'][number]['pricingSource']): string => {
+      if (source === 'custom') return copy.pricingSourceCustom;
+      if (source === 'runtime') return copy.pricingSourceRuntime;
+      if (source === 'builtin') return copy.pricingSourceBuiltin;
+      return copy.unpriced;
+    };
+    const modelsHtml = scope.models.length === 0
+      ? ''
+      : '<div class="model-breakdown"><div class="section-header"><h3>' +
+        this.escapeHtml(copy.models) + '</h3></div><div class="model-list">' +
+        scope.models.map((row, index) => {
+          const headline = row.priced && row.apiEquivalent.pricedTokens > 0
+            ? '<span class="model-metric model-cost">' + this.escapeHtml(I18n.formatCurrency(row.apiEquivalent.equivalentUsd)) + '</span>'
+            : '<span class="model-metric" title="' + this.escapeHtml(copy.unpricedHint) + '">' +
+              this.escapeHtml(copy.unpriced) + '</span>';
+          const modelTitle = row.effort ? `${row.baseModel} · ${row.effort}` : row.model;
+          const pricingHint = row.priced
+            ? pricingSourceLabel(row.pricingSource)
+            : copy.unpricedHint;
+          return '<details class="model-item"' + (index === 0 ? ' open' : '') + '><summary class="model-header">' +
+            '<span class="model-name">' + this.escapeHtml(modelTitle) + '</span>' + headline + '</summary>' +
+            '<div class="model-details model-details-stacked">' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.processed) + '</span><strong>' + I18n.formatNumber(row.totals.processed) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.fresh) + '</span><strong>' + I18n.formatNumber(row.totals.fresh) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.cachedInput) + '</span><strong>' + I18n.formatNumber(row.totals.cachedInput) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.output) + '</span><strong>' + I18n.formatNumber(row.totals.output) + '</strong></span>' +
+            '<span><span class="model-stat-label">' + this.escapeHtml(copy.turns) + '</span><strong>' + I18n.formatNumber(row.totals.turns) + '</strong></span>' +
+            '</div><p class="model-details">' + this.escapeHtml(pricingHint) + '</p></details>';
+        }).join('') + '</div></div>';
+
+    return summaryGrid + compositionHtml + modelsHtml;
+  }
+
+  private renderAntigravityHourlyChart(rows: AntigravityHourlyUsageView[]): string {
+    const mapped: CodexHourlyUsageView[] = rows.map((row) => ({
+      hour: row.hour,
+      label: row.label,
+      total: this.antigravityAsCodexTotals(row.totals),
+      apiEquivalent: row.apiEquivalent,
+      threads: row.totals.turns,
+      rootTasks: row.totals.turns,
+    }));
+    return this.renderCodexHourlyChart(mapped);
+  }
+
+  private renderAntigravityHourlyBreakdown(
+    rows: AntigravityHourlyUsageView[],
+    partial: boolean,
+    day?: string,
+  ): string {
+    const copy = I18n.t.providers.antigravity;
+    if (rows.length === 0 && !partial && !day) {
+      return '';
+    }
+    const tabs = '<div class="chart-tabs">' +
+      '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+      '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+      '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+      '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+      '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+      '</div>';
+    const chart = rows.length > 0
+      ? '<div class="chart-content"' + (day ? '' : ' id="antigravityTodayHourlyChart"') + '>' +
+        this.renderAntigravityHourlyChart(rows) + '</div>' +
+        (day ? '' : '<p class="chart-selection-detail" id="antigravity-today-hour-selection-detail" ' +
+          'data-hour-selection-detail role="status" aria-live="polite" hidden></p>') +
+        this.renderCompositionChart(
+          rows.map((row) => ({ label: row.label, data: this.antigravityAsCodexTotals(row.totals) })),
+          'antigravity',
+        )
+      : '<div class="no-chart-data">' + this.escapeHtml(copy.noDailyData) + '</div>';
+    const table = rows.length > 0
+      ? '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(copy.hour) + '</th>' +
+        '<th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+        '<th>' + this.escapeHtml(copy.processed) + '</th>' +
+        '<th>' + this.escapeHtml(copy.fresh) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cachedInput) + '</th>' +
+        '<th>' + this.escapeHtml(copy.output) + '</th>' +
+        '<th>' + this.escapeHtml(copy.turns) + '</th></tr></thead><tbody>' +
+        rows.map((row) =>
+          '<tr data-hour="' + this.escapeHtml(row.hour) + '"><td class="date-cell">' +
+          this.escapeHtml(row.label) + '</td>' +
+          '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(row.apiEquivalent)) + '">' +
+          this.antigravityCostLabel(row.apiEquivalent, row.totals.processed) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.processed) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.fresh) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.cachedInput) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.output) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(row.totals.turns) + '</td></tr>',
+        ).join('') + '</tbody></table></div>'
+      : '';
+    const heading = day
+      ? '<h4>' + this.escapeHtml(this.formatDate(day)) + ' · ' +
+        this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h4>'
+      : '<h3>' + this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h3>';
+    return '<div class="' + (day ? 'hourly-breakdown' : 'daily-breakdown') +
+      '" data-codex-time-series' + (day
+        ? ' data-codex-materialized-hours="true" data-date="' + this.escapeHtml(day) + '"'
+        : ' data-codex-today-hourly data-hourly-overview') + '>' +
+      heading + tabs + chart + table + '</div>';
+  }
+
+  private renderAntigravityTodayData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
+    const quotaEnabled = this.setting<boolean>('antigravity.quota.enabled', false);
+    const limits = view.limits.length > 0
+      ? '<div class="usage-summary"><div class="section-header"><h3>' + this.escapeHtml(copy.usageLimits) +
+        '</h3></div><p class="model-details">' + this.escapeHtml(copy.localCliNotLive) +
+        '</p><div class="summary-grid">' + view.limits.flatMap((limit) =>
+          limit.windows.map((win) => {
+            const fallbackWindow = win.windowMinutes === 300
+              ? copy.fiveHourWindow
+              : win.windowMinutes === 10_080 ? copy.weeklyWindow : copy.usageLimits;
+            const groupName = limit.limitName ?? '';
+            const label = groupName
+              ? `${groupName} (${win.label ?? fallbackWindow})`
+              : (win.label ?? fallbackWindow);
+            const used = Math.round(win.usedPercent * 10) / 10;
+            const remaining = Math.round(Math.max(0, 100 - used) * 10) / 10;
+            const value = `${I18n.formatNumber(used)}% ${copy.used} · ${I18n.formatNumber(remaining)}% ${copy.remaining}`;
+            const reset = win.resetsAt
+              ? '<div class="model-details">' + this.escapeHtml(copy.resets) + ': ' +
+                this.escapeHtml(formatters.formatDateTime(win.resetsAt)) + ' · ' +
+                this.escapeHtml(formatters.formatRelativeTime(win.resetsAt, Date.now())) + '</div>'
+              : '';
+            const observed = limit.observedAt
+              ? '<div class="model-details">' + this.escapeHtml(copy.lastCliCheck) + ': ' +
+                this.escapeHtml(formatters.formatDateTime(limit.observedAt)) + '</div>'
+              : '';
+            return '<div class="summary-item"><div class="label">' + this.escapeHtml(label) +
+              '</div><div class="value">' + this.escapeHtml(value) + '</div>' + reset + observed + '</div>';
+          }),
+        ).join('') + '</div></div>'
+      : '<div class="usage-summary"><div class="section-header"><h3>' + this.escapeHtml(copy.usageLimits) +
+        '</h3></div><p class="model-details">' + this.escapeHtml(
+          quotaEnabled ? copy.localCliNotLive : copy.quotaTrackingOff,
+        ) + '</p></div>';
+    const flagEntries = Object.entries(view.qualityFlags).filter(([, count]) => count > 0);
+    const qualityFlagsHtml = flagEntries.length > 0
+      ? '<ul class="model-details">' + flagEntries.map(([flag, count]) => {
+          const label = copy.qualityFlagLabels[flag as keyof typeof copy.qualityFlagLabels] ?? copy.qualityFlagUnknown;
+          return '<li>' + this.escapeHtml(label) + ' · ' + I18n.formatNumber(count) + '</li>';
+        }).join('') + '</ul>'
+      : '';
+    const coverage = '<details class="model-item"><summary>' + this.escapeHtml(copy.coverage) +
+      ' · ' + this.escapeHtml(copy.quality) + '</summary><p class="model-details">' +
+      this.escapeHtml(copy.indexedFiles) + ': ' + I18n.formatNumber(view.coverage.indexedFiles) + '/' +
+      I18n.formatNumber(view.coverage.totalFiles) + ' · ' + this.escapeHtml(copy.indexedStorage) + ': ' +
+      this.escapeHtml(formatters.formatBytes(view.coverage.indexedBytes)) + '/' +
+      this.escapeHtml(formatters.formatBytes(view.coverage.totalBytes)) + ' · ' +
+      this.escapeHtml(view.coverage.complete ? copy.complete : copy.partial) + '</p>' +
+      qualityFlagsHtml + '</details>';
+    const hourlyRows = completeDisplayRange(
+      clockHourKeys(),
+      view.today.hourly,
+      (row) => row.hour,
+      (hour): AntigravityHourlyUsageView => ({
+        hour,
+        label: `${hour}:00`,
+        totals: { processed: 0, fresh: 0, input: 0, cachedInput: 0, output: 0, turns: 0, checkpoints: 0 },
+        apiEquivalent: {
+          equivalentUsd: 0,
+          freshInputUsd: 0,
+          cachedInputUsd: 0,
+          outputUsd: 0,
+          pricedTokens: 0,
+          totalTokens: 0,
+          pricingCoverage: 0,
+        },
+      }),
+    ).map(({ value }) => value);
+    return this.renderAntigravityScopeSummary(view.today) +
+      this.renderAntigravityHourlyBreakdown(hourlyRows, view.today.partial) +
+      limits +
+      coverage;
+  }
+
+  private renderAntigravityDailyTable(
+    rows: AntigravityDailyUsageView[],
+    hourlyByDay: Record<string, AntigravityHourlyUsageView[]>,
+    detailIdPrefix: 'codex-hourly-detail-' | 'codex-alltime-hourly-detail-',
+    partial: boolean,
+  ): string {
+    const copy = I18n.t.providers.antigravity;
+    return rows.map((row) => {
+      const hourly = hourlyByDay[row.day];
+      const canExpand = hourly !== undefined;
+      const day = this.escapeHtml(row.day);
+      const detailId = detailIdPrefix + day;
+      const detailButton = canExpand
+        ? '<button class="detail-button" data-codex-hourly-toggle data-date="' + day + '" ' +
+          'onclick="toggleCodexHourlyDetail(\'' + day + '\', this)" aria-expanded="false" ' +
+          'aria-controls="' + detailId + '" title="' +
+          this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '">' +
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">' +
+          '<path class="expand-icon" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>' +
+          '</svg></button>'
+        : '';
+      const detailRow = canExpand
+        ? '<tr class="hourly-detail-row" data-codex-hourly-detail-row data-date="' + day +
+          '" style="display: none;"><td colspan="8"><div class="hourly-detail-container" ' +
+          'id="' + detailId + '" data-loaded="true">' +
+          this.renderAntigravityHourlyBreakdown(hourly, partial, row.day) +
+          '</div></td></tr>'
+        : '';
+      return '<tr class="daily-row" data-date="' + day + '"><td class="date-cell">' +
+        this.escapeHtml(detailIdPrefix === 'codex-alltime-hourly-detail-' ? this.formatDate(row.day) : row.day) + '</td>' +
+        '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(row.apiEquivalent)) + '">' +
+        this.antigravityCostLabel(row.apiEquivalent, row.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.fresh) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.cachedInput) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.output) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(row.totals.turns) + '</td>' +
+        '<td class="detail-cell">' + detailButton + '</td></tr>' + detailRow;
+    }).join('');
+  }
+
+  private renderAntigravityMonthData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const rows = view.last30Days.daily;
+    const breakdown = rows.length === 0
+      ? '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>'
+      : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><h3>' + this.escapeHtml(copy.daily) + '</h3>' +
+        '<div class="chart-tabs">' +
+        '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+        '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+        '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+        '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+        '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+        '</div><div class="chart-content" id="dailyChart">' + this.renderDailyChart('antigravity') + '</div>' +
+        this.renderCompositionChart(
+          rows.map((row) => ({ label: row.day, data: this.antigravityAsCodexTotals(row.totals) })),
+          'antigravity',
+        ) +
+        '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+        '<th>' + this.escapeHtml(copy.processed) + '</th><th>' + this.escapeHtml(copy.fresh) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cachedInput) + '</th><th>' + this.escapeHtml(copy.output) + '</th>' +
+        '<th>' + this.escapeHtml(copy.turns) + '</th><th></th></tr></thead><tbody>' +
+        this.renderAntigravityDailyTable(rows, view.last30Days.hourlyByDay, 'codex-hourly-detail-', view.last30Days.partial) +
+        '</tbody></table></div></div>';
+    return this.renderAntigravityScopeSummary(view.last30Days) + breakdown;
+  }
+
+  private renderAntigravityMonthDailyDetail(
+    month: string,
+    rows: AntigravityDailyUsageView[],
+    hourlyByDay: Record<string, AntigravityHourlyUsageView[]>,
+  ): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view || rows.length === 0) {
+      return '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>';
+    }
+    const chartRows = rows.map((row) => ({
+      date: row.day,
+      data: {
+        total: this.antigravityAsCodexTotals(row.totals),
+        apiEquivalent: row.apiEquivalent,
+        threads: row.totals.turns,
+      },
+    }));
+    const partial = view.allTime.partial
+      ? '<p class="model-details">' + this.escapeHtml(copy.partial) + '</p>'
+      : '';
+    return '<div class="daily-breakdown" data-codex-time-series data-codex-alltime-daily ' +
+      'data-month="' + this.escapeHtml(month) + '"><h4>' +
+      this.escapeHtml(this.formatDate(month, true) + ' · ' + I18n.t.popup.dailyBreakdown) + '</h4>' +
+      partial + '<div class="chart-tabs">' +
+      '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+      '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+      '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+      '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+      '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+      '</div><div class="chart-content" id="antigravity-daily-chart-' + this.escapeHtml(month) + '">' +
+      this.renderMainCostChart(chartRows, false, 'antigravity') + '</div>' +
+      this.renderCompositionChart(rows.map((row) => ({
+        label: this.getShortDate(row.day),
+        data: this.antigravityAsCodexTotals(row.totals),
+        key: Object.prototype.hasOwnProperty.call(hourlyByDay, row.day) ? row.day : undefined,
+      })), 'antigravity', 'codex-hour') +
+      '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+      '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+      '<th>' + this.escapeHtml(copy.processed) + '</th><th>' + this.escapeHtml(copy.fresh) + '</th>' +
+      '<th>' + this.escapeHtml(copy.cachedInput) + '</th><th>' + this.escapeHtml(copy.output) + '</th>' +
+      '<th>' + this.escapeHtml(copy.turns) + '</th><th></th></tr></thead><tbody>' +
+      this.renderAntigravityDailyTable(rows, hourlyByDay, 'codex-alltime-hourly-detail-', view.allTime.partial) +
+      '</tbody></table></div></div>';
+  }
+
+  private renderAntigravityAllTimeData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const rows = view.allTime.monthly;
+    const breakdown = rows.length === 0
+      ? '<div class="no-data"><p>' + this.escapeHtml(copy.noMonthlyData) + '</p></div>'
+      : '<div class="daily-breakdown" data-codex-time-series><h3>' + this.escapeHtml(copy.monthly) + '</h3>' +
+        '<div class="chart-tabs">' +
+        '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
+        '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
+        '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
+        '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
+        '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
+        '</div><div class="chart-content" id="allTimeChart">' + this.renderAllTimeChart('antigravity') + '</div>' +
+        this.renderCompositionChart(
+          rows.map((row) => ({ label: row.month, data: this.antigravityAsCodexTotals(row.totals), key: row.month })),
+          'antigravity',
+        ) +
+        '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+        '<th>' + this.escapeHtml(copy.processed) + '</th><th>' + this.escapeHtml(copy.fresh) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cachedInput) + '</th><th>' + this.escapeHtml(copy.output) + '</th>' +
+        '<th>' + this.escapeHtml(copy.turns) + '</th><th></th></tr></thead><tbody>' + rows.map((row) => {
+          const month = this.escapeHtml(row.month);
+          return '<tr class="daily-row" data-date="' + month + '"><td class="date-cell">' + month + '</td>' +
+            '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(row.apiEquivalent)) + '">' +
+            this.antigravityCostLabel(row.apiEquivalent, row.totals.processed) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.processed) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.fresh) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.cachedInput) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.output) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.turns) + '</td>' +
+            '<td class="detail-cell"><button class="detail-button" onclick="toggleMonthlyDetail(\'' + month + '\')" ' +
+            'aria-expanded="false" aria-controls="monthly-detail-' + month + '" title="' +
+            this.escapeHtml(I18n.t.popup.dailyBreakdown) + '">' +
+            '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">' +
+            '<path class="expand-icon" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>' +
+            '</svg></button></td></tr>' +
+            '<tr class="monthly-detail-row" data-date="' + month + '" style="display: none;">' +
+            '<td colspan="8"><div class="monthly-detail-container" id="monthly-detail-' + month + '">' +
+            '<div class="loading-indicator">' + this.escapeHtml(I18n.t.statusBar.loading) + '</div>' +
+            '</div></td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    const soleProvider = !this.providerAvailability.claude && !this.providerAvailability.codexData;
+    const sharingWorkspace = soleProvider &&
+      (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested)
+      ? this.renderSharingWorkspace() : '';
+    return this.renderAntigravityScopeSummary(view.allTime) +
+      this.renderWeeklyValuePanel('antigravity') +
+      breakdown +
+      sharingWorkspace;
+  }
+
+  private renderAntigravitySessionData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    const sessions = view.sessions;
+    if (sessions.length === 0) {
+      return '<div class="no-data"><p>' + this.escapeHtml(copy.noSessionData) + '</p></div>';
+    }
+    const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
+    const roleLabel = (value: AntigravityUsageView['sessions'][number]['role']): string => {
+      if (value === 'root') return copy.rootRole;
+      if (value === 'subagent') return copy.subagentRole;
+      return copy.unknownRole;
+    };
+    const models = [...new Set(sessions.flatMap((session) => session.models))].sort();
+    const filterBar = '<div class="sess-filters">' +
+      '<div class="sess-filter" data-group="range">' +
+      '<button class="sess-filter-btn active" data-range="all" onclick="sessionRange(this)">' + this.escapeHtml(copy.all) + '</button>' +
+      '<button class="sess-filter-btn" data-range="7" onclick="sessionRange(this)">' + this.escapeHtml(copy.last7Days) + '</button>' +
+      '<button class="sess-filter-btn" data-range="30" onclick="sessionRange(this)">' + this.escapeHtml(copy.last30Days) + '</button>' +
+      '</div>' +
+      '<div class="sess-filter" data-group="role">' +
+      '<button class="sess-filter-btn active" data-role="all" onclick="sessionRole(this)">' + this.escapeHtml(copy.allRoles) + '</button>' +
+      '<button class="sess-filter-btn" data-role="root" onclick="sessionRole(this)">' + this.escapeHtml(copy.rootRole) + '</button>' +
+      '<button class="sess-filter-btn" data-role="subagent" onclick="sessionRole(this)">' + this.escapeHtml(copy.subagentRole) + '</button>' +
+      '</div>' +
+      (models.length > 0
+        ? '<select class="sess-model-select" title="' + this.escapeHtml(copy.models) +
+          '" aria-label="' + this.escapeHtml(copy.models) + '" onchange="sessionModel(this)">' +
+          '<option value="all">' + this.escapeHtml(copy.all + ' ' + copy.models) + '</option>' +
+          models.map((model) => '<option value="' + this.escapeHtml(model.toLowerCase()) + '">' + this.escapeHtml(model) + '</option>').join('') +
+          '</select>'
+        : '') +
+      '</div>';
+    const rows = sessions.map((session) => {
+      const roleText = roleLabel(session.role);
+      const model = session.models.join(', ') || '—';
+      const detailId = 'session-detail-' + session.shortId + '-' + session.sessionKey.slice(0, 8);
+      const detail = (label: string, value: string): string =>
+        '<span data-session-detail-item><span class="model-stat-label">' + this.escapeHtml(label) +
+        '</span><strong title="' + this.escapeHtml(value) + '">' + this.escapeHtml(value) + '</strong></span>';
+      const activeDay = session.lastTimestamp > 0
+        ? this.configuredDateTimeParts(new Date(session.lastTimestamp)).dayKey
+        : '';
+      const mainRow = '<tr class="sort-row" data-session-row data-sort-time="' + session.lastTimestamp + '" ' +
+        'data-day-key="' + this.escapeHtml(activeDay) + '" ' +
+        'data-sort-session="' + this.escapeHtml(session.shortId.toLowerCase()) + '" ' +
+        'data-sort-role="' + this.escapeHtml(session.role) + '" ' +
+        'data-sort-cost="' + session.apiEquivalent.equivalentUsd + '" ' +
+        'data-sort-processed="' + session.totals.processed + '" ' +
+        'data-sort-fresh="' + session.totals.fresh + '" ' +
+        'data-sort-output="' + session.totals.output + '" ' +
+        'data-sort-duration="' + session.durationMs + '" ' +
+        'data-models="' + this.escapeHtml(session.models.join('|').toLowerCase()) + '">' +
+        '<td class="date-cell">' + this.escapeHtml(session.lastTimestamp > 0 ? formatters.formatDateTime(session.lastTimestamp) : '—') + '</td>' +
+        '<td class="name-cell"><div class="model-header">' +
+        '<button class="session-action" data-session-detail-toggle type="button" aria-expanded="false" aria-controls="' +
+        this.escapeHtml(detailId) + '" title="' + this.escapeHtml(copy.expand) +
+        '" onclick="toggleSessionDetails(this)">▶</button><div class="model-details">' +
+        '<div class="model-name">' + this.escapeHtml(session.shortId) + '</div>' +
+        '<div class="model-details">' + this.escapeHtml(roleText) + '</div></div></div></td>' +
+        '<td>' + this.escapeHtml(model) + '</td>' +
+        '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(session.apiEquivalent)) + '">' +
+        this.antigravityCostLabel(session.apiEquivalent, session.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(session.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(session.totals.output) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(session.totals.turns) + '</td>' +
+        '<td class="number-cell">' + this.escapeHtml(formatters.formatDuration(session.durationMs)) + '</td></tr>';
+      const flagsText = session.qualityFlags.length > 0 ? session.qualityFlags.join(', ') : '—';
+      const detailRow = '<tr data-sort-child data-session-detail id="' + this.escapeHtml(detailId) +
+        '" data-expanded="false" style="display:none"><td colspan="8"><div class="model-details model-details-stacked">' +
+        detail(copy.role, roleText) +
+        detail(copy.fresh, I18n.formatNumber(session.totals.fresh)) +
+        detail(copy.cachedInput, I18n.formatNumber(session.totals.cachedInput)) +
+        detail(copy.cacheHitRate, this.formatPercent(session.cacheHitRate)) +
+        detail(copy.checkpoints, I18n.formatNumber(session.totals.checkpoints)) +
+        detail(copy.subagentCalls, I18n.formatNumber(session.subagentCalls)) +
+        detail(copy.quality, flagsText) +
+        '</div></td></tr>';
+      return mainRow + detailRow;
+    }).join('');
+    const th = (key: string, label: string): string =>
+      '<th class="sortable" data-sortkey="' + key + '">' + this.escapeHtml(label) + '</th>';
+    return '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
+      '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + filterBar +
+      '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
+      '<table class="daily-table sortable-table"><thead><tr>' +
+      th('time', copy.date) + th('session', copy.sessionTitle) +
+      '<th>' + this.escapeHtml(copy.model) + '</th>' +
+      th('cost', copy.apiEquivalentCost) + th('processed', copy.processed) +
+      th('output', copy.output) + '<th>' + this.escapeHtml(copy.turns) + '</th>' +
+      th('duration', copy.duration) + '</tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+  }
+
+  private renderAntigravityProjectData(): string {
+    const view = this.antigravityView;
+    const copy = I18n.t.providers.antigravity;
+    if (!view) {
+      return this.renderAntigravityEmptyState();
+    }
+    if (view.projects.length === 0) {
+      return '<div class="no-data"><p>' + this.escapeHtml(copy.noRecentData) + '</p></div>';
+    }
+    const rows = view.projects.map((project) =>
+      '<tr class="sort-row"><td class="project-cell"><div class="project-name">' +
+      this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) + '</div></td>' +
+      '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
+      this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.sessions) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.processed) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.fresh) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.cachedInput) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.totals.output) + '</td>' +
+      '<td class="number-cell">' + I18n.formatNumber(project.turns) + '</td></tr>',
+    ).join('');
+    return '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
+      '<p class="table-hint">' + this.escapeHtml(copy.projectsUnattributedHint) + '</p>' +
+      '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+      '<th>' + this.escapeHtml(copy.projects) + '</th>' +
+      '<th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+      '<th>' + this.escapeHtml(copy.sessionsCount) + '</th>' +
+      '<th>' + this.escapeHtml(copy.processed) + '</th>' +
+      '<th>' + this.escapeHtml(copy.fresh) + '</th>' +
+      '<th>' + this.escapeHtml(copy.cachedInput) + '</th>' +
+      '<th>' + this.escapeHtml(copy.output) + '</th>' +
+      '<th>' + this.escapeHtml(copy.turns) + '</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div></div>';
+  }
+
   private renderTodayData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravityTodayData();
+    }
     if (provider === 'codex') {
       const view = this.codexView;
       const copy = I18n.t.providers.codex;
@@ -7206,6 +8092,9 @@ export class UsageWebviewProvider {
   }
 
   private renderMonthData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravityMonthData();
+    }
     if (provider === 'codex') {
       const view = this.codexView;
       const copy = I18n.t.providers.codex;
@@ -7457,6 +8346,9 @@ export class UsageWebviewProvider {
   }
 
   private renderAllTimeData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravityAllTimeData();
+    }
     if (provider === 'codex') {
       const view = this.codexView;
       const copy = I18n.t.providers.codex;
@@ -7618,6 +8510,13 @@ export class UsageWebviewProvider {
 
   private weeklyValuePoints(provider: SettingProvider): WeeklyValuePoint[] {
     const now = Date.now();
+    if (provider === 'antigravity') {
+      return buildAntigravityWeeklyValue(
+        this.antigravitySnapshot,
+        this.antigravityWeeklyQuotaHistory,
+        { now },
+      );
+    }
     if (provider === 'claude' && (this.weeklyUsageCache?.records !== this.allRecords ||
       this.weeklyUsageCache.pricing !== getPricingLastFetched() || this.weeklyUsageCache.backend !== getPricingBackend())) {
       this.weeklyUsageCache = { records: this.allRecords, pricing: getPricingLastFetched(), backend: getPricingBackend(), usage: claudeWeeklyEquivalentUsage(this.allRecords) };
@@ -7645,7 +8544,9 @@ export class UsageWebviewProvider {
     const points = this.weeklyValuePoints(provider);
     const providerLabel = provider === 'codex'
       ? I18n.t.providers.codexBeta
-      : I18n.t.providers.claude;
+      : provider === 'antigravity'
+        ? I18n.t.providers.antigravityBeta
+        : I18n.t.providers.claude;
     const heading = this.escapeHtml(`${copy.title} · ${providerLabel}`);
     const notes = [
       copy.description,
@@ -7659,6 +8560,9 @@ export class UsageWebviewProvider {
         : []),
       ...(provider === 'codex' && this.codexView && !this.codexView.periodCoverage.allTime.complete
         ? [copy.indexedSubtotal]
+        : []),
+      ...(provider === 'antigravity'
+        ? [I18n.t.providers.antigravity.weeklyPoolDisclosure]
         : []),
     ].map((line) => this.escapeHtml(line)).join('<br>');
     if (points.length === 0) {
@@ -8034,6 +8938,9 @@ export class UsageWebviewProvider {
   }
 
   private renderSessionData(provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') {
+      return this.renderAntigravitySessionData();
+    }
     if (provider === 'codex') {
       const copy = I18n.t.providers.codex;
       const sessions = this.codexView?.recentThreads ?? [];
@@ -8540,23 +9447,36 @@ export class UsageWebviewProvider {
   private renderProjectMatrixHeatmap(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90,
     copy: ProjectMatrixUiCopy, scale: ProjectChartScale = 'day'): string {
     const data = this.projectChartProjection(snapshot, range, scale), esc = (s: string) => this.escapeHtml(s);
-    const header = data.periods.map(p => '<th scope="col" title="' + esc(p.startDay + ' – ' + p.endDay) + '">' +
-      esc(this.getShortDate(p.startDay)) + (p.clipped ? ' *' : '') + '</th>').join('');
+    const step = range === 30 ? 5 : 10;
+    const header = data.periods.map((p, index) => {
+      const showLabel = scale !== 'day' || index === 0 || index === data.periods.length - 1 ||
+        index % step === 0 || p.startDay.slice(0, 7) !== data.periods[index - 1]?.startDay.slice(0, 7);
+      const label = showLabel ? esc(this.getShortDate(p.startDay)) + (p.clipped ? ' *' : '') : '';
+      return '<th scope="col" title="' + esc(p.startDay + ' – ' + p.endDay) + '">' + label + '</th>';
+    }).join('');
     const body = data.rows.map((row, index) => '<tr class="project-matrix-row"' +
       (index >= 12 ? ' data-project-matrix-extra="true" hidden' : '') + '><th scope="row" class="project-matrix-project"><span>' +
-      esc(row.projectName || copy.project) + '</span><small>' + (row.total.tokens === null ? '—' : I18n.formatNumber(row.total.tokens)) +
+      esc(row.projectName || copy.project) + '</span><small>' + (row.total.tokens === null ? '—' : I18n.formatTokensCompact(row.total.tokens)) +
       ' Token</small></th>' + row.cells.map((cell, i) => {
         const p = data.periods[i], detail = (row.projectName || copy.project) + ' · ' + p.startDay + ' – ' + p.endDay +
           ' · ' + (cell.tokens === null ? I18n.projectChartControls.unknown : I18n.formatNumber(cell.tokens) + ' Token') +
           ' · ' + this.projectMatrixCoverageLabel(cell.coverage, copy);
         return '<td class="project-matrix-cell project-matrix-level-' + (cell.bucket ?? 'unknown') + '" data-day="' + p.startDay +
           '" data-tokens="' + (cell.tokens ?? '') + '">' +
-          '<button class="project-matrix-inspect" data-project-selection-key="' + range + ':' + scale + ':h:' + this.projectChartHandle(snapshot.provider, row.projectKeys[0] ?? '') + ':' + p.key + '" data-project-inspect aria-label="' + esc(detail) + '">' +
+          '<button class="project-matrix-inspect" data-project-selection-key="' + range + ':' + scale + ':h:' + this.projectChartHandle(snapshot.provider, row.projectKeys[0] ?? '') + ':' + p.key + '" data-project-inspect title="' + esc(detail) + '" aria-label="' + esc(detail) + '">' +
           (cell.coverage === 'partial' ? '<span aria-hidden="true">·</span>' : '') + '</button></td>';
       }).join('') + '</tr>').join('');
+    const hmWords =
+      (HEATMAP_ARTIFACT_TRANSLATIONS as Record<string, typeof HEATMAP_ARTIFACT_TRANSLATIONS.en>)[I18n.getLocale()] ??
+      HEATMAP_ARTIFACT_TRANSLATIONS.en;
+    const legend = body
+      ? '<div class="project-matrix-scale-legend" aria-hidden="true"><span>' + esc(hmWords.less) + '</span>' +
+        [0, 1, 2, 3, 4].map((lvl) => '<i class="project-matrix-legend-swatch project-matrix-level-' + lvl + '"></i>').join('') +
+        '<span>' + esc(hmWords.more) + '</span></div>'
+      : '';
     return '<div class="project-matrix-scroll" data-project-scroll-kind="heatmap" tabindex="0" role="region" aria-label="' + esc(copy.matrixAria) +
       '"><table class="project-matrix-grid"><thead><tr><th scope="col" class="project-matrix-project">' + esc(copy.project) +
-      '</th>' + header + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '</th>' + header + '</tr></thead><tbody>' + body + '</tbody></table></div>' + legend +
       (!body ? '<p class="table-hint">' + esc(I18n.projectChartControls.empty) + '</p>' : '');
   }
 
@@ -8571,14 +9491,14 @@ export class UsageWebviewProvider {
     const axis = '<div class="project-chart-axis"><small>Token</small>' + [max, max / 2, 0].map((value, i) =>
       '<span data-axis-tokens="' + value + '" title="' + esc(I18n.formatNumber(value) + ' Token') + '" style="top:' + (15 + i * 65) + 'px">' + esc(I18n.formatTokensCompact(value)) + '</span>').join('') + '</div>';
     const grid = [15,80,145].map(y => '<line x1="0" x2="' + width + '" y1="' + y + '" y2="' + y +
-      '" stroke="var(--vscode-panel-border)" vector-effect="non-scaling-stroke"/>').join('');
+      '" stroke="var(--vscode-panel-border)" stroke-dasharray="' + (y === 145 ? '0' : '3 3') + '" stroke-opacity="0.6" vector-effect="non-scaling-stroke"/>').join('');
     // Keep labels outside the stretched SVG: the whole range fits, while type stays legible.
     const dates = '<div class="project-chart-dates">' + [0, Math.floor((data.periods.length - 1) / 2), data.periods.length - 1]
       .filter((index, position, all) => index >= 0 && all.indexOf(index) === position)
       .map(index => '<span>' + esc(this.getShortDate(data.periods[index].startDay)) + (data.periods[index].clipped ? ' *' : '') + '</span>').join('') + '</div>';
     const lower = (r: number, i: number) => series.slice(0, r).reduce((sum, s) => sum + (s.cells[i].tokens ?? 0), 0);
-    const legend = series.map((s, i) => '<span class="project-matrix-trend-series"><i class="project-matrix-series-' + i +
-      '" aria-hidden="true"></i><span>' + esc(names[i]) + '</span><strong>' + (s.total.tokens === null ? '—' : I18n.formatNumber(s.total.tokens)) + '</strong></span>').join('');
+    const legend = series.map((s, i) => '<span class="project-matrix-trend-series" data-project-legend-series="' + i + '"><i class="project-matrix-series-' + i +
+      '" aria-hidden="true"></i><span>' + esc(names[i]) + '</span><strong>' + (s.total.tokens === null ? '—' : I18n.formatTokensCompact(s.total.tokens)) + '</strong></span>').join('');
     const polygons = series.map((s, r) => s.cells.map((cell, i) => {
       // Do not bridge an unknown contribution in this or a lower stack series.
       if (cell.tokens === null || series.slice(0, r + 1).some(row => row.cells[i].tokens === null)) return '';
@@ -8586,25 +9506,26 @@ export class UsageWebviewProvider {
       const next = s.cells[i + 1];
       if (!next || next.tokens === null || series.slice(0, r + 1).some(row => row.cells[i + 1].tokens === null)) {
         if (cell.tokens === 0) return '';
-        return '<rect x="' + (x - 1) + '" y="' + y1 + '" width="2" height="' + Math.max(1, y0 - y1) + '" class="project-matrix-area-' + r + '"/>';
+        return '<rect x="' + (x - 1) + '" y="' + y1 + '" width="2" height="' + Math.max(1, y0 - y1) + '" class="project-matrix-area-' + r + '" data-project-series-idx="' + r + '"/>';
       }
       if (cell.tokens === 0 && next.tokens === 0) return '';
       const ny0 = 145 - lower(r, i + 1) / max * 130, ny1 = ny0 - next.tokens / max * 130;
       return '<polygon class="project-matrix-area-' + r + '" points="' + x + ',' + y0 + ' ' + x + ',' + y1 + ' ' +
-        (x + dx) + ',' + ny1 + ' ' + (x + dx) + ',' + ny0 + '"/>';
+        (x + dx) + ',' + ny1 + ' ' + (x + dx) + ',' + ny0 + '" data-project-series-idx="' + r + '"/>' +
+        '<line x1="' + x + '" y1="' + y1 + '" x2="' + (x + dx) + '" y2="' + ny1 + '" data-project-area-line="1" data-project-series-idx="' + r + '"/>';
     }).join('')).join('');
     const marks = data.periods.map((p, i) => {
       const unknown = series.some(s => s.cells[i].tokens === null), partial = series.some(s => s.cells[i].coverage !== 'complete');
       const detail = p.startDay + ' – ' + p.endDay + (p.clipped ? ' *' : '') + ' · ' + (unknown && totals[i] === 0 ? I18n.projectChartControls.unknown : I18n.formatNumber(totals[i]) + ' Token') +
         ' · ' + this.projectMatrixCoverageLabel(partial ? 'partial' : 'complete', copy);
-      return '<g><rect x="' + (dx * i) + '" y="0" width="' + dx + '" height="165" fill="transparent" tabindex="0" role="button" data-project-inspect="' + esc(detail) +
-        '" data-project-selection-key="' + range + ':' + scale + ':t:' + p.key + '" aria-label="' + esc(detail) + '"><title>' + esc(detail) + '</title></rect>' +
+      return '<g><rect class="project-matrix-area-hit" x="' + (dx * i) + '" y="0" width="' + dx + '" height="165" fill="transparent" tabindex="0" role="button" data-project-inspect="' + esc(detail) +
+        '" data-project-selection-key="' + range + ':' + scale + ':t:' + p.key + '" title="' + esc(detail) + '" aria-label="' + esc(detail) + '"><title>' + esc(detail) + '</title></rect>' +
         (unknown ? '<rect x="' + (dx * i) + '" y="151" width="' + dx + '" height="6" fill="url(#project-unknown-' + snapshot.provider + '-' + range + '-' + scale + ')"/>' : '') +
         '</g>';
     }).join('');
     const bars = data.periods.map((p,i) => '<div class="project-matrix-trend-col"><div class="project-matrix-trend-stack">' +
       series.map((row,r) => row.cells[i].tokens === 0 ? '' : row.cells[i].tokens === null ? '<span class="project-matrix-trend-unknown" aria-hidden="true">—</span>' :
-        '<span class="project-matrix-trend-segment project-matrix-series-' + r + '" style="height:' + (row.cells[i].tokens! / max * 100) + '%" title="' +
+        '<span data-project-series-idx="' + r + '" class="project-matrix-trend-segment project-matrix-series-' + r + '" style="height:' + (row.cells[i].tokens! / max * 100) + '%" title="' +
         esc(names[r] + ' · ' + p.startDay + ' – ' + p.endDay + (p.clipped ? ' *' : '') + ' · ' + I18n.formatNumber(row.cells[i].tokens!) + ' Token · ' + this.projectMatrixCoverageLabel(row.cells[i].coverage,copy)) + '"></span>').join('') +
       '</div><span class="project-matrix-trend-date">' + (i % Math.max(1,Math.ceil(data.periods.length/10)) === 0 ? esc(this.getShortDate(p.startDay)) + (p.clipped?' *':'') : '') + '</span></div>').join('');
     return '<div class="project-matrix-trend-legend">' + legend + '</div><div data-project-bars-mode><div class="project-chart-layout">' + axis +
@@ -8615,7 +9536,7 @@ export class UsageWebviewProvider {
   }
 
   private renderProjectUsageMatrix(provider: SettingProvider): string {
-    if (!this.setting<boolean>('showProjectUsageMatrix', true)) return '';
+    if (provider === 'antigravity' || !this.setting<boolean>('showProjectUsageMatrix', true)) return '';
     const snapshot = provider === 'codex' ? this.codexView?.projectUsageMatrix : this.claudeProjectUsageMatrix;
     if (!snapshot) return '';
     const copy = projectMatrixUiCopy(I18n.getLocale()), controls = I18n.projectChartControls, esc = (s: string) => this.escapeHtml(s);
@@ -8670,6 +9591,9 @@ export class UsageWebviewProvider {
 
   private renderProjectData(provider: SettingProvider = 'claude'): string {
     const matrix = this.renderProjectUsageMatrix(provider);
+    if (provider === 'antigravity') {
+      return this.renderAntigravityProjectData();
+    }
     if (provider === 'codex') {
       const copy = I18n.t.providers.codex;
       const projects = this.codexView?.projects ?? [];
@@ -10597,11 +11521,69 @@ export class UsageWebviewProvider {
       const metric = (label: string, value: string): string =>
         '<div class="cbar-row"><span style="flex:1;min-width:0;overflow-wrap:anywhere">' + this.escapeHtml(label) +
         '</span><strong class="cbar-val">' + this.escapeHtml(value) + '</strong></div>';
+      const scope30 = view.last30Days;
+      const effFreshTotal = scope30.efforts.reduce((s, e) => s + Math.max(0, e.totals.fresh), 0);
+      const effPills = effFreshTotal > 0
+        ? scope30.efforts
+            .filter((e) => e.totals.fresh > 0)
+            .slice(0, 4)
+            .map((e) => `<span data-codex-pill>${this.escapeHtml(e.key)} ${Math.round((e.totals.fresh / effFreshTotal) * 100)}%</span>`)
+            .join('')
+        : '';
+      const cacheHitPct = Math.round(Math.max(0, Math.min(1, behavior.cacheShare)) * 100);
+      const cacheHealthAttr = cacheHitPct >= 70 ? ' data-codex-pill-state="healthy"' : cacheHitPct < 55 ? ' data-codex-pill-state="warn"' : '';
+      const threads30 = (view.recentThreads ?? []).filter((row) => row.periodMembership.includes('30d'));
+      const sessionSum30 = scope30.total.processed > 0
+        ? scope30.total.processed
+        : threads30.reduce((s, row) => s + row.total.processed, 0);
+      const top3Processed = [...threads30]
+        .sort((a, b) => b.total.processed - a.total.processed)
+        .slice(0, 3)
+        .reduce((s, row) => s + row.total.processed, 0);
+      const top3SharePct = sessionSum30 > 0 ? Math.min(100, Math.round((top3Processed / sessionSum30) * 100)) : 0;
+      const topSessionsPill = threads30.length >= 3 && sessionSum30 > 0
+        ? `<button type="button" data-codex-pill data-codex-mix-link onclick="showTab('sessions')">${this.escapeHtml(I18n.getLocale() === 'zh-CN' ? `Top 3 会话占 ${top3SharePct}%` : I18n.getLocale() === 'zh-TW' ? `Top 3 會話占 ${top3SharePct}%` : `Top 3 sessions ${top3SharePct}%`)}</button>`
+        : '';
+      const mixStrip = (effPills || topSessionsPill)
+        ? `<div data-codex-mix><span data-codex-pill${cacheHealthAttr}>${this.escapeHtml(copy.cacheShare)} ${cacheHitPct}%</span>${effPills}${topSessionsPill}</div>`
+        : '';
+      const insightBadgeFor = (insight: CodexInsight): string => {
+        const ev = insight.evidence;
+        switch (insight.kind) {
+          case 'multi-agent-share': {
+            const tot = Number(ev.rootSessionFresh ?? 0) + Number(ev.subagentFresh ?? 0);
+            const pct = tot > 0 ? Math.round((Number(ev.subagentFresh ?? 0) / tot) * 100) : Math.round(behavior.childFreshShare * 100);
+            return `${pct}% · ${I18n.formatTokensCompact(Number(ev.subagentFresh ?? 0))}`;
+          }
+          case 'effort-comparison': {
+            const hi = Number(ev.highEffortFresh ?? 0);
+            const tot = hi + Number(ev.lowMediumEffortFresh ?? 0);
+            const pct = tot > 0 ? Math.round((hi / tot) * 100) : Math.round(behavior.highEffortFreshShare * 100);
+            return `${String(ev.observedEffort ?? 'high')} ${pct}%`;
+          }
+          case 'post-patch-tool-intensity': {
+            const p = Number(ev.patchCalls ?? 0);
+            const t = Number(ev.postPatchToolCalls ?? 0);
+            return p > 0 ? `${(t / p).toFixed(1)}× / patch` : `${t} tools`;
+          }
+          case 'cache-context':
+            return `${Number(ev.processedToFreshRatio ?? behavior.processedToFreshRatio).toFixed(1)}× · ${copy.cacheShare} ${Math.round(Number(ev.cachedInputShare ?? behavior.cacheShare) * 100)}%`;
+          case 'approval-reviewer-share':
+          default: {
+            const tot = Number(ev.rootSessionFresh ?? 0) + Number(ev.approvalReviewerFresh ?? 0);
+            const pct = tot > 0 ? Math.round((Number(ev.approvalReviewerFresh ?? 0) / tot) * 100) : Math.round(behavior.approvalReviewerFreshShare * 100);
+            return `${pct}% · ${I18n.formatTokensCompact(Number(ev.approvalReviewerFresh ?? 0))}`;
+          }
+        }
+      };
       const behaviorSummary = '<div class="analysis-summary-metrics">' +
         summaryMetric(copy.childThreadsPerRootTask,behavior.childThreadsPerRootTask.toFixed(1)) +
         summaryMetric(copy.highEffortFreshShare,percent(behavior.highEffortFreshShare)) +
         summaryMetric(copy.reasoningOutputShare,percent(behavior.reasoningOutputShare)) + '</div>' +
-        '<details class="analysis-basis" data-persist="analysis:codex:behavior"><summary>' + this.escapeHtml(I18n.visualization.evidenceDetails) + '</summary><div class="cbar-list">' +
+        mixStrip +
+        '<details class="analysis-basis" data-persist="analysis:codex:behavior"><summary>' + this.escapeHtml(I18n.visualization.evidenceDetails) + '</summary>' +
+        '<p class="table-hint">' + this.escapeHtml(copy.structuralProxy) + '</p>' +
+        '<div class="cbar-list">' +
         metric(copy.childFreshShare, percent(behavior.childFreshShare)) +
         metric(copy.approvalFreshShare, percent(behavior.approvalReviewerFreshShare)) +
         metric(copy.processedToFreshRatio, behavior.processedToFreshRatio.toFixed(1)) +
@@ -10614,27 +11596,33 @@ export class UsageWebviewProvider {
         : '<div class="model-list">' + insights.map((insight) => {
             const evidence = Object.entries(insight.evidence).map(([key, value]) => {
               const label = copy.insightEvidenceLabels[key as keyof typeof copy.insightEvidenceLabels] ?? key;
-              const formattedValue = typeof value === 'number' ? I18n.formatNumber(value) : String(value);
+              const formattedValue = typeof value === 'number'
+                ? ((key === 'cachedInputShare' || key === 'reasoningOutputShare')
+                    ? `${Math.round(value * 100)}%`
+                    : key === 'processedToFreshRatio'
+                      ? `${value.toFixed(1)}×`
+                      : I18n.formatNumber(value))
+                : String(value);
               return '<span><span class="model-stat-label">' + this.escapeHtml(label) + '</span><strong>' +
                 this.escapeHtml(formattedValue) + '</strong></span>';
             }).join('');
             return '<details class="model-item" data-persist="codex-insight:' + this.escapeHtml(insight.kind) + '"><summary class="model-header"><span class="model-name">' +
-              this.escapeHtml(copy.insightTitles[insight.kind]) + '</span></summary>' +
+              this.escapeHtml(copy.insightTitles[insight.kind]) + '</span><span data-codex-insight-badge>' +
+              this.escapeHtml(insightBadgeFor(insight)) + '</span></summary>' +
               '<p class="model-details"><strong>' + this.escapeHtml(copy.insightObservation) + ':</strong> ' +
               this.escapeHtml(copy.insightObservations[insight.kind]) + '</p>' +
-              '<div class="model-details model-details-stacked">' + evidence + '</div>' +
               '<p class="model-details"><strong>' + this.escapeHtml(copy.insightConditionalAction) + ':</strong> ' +
-              this.escapeHtml(copy.insightTips[insight.kind]) + '</p></details>';
+              this.escapeHtml(copy.insightTips[insight.kind]) + '</p>' +
+              '<div class="model-details model-details-stacked">' + evidence + '</div></details>';
           }).join('') + '</div>';
       const partial = view.periodCoverage.last30Days.complete
         ? ''
         : '<p class="table-hint">' + this.escapeHtml(copy.recommendationPartial) + '</p>';
       return '<div class="daily-breakdown" data-analysis-summary="codex"><div class="section-header"><h3>' +
-        this.escapeHtml(copy.behavior+' · '+copy.last30Days) + '</h3></div><p class="table-hint">' + this.escapeHtml(copy.structuralProxy) + '</p>' +
+        this.escapeHtml(copy.behavior+' · '+copy.last30Days) + '</h3></div>' +
         partial + behaviorSummary + insightHtml + '</div>' + this.renderUsageDiagnostics('codex') +
         '<div class="action-card"><div class="action-card-head"><span class="action-icon">✨</span><div class="action-card-titles"><h3>' +
-        this.escapeHtml(copy.optimization) + '</h3><p class="action-card-desc">' + this.escapeHtml(copy.structuralProxy) +
-        '</p></div></div>' + this.renderAdviceEffectivenessBody('codex') + '</div>';
+        this.escapeHtml(copy.optimization) + '</h3></div></div>' + this.renderAdviceEffectivenessBody('codex') + '</div>';
 
     }
     const t = I18n.t.popup;
@@ -10771,9 +11759,10 @@ export class UsageWebviewProvider {
 
     const t = I18n.t.popup;
     const codexCopy = I18n.t.providers.codex;
+    const antigravityCopy = I18n.t.providers.antigravity;
     const maxHeight = 120;
     const values = items.map((item) => {
-      if (provider === 'codex') {
+      if (provider === 'codex' || provider === 'antigravity') {
         const composition = tokenComposition(item.data as CodexMetricTotals);
         return {
           input: composition.freshInput,
@@ -10834,10 +11823,10 @@ export class UsageWebviewProvider {
         ': ' +
         I18n.formatNumber(total) +
         '">' +
-        seg(d.input, 'seg-input', provider === 'codex' ? codexCopy.freshInput : t.inputTokens) +
-        seg(d.cacheRead, 'seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : t.cacheRead) +
+        seg(d.input, 'seg-input', provider === 'codex' ? codexCopy.freshInput : provider === 'antigravity' ? antigravityCopy.freshInput : t.inputTokens) +
+        seg(d.cacheRead, 'seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : provider === 'antigravity' ? antigravityCopy.cachedInput : t.cacheRead) +
         (provider === 'claude' ? seg(d.cacheCreation, 'seg-cache-creation', t.cacheCreation) : '') +
-        seg(d.output, 'seg-output', provider === 'codex' ? codexCopy.output : t.outputTokens) +
+        seg(d.output, 'seg-output', provider === 'codex' ? codexCopy.output : provider === 'antigravity' ? antigravityCopy.output : t.outputTokens) +
         '</div>' +
         '</div>';
     });
@@ -10850,13 +11839,13 @@ export class UsageWebviewProvider {
     return (
       '<div class="composition-chart">' +
       '<h4>' +
-      (provider === 'codex' ? codexCopy.tokenComposition : t.tokenComposition) +
+      (provider === 'codex' ? codexCopy.tokenComposition : provider === 'antigravity' ? antigravityCopy.tokenComposition : t.tokenComposition) +
       '</h4>' +
       '<div class="stack-legend">' +
-      dot('seg-input', provider === 'codex' ? codexCopy.freshInput : t.inputTokens) +
-      dot('seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : t.cacheRead) +
+      dot('seg-input', provider === 'codex' ? codexCopy.freshInput : provider === 'antigravity' ? antigravityCopy.freshInput : t.inputTokens) +
+      dot('seg-cache-read', provider === 'codex' ? codexCopy.cachedInput : provider === 'antigravity' ? antigravityCopy.cachedInput : t.cacheRead) +
       (provider === 'claude' ? dot('seg-cache-creation', t.cacheCreation) : '') +
-      dot('seg-output', provider === 'codex' ? codexCopy.output : t.outputTokens) +
+      dot('seg-output', provider === 'codex' ? codexCopy.output : provider === 'antigravity' ? antigravityCopy.output : t.outputTokens) +
       '</div>' +
       '<div class="hc-wrap">' +
       '<div class="hc-yaxis">' +
@@ -10897,6 +11886,21 @@ export class UsageWebviewProvider {
         provider,
       );
     }
+    if (provider === 'antigravity') {
+      const rows = this.antigravityView?.last30Days.daily ?? [];
+      return this.renderMainCostChart(
+        rows.map((row) => ({
+          date: row.day,
+          data: {
+            total: this.antigravityAsCodexTotals(row.totals),
+            apiEquivalent: row.apiEquivalent,
+            threads: row.totals.turns,
+          },
+        })),
+        false,
+        provider,
+      );
+    }
     const sortedData = [...claudeRows].sort((a, b) => a.date.localeCompare(b.date));
     return this.renderMainCostChart(sortedData, false, provider, claudeInteractiveDays);
   }
@@ -10908,6 +11912,21 @@ export class UsageWebviewProvider {
         rows.map((row) => ({
           date: row.period,
           data: { total: row.total, apiEquivalent: row.apiEquivalent, threads: row.threads },
+        })),
+        true,
+        provider,
+      );
+    }
+    if (provider === 'antigravity') {
+      const rows = this.antigravityView?.allTime.monthly ?? [];
+      return this.renderMainCostChart(
+        rows.map((row) => ({
+          date: row.month,
+          data: {
+            total: this.antigravityAsCodexTotals(row.totals),
+            apiEquivalent: row.apiEquivalent,
+            threads: row.totals.turns,
+          },
         })),
         true,
         provider,
@@ -10995,10 +12014,12 @@ export class UsageWebviewProvider {
     if (sortedData.length === 0) {
       const message = provider === 'codex'
         ? I18n.t.providers.codex.noDailyData
-        : I18n.t.statusBar.noData;
+        : provider === 'antigravity'
+          ? I18n.t.providers.antigravity.noDailyData
+          : I18n.t.statusBar.noData;
       return '<div class="no-chart-data" role="status">' + this.escapeHtml(message) + '</div>';
     }
-    if (provider === 'codex') {
+    if (provider === 'codex' || provider === 'antigravity') {
       const rows = sortedData as Array<{
         date: string;
         data: {
@@ -11013,12 +12034,20 @@ export class UsageWebviewProvider {
       const costAxisLabel = (value: number): string =>
         hasPricedCost || !hasUsage ? I18n.formatCurrency(value) : '—';
       const maxHeight = 120;
+      const hourlyMap = provider === 'codex'
+        ? this.codexView?.last30DaysHourlyByDay
+        : this.antigravityView?.last30Days.hourlyByDay;
       const bars = rows.map(({ date, data }) => {
         const cost = data.apiEquivalent;
         const height = maxCost > 0 ? (cost.equivalentUsd / maxCost) * maxHeight : 2;
-        const costLabel = this.codexCostLabel(cost, data.total.processed);
+        const costLabel = provider === 'codex'
+          ? this.codexCostLabel(cost, data.total.processed)
+          : this.antigravityCostLabel(cost, data.total.processed);
+        const costHelp = provider === 'codex'
+          ? this.codexCostHelp(cost)
+          : this.antigravityCostHelp(cost);
         const hasHourlyDetail = !monthly && Object.prototype.hasOwnProperty.call(
-          this.codexView?.last30DaysHourlyByDay ?? {},
+          hourlyMap ?? {},
           date,
         );
         const clickable = monthly || hasHourlyDetail;
@@ -11033,8 +12062,8 @@ export class UsageWebviewProvider {
           'data-messages="' + data.threads + '" ' +
           'data-cost-input="' + cost.freshInputUsd + '" data-cost-output="' + cost.outputUsd + '" ' +
           'data-cost-cachewrite="0" data-cost-cacheread="' + cost.cachedInputUsd + '" ' +
-          'data-cost-help="' + this.escapeHtml(this.codexCostHelp(cost)) + '" ' +
-          'title="' + this.escapeHtml(date + ': ' + costLabel + ' · ' + this.codexCostHelp(cost)) + '">' +
+          'data-cost-help="' + this.escapeHtml(costHelp) + '" ' +
+          'title="' + this.escapeHtml(date + ': ' + costLabel + ' · ' + costHelp) + '">' +
           this.codexCostStackHtml(cost, height) + '</div></div>';
       }).join('');
       const xlabels = rows.map(({ date }) =>
@@ -11252,6 +12281,32 @@ export class UsageWebviewProvider {
            true code/Markdown fields opt into the editor font directly. */
         --ccu-data-font: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
         --ccu-focus: var(--vscode-focusBorder, #007fd4);
+        /* Restrained engineering palette for multi-project trend & area charts */
+        --ccu-series-0: #3b78b5;
+        --ccu-series-1: #2d8a6e;
+        --ccu-series-2: #c98a2b;
+        --ccu-series-3: #7362b8;
+        --ccu-series-4: #c45b4f;
+        --ccu-series-5: #6e7781;
+        --ccu-hm-0: rgba(127, 127, 127, 0.10);
+        --ccu-hm-1: rgba(59, 120, 181, 0.25);
+        --ccu-hm-2: rgba(59, 120, 181, 0.48);
+        --ccu-hm-3: rgba(59, 120, 181, 0.72);
+        --ccu-hm-4: #3b78b5;
+      }
+
+      body.vscode-dark {
+        --ccu-series-0: #5b9bd5;
+        --ccu-series-1: #4db392;
+        --ccu-series-2: #e2a94b;
+        --ccu-series-3: #9585db;
+        --ccu-series-4: #e07b6e;
+        --ccu-series-5: #8b949e;
+        --ccu-hm-0: rgba(255, 255, 255, 0.06);
+        --ccu-hm-1: rgba(91, 155, 213, 0.26);
+        --ccu-hm-2: rgba(91, 155, 213, 0.50);
+        --ccu-hm-3: rgba(91, 155, 213, 0.75);
+        --ccu-hm-4: #5b9bd5;
       }
 
       body {
@@ -11908,9 +12963,21 @@ export class UsageWebviewProvider {
       .project-matrix-basis > summary { cursor: pointer; }
       .project-matrix-area text { fill:var(--vscode-foreground); font-size:10px; }
       .project-matrix-area [role="button"]:focus-visible { outline:2px solid var(--vscode-focusBorder); outline-offset:-2px; }
-      .project-matrix-area-0 {fill:var(--vscode-charts-blue)} .project-matrix-area-1 {fill:var(--vscode-charts-green)}
-      .project-matrix-area-2 {fill:var(--vscode-charts-yellow)} .project-matrix-area-3 {fill:var(--vscode-charts-purple)}
-      .project-matrix-area-4 {fill:var(--vscode-charts-red)} .project-matrix-area-5 {fill:var(--vscode-charts-orange)}
+      .project-matrix-area-hit { transition: fill 0.12s ease; cursor: pointer; }
+      .project-matrix-area-hit:hover { fill: rgba(127, 127, 127, 0.09); }
+      .project-matrix-area line[data-project-area-line] { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; transition: opacity 0.14s ease; }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="0"] { stroke: var(--ccu-series-0); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="1"] { stroke: var(--ccu-series-1); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="2"] { stroke: var(--ccu-series-2); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="3"] { stroke: var(--ccu-series-3); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="4"] { stroke: var(--ccu-series-4); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="5"] { stroke: var(--ccu-series-5); }
+      .project-matrix-area-0 { fill: var(--ccu-series-0); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-1 { fill: var(--ccu-series-1); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-2 { fill: var(--ccu-series-2); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-3 { fill: var(--ccu-series-3); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-4 { fill: var(--ccu-series-4); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-5 { fill: var(--ccu-series-5); fill-opacity: 0.26; transition: opacity 0.14s ease; }
 
       .project-matrix-head {
         display: flex;
@@ -11998,16 +13065,19 @@ export class UsageWebviewProvider {
         background: var(--vscode-editor-background);
         color: var(--vscode-descriptionForeground);
         font-weight: 500;
-        text-align: center;
+        text-align: left;
         white-space: nowrap;
+      }
+      .project-matrix-row:hover > th.project-matrix-project {
+        color: var(--vscode-textLink-foreground, var(--vscode-foreground));
       }
       .project-matrix-grid .project-matrix-project {
         position: sticky;
         left: 0;
         z-index: 2;
         box-sizing: border-box;
-        width: 180px;
-        max-width: 180px;
+        width: 176px;
+        max-width: 176px;
         padding: 3px 12px 3px 0;
         border-right: 1px solid var(--ccu-border);
         background: var(--vscode-editor-background);
@@ -12031,28 +13101,37 @@ export class UsageWebviewProvider {
       }
       .project-matrix-cell {
         box-sizing: border-box;
-        width: 14px;
-        min-width: 14px;
-        height: 14px;
-        border: 1px solid var(--ccu-border);
-        border-radius: 2px;
-        background: var(--vscode-input-background);
+        width: 13px;
+        min-width: 13px;
+        height: 13px;
+        border: 0;
+        border-radius: 3px;
+        background: var(--ccu-hm-0);
+        transition: transform 0.08s ease;
       }
-      .project-matrix-level-1,
-      .project-matrix-level-2,
-      .project-matrix-level-3,
-      .project-matrix-level-4 {
-        border-color: transparent;
-        background: var(--vscode-charts-blue);
-      }
-      .project-matrix-level-1 { opacity: 0.28; }
-      .project-matrix-level-2 { opacity: 0.48; }
-      .project-matrix-level-3 { opacity: 0.72; }
-      .project-matrix-level-4 { opacity: 1; }
+      .project-matrix-level-0 { background: var(--ccu-hm-0); }
+      .project-matrix-level-1 { background: var(--ccu-hm-1); }
+      .project-matrix-level-2 { background: var(--ccu-hm-2); }
+      .project-matrix-level-3 { background: var(--ccu-hm-3); }
+      .project-matrix-level-4 { background: var(--ccu-hm-4); }
       .project-matrix-cell:hover {
-        outline: 1px solid var(--ccu-focus);
+        outline: 1.5px solid var(--ccu-focus);
         outline-offset: 1px;
-        opacity: 1;
+      }
+      .project-matrix-scale-legend {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 4px;
+        margin-top: 6px;
+        font-size: 10px;
+        color: var(--vscode-descriptionForeground);
+      }
+      .project-matrix-legend-swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
       }
       .project-matrix-trend-legend {
         display: flex;
@@ -12068,6 +13147,8 @@ export class UsageWebviewProvider {
         min-width: 0;
         color: var(--vscode-descriptionForeground);
         font-size: 12px;
+        cursor: pointer;
+        transition: opacity 0.14s ease;
       }
       .project-matrix-trend-series > span { min-width: 0; overflow-wrap: anywhere; }
       .project-matrix-trend-series i {
@@ -12098,24 +13179,46 @@ export class UsageWebviewProvider {
         height: 100%;
         flex-direction: column;
         justify-content: flex-end;
+        transition: opacity 0.12s ease;
       }
+      .project-matrix-trend-bars:hover .project-matrix-trend-col:not(:hover) { opacity: 0.72; }
       .project-matrix-trend-90 .project-matrix-trend-col { flex-basis: 12px; width: 12px; min-width: 12px; }
       .project-matrix-trend-stack {
         display: flex;
         height: 160px;
+        gap: 1px;
         flex-direction: column-reverse;
         justify-content: flex-start;
       }
       .project-matrix-trend-segment {
         display: block;
         min-height: 1px;
+        transition: opacity 0.14s ease;
       }
-      .project-matrix-series-0 { background: var(--vscode-charts-blue); }
-      .project-matrix-series-1 { background: var(--vscode-charts-green); }
-      .project-matrix-series-2 { background: var(--vscode-charts-yellow); }
-      .project-matrix-series-3 { background: var(--vscode-charts-purple); }
-      .project-matrix-series-4 { background: var(--vscode-charts-red); }
-      .project-matrix-series-5 { background: var(--vscode-charts-orange); }
+      .project-matrix-trend-segment:last-child { border-radius: 2px 2px 0 0; }
+      .project-matrix-series-0 { background: var(--ccu-series-0); }
+      .project-matrix-series-1 { background: var(--ccu-series-1); }
+      .project-matrix-series-2 { background: var(--ccu-series-2); }
+      .project-matrix-series-3 { background: var(--ccu-series-3); }
+      .project-matrix-series-4 { background: var(--ccu-series-4); }
+      .project-matrix-series-5 { background: var(--ccu-series-5); }
+      [data-hovered-series] .project-matrix-trend-segment,
+      [data-hovered-series] .project-matrix-area polygon,
+      [data-hovered-series] .project-matrix-area rect[data-project-series-idx],
+      [data-hovered-series] .project-matrix-area line[data-project-area-line],
+      [data-hovered-series] [data-project-legend-series] { opacity: 0.22; }
+      [data-hovered-series="0"] [data-project-series-idx="0"],
+      [data-hovered-series="0"] [data-project-legend-series="0"],
+      [data-hovered-series="1"] [data-project-series-idx="1"],
+      [data-hovered-series="1"] [data-project-legend-series="1"],
+      [data-hovered-series="2"] [data-project-series-idx="2"],
+      [data-hovered-series="2"] [data-project-legend-series="2"],
+      [data-hovered-series="3"] [data-project-series-idx="3"],
+      [data-hovered-series="3"] [data-project-legend-series="3"],
+      [data-hovered-series="4"] [data-project-series-idx="4"],
+      [data-hovered-series="4"] [data-project-legend-series="4"],
+      [data-hovered-series="5"] [data-project-series-idx="5"],
+      [data-hovered-series="5"] [data-project-legend-series="5"] { opacity: 1; }
       .project-matrix-trend-date {
         display: block;
         height: 22px;
@@ -13001,8 +14104,8 @@ export class UsageWebviewProvider {
         align-items: start;
       }
       .sharing-template-field {
-        max-width: 520px;
-        margin: 0 0 var(--ccu-space-5);
+        max-width: 480px;
+        margin: 0 0 var(--ccu-space-3);
       }
       .sharing-template-field select {
         min-height: 34px;
@@ -13016,18 +14119,19 @@ export class UsageWebviewProvider {
         display: none;
       }
       .sharing-presentation-title {
-        margin: 0 0 var(--ccu-space-1);
-        font-size: 15px;
+        margin: 0 0 var(--ccu-space-2);
+        font-size: 14px;
       }
       .sharing-presentation-description {
-        margin: 0 0 var(--ccu-space-3);
+        margin: 0 0 var(--ccu-space-2);
         color: var(--vscode-descriptionForeground);
-        line-height: 1.45;
+        font-size: 12px;
+        line-height: 1.4;
       }
       .sharing-controls-panel {
         box-sizing: border-box;
         width: 100%;
-        margin-top: var(--ccu-space-4);
+        margin-top: var(--ccu-space-3);
       }
       .sharing-artifact-preview {
         box-sizing: border-box;
@@ -13041,8 +14145,8 @@ export class UsageWebviewProvider {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        min-height: 24px;
-        margin-bottom: var(--ccu-space-2);
+        min-height: 22px;
+        margin-bottom: var(--ccu-space-1);
         color: var(--vscode-descriptionForeground);
         font-size: 11px;
       }
@@ -13051,25 +14155,25 @@ export class UsageWebviewProvider {
         font-size: 12px;
       }
       .combined-config-card {
-        padding: var(--ccu-space-4);
+        padding: var(--ccu-space-3) 14px;
         border: 1px solid var(--ccu-border);
         border-radius: var(--ccu-radius-panel);
         background: var(--ccu-surface-subtle);
       }
       .combined-config-card h4,
       .sc-config h4 {
-        margin: 0 0 var(--ccu-space-3);
+        margin: 0 0 var(--ccu-space-2);
         font-size: 13px;
       }
       .sharing-controls-panel .sc-field > span {
         color: var(--vscode-foreground);
       }
-      .combined-config-card .table-hint { color: var(--vscode-foreground); }
+      .combined-config-card .table-hint { color: var(--vscode-foreground); font-size: 11px; margin: 4px 0; }
       .combined-heatmap-controls {
         display: grid;
-        grid-template-columns: minmax(0, 2fr) repeat(2, minmax(160px, 0.8fr));
-        gap: var(--ccu-space-3);
-        margin-bottom: var(--ccu-space-4);
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: var(--ccu-space-2) var(--ccu-space-3);
+        margin-bottom: var(--ccu-space-3);
       }
       .combined-heatmap-controls .sc-field input,
       .combined-heatmap-controls .sc-field select {
@@ -13160,25 +14264,73 @@ export class UsageWebviewProvider {
       }
       .combined-privacy-toggle {
         width: fit-content;
-        margin-bottom: var(--ccu-space-2);
+        margin-top: var(--ccu-space-1);
+        margin-bottom: var(--ccu-space-1);
       }
       .combined-privacy-preview {
-        padding: var(--ccu-space-2) var(--ccu-space-3);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px 14px;
+        padding: 6px 10px;
         border-left: 3px solid var(--vscode-testing-iconPassed);
         border-radius: var(--ccu-radius-control);
         background: var(--ccu-surface-muted);
         color: var(--vscode-foreground);
-        font-size: 10px;
+        font-size: 11px;
         line-height: 1.4;
       }
-      .combined-privacy-preview p {
-        margin: 3px 0;
+      .combined-privacy-preview[hidden] {
+        display: none;
       }
-      .combined-activity-disclaimer {
-        margin: var(--ccu-space-2) var(--ccu-space-1) 0;
-        color: var(--vscode-descriptionForeground);
+      .combined-privacy-preview p {
+        margin: 0;
+      }
+      .combined-notes-details {
+        margin-top: var(--ccu-space-2);
         font-size: 11px;
-        line-height: 1.45;
+        color: var(--vscode-foreground);
+      }
+      .combined-notes-details > summary {
+        cursor: pointer;
+        width: fit-content;
+      }
+      [data-codex-mix] {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0 0 var(--ccu-space-3);
+      }
+      [data-codex-pill] {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 9px;
+        border: 1px solid var(--ccu-border);
+        border-radius: 999px;
+        background: var(--ccu-surface-subtle);
+        color: var(--vscode-foreground);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      [data-codex-pill-state="healthy"] { border-color: var(--vscode-charts-green); }
+      [data-codex-pill-state="warn"] { border-color: var(--vscode-charts-orange, #d97706); }
+      button[data-codex-mix-link] {
+        cursor: pointer;
+        font-family: inherit;
+      }
+      button[data-codex-mix-link]:hover {
+        background: var(--vscode-button-secondaryHoverBackground);
+        border-color: var(--ccu-focus);
+      }
+      [data-codex-insight-badge] {
+        margin-inline-start: auto;
+        padding: 2px 8px;
+        border: 1px solid var(--ccu-border);
+        border-radius: 999px;
+        background: var(--ccu-surface-subtle);
+        color: var(--vscode-foreground);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
       }
       .combined-share-actions {
         margin-top: var(--ccu-space-3);
@@ -14785,6 +15937,42 @@ document.addEventListener('click', function(event) {
   var all=control.hasAttribute('data-project-filter-all');root.querySelectorAll('[data-project-filter]').forEach(function(n){n.checked=all;});ccuProjectFilterSend(root,all);
 });
 document.addEventListener('keydown', function(event){if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-project-inspect]')){event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
+document.addEventListener('mouseover', function(event) {
+  var t = event.target;
+  if (!t || !t.closest) { return; }
+  var legendItem = t.closest('[data-project-legend-series]');
+  if (legendItem) {
+    var trend = legendItem.closest('[data-project-matrix-trend]');
+    if (trend) { trend.setAttribute('data-hovered-series', legendItem.getAttribute('data-project-legend-series') || ''); }
+  }
+  var inspectBtn = t.closest('[data-project-inspect]');
+  if (inspectBtn) {
+    var matrix = inspectBtn.closest('[data-project-matrix]');
+    var state = matrix ? ccuProjectMatrixState(matrix) : null;
+    if (matrix && state && !state.selection) {
+      var detail = matrix.querySelector('[data-project-selection]');
+      if (detail) { detail.textContent = inspectBtn.getAttribute('aria-label') || inspectBtn.getAttribute('title') || ''; }
+    }
+  }
+});
+document.addEventListener('mouseout', function(event) {
+  var t = event.target;
+  if (!t || !t.closest) { return; }
+  var legendItem = t.closest('[data-project-legend-series]');
+  if (legendItem && (!event.relatedTarget || !legendItem.contains(event.relatedTarget))) {
+    var trend = legendItem.closest('[data-project-matrix-trend]');
+    if (trend) { trend.removeAttribute('data-hovered-series'); }
+  }
+  var inspectBtn = t.closest('[data-project-inspect]');
+  if (inspectBtn && (!event.relatedTarget || !inspectBtn.contains(event.relatedTarget))) {
+    var matrix = inspectBtn.closest('[data-project-matrix]');
+    var state = matrix ? ccuProjectMatrixState(matrix) : null;
+    if (matrix && state && !state.selection) {
+      var detail = matrix.querySelector('[data-project-selection]');
+      if (detail) { detail.textContent = ''; }
+    }
+  }
+});
 
 function adviceRoot(provider) {
   if (provider === 'optimizer') {
@@ -16320,10 +17508,12 @@ function viewConversation(btn) {
 function ccuSessState() {
   var pb = document.querySelector('.sess-filter[data-group="project"] .sess-filter-btn.active');
   var rb = document.querySelector('.sess-filter[data-group="range"] .sess-filter-btn.active');
+  var roleBtn = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn.active');
   var ms = document.querySelector('.sess-model-select');
   return {
     project: pb ? pb.getAttribute('data-mode') : 'all',
     range: rb ? rb.getAttribute('data-range') : 'all',
+    role: roleBtn ? roleBtn.getAttribute('data-role') : 'all',
     model: ms ? ms.value : 'all'
   };
 }
@@ -16369,8 +17559,9 @@ function applySessionFilters() {
     var okProject = st.project === 'all' || !tr.classList.contains('session-foreign');
     var rowDay = tr.getAttribute('data-day-key') || ccuDayKey(Number(tr.getAttribute('data-sort-time')));
     var okTime = !allowedDays || allowedDays.has(rowDay);
+    var okRole = !st.role || st.role === 'all' || (tr.getAttribute('data-sort-role') || '') === st.role;
     var okModel = st.model === 'all' || (tr.getAttribute('data-models') || '').split('|').indexOf(st.model) !== -1;
-    var visible = okProject && okTime && okModel;
+    var visible = okProject && okTime && okRole && okModel;
     tr.style.display = visible ? '' : 'none';
     var detail = tr.nextElementSibling;
     if (detail && detail.hasAttribute('data-session-detail')) {
@@ -16397,6 +17588,12 @@ function sessionRange(btn) {
   try { localStorage.setItem('ccu.sessionRange', btn.getAttribute('data-range')); } catch (e) {}
   applySessionFilters();
 }
+function sessionRole(btn) {
+  if (!btn) { return; }
+  ccuSetActive(btn);
+  try { localStorage.setItem('ccu.sessionRole', btn.getAttribute('data-role')); } catch (e) {}
+  applySessionFilters();
+}
 function sessionModel(sel) {
   if (!sel) { return; }
   try { localStorage.setItem('ccu.sessionModel', sel.value); } catch (e) {}
@@ -16415,6 +17612,11 @@ function restoreSessionFilter() {
     if (range) {
       var rb = document.querySelector('.sess-filter[data-group="range"] .sess-filter-btn[data-range="' + range + '"]');
       if (rb) { ccuSetActive(rb); }
+    }
+    var roleVal = localStorage.getItem('ccu.sessionRole');
+    if (roleVal) {
+      var roleEl = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn[data-role="' + roleVal + '"]');
+      if (roleEl) { ccuSetActive(roleEl); }
     }
     var model = localStorage.getItem('ccu.sessionModel');
     if (model) {
@@ -17651,10 +18853,25 @@ window.addEventListener('message', async function(event) {
     if (shareStatus) { shareStatus.hidden = false; shareStatus.textContent = __dashboardFeedbackCopy.previewDirty; }
   }
 
-  if (message.command === 'dashboardRefreshState' && (message.provider === 'claude' || message.provider === 'codex')) {
+  if (message.command === 'dashboardRefreshState' &&
+      (message.provider === 'claude' || message.provider === 'codex' || message.provider === 'antigravity')) {
+    var prefix = message.provider === 'codex' ? 'Codex · ' : message.provider === 'antigravity' ? 'Antigravity · ' : 'Claude · ';
     document.querySelectorAll('[data-refresh-feedback="' + message.provider + '"]').forEach(function(element) {
-      element.textContent = message.text ? (message.provider === 'codex' ? 'Codex · ' : 'Claude · ') + String(message.text) : '';
+      element.textContent = message.text ? prefix + String(message.text) : '';
       element.hidden = !message.text;
+    });
+  }
+  if (message.command === 'settingValidationError' && typeof message.key === 'string') {
+    var errId = 'set_' + message.key.replace(/[^a-zA-Z0-9]/g, '_') + '_error';
+    var errEl = document.getElementById(errId);
+    if (errEl) {
+      errEl.textContent = message.message ? String(message.message) : '';
+      errEl.hidden = !message.message;
+    }
+  }
+  if (message.command === 'antigravityIndexProgress' && typeof message.text === 'string') {
+    document.querySelectorAll('[data-antigravity-index-progress-text]').forEach(function(el) {
+      el.textContent = message.text;
     });
   }
 
@@ -17770,10 +18987,14 @@ window.addEventListener('message', async function(event) {
 
   if (message.command === 'dailyDataResponse') {
     const container = document.getElementById('monthly-detail-' + message.month);
-    const responseProvider = message.provider === 'codex' ? 'codex' : 'claude';
+    const responseProvider = message.provider === 'codex'
+      ? 'codex'
+      : message.provider === 'antigravity'
+        ? 'antigravity'
+        : 'claude';
     if (container && responseProvider === ccuProviderName() &&
         (Array.isArray(message.data) || typeof message.html === 'string')) {
-      container.innerHTML = responseProvider === 'codex'
+      container.innerHTML = responseProvider === 'codex' || responseProvider === 'antigravity'
         ? message.html
         : renderDailyData(message.data, message.month);
 

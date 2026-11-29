@@ -202,3 +202,45 @@ test('production scoped helper builds all four explicit recommendation scopes', 
   assert.ok(insights.last30Days.every((item) => item.scope === '30d'));
   assert.ok(insights.allTime.every((item) => item.scope === 'all'));
 });
+
+test('30-day aggregate scopes detect heavy high-effort share, post-patch churn, and low cache hit', () => {
+  const aggregate30d = scope({
+    rootTasks: 6,
+    cacheShare: 0.38,
+    total: {
+      processed: 120_000,
+      fresh: 50_000,
+      input: 100_000,
+      cachedInput: 38_000,
+      output: 20_000,
+      reasoning: 12_000,
+    },
+    structural: {
+      patchCalls: 12,
+      toolCalls: 64,
+      postPatchToolCalls: 42,
+      compactCount: 3,
+      taskCompleteCount: 6,
+    },
+    efforts: [
+      { key: 'xhigh', totals: { processed: 96_000, fresh: 40_000, input: 80_000, cachedInput: 30_000, output: 16_000, reasoning: 10_000 } },
+      { key: 'medium', totals: { processed: 24_000, fresh: 10_000, input: 20_000, cachedInput: 8_000, output: 4_000, reasoning: 2_000 } },
+    ],
+    periodCoverage: {
+      migratedFiles: 6,
+      totalFiles: 6,
+      migratedBytes: 1_000,
+      totalBytes: 1_000,
+      complete: true,
+    },
+  });
+
+  const insights = buildCodexInsights(aggregate30d, '30d');
+  const effort = insights.find((i) => i.kind === 'effort-comparison');
+  const postPatch = insights.find((i) => i.kind === 'post-patch-tool-intensity');
+  const cache = insights.find((i) => i.kind === 'cache-context');
+
+  assert.equal(effort?.severity, 'strong');
+  assert.equal(postPatch?.severity, 'normal');
+  assert.equal(cache?.severity, 'normal');
+});

@@ -1756,3 +1756,13 @@ proof that the new rule was met. New awards use version 3. Existing record clear
 and source ownership remain unchanged; there is no new achievement data store or
 source scan. This is an implementation contract, not completed native or release
 acceptance of the migration.
+
+## Antigravity (Beta) Provider Architecture
+
+- `src/providers/antigravity/`:
+  - `antigravityDiscovery.ts`: root discovery (`~/.gemini/antigravity/brain`, `~/.gemini/antigravity-cli/brain`, or `antigravity.dataDirectory`), symlink-escape rejection, HMAC-pseudonymized manifest keys.
+  - `antigravityParser.ts` / `antigravitySchema.ts`: bounded line-by-line JSONL parser treating `input_tokens` as uncached fresh input (`inputTotal = input_tokens + cache_read_tokens`), deduplicating by `(conversation, step_index)`, flagging `CHECKPOINT` rows without `model` and `ERROR` token rows, and detecting `root` vs `subagent` role.
+  - `antigravityIndex.ts` / `antigravityIndexStorage.ts`: per-file aggregate index with warm 0-body-read no-op, append-tail incremental reads (with safe single-file rescan fallback on `step_index` revision), and atomic storage.
+  - `antigravityIndexWorker.ts` / `antigravityIndexClient.ts`: dedicated `worker_threads` background/foreground indexing with cancellation and progress reporting.
+  - `antigravityUsage.ts` / `antigravityProvider.ts`: timezone-aware projections (`today`, `last30Days`, `allTime`, `Month -> Day` in-memory slice, `sessions`, `Unattributed` projects) honoring strict pricing (`getStrictModelPricing`) and optional `customModelPricing` overrides.
+- `src/antigravityStatus.ts`: compact status-bar formatter for Antigravity usage and opt-in `agy` quota windows.

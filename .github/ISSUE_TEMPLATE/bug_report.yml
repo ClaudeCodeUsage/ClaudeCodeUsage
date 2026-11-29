@@ -28,6 +28,7 @@ body:
       options:
         - Claude Code
         - Codex
+        - Antigravity (Beta)
         - Both providers
         - Not sure
     validations:

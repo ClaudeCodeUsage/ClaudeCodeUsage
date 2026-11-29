@@ -66,3 +66,16 @@ export async function openCompare(
   await page.locator('#provider-panel').waitFor();
   await expect(page.locator('#provider-tab-compare')).toHaveAttribute('aria-selected', 'true');
 }
+
+export async function openAntigravity(
+  page,
+  { locale = 'en', theme = 'light', fixture = 'antigravity', autoRefresh = false, weeklyValue = true, shareStudio = true, projectMatrix = true, timeZone = 'Asia/Hong_Kong', width = 1280, height = 900 } = {},
+) {
+  await page.setViewportSize({ width, height });
+  await page.goto(
+    `${uiBaseUrl}/?provider=antigravity&locale=${encodeURIComponent(locale)}&theme=${theme}&fixture=${encodeURIComponent(fixture)}&autoRefresh=${autoRefresh}&weeklyValue=${weeklyValue}&shareStudio=${shareStudio}&projectMatrix=${projectMatrix}&timeZone=${encodeURIComponent(timeZone)}`,
+    { waitUntil: 'load' },
+  );
+  await page.locator('.tab-content.active').waitFor();
+  await expect(page.locator('#provider-tab-antigravity')).toHaveAttribute('aria-selected', 'true');
+}

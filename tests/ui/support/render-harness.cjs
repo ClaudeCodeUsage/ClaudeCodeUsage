@@ -63,6 +63,13 @@ const { codexModelSignals } = require('../../../out/achievements.js');
 const { codexAchievementEffortStatistics } = require('../../../out/achievementEffortStatistics.js');
 const { buildCodexUsageView } = require('../../../out/providers/codex/codexUsage.js');
 const { buildScopedCodexInsights } = require('../../../out/providers/codex/codexInsights.js');
+const {
+  buildAntigravityUsageView,
+  buildAntigravityMonthDailyView,
+} = require('../../../out/providers/antigravity/antigravityUsage.js');
+const { parseAgyUsageOutput } = require('../../../out/providers/antigravity/antigravityQuota.js');
+const { createEmptyAntigravityIndex } = require('../../../out/providers/antigravity/antigravityIndex.js');
+const { MOCK_AGY_USAGE_JSON_SUCCESS } = require('../../../out/test/antigravityFixtures.js');
 const { buildProjectUsageMatrixSnapshot } = require('../../../out/projectUsageMatrix.js');
 const {
   CODEX_WEBVIEW_NOW,
@@ -235,6 +242,7 @@ function settingsStore({
   achievementsEnabled = true,
   achievementNotices = true,
   quotaPace = false,
+  antigravityQuota = false,
 } = {}) {
   const values = new Map(SETTINGS.map((definition) => [definition.key, definition.default]));
   values.set('codex.optimization.enabled', true);
@@ -248,6 +256,7 @@ function settingsStore({
   values.set('enableAchievements', achievementsEnabled);
   values.set('showAchievementNotices', achievementNotices);
   if (quotaPace) values.set('showWeeklyQuotaPace', true);
+  if (antigravityQuota) values.set('antigravity.quota.enabled', true);
   return {
     get: (key) => values.get(key),
     snapshot: () => SETTINGS.map((definition) => ({
@@ -579,6 +588,131 @@ function effortStatisticsFixture(empty = false) {
   return snapshot;
 }
 
+function buildAntigravityHarnessSnapshot(withQuota, nowMs) {
+  const index = createEmptyAntigravityIndex('ui-harness-salt');
+  const rootTok = { inputTotal: 22_000, cachedInput: 10_000, outputTotal: 1_200 };
+  const neonTok = { inputTotal: 8_000, cachedInput: 4_000, outputTotal: 600 };
+  const prevDayTok = { inputTotal: 15_000, cachedInput: 5_000, outputTotal: 800 };
+  const subTok = { inputTotal: 6_000, cachedInput: 2_000, outputTotal: 400 };
+  const rootDay1 = '2026-07-20';
+  const rootDay2 = '2026-07-19';
+  index.files = {
+    'file-root': {
+      fileKey: 'file-root',
+      sessionKey: 'ag-root-session-0001',
+      shortId: 'ag-root-1',
+      role: 'root',
+      size: 4096,
+      mtimeMs: nowMs,
+      ino: 1,
+      byteOffset: 4096,
+      maxStepIndex: 5,
+      seenStepCount: 6,
+      hadTruncation: false,
+      firstTimestamp: Date.parse(`${rootDay2}T09:00:00Z`),
+      lastTimestamp: nowMs,
+      turns: 5,
+      checkpoints: 1,
+      subagentCalls: 1,
+      total: {
+        inputTotal: rootTok.inputTotal + neonTok.inputTotal + prevDayTok.inputTotal,
+        cachedInput: rootTok.cachedInput + neonTok.cachedInput + prevDayTok.cachedInput,
+        outputTotal: rootTok.outputTotal + neonTok.outputTotal + prevDayTok.outputTotal,
+      },
+      models: {
+        'gemini-2.5-pro': {
+          inputTotal: rootTok.inputTotal + prevDayTok.inputTotal,
+          cachedInput: rootTok.cachedInput + prevDayTok.cachedInput,
+          outputTotal: rootTok.outputTotal + prevDayTok.outputTotal,
+        },
+        'gemini-4-neon-xhigh': neonTok,
+      },
+      efforts: { xhigh: neonTok },
+      utcHours: {
+        [`${rootDay1}T10`]: {
+          tokens: {
+            inputTotal: rootTok.inputTotal + neonTok.inputTotal,
+            cachedInput: rootTok.cachedInput + neonTok.cachedInput,
+            outputTotal: rootTok.outputTotal + neonTok.outputTotal,
+          },
+          turns: 3,
+          checkpoints: 1,
+          models: { 'gemini-2.5-pro': rootTok, 'gemini-4-neon-xhigh': neonTok },
+        },
+        [`${rootDay2}T14`]: {
+          tokens: prevDayTok,
+          turns: 2,
+          checkpoints: 0,
+          models: { 'gemini-2.5-pro': prevDayTok },
+        },
+      },
+      qualityFlags: { 'checkpoint-without-model': 1, 'duplicate-step-index': 1 },
+    },
+    'file-sub': {
+      fileKey: 'file-sub',
+      sessionKey: 'ag-sub-session-0002',
+      shortId: 'ag-sub-2',
+      role: 'subagent',
+      size: 1024,
+      mtimeMs: nowMs - 3600_000,
+      ino: 2,
+      byteOffset: 1024,
+      maxStepIndex: 2,
+      seenStepCount: 3,
+      hadTruncation: false,
+      firstTimestamp: nowMs - 7200_000,
+      lastTimestamp: nowMs - 3600_000,
+      turns: 2,
+      checkpoints: 0,
+      subagentCalls: 0,
+      total: subTok,
+      models: { 'gemini-2.5-pro': subTok },
+      efforts: {},
+      utcHours: {
+        [`${rootDay1}T11`]: {
+          tokens: subTok,
+          turns: 2,
+          checkpoints: 0,
+          models: { 'gemini-2.5-pro': subTok },
+        },
+      },
+      qualityFlags: {},
+    },
+  };
+  index.coverage = {
+    totalFiles: 2,
+    indexedFiles: 2,
+    failedFiles: 0,
+    complete: true,
+    totalBytes: 5120,
+    indexedBytes: 5120,
+  };
+  let limits = [];
+  let limit = null;
+  if (withQuota) {
+    const parsed = parseAgyUsageOutput(MOCK_AGY_USAGE_JSON_SUCCESS, nowMs);
+    if (parsed.ok) {
+      limits = parsed.limits.map((item) => ({
+        ...item,
+        observedAt: nowMs,
+        windows: item.windows.map((w) => ({
+          ...w,
+          resetsAt: w.resetsAt
+            ? (w.windowMinutes === 300 ? nowMs + 2 * 3600_000 : nowMs + 5 * 86400_000)
+            : undefined,
+        })),
+      }));
+      limit = limits[0] ?? null;
+    }
+  }
+  return {
+    provider: 'antigravity',
+    index,
+    limits,
+    limit,
+  };
+}
+
 exports.renderHarness = async function renderHarness({
   provider: selectedProvider = 'codex',
   locale = 'en',
@@ -593,6 +727,7 @@ exports.renderHarness = async function renderHarness({
   adviceFeedback = 'none',
   timeZone = 'Asia/Hong_Kong',
   codexMonth = '',
+  antigravityMonth = '',
   claudeOnly = false,
   codexOnly = false,
   commandTemplate = '',
@@ -664,6 +799,11 @@ exports.renderHarness = async function renderHarness({
     const adviceContentFixture = adviceEffectivenessFixture
       || adviceOptimizerFixture
       || fixture === 'advice-effectiveness-disabled';
+    const antigravityQuota = fixture === 'antigravity-quota' || fixture === 'three-provider';
+    const includeAntigravity = selectedProvider === 'antigravity' ||
+      fixture.startsWith('antigravity') ||
+      fixture === 'three-provider' ||
+      /^\d{4}-\d{2}$/.test(antigravityMonth);
     provider.settings = settingsStore({
       autoRefresh,
       weeklyValue,
@@ -675,6 +815,7 @@ exports.renderHarness = async function renderHarness({
       achievementsEnabled,
       achievementNotices,
       quotaPace,
+      antigravityQuota,
     });
     if (!codexOnly && fixture !== 'achievement-calendar-subset') addClaudeData(provider, { fixture, enableContent: adviceContentFixture });
     if (fixture === 'achievement-token-stages') {
@@ -745,6 +886,17 @@ exports.renderHarness = async function renderHarness({
         : { claude: !codexOnly, codex: true, codexData: true },
       effortSignals,
     );
+    let agSnapshot = null;
+    let agView = null;
+    if (includeAntigravity) {
+      agSnapshot = buildAntigravityHarnessSnapshot(antigravityQuota, CODEX_WEBVIEW_NOW);
+      agView = buildAntigravityUsageView(agSnapshot, { timeZone, now: CODEX_WEBVIEW_NOW });
+      provider.updateAntigravityData(
+        agView,
+        { antigravity: true, antigravityData: true },
+        agSnapshot,
+      );
+    }
     provider.currentProvider = selectedProvider;
     if (fixture === 'achievement-calendar-subset') {
       // Synthetic full-census conflict plus one sound dated root. Exercise
@@ -1031,6 +1183,10 @@ exports.renderHarness = async function renderHarness({
         .filter((row) => row.day.startsWith(codexMonth + '-'))
         .sort((left, right) => left.day.localeCompare(right.day));
       return provider.renderCodexMonthDailyDetail(codexMonth, rows);
+    }
+    if (/^\d{4}-\d{2}$/.test(antigravityMonth) && agSnapshot) {
+      const detail = buildAntigravityMonthDailyView(agSnapshot, antigravityMonth, timeZone);
+      return provider.renderAntigravityMonthDailyDetail(antigravityMonth, detail.days, detail.hourlyByDay);
     }
 
     if (nativeResources && !commandTemplate) provider.panel = createHarnessPanel(true);

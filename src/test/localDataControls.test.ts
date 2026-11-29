@@ -23,9 +23,11 @@ import type {
   QuotaObservationStoreV2,
   QuotaObservationV2,
 } from '../quotaObservationStore';
+import type { UsageProvider } from '../providers/providerTypes';
 
 const DATA_ACTION_COMMANDS = [
   { action: 'rebuild-codex-index', command: 'claudeCodeUsage.rebuildCodexIndex' },
+  { action: 'rebuild-antigravity-index', command: 'claudeCodeUsage.rebuildAntigravityIndex' },
   { action: 'clear-quota-history', command: 'claudeCodeUsage.clearQuotaHistory' },
   { action: 'clear-advice-data', command: 'claudeCodeUsage.clearAdviceData' },
   { action: 'reset-ui-state', command: 'claudeCodeUsage.resetUiState' },
@@ -255,7 +257,7 @@ test('quota account epochs group deterministically while public scope fixtures h
     },
   ]);
 
-  const epochNumber = new Map<'claude' | 'codex', number>();
+  const epochNumber = new Map<UsageProvider, number>();
   const publicOptions: LocalDataQuotaScopeOption[] = grouped.map((epoch) => {
     const number = (epochNumber.get(epoch.provider) ?? 0) + 1;
     epochNumber.set(epoch.provider, number);

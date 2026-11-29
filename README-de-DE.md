@@ -87,6 +87,13 @@ Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](REA
 Details zu Datumsabdeckung, Export, Speicherung und Quoten stehen im
 [Changelog](CHANGELOG.md) und unter [lokale Daten und Datenschutz](LOCAL-DATA.md).
 
+## Antigravity (Beta)
+
+- **Schreibgeschützte lokale Transkript-Indizierung** — liest optional `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` und `~/.gemini/antigravity-cli/...` (oder `antigravity.dataDirectory`) inkrementell über Byte-Offsets, ohne Antigravity-SQLite-Dateien anzufassen.
+- **Optionale offizielle `agy`-Quotenabfrage** — standardmäßig aus (`antigravity.quota.enabled`); startet bei Aktivierung schreibgeschützt `agy -p /usage --output-format json` für Modellpool-Quoten und den wöchentlichen Gegenwert.
+- **Optionale `customModelPricing`-Preise** — eigene JSON-Preise für unbepreiste Modelle; ohne Eintrag bleibt „Unpriced“ (`—`).
+- **Drei-Anbieter-Ansicht & Vergleich** — ergänzt `Antigravity (Beta)`- und `Compare`-Tabs sowie 3-Anbieter-Heatmaps (`claude`, `codex`, `antigravity`, `both`, `all`). Siehe [lokale Daten und Datenschutz](LOCAL-DATA.md).
+
 ## Daten richtig lesen
 
 Bei Codex gilt **verarbeitet = Eingabe + Ausgabe** und **nicht gecachte Nutzung

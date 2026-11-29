@@ -1,4 +1,5 @@
 import {isValidCodexUsageFormat} from './codexStatus';
+import {parseCustomModelPricing} from './pricing';
 import * as vscode from 'vscode';
 import {
   CODEX_LIVE_REFRESH_SECONDS,
@@ -32,7 +33,7 @@ import {
 export type SettingType = 'boolean' | 'number' | 'enum' | 'string';
 export type SettingStorage = 'config' | 'state' | 'secret';
 export type SettingGroup = 'general' | 'providers' | 'features' | 'statusBar' | 'data' | 'advice';
-export type SettingProvider = 'claude' | 'codex';
+export type SettingProvider = 'claude' | 'codex' | 'antigravity';
 
 export interface SettingDef {
   key: string; // dotted config key, e.g. 'advice.backend'
@@ -240,7 +241,7 @@ export const SETTINGS: SettingDef[] = [
     label: 'Display language',
     help: 'UI language. "auto" follows VS Code.',
     enumValues: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'],
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'decimalPlaces',
@@ -251,7 +252,7 @@ export const SETTINGS: SettingDef[] = [
     label: 'Cost decimal places',
     min: 0,
     max: 4,
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'displayCurrency',
@@ -263,7 +264,7 @@ export const SETTINGS: SettingDef[] = [
     help: 'Display only. Uses bundled reference rates dated 2026-09-09; rates are not editable or fetched, and underlying estimates remain USD.',
     enumValues: DISPLAY_CURRENCY_CODES,
     enumLabels: DISPLAY_CURRENCY_LABELS,
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'tokenDecimalPlaces',
@@ -275,7 +276,7 @@ export const SETTINGS: SettingDef[] = [
     help: 'Decimals for compact token display (1.2M / 345.6K). Full integer counts are unaffected.',
     min: 0,
     max: 2,
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'compactNumbers',
@@ -285,7 +286,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'general',
     label: 'Compact token counts',
     help: 'Show 1.2M / 345K instead of full numbers.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'releaseAnnouncements',
@@ -295,7 +296,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'general',
     label: 'Release announcements',
     help: "Show one What's New notification after an extension upgrade.",
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
 
   // --- Providers ---
@@ -319,7 +320,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'providers',
     label: 'Enable Codex',
     help: 'Read privacy-safe usage aggregates from local Codex session logs.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'codex.dataDirectory',
@@ -329,7 +330,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'providers',
     label: 'Custom Codex data directory',
     help: 'Empty = CODEX_HOME, then ~/.codex. Authentication files are never read.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'codex.fileWatchSeconds',
@@ -354,6 +355,59 @@ export const SETTINGS: SettingDef[] = [
     providers: ['codex'],
   },
   {
+    key: 'antigravity.enabled',
+    type: 'boolean',
+    default: true,
+    storage: 'state',
+    group: 'providers',
+    label: 'Enable Antigravity (Beta)',
+    help: 'Read privacy-safe usage aggregates from local Antigravity transcript.jsonl logs.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'antigravity.dataDirectory',
+    type: 'string',
+    default: '',
+    storage: 'config',
+    group: 'providers',
+    label: 'Custom Antigravity brain directory',
+    help: 'Empty = ~/.gemini/antigravity/brain and ~/.gemini/antigravity-cli/brain.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'antigravity.fileWatchSeconds',
+    type: 'enum',
+    default: '30',
+    storage: 'state',
+    group: 'providers',
+    label: 'Antigravity live refresh delay',
+    help: 'Quiet debounce after local Antigravity transcript.jsonl changes. Off disables watching.',
+    enumValues: [...CODEX_LIVE_REFRESH_SECONDS],
+    enumLabels: ['Off', '10s', '30s', '60s', '120s', '300s'],
+    providers: ['antigravity'],
+  },
+  {
+    key: 'antigravity.quota.enabled',
+    type: 'boolean',
+    default: false,
+    storage: 'state',
+    group: 'providers',
+    label: 'Enable Antigravity quota tracking (opt-in)',
+    help: "Off by default. Runs official 'agy -p /usage --output-format json' (zero tokens) to display 5-hour and weekly model-group quotas.",
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'antigravity.quota.cliPath',
+    type: 'string',
+    default: '',
+    storage: 'state',
+    group: 'providers',
+    label: 'Custom agy CLI path',
+    help: "Optional path to the 'agy' CLI executable (empty = auto-detect in PATH or ~/.local/bin/agy).",
+    maxLength: 512,
+    providers: ['antigravity'],
+  },
+  {
     key: 'showWeeklyEquivalentValue',
     type: 'boolean',
     default: true,
@@ -361,7 +415,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'features',
     label: 'Show weekly API-equivalent value',
     help: 'On by default. Show the historical weekly API-equivalent value panel in All-time and Compare. This is an estimate, not a bill or subscription allowance.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'showProjectUsageMatrix',
@@ -400,7 +454,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'features',
     label: 'Enable sharing workspace',
     help: 'On by default. Show the single preview-first sharing workspace. Turn it off to hide sharing UI; the legacy export commands still open the matching preview explicitly.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'enableAchievements',
@@ -479,7 +533,7 @@ export const SETTINGS: SettingDef[] = [
     enumValues: TIMEZONE_VALUES,
     enumLabels: TIMEZONE_LABELS,
     enumGroups: TIMEZONE_GROUPS,
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'projectGroupingMode',
@@ -500,10 +554,10 @@ export const SETTINGS: SettingDef[] = [
     storage: 'state',
     group: 'statusBar',
     label: 'Status-bar provider',
-    help: 'Auto prefers Claude when both providers have data.',
-    enumValues: ['auto', 'claude', 'codex'],
-    enumLabels: ['Auto', 'Claude', 'Codex'],
-    providers: ['claude', 'codex'],
+    help: 'Auto prefers Claude, then Codex, then Antigravity.',
+    enumValues: ['auto', 'claude', 'codex', 'antigravity'],
+    enumLabels: ['Auto', 'Claude', 'Codex', 'Antigravity'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'codex.statusMetric',
@@ -524,12 +578,25 @@ export const SETTINGS: SettingDef[] = [
     help: 'Empty keeps the current metric. Example: CX | In {input} | Out {output} | Cache {cacheHitRate}%. Fields: {input}, {output}, {cachedInput}, {cacheHitRate}, {processed}. Input includes cached input; cache rate is cached/input. Unavailable values show —. Plain text only; maximum 120 characters.',
   },
   {
+    key: 'antigravity.statusMetric',
+    type: 'enum',
+    default: 'cost',
+    storage: 'state',
+    group: 'statusBar',
+    label: 'Antigravity status metric',
+    help: "Today's API-equivalent cost (falls back to tokens if unpriced), processed tokens, uncached usage, or output tokens.",
+    enumValues: ['cost', 'processed', 'fresh', 'output'],
+    enumLabels: ['API-equivalent cost', 'Processed tokens', 'Uncached tokens', 'Output tokens'],
+    providers: ['antigravity'],
+  },
+  {
     key: 'showCost',
     type: 'boolean',
     default: true,
     storage: 'state',
     group: 'statusBar',
     label: "Show today's cost / tokens",
+    providers: ['claude', 'antigravity'],
   },
   {
     key: 'statusBarMetric',
@@ -570,6 +637,7 @@ export const SETTINGS: SettingDef[] = [
     storage: 'state',
     group: 'statusBar',
     label: 'Show 5h / weekly quota',
+    providers: ['claude', 'antigravity'],
   },
   {
     key: 'showWeeklyQuotaPace',
@@ -601,6 +669,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'statusBar',
     label: 'Quota: 5-hour window only',
     help: 'Show only the 5-hour quota in the status bar, hiding the weekly figures (reset details stay in the tooltip).',
+    providers: ['claude', 'antigravity'],
   },
   {
     // Append the 5h / weekly reset countdown to the status-bar quota item.
@@ -611,6 +680,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'statusBar',
     label: 'Quota: show reset countdown',
     help: 'Append a compact reset countdown in the status bar (5h 6% ↻4.8h). Off keeps it clean (5h 6% · wk 1%); the tooltip always shows full reset times.',
+    providers: ['claude', 'antigravity'],
   },
   {
     // Format of the reset countdown appended by showResetInStatusBar (#74).
@@ -623,6 +693,7 @@ export const SETTINGS: SettingDef[] = [
     help: 'Only applies when "Quota: show reset countdown" is on. Decimal (4.8h / 1.6d), whole units (4h 48m / 1d 14h), or your computer\'s local clock time / date (18:20 / 2026-07-22).',
     enumValues: ['decimal', 'units', 'clock'],
     enumLabels: ['Decimal (4.8h / 1.6d)', 'Units (4h 48m / 1d 14h)', 'Local time (18:20 / 2026-07-22)'],
+    providers: ['claude', 'antigravity'],
   },
   {
     // Explicit status-bar layout replacing the built-in one; grammar in quotaFormat.ts.
@@ -688,7 +759,19 @@ export const SETTINGS: SettingDef[] = [
     group: 'data',
     label: 'Dashboard auto-refresh',
     help: 'Auto-refresh the dashboard as new usage lands. Off = manual refresh only (the status bar still updates).',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'customModelPricing',
+    type: 'string',
+    default: '',
+    storage: 'state',
+    group: 'data',
+    multiline: true,
+    maxLength: 16_384,
+    label: 'Custom model pricing (USD / 1M tokens)',
+    help: 'Optional JSON map for custom/unpriced or gateway models (supports 0 / "ignore" and prefix wildcards), e.g. {"gateway/*":0,"gemini-4-neon":{"input":3,"output":15,"cacheRead":0.15}}.',
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'enableContentAnalysis',
@@ -1046,6 +1129,12 @@ export class SettingsStore {
       throw new Error(`Unknown setting: ${key}`);
     }
     if (key === 'codex.statusBarUsageFormat' && !isValidCodexUsageFormat(value)) return;
+    if (key === 'customModelPricing') {
+      const check = parseCustomModelPricing(String(value));
+      if (!check.ok) {
+        throw new Error(check.error);
+      }
+    }
     const coerced = this.coerce(def, value);
     if (def.storage === 'config') {
       await this.cfg().update(def.key, coerced, vscode.ConfigurationTarget.Global);

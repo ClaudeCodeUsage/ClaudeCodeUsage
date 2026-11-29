@@ -18,16 +18,27 @@ export interface CodexDailyProcessedLike {
   };
 }
 
+export interface AntigravityDailyProcessedLike {
+  day: string;
+  totals: {
+    input: number;
+    output: number;
+    processed?: number;
+  };
+}
+
 export interface CombinedDayUsage {
   dateISO: string;
   claudeProcessed: number;
   codexProcessed: number;
+  antigravityProcessed?: number;
   combinedProcessed: number;
 }
 
 export interface CombinedHeatmapTotals {
   claudeProcessed: number;
   codexProcessed: number;
+  antigravityProcessed?: number;
   combinedProcessed: number;
   activeDays: number;
 }
@@ -105,6 +116,19 @@ export function codexDailyPointsFromUsage(
     }));
 }
 
+export function antigravityDailyPointsFromUsage(
+  rows: readonly AntigravityDailyProcessedLike[],
+): ProviderDailyPoint[] {
+  return rows
+    .filter((row) => isCalendarDateKey(row.day))
+    .map((row) => ({
+      dateISO: row.day,
+      processed:
+        finiteNonNegative(row.totals.input) +
+        finiteNonNegative(row.totals.output),
+    }));
+}
+
 function deduplicatePoints(points: readonly ProviderDailyPoint[]): Map<string, number> {
   const deduplicated = new Map<string, number>();
   for (const point of points) {
@@ -132,21 +156,26 @@ function deduplicatePoints(points: readonly ProviderDailyPoint[]): Map<string, n
 export function mergeCombinedDailyUsage(
   claude: readonly ProviderDailyPoint[],
   codex: readonly ProviderDailyPoint[],
+  antigravity?: readonly ProviderDailyPoint[],
 ): Record<string, CombinedDayUsage> {
   const claudeByDay = deduplicatePoints(claude);
   const codexByDay = deduplicatePoints(codex);
-  const days = new Set([...claudeByDay.keys(), ...codexByDay.keys()]);
+  const hasAntigravity = antigravity !== undefined;
+  const agByDay = hasAntigravity ? deduplicatePoints(antigravity) : new Map<string, number>();
+  const days = new Set([...claudeByDay.keys(), ...codexByDay.keys(), ...agByDay.keys()]);
   return Object.fromEntries(
     [...days]
       .sort((left, right) => left.localeCompare(right))
       .map((dateISO) => {
         const claudeProcessed = claudeByDay.get(dateISO) ?? 0;
         const codexProcessed = codexByDay.get(dateISO) ?? 0;
+        const agProcessed = hasAntigravity ? (agByDay.get(dateISO) ?? 0) : 0;
         return [dateISO, {
           dateISO,
           claudeProcessed,
           codexProcessed,
-          combinedProcessed: claudeProcessed + codexProcessed,
+          ...(hasAntigravity ? { antigravityProcessed: agProcessed } : {}),
+          combinedProcessed: claudeProcessed + codexProcessed + agProcessed,
         } satisfies CombinedDayUsage];
       }),
   );
@@ -168,6 +197,14 @@ export function selectCombinedHeatmapWindow(
   const selected: Record<string, CombinedDayUsage> = {};
   let claudeProcessed = 0;
   let codexProcessed = 0;
+  let antigravityProcessed = 0;
+  let hasAntigravity = false;
+  for (const row of Object.values(daily)) {
+    if (row.antigravityProcessed !== undefined) {
+      hasAntigravity = true;
+      break;
+    }
+  }
   let activeDays = 0;
   for (const dateISO of Object.keys(daily).sort((left, right) => left.localeCompare(right))) {
     if (dateISO < startDateISO || dateISO > endDateISO) {
@@ -176,15 +213,18 @@ export function selectCombinedHeatmapWindow(
     const source = daily[dateISO];
     const claudeValue = finiteNonNegative(source.claudeProcessed);
     const codexValue = finiteNonNegative(source.codexProcessed);
-    const combinedProcessed = claudeValue + codexValue;
+    const agValue = hasAntigravity ? finiteNonNegative(source.antigravityProcessed) : 0;
+    const combinedProcessed = claudeValue + codexValue + agValue;
     selected[dateISO] = {
       dateISO,
       claudeProcessed: claudeValue,
       codexProcessed: codexValue,
+      ...(hasAntigravity ? { antigravityProcessed: agValue } : {}),
       combinedProcessed,
     };
     claudeProcessed += claudeValue;
     codexProcessed += codexValue;
+    antigravityProcessed += agValue;
     if (combinedProcessed > 0) {
       activeDays += 1;
     }
@@ -197,7 +237,8 @@ export function selectCombinedHeatmapWindow(
     totals: {
       claudeProcessed,
       codexProcessed,
-      combinedProcessed: claudeProcessed + codexProcessed,
+      ...(hasAntigravity ? { antigravityProcessed } : {}),
+      combinedProcessed: claudeProcessed + codexProcessed + antigravityProcessed,
       activeDays,
     },
   };

@@ -1,6 +1,7 @@
 import type { ApiHeatmapConfig, ApiHeatmapDaily, ApiHeatmapDailyUsage, ApiHeatmapMetric, ApiHeatmapProvider } from './apiHeatmap';
 import { addCalendarDays } from './combinedHeatmap';
 import type { CodexDailyUsageView } from './providers/codex/codexUsage';
+import type { AntigravityDailyUsageView } from './providers/antigravity/antigravityUsage';
 import type { UsageData } from './types';
 import {getCurrentEstimatePricing} from './pricing';
 import type {ModelPricing} from './types';
@@ -18,7 +19,7 @@ export interface ApiHeatmapDailyRange {
 
 export type ClaudeApiHeatmapDailyRow = { readonly date: string; readonly data: UsageData };
 
-type Provider = 'claude' | 'codex';
+type Provider = 'claude' | 'codex' | 'antigravity';
 type Components = readonly [number, number, number, number];
 
 function validTokens(value: unknown): value is number {
@@ -128,6 +129,25 @@ function codexDay(row: CodexDailyUsageView, amounts: boolean): ApiHeatmapDailyUs
   };
 }
 
+function antigravityDay(row: AntigravityDailyUsageView, amounts: boolean): ApiHeatmapDailyUsage {
+  const tokens = tokenSum([row.totals.processed]);
+  if (!amounts) return tokens === 0 ? empty('antigravity') : unpriced(tokens, 'antigravity');
+  const pricing = row.apiEquivalent;
+  if (!pricing || typeof pricing !== 'object') return unpriced(tokens, 'antigravity');
+  const amount = pricing.equivalentUsd;
+  const priced = pricing.pricedTokens;
+  const denominator = pricing.totalTokens;
+  if (!validMoney(amount) || !validTokens(priced) || !validTokens(denominator) || priced > denominator ||
+      (tokens > 0 && (denominator === 0 || priced === 0))) {
+    return unpriced(tokens, 'antigravity', validTokens(denominator) && denominator > 0 ? denominator : tokens);
+  }
+  if (priced === 0 && (denominator > 0 || amount > 0)) return unpriced(tokens, 'antigravity', denominator);
+  return {
+    tokens, amountUSD: amount, pricingStatus: priced < denominator ? 'partial' : 'complete', estimated: false,
+    pricedCount: priced, unpricedCount: denominator - priced,
+  };
+}
+
 function calendarKey(value: string): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Invalid heatmap daily date');
   return addCalendarDays(value, 0);
@@ -191,6 +211,7 @@ export function buildApiHeatmapDaily(
   codexDaily: readonly CodexDailyUsageView[],
   options: ApiHeatmapDailyRange | ApiHeatmapConfig,
   pricingResolver: (model: string) => ModelPricing | null = getCurrentEstimatePricing,
+  antigravityDaily: readonly AntigravityDailyUsageView[] = [],
 ): ApiHeatmapDaily {
   const config: ApiHeatmapDailyRange = options;
   const start = calendarKey(config.startDateISO);
@@ -200,22 +221,41 @@ export function buildApiHeatmapDaily(
   if (typeof config.timezone !== 'string' || !config.timezone.trim()) throw new Error('Heatmap daily zone must be supplied');
   // Validate only the caller's observed zone. There is no system-zone fallback.
   new Intl.DateTimeFormat('en', { timeZone: config.timezone });
-  const provider = config.provider === 'claude' || config.provider === 'codex' ? config.provider : 'both';
+  const provider: ApiHeatmapProvider =
+    config.provider === 'claude' ||
+    config.provider === 'codex' ||
+    config.provider === 'antigravity' ||
+    config.provider === 'all'
+      ? config.provider
+      : 'both';
   const amounts = config.hideAmounts !== true && config.metric === 'apiEquivalent' && config.showAmounts === true;
   const prices = new Map<string, ModelPricing | null>();
   const pricingFor = (model: string): ModelPricing | null => {
     if (!prices.has(model)) prices.set(model, pricingResolver(model));
     return prices.get(model)!;
   };
-  const claude = provider === 'codex' ? undefined : selectedDays(claudeDaily, row => row.date,
-    row => claudeDay(row.data, amounts, pricingFor), start, end, 'claude');
-  const codex = provider === 'claude' ? undefined : selectedDays(codexDaily, row => row.day,
-    row => codexDay(row, amounts), start, end, 'codex');
-  const output: Record<string, { claude?: ApiHeatmapDailyUsage; codex?: ApiHeatmapDailyUsage }> = {};
-  const totals = { claude: { tokens: 0, amount: 0 }, codex: { tokens: 0, amount: 0 } };
+  const includeClaude = provider === 'claude' || provider === 'both' || provider === 'all';
+  const includeCodex = provider === 'codex' || provider === 'both' || provider === 'all';
+  const includeAntigravity = provider === 'antigravity' || provider === 'all';
+  const claude = includeClaude
+    ? selectedDays(claudeDaily, row => row.date, row => claudeDay(row.data, amounts, pricingFor), start, end, 'claude')
+    : undefined;
+  const codex = includeCodex
+    ? selectedDays(codexDaily, row => row.day, row => codexDay(row, amounts), start, end, 'codex')
+    : undefined;
+  const antigravityOrdered = [...antigravityDaily].sort((left, right) => right.day.localeCompare(left.day));
+  const antigravity = includeAntigravity
+    ? selectedDays(antigravityOrdered, row => row.day, row => antigravityDay(row, amounts), start, end, 'antigravity')
+    : undefined;
+  const output: Record<string, { claude?: ApiHeatmapDailyUsage; codex?: ApiHeatmapDailyUsage; antigravity?: ApiHeatmapDailyUsage }> = {};
+  const totals = {
+    claude: { tokens: 0, amount: 0 },
+    codex: { tokens: 0, amount: 0 },
+    antigravity: { tokens: 0, amount: 0 },
+  };
   for (let date = start; ; date = addCalendarDays(date, 1)) {
-    const entry: { claude?: ApiHeatmapDailyUsage; codex?: ApiHeatmapDailyUsage } = {};
-    for (const [name, source] of [['claude', claude], ['codex', codex]] as const) {
+    const entry: { claude?: ApiHeatmapDailyUsage; codex?: ApiHeatmapDailyUsage; antigravity?: ApiHeatmapDailyUsage } = {};
+    for (const [name, source] of [['claude', claude], ['codex', codex], ['antigravity', antigravity]] as const) {
       if (!source) continue;
       const value = source.get(date) ?? empty(name);
       totals[name].tokens = tokenSum([totals[name].tokens, value.tokens]);

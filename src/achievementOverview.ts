@@ -114,7 +114,7 @@ function diversify(rows: AchievementOverviewCandidate[], pinned: string[] = []):
 
 /** Only already-collapsed, enabled-provider rows enter this display-only selector. */
 export function selectAchievementOverview(
-  rows: readonly AchievementOverviewCandidate[], preferred: 'claude' | 'codex' | 'compare',
+  rows: readonly AchievementOverviewCandidate[], preferred: 'claude' | 'codex' | 'antigravity' | 'compare',
   pins: readonly string[] = [], mode?: 'automatic' | 'manual',
 ): AchievementOverviewSelection {
   const earned = new Set(rows.filter(row => valid(row) && row.earned).map(row => row.key));

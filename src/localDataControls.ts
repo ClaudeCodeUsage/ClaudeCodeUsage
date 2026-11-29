@@ -45,6 +45,7 @@ export interface LocalDataInventory {
 
 export type LocalDataAction =
   | 'rebuild-codex-index'
+  | 'rebuild-antigravity-index'
   | 'clear-quota-history'
   | 'clear-advice-data'
   | 'reset-ui-state'
@@ -54,6 +55,7 @@ export type LocalDataAction =
 
 const LOCAL_DATA_ACTIONS: readonly LocalDataAction[] = [
   'rebuild-codex-index',
+  'rebuild-antigravity-index',
   'clear-quota-history',
   'clear-advice-data',
   'reset-ui-state',
@@ -93,6 +95,7 @@ export interface ResolvedQuotaScope {
 export const LOCAL_DATA_SOURCE_EXCLUSIONS = [
   'Claude provider-owned source logs',
   'Codex provider-owned source logs',
+  'Antigravity provider-owned source logs',
   'provider-owned OAuth credentials and cookies',
   'external account quotas and subscription state',
 ] as const;
@@ -127,6 +130,7 @@ export const LOCAL_DATA_GLOBAL_STATE_KEYS = [
   'ccu.achievements.hours.v2',
   'ccu.achievements.hours.v3',
   'ccu.adviceEffectiveness.localState',
+  'ccu.antigravity.machineSalt',
   'ccu.codex.backgroundWork.v1',
   'ccu.codex.machineSalt',
   'ccu.heatmapPath',
@@ -153,6 +157,11 @@ export const LOCAL_DATA_ACTION_TARGETS: Record<LocalDataAction, readonly string[
     'exact codex-index-v1.corrupt-<timestamp>-<pid>.json recovery files',
     'exact codex-index-v1.json.tmp-<pid>-<uuid> interrupted-write files',
     'runtime Codex derived views (then rebuilt from read-only source logs)',
+  ],
+  'rebuild-antigravity-index': [
+    'globalStorageUri/antigravity-index-v1-<fingerprint>.json',
+    'exact antigravity-index-v1-*.json.tmp-<pid>-<uuid> interrupted-write files',
+    'runtime Antigravity derived views (then rebuilt from read-only source transcripts)',
   ],
   'clear-quota-history': [
     'selected rows in globalStorageUri/quota-observations-v2.json; an all-clear retains one valid empty canonical document',
@@ -182,6 +191,7 @@ export const LOCAL_DATA_ACTION_TARGETS: Record<LocalDataAction, readonly string[
   'clear-all-derived-data': [
     'P12 globalStorageUri/achievements-v2.json (current and legacy rule records), achievements-v1.json and their exact regular interrupted-write files; retains an empty v2 clear tombstone and an empty v1 downgrade fence',
     'P1 exact Codex index/recovery/interrupted-write file family',
+    'P1b exact Antigravity index/interrupted-write file family',
     'P2 exact quota-observation/quarantine/interrupted-write file family, replaced by one valid empty canonical document',
     'P3/P4 ccu.usageLimits.* and ccu.weeklyQuotaHistory.v1.* migration inputs',
     'P6 exact catalogued ccu.setting.<key> names, worker/release/migration keys, pending client-reset marker, and currently inspectable configuration scopes',
@@ -264,6 +274,7 @@ export function localDataActionTitle(action: LocalDataAction, locale: string): s
   const zh = locale === 'zh-CN';
   const labels: Record<LocalDataAction, [string, string]> = {
     'rebuild-codex-index': ['Rebuild Codex derived index', '重建 Codex 派生索引'],
+    'rebuild-antigravity-index': ['Rebuild Antigravity derived index', '重建 Antigravity 派生索引'],
     'clear-quota-history': ['Clear quota observation history', '清除额度观测历史'],
     'clear-advice-data': ['Clear advice data', '清除建议数据'],
     'reset-ui-state': ['Reset dashboard UI state', '重置仪表板界面状态'],

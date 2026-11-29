@@ -158,9 +158,11 @@ export function renderCombinedHeatmapSvg(
     processedTokens: artifactCopy.processedTokens,
     footerNote: artifactCopy.combinedFooter,
   };
+  const hasAntigravity = window.totals.antigravityProcessed !== undefined;
   const subtitle = [
     `Claude ${compactNumber(window.totals.claudeProcessed, locale)}`,
     `Codex ${compactNumber(window.totals.codexProcessed, locale)}`,
+    ...(hasAntigravity ? [`Antigravity (Beta) ${compactNumber(window.totals.antigravityProcessed ?? 0, locale)}`] : []),
     `${labels.combined} ${compactNumber(window.totals.combinedProcessed, locale)} ${labels.processedTokens}`,
   ].join(' · ');
   const palette = normalizeCombinedHeatmapPalette(options.palette);
@@ -189,10 +191,12 @@ export function renderCombinedHeatmapSvg(
       const usage = window.daily[dateISO] ?? {
         claudeProcessed: 0,
         codexProcessed: 0,
+        ...(hasAntigravity ? { antigravityProcessed: 0 } : {}),
         combinedProcessed: 0,
       };
       return `${dateISO} · Claude: ${compactNumber(usage.claudeProcessed, locale)} · ` +
         `Codex: ${compactNumber(usage.codexProcessed, locale)} · ` +
+        (hasAntigravity ? `Antigravity (Beta): ${compactNumber(usage.antigravityProcessed ?? 0, locale)} · ` : '') +
         `${labels.combined}: ${compactNumber(usage.combinedProcessed, locale)} ${labels.processedTokens}`;
     },
   });

@@ -86,7 +86,7 @@ test('weekly API-equivalent value panel is a shared default-on feature setting',
   assert.match(match[0], /default: true/);
   assert.match(match[0], /storage: 'state'/);
   assert.match(match[0], /group: 'features'/);
-  assert.match(match[0], /providers: \['claude', 'codex'\]/);
+  assert.match(match[0], /providers: \['claude', 'codex', 'antigravity'\]/);
 });
 
 test('showWeeklyEquivalentValue is translated in every non-English locale', () => {

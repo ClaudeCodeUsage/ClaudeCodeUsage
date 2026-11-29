@@ -1183,3 +1183,13 @@ null，与已核验零值区分；不完整周期保留小计覆盖状态。来�
 rule-version-1 记录保留原日期／来源及固定项，在详情、选择与 SVG 分享中标注为保留的
 旧规则奖项，不改写成已满足新规则的证明；新授奖使用版本3。现有记录清除和来源所有权
 不变，不新增成就存储或来源扫描。这是实现契约，不代表迁移已通过原生或发布验收。
+
+## Antigravity (Beta) 供应商架构
+
+- `src/providers/antigravity/`：
+  - `antigravityDiscovery.ts`：目录发现（`~/.gemini/antigravity/brain`、`~/.gemini/antigravity-cli/brain` 或 `antigravity.dataDirectory`）、符号链接越界拦截与 HMAC 匿名化 manifest 键。
+  - `antigravityParser.ts` / `antigravitySchema.ts`：有界逐行 JSONL 解析，将 `input_tokens` 校正为未命中缓存的新增输入（`inputTotal = input_tokens + cache_read_tokens`），按 `(conversation, step_index)` 去重，诚实标记无模型 `CHECKPOINT` 与 `ERROR` 步 token，并识别 `root` / `subagent` 角色。
+  - `antigravityIndex.ts` / `antigravityIndexStorage.ts`：逐文件增量聚合索引（热刷新 0 次正文读取、字节尾追加并在遇到 `step_index` 修订时回退单文件重扫、原子落盘）。
+  - `antigravityIndexWorker.ts` / `antigravityIndexClient.ts`：基于 `worker_threads` 的后台/前台索引隔离、取消与进度上报。
+  - `antigravityUsage.ts` / `antigravityProvider.ts`：配置时区下的 `today` / `last30Days` / `allTime` / 内存 `Month -> Day` 切片 / `sessions` / 诚实 `Unattributed` 项目投影，严格遵循 `getStrictModelPricing` 与可选 `customModelPricing`。
+- `src/antigravityStatus.ts`：Antigravity 状态栏用量与可选 `agy` 配额窗口格式化器。

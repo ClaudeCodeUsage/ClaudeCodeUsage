@@ -82,6 +82,13 @@ imagens e detalhes na [página principal completa em inglês](README.md).
 Consulte o [histórico de alterações](CHANGELOG.md) e [dados locais e privacidade](LOCAL-DATA.md)
 para os limites de datas, exportação, armazenamento e cotas.
 
+## Antigravity (Beta)
+
+- **Indexação local somente leitura** — lê incrementalmente `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` e `~/.gemini/antigravity-cli/...` (ou `antigravity.dataDirectory`), sem tocar nos arquivos SQLite do Antigravity.
+- **Consulta opcional oficial via `agy`** — desativada por padrão (`antigravity.quota.enabled`); quando ativada, executa localmente `agy -p /usage --output-format json` em modo somente leitura para cotas por pool e Valor Equivalente Semanal.
+- **Substituição `customModelPricing`** — JSON opcional para precificar modelos sem tarifa; modelos sem preço permanecem como Unpriced (`—`).
+- **Comparação e mapa de calor de 3 provedores** — adiciona abas `Antigravity (Beta)` e `Compare` e exportação combinada (`claude`, `codex`, `antigravity`, `both`, `all`). Veja [dados locais e privacidade](LOCAL-DATA.md).
+
 ## Como interpretar os números
 
 No Codex, **processado = entrada + saída** e **uso sem cache = entrada sem

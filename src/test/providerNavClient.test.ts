@@ -70,12 +70,12 @@ class ProviderTabList {
 }
 
 function providerFixture(): {
-  tabs: Record<'claude' | 'codex' | 'compare', ProviderTab>;
+  tabs: Record<'claude' | 'codex' | 'antigravity' | 'compare', ProviderTab>;
   tablist: ProviderTabList;
   panel: { attributes: Record<string, string>; setAttribute(name: string, value: string): void };
   messages: unknown[];
 } {
-  const tab = (provider: 'claude' | 'codex' | 'compare', selected: boolean): ProviderTab =>
+  const tab = (provider: 'claude' | 'codex' | 'antigravity' | 'compare', selected: boolean): ProviderTab =>
     new ProviderTab({
       id: `provider-tab-${provider}`,
       role: 'tab',
@@ -88,6 +88,7 @@ function providerFixture(): {
   const tabs = {
     claude: tab('claude', true),
     codex: tab('codex', false),
+    antigravity: tab('antigravity', false),
     compare: tab('compare', false),
   };
   const tablist = new ProviderTabList(Object.values(tabs));
@@ -114,11 +115,13 @@ function providerFixture(): {
 
 test('provider tablist arrows wrap and Home End focus and activate exactly once', () => {
   const cases: Array<{
-    start: 'claude' | 'codex' | 'compare';
+    start: 'claude' | 'codex' | 'antigravity' | 'compare';
     key: string;
-    expected: 'claude' | 'codex' | 'compare';
+    expected: 'claude' | 'codex' | 'antigravity' | 'compare';
   }> = [
     { start: 'claude', key: 'ArrowLeft', expected: 'compare' },
+    { start: 'codex', key: 'ArrowRight', expected: 'antigravity' },
+    { start: 'antigravity', key: 'ArrowRight', expected: 'compare' },
     { start: 'compare', key: 'ArrowRight', expected: 'claude' },
     { start: 'codex', key: 'Home', expected: 'claude' },
     { start: 'claude', key: 'End', expected: 'compare' },

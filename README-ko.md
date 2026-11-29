@@ -87,6 +87,13 @@
 날짜 범위, 내보내기, 저장 및 한도 제약은 [변경 이력](CHANGELOG.md)과
 [로컬 데이터 및 개인정보](LOCAL-DATA.md)를 참고하세요.
 
+## Antigravity (Beta)
+
+- **읽기 전용 로컬 대화 로그 색인** — `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` 및 `~/.gemini/antigravity-cli/...`(또는 `antigravity.dataDirectory`)를 증분 색인하며, Antigravity의 SQLite 상태 파일은 건드리지 않습니다.
+- **선택적 공식 `agy` 한도 조회** — 기본값은 꺼짐(`antigravity.quota.enabled`)이며, 켜면 로컬 `agy -p /usage --output-format json`을 읽기 전용으로 실행해 풀별 한도와 주간 등가 가치를 계산합니다.
+- **`customModelPricing` 사용자 지정 단가** — 가격이 없는 모델에 JSON 단가를 선택적으로 지정할 수 있으며, 미지정 시 추측하지 않고 Unpriced(`—`)로 유지됩니다.
+- **3개 공급자 비교 및 히트맵 공유** — `Antigravity (Beta)` 및 `Compare` 탭과 3개 공급자 히트맵 공유(`claude`, `codex`, `antigravity`, `both`, `all`)를 지원합니다. [로컬 데이터 및 개인정보](LOCAL-DATA.md)를 참고하세요.
+
 ## v2.4 새로운 기능
 
 <details>

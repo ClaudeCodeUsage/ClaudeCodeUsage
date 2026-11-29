@@ -6,6 +6,64 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [2.5.2] - 2026-11-30
+
+### Added
+- **Antigravity (Beta) local usage provider** — read-only incremental indexing of
+  `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` and
+  `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
+  (or custom `claudeCodeUsage.antigravity.dataDirectory`), keeping extension-derived
+  offsets isolated in extension storage without touching Antigravity's SQLite state.
+  Beta limitation: session project paths are not inferred from SQLite, so the Projects
+  tab displays `Unattributed` unless attributed fields exist in retained transcripts.
+  中文：新增 **Antigravity (Beta)** 本地用量支持，以只读增量方式索引本机
+  `transcript.jsonl`（默认 `~/.gemini/antigravity` 与 `~/.gemini/antigravity-cli`
+  或自定义 `antigravity.dataDirectory`），仅在扩展存储中保存增量偏移，不触碰
+  Antigravity 的 SQLite 状态库；因对话日志不含可靠项目路径，Beta 版 Projects 页暂统一显示为 `Unattributed`。
+- **Opt-in official `agy` quota lookup** — off by default (`antigravity.quota.enabled`).
+  When enabled, invokes local `agy -p /usage --output-format json` read-only with single-flight
+  coalescing, cooldown backoff, `~/.local/bin/agy` fallback detection, and 30s timeout to render
+  model pool quotas and pool-matched Weekly Equivalent Value (excluding 100%-saturated / AI Credits
+  overage windows and falling back to `usage-only` when unpriced or saturated).
+  中文：新增默认关闭的官方 `agy` 配额开关（`antigravity.quota.enabled`）；开启后以只读方式执行本地
+  `agy -p /usage --output-format json`（支持单飞合并、冷却退避、`~/.local/bin/agy` 兜底与 30s 超时），
+  展示模型池余量及按池匹配的周等值估算（满额/AI Credits 超额桶自动剔除并诚实回退 `usage-only`）。
+- **Optional `customModelPricing` JSON override & 3-provider Share / Compare** — configure optional
+  USD/1M rates (`input`, `output`, `cacheRead`), or `0` / `"ignore"` and prefix wildcards (`"gateway/*"`)
+  to suppress or override gateway/proxy model billing (#151) in Dashboard Settings; built-in rates also cover
+  Google Gemini 4 (`gemini-4-carbon`, `gemini-4-argon`, `gemini-4-neon`, `gemini-4-hydrogen` including
+  `-tiered` variants) and Gemini 3.1 / 3.8 alongside existing Gemini 2.5 models, while unverified models remain
+  strictly `Unpriced (—)`. Switch across `Claude` / `Codex` / `Antigravity (Beta)` / `Compare`,
+  and export 3-provider activity heatmaps (`claude`, `codex`, `antigravity`, `both`, `all`) across all 8 UI locales.
+  中文：支持 `customModelPricing` 自定义单价，以及对网关/代理模型（#151）通过 `0` / `"ignore"` 和前缀通配
+  （如 `"gateway/*"`）显式忽略计费或覆盖单价（优先级高于内置及 Bedrock 表）；同时内置补齐 Google Gemini 4
+  （`carbon`/`argon`/`neon`/`hydrogen` 及 `-tiered` 后缀）与 Gemini 3.1 / 3.8 官方定价，未认证模型仍保持
+  `Unpriced (—)`；支持 4 标签切换与三端热力图分享及全部 8 种界面语言。
+
+### Changed
+- **Streamlined Share & Compare layout** — keeps the share preview first, collapses secondary
+  disclaimers into a disclosure section, replaces the verbose privacy block with a compact bar,
+  and maintains WCAG AA foreground contrast on subtle surfaces in light themes.
+  中文：精简 Share & Compare 布局，保持预览区优先，将次要口吻与说明折叠收纳并将隐私清单改为紧凑横条，同时确保浅色主题下辅助表面文本满足 WCAG AA 对比度。
+- **Actionable Codex recommendations & project chart refinements** — enables ratio-based 30-day
+  aggregate recommendations (`effort-comparison`, `post-patch-tool-intensity`, and low-cache-hit
+  `cache-context`) across all 8 UI locales, adds a 30-day cache/effort/top-sessions strip and
+  quantified insight badges, switches Project Heatmap to sparse day headers with discrete 5-level
+  cells and a `Less / More` legend, and applies a 6-color engineering palette with top-edge area
+  strokes and legend hover highlighting on Project Trend / Stacked Area.
+  中文：补全 Codex 30 天聚合窗口建议规则、浓缩概览条、卡片定量徽章及全 8 语种直白文案；优化项目热力图（稀疏日期表头、无边框 5 档色阶与 `Less / More` 图例、悬浮读数）及趋势/面积图（克制 6 色工程色板、顶边勾线与图例悬浮高亮）。
+
+### Fixed
+- **Windows `.cmd`/`.bat` `agy` shim execution & full salted index cleanup** — safely route
+  Windows `.cmd`/`.bat` wrappers through `cmd.exe /d /s /c` with metacharacter validation to avoid Node
+  `EINVAL` errors, and sweep all historical salted `antigravity-index-v1-*.json` files during
+  `Clear All Extension-Derived Data`.
+  中文：修复 Windows 下 `execFile` 直接调用 `agy.cmd` 可能触发 `EINVAL` 的问题，并在清除全部派生数据时一并清扫历史加盐 `antigravity-index-v1-*.json` 文件。
+- **Achievement webview icons in symlinked extension directories** — derive achievement asset URIs
+  from `context.extensionPath` instead of Node's symlink-resolved `__dirname` so icons render cleanly
+  when `--extensions-dir` or `~/.vscode/extensions` traverses a symlink (e.g. `/tmp` on macOS).
+  中文：修复扩展目录经过软链接时（如 macOS `/tmp` 指向 `/private/tmp` 或自定义符号链接扩展目录）成就图标路径与 Webview 默认放行根目录不匹配导致图标不显示的问题。
+
 ## [2.5.1] - 2026-10-29
 
 ### Added

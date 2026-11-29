@@ -317,7 +317,14 @@ export interface ExtensionConfig {
   codexDataDirectory: string;
   codexFileWatchSeconds: number;
   codexOptimizationEnabled: boolean;
-  statusBarProvider: 'auto' | 'claude' | 'codex';
+  antigravityEnabled?: boolean;
+  antigravityDataDirectory?: string;
+  antigravityFileWatchSeconds?: number;
+  antigravityStatusMetric?: 'cost' | 'processed' | 'fresh' | 'output';
+  antigravityQuotaEnabled?: boolean;
+  antigravityQuotaCliPath?: string;
+  customModelPricing?: string;
+  statusBarProvider: 'auto' | 'claude' | 'codex' | 'antigravity';
   codexStatusMetric: 'fresh' | 'processed' | 'output';
   // Optional display-only template; empty preserves codexStatusMetric.
   codexStatusBarUsageFormat?: string;
