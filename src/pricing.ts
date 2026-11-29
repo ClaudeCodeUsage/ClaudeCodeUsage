@@ -11,15 +11,25 @@ import { ModelPricing } from './types';
 export type PricingBackend = 'anthropic' | 'aws-bedrock-in-region';
 
 let pricingBackend: PricingBackend = 'anthropic';
+let pricingRevision = 0;
 
 /** Select the price table used for Claude model cost calculations. */
 export function setPricingBackend(backend: PricingBackend): void {
-  pricingBackend = backend === 'aws-bedrock-in-region' ? backend : 'anthropic';
+  const next = backend === 'aws-bedrock-in-region' ? backend : 'anthropic';
+  if (next !== pricingBackend) {
+    pricingBackend = next;
+    pricingRevision += 1;
+  }
 }
 
 /** Return the currently selected Claude pricing backend. */
 export function getPricingBackend(): PricingBackend {
   return pricingBackend;
+}
+
+/** Monotonic counter bumped when backend, LiteLLM, or custom pricing changes. */
+export function getPricingRevision(): number {
+  return pricingRevision;
 }
 
 export interface TokenUsage {
@@ -495,8 +505,118 @@ const MODEL_PRICING: Record<string, ModelPricing> = {
 // dataset (see fetchLatestPricing). These take precedence over the built-in
 // table, letting users pull fresh prices without waiting for an extension update.
 let runtimePricingOverrides: Record<string, ModelPricing> = Object.create(null);
+let customModelPricingOverrides: Record<string, ModelPricing> = Object.create(null);
+let customModelPricingCount = 0;
+let customModelPricingRaw = '';
 let lastPricingFetch: { time: number; count: number } | null = null;
 let activePricingFetch: Promise<{ updated: number }> | null = null;
+
+export interface CustomModelPriceEntry {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+const MAX_CUSTOM_PRICING_LENGTH = 16_384;
+const MAX_CUSTOM_PRICING_MODELS = 64;
+const MAX_CUSTOM_USD_PER_MTOK = 10_000;
+const CUSTOM_MODEL_KEY_PATTERN = /^[a-z0-9][a-z0-9._:/@+\[\]-]{0,127}$/i;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function validRatePerMillion(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_CUSTOM_USD_PER_MTOK;
+}
+
+/**
+ * Validate and convert a user-supplied JSON map of USD-per-1M-token rates.
+ * Rejects prototype-polluting keys, oversized payloads, and invalid numbers.
+ */
+export function parseCustomModelPricing(
+  raw: string,
+): { ok: true; overrides: Record<string, ModelPricing>; count: number } | { ok: false; error: string } {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) {
+    return { ok: true, overrides: Object.create(null), count: 0 };
+  }
+  if (trimmed.length > MAX_CUSTOM_PRICING_LENGTH) {
+    return { ok: false, error: `Custom pricing exceeds ${MAX_CUSTOM_PRICING_LENGTH} characters.` };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { ok: false, error: 'Custom pricing must be valid JSON.' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Custom pricing must be a JSON object keyed by model ID.' };
+  }
+  const overrides: Record<string, ModelPricing> = Object.create(null);
+  let count = 0;
+  for (const rawKey of Object.keys(parsed)) {
+    const key = rawKey.trim();
+    if (!key || FORBIDDEN_KEYS.has(key) || !CUSTOM_MODEL_KEY_PATTERN.test(key)) {
+      return { ok: false, error: `Invalid custom model key: ${rawKey.slice(0, 48)}` };
+    }
+    if (count >= MAX_CUSTOM_PRICING_MODELS) {
+      return { ok: false, error: `Custom pricing supports at most ${MAX_CUSTOM_PRICING_MODELS} models.` };
+    }
+    const entry = (parsed as Record<string, unknown>)[rawKey];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return { ok: false, error: `Entry for ${key} must be an object.` };
+    }
+    const record = entry as Record<string, unknown>;
+    if (!validRatePerMillion(record.input) || !validRatePerMillion(record.output)) {
+      return { ok: false, error: `Entry for ${key} requires finite non-negative input and output rates (USD/1M).` };
+    }
+    if (record.cacheRead !== undefined && !validRatePerMillion(record.cacheRead)) {
+      return { ok: false, error: `Invalid cacheRead rate for ${key}.` };
+    }
+    if (record.cacheWrite !== undefined && !validRatePerMillion(record.cacheWrite)) {
+      return { ok: false, error: `Invalid cacheWrite rate for ${key}.` };
+    }
+    const pricing: ModelPricing = {
+      input_cost_per_token: record.input / MILL,
+      output_cost_per_token: record.output / MILL,
+      cache_read_input_token_cost: (record.cacheRead ?? 0) / MILL,
+    };
+    if (record.cacheWrite !== undefined) {
+      pricing.cache_creation_input_token_cost = record.cacheWrite / MILL;
+    }
+    overrides[key] = pricing;
+    count += 1;
+  }
+  return { ok: true, overrides, count };
+}
+
+/** Apply validated user custom model rates; invalid JSON fails closed to empty. */
+export function setCustomModelPricing(
+  raw: string,
+): { ok: true; count: number } | { ok: false; error: string } {
+  const normalized = typeof raw === 'string' ? raw.trim() : '';
+  const result = parseCustomModelPricing(normalized);
+  if (!result.ok) {
+    if (customModelPricingCount > 0 || customModelPricingRaw !== '') {
+      customModelPricingOverrides = Object.create(null);
+      customModelPricingCount = 0;
+      customModelPricingRaw = '';
+      pricingRevision += 1;
+    }
+    return result;
+  }
+  if (normalized !== customModelPricingRaw || result.count !== customModelPricingCount) {
+    customModelPricingOverrides = result.overrides;
+    customModelPricingCount = result.count;
+    customModelPricingRaw = normalized;
+    pricingRevision += 1;
+  }
+  return { ok: true, count: result.count };
+}
+
+/** Number of currently active custom model pricing entries. */
+export function getCustomModelPricingCount(): number {
+  return customModelPricingCount;
+}
 
 /**
  * Resolve pricing for an unknown model id by detecting its family.
@@ -628,6 +748,13 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   // Try different variation matches (similar to ccusage logic)
   const variations = [modelName, `anthropic/${modelName}`, `claude-3-5-${modelName}`, `claude-3-${modelName}`, `claude-${modelName}`];
 
+  // Explicit user custom overrides take highest precedence when matched.
+  for (const variation of variations) {
+    if (Object.prototype.hasOwnProperty.call(customModelPricingOverrides, variation)) {
+      return customModelPricingOverrides[variation];
+    }
+  }
+
   // Runtime overrides (fetched from LiteLLM) take precedence over the built-in table.
   for (const variation of variations) {
     if (runtimePricingOverrides[variation]) {
@@ -715,6 +842,49 @@ export function getExactModelPricing(modelName: string | undefined): ModelPricin
   for (const variation of variations) {
     if (Object.prototype.hasOwnProperty.call(MODEL_PRICING, variation)) {
       return MODEL_PRICING[variation];
+    }
+  }
+  return null;
+}
+
+/**
+ * Strict exact-model pricing lookup for Antigravity API-equivalent estimates.
+ * Checks custom overrides -> LiteLLM runtime overrides -> built-in exact table,
+ * without ever falling back to fuzzy family guesses so unverified models stay Unpriced.
+ */
+export function getStrictModelPricing(
+  rawModel: string | undefined,
+  baseModel?: string | undefined,
+): { pricing: ModelPricing; source: 'custom' | 'runtime' | 'builtin' } | null {
+  if (typeof rawModel !== 'string' || !rawModel || rawModel === '<unknown>' || rawModel === 'checkpoint') {
+    return null;
+  }
+  const candidates: string[] = [];
+  const pushCandidate = (name: string | undefined): void => {
+    if (!name) return;
+    const stripped = name.replace(/\[[^\]]*\]\s*$/, '').trim();
+    if (!stripped) return;
+    for (const variant of [stripped, `google/${stripped}`, `anthropic/${stripped}`, `openai/${stripped}`]) {
+      if (!candidates.includes(variant)) candidates.push(variant);
+    }
+  };
+  pushCandidate(rawModel);
+  if (baseModel && baseModel !== rawModel) {
+    pushCandidate(baseModel);
+  }
+  for (const candidate of candidates) {
+    if (Object.prototype.hasOwnProperty.call(customModelPricingOverrides, candidate)) {
+      return { pricing: customModelPricingOverrides[candidate], source: 'custom' };
+    }
+  }
+  for (const candidate of candidates) {
+    if (Object.prototype.hasOwnProperty.call(runtimePricingOverrides, candidate)) {
+      return { pricing: runtimePricingOverrides[candidate], source: 'runtime' };
+    }
+  }
+  for (const candidate of candidates) {
+    if (Object.prototype.hasOwnProperty.call(MODEL_PRICING, candidate)) {
+      return { pricing: MODEL_PRICING[candidate], source: 'builtin' };
     }
   }
   return null;
@@ -924,6 +1094,7 @@ function loadLatestPricing(): Promise<{ updated: number }> {
           const { prices, count: updated } = parseRuntimePricing(body);
           runtimePricingOverrides = prices;
           lastPricingFetch = { time: Date.now(), count: updated };
+          pricingRevision += 1;
           settled = true;
           clearDeadline();
           body = '';

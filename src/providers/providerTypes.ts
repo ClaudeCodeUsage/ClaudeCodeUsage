@@ -1,4 +1,4 @@
-export type UsageProvider = 'claude' | 'codex';
+export type UsageProvider = 'claude' | 'codex' | 'antigravity';
 export type ProviderConfidence = 'exact' | 'partial' | 'estimated' | 'unknown';
 export type ProviderSourceOutcome = 'success' | 'partial' | 'unavailable' | 'error';
 export type ProviderThreadRole = 'root' | 'subagent' | 'approval-reviewer' | 'unknown';
@@ -40,7 +40,7 @@ export interface ProviderLimitSnapshot {
   limitId?: string;
   limitName?: string;
   observedAt: number;
-  source: 'oauth' | 'local-log';
+  source: 'oauth' | 'local-log' | 'cli-usage';
   windows: ProviderLimitWindow[];
   confidence: 'exact' | 'last-observed' | 'unknown';
   credits?: {

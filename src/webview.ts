@@ -4540,6 +4540,7 @@ export class UsageWebviewProvider {
     if (!ids.length || observation.generation === undefined || observation.sequence === undefined ||
         !scope?.pricebookVersion || !scope.backend) return;
     const provider=scope.provider,backend=scope.backend,basis=scope.pricebookVersion;
+    if (provider !== 'claude' && provider !== 'codex') return;
     const sourceGuard=observation.guard;
     const referencePricebooks = Object.freeze(Object.fromEntries(ids.map(id=>[id,basis]))) as Partial<Record<AchievementMoneyId,string>>;
     const guard = () => sourceGuard() && !this.revokedAchievementEvidence.has(provider) && ids.every(id=>{

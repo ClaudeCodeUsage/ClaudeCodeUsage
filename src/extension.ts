@@ -31,6 +31,7 @@ import {
   publishPublicGitHubFile,
 } from './githubHeatmapPublish';
 import { fetchLatestPricing, setPricingBackend } from './pricing';
+import type { UsageProvider } from './providers/providerTypes';
 import { ClaudeApiClient } from './claudeApiClient';
 import {
   buildOptimizerSystemPrompt,
@@ -1251,7 +1252,7 @@ export class ClaudeCodeUsageExtension {
       itemCount: number,
       oldestAt: number | null,
       newestAt: number | null,
-      provider: 'claude' | 'codex' | 'all',
+      provider: UsageProvider | 'all',
     ): void => {
       const token = randomBytes(18).toString('hex');
       this.localDataQuotaScopes.set(token, {
@@ -1271,14 +1272,15 @@ export class ClaudeCodeUsageExtension {
       allRange.newestAt,
       'all',
     );
-    for (const provider of ['claude', 'codex'] as const) {
+    for (const provider of ['claude', 'codex', 'antigravity'] as const) {
       const selected = observations.filter((item) => item.provider === provider);
       if (selected.length === 0) continue;
       const range = finiteTimestampRange(selected.map((item) => item.observedAt));
+      const label = provider === 'claude' ? 'Claude' : provider === 'antigravity' ? 'Antigravity' : 'Codex';
       add(
         zh
-          ? `${provider === 'claude' ? 'Claude' : 'Codex'} 全部观测（${selected.length} 项）`
-          : `${provider === 'claude' ? 'Claude' : 'Codex'} observations (${selected.length})`,
+          ? `${label} 全部观测（${selected.length} 项）`
+          : `${label} observations (${selected.length})`,
         { provider },
         selected.length,
         range.oldestAt,
@@ -1286,11 +1288,15 @@ export class ClaudeCodeUsageExtension {
         provider,
       );
     }
-    const epochNumber = new Map<'claude' | 'codex', number>([['claude', 0], ['codex', 0]]);
+    const epochNumber = new Map<UsageProvider, number>([['claude', 0], ['codex', 0], ['antigravity', 0]]);
     for (const epoch of groupQuotaAccountEpochs(this.quotaObservationStore)) {
       const index = (epochNumber.get(epoch.provider) ?? 0) + 1;
       epochNumber.set(epoch.provider, index);
-      const providerLabel = epoch.provider === 'claude' ? 'Claude' : 'Codex';
+      const providerLabel = epoch.provider === 'claude'
+        ? 'Claude'
+        : epoch.provider === 'antigravity'
+          ? 'Antigravity'
+          : 'Codex';
       add(
         zh
           ? `${providerLabel} 本地匿名账号周期 ${index}（${epoch.itemCount} 项）`

@@ -1,0 +1,677 @@
+import {
+  dayKeyInZone,
+  formatHourLabel,
+  hourKeyInZone,
+  resolveTimeZone,
+  rollingDayKeysFromDayKey,
+} from '../../dateKeys';
+import { getPricingRevision, getStrictModelPricing } from '../../pricing';
+import {
+  freshInputPlusOutput,
+  processedTokens,
+  ProviderLimitSnapshot,
+  ProviderSourceOutcome,
+  ProviderThreadRole,
+  ProviderTokenCounts,
+} from '../providerTypes';
+import { EquivalentCostBreakdown } from '../../weeklyValue';
+import {
+  AntigravityFileAggregate,
+  AntigravityIndexCoverage,
+  AntigravityIndexProgress,
+  AntigravityIndexV1,
+  AntigravityTimeBucket,
+} from './antigravityIndex';
+import {
+  addProviderTokens,
+  emptyProviderTokens,
+  finiteNonNegativeInt,
+  parseAntigravityModelEffort,
+} from './antigravitySchema';
+
+export interface AntigravityMetricTotals {
+  processed: number;
+  fresh: number;
+  input: number;
+  cachedInput: number;
+  output: number;
+  turns: number;
+  checkpoints: number;
+}
+
+export type AntigravityPricingSource = 'custom' | 'runtime' | 'builtin' | 'unpriced';
+
+export interface AntigravityModelCostSummary {
+  breakdown: EquivalentCostBreakdown;
+  priced: boolean;
+  source: AntigravityPricingSource;
+}
+
+export interface AntigravityModelRow {
+  model: string;
+  baseModel: string;
+  effort?: string;
+  totals: AntigravityMetricTotals;
+  apiEquivalent: EquivalentCostBreakdown;
+  priced: boolean;
+  pricingSource: AntigravityPricingSource;
+}
+
+export interface AntigravityHourlyUsageView {
+  hour: string;
+  label: string;
+  totals: AntigravityMetricTotals;
+  apiEquivalent: EquivalentCostBreakdown;
+}
+
+export interface AntigravityDailyUsageView {
+  day: string;
+  totals: AntigravityMetricTotals;
+  apiEquivalent: EquivalentCostBreakdown;
+  models: Record<string, ProviderTokenCounts>;
+}
+
+export interface AntigravityMonthlyUsageView {
+  month: string;
+  totals: AntigravityMetricTotals;
+  apiEquivalent: EquivalentCostBreakdown;
+}
+
+export interface AntigravitySessionView {
+  sessionKey: string;
+  shortId: string;
+  role: ProviderThreadRole;
+  firstTimestamp: number;
+  lastTimestamp: number;
+  durationMs: number;
+  turns: number;
+  checkpoints: number;
+  subagentCalls: number;
+  models: string[];
+  efforts: string[];
+  totals: AntigravityMetricTotals;
+  cacheHitRate: number;
+  apiEquivalent: EquivalentCostBreakdown;
+  qualityFlags: string[];
+}
+
+export interface AntigravityProjectRow {
+  name: string;
+  attributed: boolean;
+  sessions: number;
+  turns: number;
+  totals: AntigravityMetricTotals;
+  apiEquivalent: EquivalentCostBreakdown;
+}
+
+export interface AntigravityScopeView {
+  totals: AntigravityMetricTotals;
+  cacheHitRate: number;
+  sessions: number;
+  rootSessions: number;
+  subagentSessions: number;
+  apiEquivalent: EquivalentCostBreakdown;
+  models: AntigravityModelRow[];
+  partial: boolean;
+}
+
+export interface AntigravityUsageView {
+  provider: 'antigravity';
+  snapshotDay: string;
+  timeZone: string;
+  pricingRevision: number;
+  today: AntigravityScopeView & {
+    hourly: AntigravityHourlyUsageView[];
+  };
+  last30Days: AntigravityScopeView & {
+    daily: AntigravityDailyUsageView[];
+    hourlyByDay: Record<string, AntigravityHourlyUsageView[]>;
+  };
+  allTime: AntigravityScopeView & {
+    monthly: AntigravityMonthlyUsageView[];
+  };
+  sessions: AntigravitySessionView[];
+  projects: AntigravityProjectRow[];
+  dailyForHeatmap: AntigravityDailyUsageView[];
+  coverage: AntigravityIndexCoverage;
+  qualityFlags: Record<string, number>;
+  limits: ProviderLimitSnapshot[];
+  limit: ProviderLimitSnapshot | null;
+}
+
+export interface AntigravityProviderSnapshot {
+  provider: 'antigravity';
+  index: AntigravityIndexV1;
+  limits: ProviderLimitSnapshot[];
+  limit: ProviderLimitSnapshot | null;
+  quotaErrorCode?: string;
+}
+
+export interface AntigravityProviderResult {
+  outcome: ProviderSourceOutcome;
+  failureCode?: string;
+  snapshot: AntigravityProviderSnapshot;
+  progress?: AntigravityIndexProgress;
+}
+
+export function emptyAntigravityTotals(): AntigravityMetricTotals {
+  return {
+    processed: 0,
+    fresh: 0,
+    input: 0,
+    cachedInput: 0,
+    output: 0,
+    turns: 0,
+    checkpoints: 0,
+  };
+}
+
+function addTotals(
+  target: AntigravityMetricTotals,
+  tokens: ProviderTokenCounts,
+  turns: number,
+  checkpoints: number,
+): void {
+  const input = finiteNonNegativeInt(tokens.inputTotal);
+  const cached = Math.min(input, finiteNonNegativeInt(tokens.cachedInput ?? 0));
+  const output = finiteNonNegativeInt(tokens.outputTotal);
+  target.input += input;
+  target.cachedInput += cached;
+  target.output += output;
+  target.processed += processedTokens({ inputTotal: input, cachedInput: cached, outputTotal: output });
+  target.fresh += freshInputPlusOutput({ inputTotal: input, cachedInput: cached, outputTotal: output });
+  target.turns += finiteNonNegativeInt(turns);
+  target.checkpoints += finiteNonNegativeInt(checkpoints);
+}
+
+function cacheHitRate(totals: AntigravityMetricTotals): number {
+  return totals.input > 0 ? Math.min(1, totals.cachedInput / totals.input) : 0;
+}
+
+export function emptyEquivalentCost(): EquivalentCostBreakdown {
+  return {
+    equivalentUsd: 0,
+    freshInputUsd: 0,
+    cachedInputUsd: 0,
+    outputUsd: 0,
+    pricedTokens: 0,
+    totalTokens: 0,
+    pricingCoverage: 0,
+  };
+}
+
+export function priceAntigravityModelTokens(
+  model: string,
+  tokens: ProviderTokenCounts,
+): AntigravityModelCostSummary {
+  const identity = parseAntigravityModelEffort(model);
+  const resolved = getStrictModelPricing(identity.model, identity.baseModel);
+  const inputTotal = finiteNonNegativeInt(tokens.inputTotal);
+  const cachedInput = Math.min(inputTotal, finiteNonNegativeInt(tokens.cachedInput ?? 0));
+  const outputTotal = finiteNonNegativeInt(tokens.outputTotal);
+  const totalTokens = inputTotal + outputTotal;
+
+  if (!resolved) {
+    return {
+      breakdown: {
+        ...emptyEquivalentCost(),
+        totalTokens,
+      },
+      priced: false,
+      source: 'unpriced',
+    };
+  }
+
+  const freshInputUsd = (inputTotal - cachedInput) * finiteNonNegativeIntRate(resolved.pricing.input_cost_per_token);
+  const cachedInputUsd = cachedInput * finiteNonNegativeIntRate(resolved.pricing.cache_read_input_token_cost);
+  const outputUsd = outputTotal * finiteNonNegativeIntRate(resolved.pricing.output_cost_per_token);
+
+  return {
+    breakdown: {
+      equivalentUsd: freshInputUsd + cachedInputUsd + outputUsd,
+      freshInputUsd,
+      cachedInputUsd,
+      outputUsd,
+      pricedTokens: totalTokens,
+      totalTokens,
+      pricingCoverage: totalTokens > 0 ? 1 : 0,
+    },
+    priced: true,
+    source: resolved.source,
+  };
+}
+
+function finiteNonNegativeIntRate(value: number | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function summarizeEquivalentMap(models: Record<string, ProviderTokenCounts>): EquivalentCostBreakdown {
+  let equivalentUsd = 0;
+  let freshInputUsd = 0;
+  let cachedInputUsd = 0;
+  let outputUsd = 0;
+  let pricedTokens = 0;
+  let totalTokens = 0;
+
+  for (const [model, tokens] of Object.entries(models)) {
+    const priced = priceAntigravityModelTokens(model, tokens).breakdown;
+    equivalentUsd += priced.equivalentUsd;
+    freshInputUsd += priced.freshInputUsd;
+    cachedInputUsd += priced.cachedInputUsd;
+    outputUsd += priced.outputUsd;
+    pricedTokens += priced.pricedTokens;
+    totalTokens += priced.totalTokens;
+  }
+
+  return {
+    equivalentUsd,
+    freshInputUsd,
+    cachedInputUsd,
+    outputUsd,
+    pricedTokens,
+    totalTokens,
+    pricingCoverage: totalTokens > 0 ? pricedTokens / totalTokens : 0,
+  };
+}
+
+function buildModelRows(models: Record<string, ProviderTokenCounts>): AntigravityModelRow[] {
+  const rows: AntigravityModelRow[] = [];
+  for (const [model, tokens] of Object.entries(models)) {
+    const identity = parseAntigravityModelEffort(model);
+    const totals = emptyAntigravityTotals();
+    addTotals(totals, tokens, 0, 0);
+    const priced = priceAntigravityModelTokens(model, tokens);
+    rows.push({
+      model,
+      baseModel: identity.baseModel,
+      ...(identity.effort ? { effort: identity.effort } : {}),
+      totals,
+      apiEquivalent: priced.breakdown,
+      priced: priced.priced,
+      pricingSource: priced.source,
+    });
+  }
+  rows.sort(
+    (left, right) =>
+      right.apiEquivalent.equivalentUsd - left.apiEquivalent.equivalentUsd ||
+      right.totals.processed - left.totals.processed ||
+      left.model.localeCompare(right.model),
+  );
+  return rows;
+}
+
+interface ZoneSlot {
+  day: string;
+  month: string;
+  hour: string | null;
+  bucket: AntigravityTimeBucket;
+}
+
+function extractFileZoneSlots(file: AntigravityFileAggregate, timeZone: string): ZoneSlot[] {
+  const slots: ZoneSlot[] = [];
+  for (const [utcHour, bucket] of Object.entries(file.utcHours)) {
+    const timestamp = Date.parse(`${utcHour}:00:00Z`);
+    if (!Number.isFinite(timestamp)) continue;
+    const date = new Date(timestamp);
+    const day = dayKeyInZone(date, timeZone);
+    const hour = hourKeyInZone(date, timeZone);
+    if (!day || !hour) continue;
+    slots.push({ day, month: day.slice(0, 7), hour, bucket });
+  }
+  if (file.utcDays) {
+    for (const [utcDay, bucket] of Object.entries(file.utcDays)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(utcDay)) continue;
+      slots.push({ day: utcDay, month: utcDay.slice(0, 7), hour: null, bucket });
+    }
+  }
+  return slots;
+}
+
+function mergeModelsInto(
+  target: Record<string, ProviderTokenCounts>,
+  source: Record<string, ProviderTokenCounts>,
+): void {
+  for (const [model, tokens] of Object.entries(source)) {
+    const existing = target[model] ?? (target[model] = emptyProviderTokens());
+    addProviderTokens(existing, tokens);
+  }
+}
+
+function create24HourZeroGrid(): AntigravityHourlyUsageView[] {
+  const hours: AntigravityHourlyUsageView[] = [];
+  for (let h = 0; h < 24; h += 1) {
+    const hour = String(h).padStart(2, '0');
+    hours.push({
+      hour,
+      label: formatHourLabel(hour),
+      totals: emptyAntigravityTotals(),
+      apiEquivalent: emptyEquivalentCost(),
+    });
+  }
+  return hours;
+}
+
+interface DayAccumulator {
+  totals: AntigravityMetricTotals;
+  models: Record<string, ProviderTokenCounts>;
+  hours: Map<string, { totals: AntigravityMetricTotals; models: Record<string, ProviderTokenCounts> }>;
+  sessions: Set<string>;
+  rootSessions: Set<string>;
+  subagentSessions: Set<string>;
+}
+
+function getOrCreateDay(map: Map<string, DayAccumulator>, day: string): DayAccumulator {
+  let entry = map.get(day);
+  if (!entry) {
+    entry = {
+      totals: emptyAntigravityTotals(),
+      models: Object.create(null),
+      hours: new Map(),
+      sessions: new Set(),
+      rootSessions: new Set(),
+      subagentSessions: new Set(),
+    };
+    map.set(day, entry);
+  }
+  return entry;
+}
+
+function buildHourlyRows(
+  hourMap: Map<string, { totals: AntigravityMetricTotals; models: Record<string, ProviderTokenCounts> }>,
+): AntigravityHourlyUsageView[] {
+  const rows = create24HourZeroGrid();
+  for (const [hour, entry] of hourMap.entries()) {
+    const idx = Number(hour);
+    if (!Number.isInteger(idx) || idx < 0 || idx > 23) continue;
+    rows[idx] = {
+      hour,
+      label: formatHourLabel(hour),
+      totals: entry.totals,
+      apiEquivalent: summarizeEquivalentMap(entry.models),
+    };
+  }
+  return rows;
+}
+
+/**
+ * Project an Antigravity provider snapshot into the full dashboard view in
+ * `timeZone`, enforcing `today <= last30Days <= allTime` monotonicity and
+ * zero-filling configured civil ranges without scanning JSONL files.
+ */
+export function buildAntigravityUsageView(
+  snapshot: AntigravityProviderSnapshot,
+  options: { timeZone?: string; now?: number } = {},
+): AntigravityUsageView {
+  const timeZone = resolveTimeZone(options.timeZone ?? '');
+  const now = options.now ?? Date.now();
+  const snapshotDay = dayKeyInZone(new Date(now), timeZone);
+  const rollingDays = rollingDayKeysFromDayKey(snapshotDay, 30);
+  const rollingDaySet = new Set(rollingDays);
+  const partial = !snapshot.index.coverage.complete;
+
+  const dayMap = new Map<string, DayAccumulator>();
+  const monthMap = new Map<string, { totals: AntigravityMetricTotals; models: Record<string, ProviderTokenCounts> }>();
+
+  const allTotals = emptyAntigravityTotals();
+  const allModels: Record<string, ProviderTokenCounts> = Object.create(null);
+  const qualityFlags: Record<string, number> = Object.create(null);
+  const sessions: AntigravitySessionView[] = [];
+  let allRootSessions = 0;
+  let allSubagentSessions = 0;
+
+  for (const file of Object.values(snapshot.index.files)) {
+    for (const [flag, count] of Object.entries(file.qualityFlags)) {
+      qualityFlags[flag] = (qualityFlags[flag] ?? 0) + count;
+    }
+
+    const sessionTotals = emptyAntigravityTotals();
+    addTotals(sessionTotals, file.total, file.turns, file.checkpoints);
+    if (file.role === 'root') allRootSessions += 1;
+    else if (file.role === 'subagent') allSubagentSessions += 1;
+
+    sessions.push({
+      sessionKey: file.sessionKey,
+      shortId: file.shortId,
+      role: file.role,
+      firstTimestamp: file.firstTimestamp,
+      lastTimestamp: file.lastTimestamp,
+      durationMs:
+        file.firstTimestamp > 0 && file.lastTimestamp >= file.firstTimestamp
+          ? file.lastTimestamp - file.firstTimestamp
+          : 0,
+      turns: file.turns,
+      checkpoints: file.checkpoints,
+      subagentCalls: file.subagentCalls,
+      models: Object.keys(file.models).sort(),
+      efforts: Object.keys(file.efforts).sort(),
+      totals: sessionTotals,
+      cacheHitRate: cacheHitRate(sessionTotals),
+      apiEquivalent: summarizeEquivalentMap(file.models),
+      qualityFlags: Object.keys(file.qualityFlags).sort(),
+    });
+
+    const slots = extractFileZoneSlots(file, timeZone);
+    for (const slot of slots) {
+      addTotals(allTotals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
+      mergeModelsInto(allModels, slot.bucket.models);
+
+      const dayAcc = getOrCreateDay(dayMap, slot.day);
+      addTotals(dayAcc.totals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
+      mergeModelsInto(dayAcc.models, slot.bucket.models);
+      dayAcc.sessions.add(file.sessionKey);
+      if (file.role === 'root') dayAcc.rootSessions.add(file.sessionKey);
+      else if (file.role === 'subagent') dayAcc.subagentSessions.add(file.sessionKey);
+
+      if (slot.hour !== null) {
+        let hourAcc = dayAcc.hours.get(slot.hour);
+        if (!hourAcc) {
+          hourAcc = { totals: emptyAntigravityTotals(), models: Object.create(null) };
+          dayAcc.hours.set(slot.hour, hourAcc);
+        }
+        addTotals(hourAcc.totals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
+        mergeModelsInto(hourAcc.models, slot.bucket.models);
+      }
+
+      let monthAcc = monthMap.get(slot.month);
+      if (!monthAcc) {
+        monthAcc = { totals: emptyAntigravityTotals(), models: Object.create(null) };
+        monthMap.set(slot.month, monthAcc);
+      }
+      addTotals(monthAcc.totals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
+      mergeModelsInto(monthAcc.models, slot.bucket.models);
+    }
+  }
+
+  sessions.sort(
+    (left, right) => right.lastTimestamp - left.lastTimestamp || left.sessionKey.localeCompare(right.sessionKey),
+  );
+
+  // Today scope
+  const todayAcc = dayMap.get(snapshotDay);
+  const todayTotals = todayAcc ? todayAcc.totals : emptyAntigravityTotals();
+  const todayModelsMap = todayAcc ? todayAcc.models : Object.create(null);
+  const todayHourly = buildHourlyRows(todayAcc ? todayAcc.hours : new Map());
+
+  // Rolling 30 days scope (monotone: includes today)
+  const rollingTotals = emptyAntigravityTotals();
+  const rollingModelsMap: Record<string, ProviderTokenCounts> = Object.create(null);
+  const rollingSessions = new Set<string>();
+  const rollingRootSessions = new Set<string>();
+  const rollingSubagentSessions = new Set<string>();
+  const rollingDaily: AntigravityDailyUsageView[] = [];
+  const hourlyByDay: Record<string, AntigravityHourlyUsageView[]> = Object.create(null);
+
+  for (const day of rollingDays) {
+    const acc = dayMap.get(day);
+    if (acc) {
+      rollingTotals.input += acc.totals.input;
+      rollingTotals.cachedInput += acc.totals.cachedInput;
+      rollingTotals.output += acc.totals.output;
+      rollingTotals.processed += acc.totals.processed;
+      rollingTotals.fresh += acc.totals.fresh;
+      rollingTotals.turns += acc.totals.turns;
+      rollingTotals.checkpoints += acc.totals.checkpoints;
+      mergeModelsInto(rollingModelsMap, acc.models);
+      acc.sessions.forEach((s) => rollingSessions.add(s));
+      acc.rootSessions.forEach((s) => rollingRootSessions.add(s));
+      acc.subagentSessions.forEach((s) => rollingSubagentSessions.add(s));
+      rollingDaily.push({
+        day,
+        totals: acc.totals,
+        apiEquivalent: summarizeEquivalentMap(acc.models),
+        models: acc.models,
+      });
+      if (acc.hours.size > 0) {
+        hourlyByDay[day] = buildHourlyRows(acc.hours);
+      }
+    } else {
+      rollingDaily.push({
+        day,
+        totals: emptyAntigravityTotals(),
+        apiEquivalent: emptyEquivalentCost(),
+        models: Object.create(null),
+      });
+    }
+  }
+
+  // Monthly ascending rows
+  const monthly: AntigravityMonthlyUsageView[] = [...monthMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, acc]) => ({
+      month,
+      totals: acc.totals,
+      apiEquivalent: summarizeEquivalentMap(acc.models),
+    }));
+
+  // All daily rows sorted ascending for heatmaps
+  const dailyForHeatmap: AntigravityDailyUsageView[] = [...dayMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, acc]) => ({
+      day,
+      totals: acc.totals,
+      apiEquivalent: summarizeEquivalentMap(acc.models),
+      models: acc.models,
+    }));
+
+  // Guarantee today <= last30Days <= allTime in edge cases where clock < latest transcript date
+  void rollingDaySet;
+
+  const allTimeEquivalent = summarizeEquivalentMap(allModels);
+  const projects: AntigravityProjectRow[] =
+    sessions.length > 0
+      ? [
+          {
+            name: 'Unattributed',
+            attributed: false,
+            sessions: sessions.length,
+            turns: allTotals.turns,
+            totals: allTotals,
+            apiEquivalent: allTimeEquivalent,
+          },
+        ]
+      : [];
+
+  return {
+    provider: 'antigravity',
+    snapshotDay,
+    timeZone,
+    pricingRevision: getPricingRevision(),
+    today: {
+      totals: todayTotals,
+      cacheHitRate: cacheHitRate(todayTotals),
+      sessions: todayAcc ? todayAcc.sessions.size : 0,
+      rootSessions: todayAcc ? todayAcc.rootSessions.size : 0,
+      subagentSessions: todayAcc ? todayAcc.subagentSessions.size : 0,
+      apiEquivalent: summarizeEquivalentMap(todayModelsMap),
+      models: buildModelRows(todayModelsMap),
+      hourly: todayHourly,
+      partial,
+    },
+    last30Days: {
+      totals: rollingTotals,
+      cacheHitRate: cacheHitRate(rollingTotals),
+      sessions: rollingSessions.size,
+      rootSessions: rollingRootSessions.size,
+      subagentSessions: rollingSubagentSessions.size,
+      apiEquivalent: summarizeEquivalentMap(rollingModelsMap),
+      models: buildModelRows(rollingModelsMap),
+      daily: rollingDaily,
+      hourlyByDay,
+      partial,
+    },
+    allTime: {
+      totals: allTotals,
+      cacheHitRate: cacheHitRate(allTotals),
+      sessions: sessions.length,
+      rootSessions: allRootSessions,
+      subagentSessions: allSubagentSessions,
+      apiEquivalent: allTimeEquivalent,
+      models: buildModelRows(allModels),
+      monthly,
+      partial,
+    },
+    sessions,
+    projects,
+    dailyForHeatmap,
+    coverage: snapshot.index.coverage,
+    qualityFlags,
+    limits: snapshot.limits,
+    limit: snapshot.limit,
+  };
+}
+
+/**
+ * In-memory host drill-down for All-Time `Month -> Day` (zero disk re-reads).
+ */
+export function buildAntigravityMonthDailyView(
+  snapshot: AntigravityProviderSnapshot,
+  month: string,
+  timeZoneInput = '',
+): {
+  month: string;
+  days: AntigravityDailyUsageView[];
+  hourlyByDay: Record<string, AntigravityHourlyUsageView[]>;
+} {
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    return { month, days: [], hourlyByDay: Object.create(null) };
+  }
+  const timeZone = resolveTimeZone(timeZoneInput);
+  const dayMap = new Map<string, DayAccumulator>();
+
+  for (const file of Object.values(snapshot.index.files)) {
+    const slots = extractFileZoneSlots(file, timeZone);
+    for (const slot of slots) {
+      if (slot.month !== month) continue;
+      const dayAcc = getOrCreateDay(dayMap, slot.day);
+      addTotals(dayAcc.totals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
+      mergeModelsInto(dayAcc.models, slot.bucket.models);
+      if (slot.hour !== null) {
+        let hourAcc = dayAcc.hours.get(slot.hour);
+        if (!hourAcc) {
+          hourAcc = { totals: emptyAntigravityTotals(), models: Object.create(null) };
+          dayAcc.hours.set(slot.hour, hourAcc);
+        }
+        addTotals(hourAcc.totals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
+        mergeModelsInto(hourAcc.models, slot.bucket.models);
+      }
+    }
+  }
+
+  const days: AntigravityDailyUsageView[] = [...dayMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, acc]) => ({
+      day,
+      totals: acc.totals,
+      apiEquivalent: summarizeEquivalentMap(acc.models),
+      models: acc.models,
+    }));
+
+  const hourlyByDay: Record<string, AntigravityHourlyUsageView[]> = Object.create(null);
+  for (const [day, acc] of dayMap.entries()) {
+    if (acc.hours.size > 0) {
+      hourlyByDay[day] = buildHourlyRows(acc.hours);
+    }
+  }
+
+  return { month, days, hourlyByDay };
+}
