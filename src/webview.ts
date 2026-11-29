@@ -10,7 +10,7 @@ import {compactAchievementLevelNotes,achievementCurrentValue} from './achievemen
 import {achievementHistoryDates,achievementHistoryCatalogSignature,claudeAchievementHistoryEvidence,
   claudeAchievementSessionHistory,type AchievementHistoryDate} from './achievementHistoryDates';
 import type { ClaudeAchievementUsageDelta } from './claudeIncrementalIndex';
-import { I18n, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from './i18n';
+import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from './i18n';
 import {CODEX_ACHIEVEMENT_EFFORTS,EFFORT_STATISTICS_PRICEBOOK_VERSION} from './achievementEffortStatistics';
 import {EFFORT_PROCESSED,EFFORT_OUTPUT,EFFORT_ROOTS} from './achievementCollaboration';
 import {adaptClaudeQuotaPace,adaptCodexQuotaPace,QUOTA_PACE_MAX_WINDOWS,type QuotaPaceAdapterSnapshot} from './quotaPaceAdapters';
@@ -134,6 +134,7 @@ import {
   defaultDashboardProvider,
 } from './codexView';
 import {
+  CodexInsight,
   CodexScopedInsights,
   emptyCodexScopedInsights,
 } from './providers/codex/codexInsights';
@@ -4160,19 +4161,25 @@ export class UsageWebviewProvider {
       paletteChoice('codexBlue', copy.codexBlue, ['#eff6ff', '#93c5fd', '#3b82f6', '#1d4ed8']) +
       paletteChoice('githubGreen', copy.githubGreen, ['#dafbe1', '#6fdd8b', '#2da44e', '#116329']) +
       paletteChoice('custom', copy.customPalette, ['#eee8f8', '#bca5e6', '#8668c7', '#4f2f87']);
+    const notesSummaryLabel: Record<string, string> = {
+      'zh-CN': '口径与隐私说明',
+      'zh-TW': '口徑與隱私說明',
+      'de-DE': 'Hinweise & Methodik',
+      ja: '注記と集計基準',
+      ko: '참고 및 집계 기준',
+      'pt-BR': 'Notas e metodologia',
+      id: 'Catatan & metodologi',
+    };
     const combinedPresentation = artifact ? '<section class="sharing-presentation combined-sharing-presentation"' +
       presentationState('combinedHeatmap') + ' aria-labelledby="combinedPresentationHeading">' +
       '<h3 id="combinedPresentationHeading" class="sharing-presentation-title">' +
       this.escapeHtml(workspaceCopy.combinedPresentation) + '</h3>' +
-      '<p class="sharing-presentation-description">' +
-      this.escapeHtml(workspaceCopy.combinedPresentationDescription) + '</p>' +
       '<div class="combined-share-layout">' +
       '<div class="combined-preview-column">' +
       '<div class="combined-preview-toolbar"><strong>' + this.escapeHtml(copy.previewLabel) + '</strong>' +
       '<span id="combinedHeatmapStatus" role="status" aria-live="polite"></span></div>' +
       '<div id="combinedHeatmapPreview" class="heatmap-svg combined-heatmap-preview" role="region" tabindex="0" data-preview-id="' +
       (accepted?.id ?? '') + '" aria-label="' + this.escapeHtml(copy.previewLabel) + '">' + preview + '</div>' +
-      '<p class="combined-activity-disclaimer">' + this.escapeHtml(copy.activityDisclaimer) + '</p>' +
       '</div>' +
       '<div class="combined-config-card sharing-controls-panel" aria-label="' + this.escapeHtml(copy.settingsLabel) + '">' +
       '<h4>' + this.escapeHtml(copy.settingsLabel) + '</h4>' +
@@ -4236,7 +4243,6 @@ export class UsageWebviewProvider {
       this.escapeHtml(apiCopy.showAmounts) + '</label>' +
       '<p id="combinedHeatmapAmountDisclosure" class="table-hint" hidden>' + this.escapeHtml(apiCopy.amountDisclosure) + '</p>' +
       '<p id="combinedHeatmapCompactDisclosure" class="table-hint" hidden>' + this.escapeHtml(apiCopy.compactDisclosure) + '</p>' +
-      '<p class="table-hint">' + this.escapeHtml(apiCopy.titleDisclosure) + '</p>' +
       '<label class="sc-check combined-privacy-toggle"><input type="checkbox" id="combinedHeatmapPrivacy" checked onchange="toggleCombinedHeatmapPrivacy(true)"> ' +
       this.escapeHtml(copy.privacyToggle) + '</label>' +
       '<div id="combinedHeatmapPrivacyPreview" class="combined-privacy-preview" role="note">' +
@@ -4247,6 +4253,10 @@ export class UsageWebviewProvider {
       '<button id="combinedHeatmapExport" class="btn-secondary btn-small" onclick="exportCombinedHeatmap()"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.exportSvg) + '</button>' +
       '<button id="combinedHeatmapCopy" class="btn-secondary btn-small" onclick="copyCombinedHeatmapMarkdown()"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.copyMarkdown) + '</button>' +
       '<button class="btn-secondary btn-small" onclick="resetCombinedHeatmapPreferences()">' + this.escapeHtml(copy.resetSharing) + '</button></div>' +
+      '<details class="combined-notes-details" data-persist="combined-notes"><summary>' +
+      this.escapeHtml(notesSummaryLabel[I18n.getLocale()] ?? 'Notes & methodology') + '</summary>' +
+      '<p class="table-hint">' + this.escapeHtml(copy.activityDisclaimer) + '</p>' +
+      '<p class="table-hint">' + this.escapeHtml(apiCopy.titleDisclosure) + '</p></details>' +
       '</div></div>' +
       '<details class="combined-output-panel"><summary>' + this.escapeHtml(copy.markdownLabel) + '</summary>' +
       '<textarea id="combinedHeatmapMarkdown" class="combined-markdown" rows="2" readonly aria-label="' + this.escapeHtml(copy.markdownLabel) + '">' + this.escapeHtml(artifact.markdown) + '</textarea>' +
@@ -9434,23 +9444,36 @@ export class UsageWebviewProvider {
   private renderProjectMatrixHeatmap(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90,
     copy: ProjectMatrixUiCopy, scale: ProjectChartScale = 'day'): string {
     const data = this.projectChartProjection(snapshot, range, scale), esc = (s: string) => this.escapeHtml(s);
-    const header = data.periods.map(p => '<th scope="col" title="' + esc(p.startDay + ' – ' + p.endDay) + '">' +
-      esc(this.getShortDate(p.startDay)) + (p.clipped ? ' *' : '') + '</th>').join('');
+    const step = range === 30 ? 5 : 10;
+    const header = data.periods.map((p, index) => {
+      const showLabel = scale !== 'day' || index === 0 || index === data.periods.length - 1 ||
+        index % step === 0 || p.startDay.slice(0, 7) !== data.periods[index - 1]?.startDay.slice(0, 7);
+      const label = showLabel ? esc(this.getShortDate(p.startDay)) + (p.clipped ? ' *' : '') : '';
+      return '<th scope="col" title="' + esc(p.startDay + ' – ' + p.endDay) + '">' + label + '</th>';
+    }).join('');
     const body = data.rows.map((row, index) => '<tr class="project-matrix-row"' +
       (index >= 12 ? ' data-project-matrix-extra="true" hidden' : '') + '><th scope="row" class="project-matrix-project"><span>' +
-      esc(row.projectName || copy.project) + '</span><small>' + (row.total.tokens === null ? '—' : I18n.formatNumber(row.total.tokens)) +
+      esc(row.projectName || copy.project) + '</span><small>' + (row.total.tokens === null ? '—' : I18n.formatTokensCompact(row.total.tokens)) +
       ' Token</small></th>' + row.cells.map((cell, i) => {
         const p = data.periods[i], detail = (row.projectName || copy.project) + ' · ' + p.startDay + ' – ' + p.endDay +
           ' · ' + (cell.tokens === null ? I18n.projectChartControls.unknown : I18n.formatNumber(cell.tokens) + ' Token') +
           ' · ' + this.projectMatrixCoverageLabel(cell.coverage, copy);
         return '<td class="project-matrix-cell project-matrix-level-' + (cell.bucket ?? 'unknown') + '" data-day="' + p.startDay +
           '" data-tokens="' + (cell.tokens ?? '') + '">' +
-          '<button class="project-matrix-inspect" data-project-selection-key="' + range + ':' + scale + ':h:' + this.projectChartHandle(snapshot.provider, row.projectKeys[0] ?? '') + ':' + p.key + '" data-project-inspect aria-label="' + esc(detail) + '">' +
+          '<button class="project-matrix-inspect" data-project-selection-key="' + range + ':' + scale + ':h:' + this.projectChartHandle(snapshot.provider, row.projectKeys[0] ?? '') + ':' + p.key + '" data-project-inspect title="' + esc(detail) + '" aria-label="' + esc(detail) + '">' +
           (cell.coverage === 'partial' ? '<span aria-hidden="true">·</span>' : '') + '</button></td>';
       }).join('') + '</tr>').join('');
+    const hmWords =
+      (HEATMAP_ARTIFACT_TRANSLATIONS as Record<string, typeof HEATMAP_ARTIFACT_TRANSLATIONS.en>)[I18n.getLocale()] ??
+      HEATMAP_ARTIFACT_TRANSLATIONS.en;
+    const legend = body
+      ? '<div class="project-matrix-scale-legend" aria-hidden="true"><span>' + esc(hmWords.less) + '</span>' +
+        [0, 1, 2, 3, 4].map((lvl) => '<i class="project-matrix-legend-swatch project-matrix-level-' + lvl + '"></i>').join('') +
+        '<span>' + esc(hmWords.more) + '</span></div>'
+      : '';
     return '<div class="project-matrix-scroll" data-project-scroll-kind="heatmap" tabindex="0" role="region" aria-label="' + esc(copy.matrixAria) +
       '"><table class="project-matrix-grid"><thead><tr><th scope="col" class="project-matrix-project">' + esc(copy.project) +
-      '</th>' + header + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '</th>' + header + '</tr></thead><tbody>' + body + '</tbody></table></div>' + legend +
       (!body ? '<p class="table-hint">' + esc(I18n.projectChartControls.empty) + '</p>' : '');
   }
 
@@ -9465,14 +9488,14 @@ export class UsageWebviewProvider {
     const axis = '<div class="project-chart-axis"><small>Token</small>' + [max, max / 2, 0].map((value, i) =>
       '<span data-axis-tokens="' + value + '" title="' + esc(I18n.formatNumber(value) + ' Token') + '" style="top:' + (15 + i * 65) + 'px">' + esc(I18n.formatTokensCompact(value)) + '</span>').join('') + '</div>';
     const grid = [15,80,145].map(y => '<line x1="0" x2="' + width + '" y1="' + y + '" y2="' + y +
-      '" stroke="var(--vscode-panel-border)" vector-effect="non-scaling-stroke"/>').join('');
+      '" stroke="var(--vscode-panel-border)" stroke-dasharray="' + (y === 145 ? '0' : '3 3') + '" stroke-opacity="0.6" vector-effect="non-scaling-stroke"/>').join('');
     // Keep labels outside the stretched SVG: the whole range fits, while type stays legible.
     const dates = '<div class="project-chart-dates">' + [0, Math.floor((data.periods.length - 1) / 2), data.periods.length - 1]
       .filter((index, position, all) => index >= 0 && all.indexOf(index) === position)
       .map(index => '<span>' + esc(this.getShortDate(data.periods[index].startDay)) + (data.periods[index].clipped ? ' *' : '') + '</span>').join('') + '</div>';
     const lower = (r: number, i: number) => series.slice(0, r).reduce((sum, s) => sum + (s.cells[i].tokens ?? 0), 0);
-    const legend = series.map((s, i) => '<span class="project-matrix-trend-series"><i class="project-matrix-series-' + i +
-      '" aria-hidden="true"></i><span>' + esc(names[i]) + '</span><strong>' + (s.total.tokens === null ? '—' : I18n.formatNumber(s.total.tokens)) + '</strong></span>').join('');
+    const legend = series.map((s, i) => '<span class="project-matrix-trend-series" data-project-legend-series="' + i + '"><i class="project-matrix-series-' + i +
+      '" aria-hidden="true"></i><span>' + esc(names[i]) + '</span><strong>' + (s.total.tokens === null ? '—' : I18n.formatTokensCompact(s.total.tokens)) + '</strong></span>').join('');
     const polygons = series.map((s, r) => s.cells.map((cell, i) => {
       // Do not bridge an unknown contribution in this or a lower stack series.
       if (cell.tokens === null || series.slice(0, r + 1).some(row => row.cells[i].tokens === null)) return '';
@@ -9480,25 +9503,26 @@ export class UsageWebviewProvider {
       const next = s.cells[i + 1];
       if (!next || next.tokens === null || series.slice(0, r + 1).some(row => row.cells[i + 1].tokens === null)) {
         if (cell.tokens === 0) return '';
-        return '<rect x="' + (x - 1) + '" y="' + y1 + '" width="2" height="' + Math.max(1, y0 - y1) + '" class="project-matrix-area-' + r + '"/>';
+        return '<rect x="' + (x - 1) + '" y="' + y1 + '" width="2" height="' + Math.max(1, y0 - y1) + '" class="project-matrix-area-' + r + '" data-project-series-idx="' + r + '"/>';
       }
       if (cell.tokens === 0 && next.tokens === 0) return '';
       const ny0 = 145 - lower(r, i + 1) / max * 130, ny1 = ny0 - next.tokens / max * 130;
       return '<polygon class="project-matrix-area-' + r + '" points="' + x + ',' + y0 + ' ' + x + ',' + y1 + ' ' +
-        (x + dx) + ',' + ny1 + ' ' + (x + dx) + ',' + ny0 + '"/>';
+        (x + dx) + ',' + ny1 + ' ' + (x + dx) + ',' + ny0 + '" data-project-series-idx="' + r + '"/>' +
+        '<line x1="' + x + '" y1="' + y1 + '" x2="' + (x + dx) + '" y2="' + ny1 + '" data-project-area-line="1" data-project-series-idx="' + r + '"/>';
     }).join('')).join('');
     const marks = data.periods.map((p, i) => {
       const unknown = series.some(s => s.cells[i].tokens === null), partial = series.some(s => s.cells[i].coverage !== 'complete');
       const detail = p.startDay + ' – ' + p.endDay + (p.clipped ? ' *' : '') + ' · ' + (unknown && totals[i] === 0 ? I18n.projectChartControls.unknown : I18n.formatNumber(totals[i]) + ' Token') +
         ' · ' + this.projectMatrixCoverageLabel(partial ? 'partial' : 'complete', copy);
-      return '<g><rect x="' + (dx * i) + '" y="0" width="' + dx + '" height="165" fill="transparent" tabindex="0" role="button" data-project-inspect="' + esc(detail) +
-        '" data-project-selection-key="' + range + ':' + scale + ':t:' + p.key + '" aria-label="' + esc(detail) + '"><title>' + esc(detail) + '</title></rect>' +
+      return '<g><rect class="project-matrix-area-hit" x="' + (dx * i) + '" y="0" width="' + dx + '" height="165" fill="transparent" tabindex="0" role="button" data-project-inspect="' + esc(detail) +
+        '" data-project-selection-key="' + range + ':' + scale + ':t:' + p.key + '" title="' + esc(detail) + '" aria-label="' + esc(detail) + '"><title>' + esc(detail) + '</title></rect>' +
         (unknown ? '<rect x="' + (dx * i) + '" y="151" width="' + dx + '" height="6" fill="url(#project-unknown-' + snapshot.provider + '-' + range + '-' + scale + ')"/>' : '') +
         '</g>';
     }).join('');
     const bars = data.periods.map((p,i) => '<div class="project-matrix-trend-col"><div class="project-matrix-trend-stack">' +
       series.map((row,r) => row.cells[i].tokens === 0 ? '' : row.cells[i].tokens === null ? '<span class="project-matrix-trend-unknown" aria-hidden="true">—</span>' :
-        '<span class="project-matrix-trend-segment project-matrix-series-' + r + '" style="height:' + (row.cells[i].tokens! / max * 100) + '%" title="' +
+        '<span data-project-series-idx="' + r + '" class="project-matrix-trend-segment project-matrix-series-' + r + '" style="height:' + (row.cells[i].tokens! / max * 100) + '%" title="' +
         esc(names[r] + ' · ' + p.startDay + ' – ' + p.endDay + (p.clipped ? ' *' : '') + ' · ' + I18n.formatNumber(row.cells[i].tokens!) + ' Token · ' + this.projectMatrixCoverageLabel(row.cells[i].coverage,copy)) + '"></span>').join('') +
       '</div><span class="project-matrix-trend-date">' + (i % Math.max(1,Math.ceil(data.periods.length/10)) === 0 ? esc(this.getShortDate(p.startDay)) + (p.clipped?' *':'') : '') + '</span></div>').join('');
     return '<div class="project-matrix-trend-legend">' + legend + '</div><div data-project-bars-mode><div class="project-chart-layout">' + axis +
@@ -11494,11 +11518,69 @@ export class UsageWebviewProvider {
       const metric = (label: string, value: string): string =>
         '<div class="cbar-row"><span style="flex:1;min-width:0;overflow-wrap:anywhere">' + this.escapeHtml(label) +
         '</span><strong class="cbar-val">' + this.escapeHtml(value) + '</strong></div>';
+      const scope30 = view.last30Days;
+      const effFreshTotal = scope30.efforts.reduce((s, e) => s + Math.max(0, e.totals.fresh), 0);
+      const effPills = effFreshTotal > 0
+        ? scope30.efforts
+            .filter((e) => e.totals.fresh > 0)
+            .slice(0, 4)
+            .map((e) => `<span data-codex-pill>${this.escapeHtml(e.key)} ${Math.round((e.totals.fresh / effFreshTotal) * 100)}%</span>`)
+            .join('')
+        : '';
+      const cacheHitPct = Math.round(Math.max(0, Math.min(1, behavior.cacheShare)) * 100);
+      const cacheHealthAttr = cacheHitPct >= 70 ? ' data-codex-pill-state="healthy"' : cacheHitPct < 55 ? ' data-codex-pill-state="warn"' : '';
+      const threads30 = (view.recentThreads ?? []).filter((row) => row.periodMembership.includes('30d'));
+      const sessionSum30 = scope30.total.processed > 0
+        ? scope30.total.processed
+        : threads30.reduce((s, row) => s + row.total.processed, 0);
+      const top3Processed = [...threads30]
+        .sort((a, b) => b.total.processed - a.total.processed)
+        .slice(0, 3)
+        .reduce((s, row) => s + row.total.processed, 0);
+      const top3SharePct = sessionSum30 > 0 ? Math.min(100, Math.round((top3Processed / sessionSum30) * 100)) : 0;
+      const topSessionsPill = threads30.length >= 3 && sessionSum30 > 0
+        ? `<button type="button" data-codex-pill data-codex-mix-link onclick="showTab('sessions')">${this.escapeHtml(I18n.getLocale() === 'zh-CN' ? `Top 3 会话占 ${top3SharePct}%` : I18n.getLocale() === 'zh-TW' ? `Top 3 會話占 ${top3SharePct}%` : `Top 3 sessions ${top3SharePct}%`)}</button>`
+        : '';
+      const mixStrip = (effPills || topSessionsPill)
+        ? `<div data-codex-mix><span data-codex-pill${cacheHealthAttr}>${this.escapeHtml(copy.cacheShare)} ${cacheHitPct}%</span>${effPills}${topSessionsPill}</div>`
+        : '';
+      const insightBadgeFor = (insight: CodexInsight): string => {
+        const ev = insight.evidence;
+        switch (insight.kind) {
+          case 'multi-agent-share': {
+            const tot = Number(ev.rootSessionFresh ?? 0) + Number(ev.subagentFresh ?? 0);
+            const pct = tot > 0 ? Math.round((Number(ev.subagentFresh ?? 0) / tot) * 100) : Math.round(behavior.childFreshShare * 100);
+            return `${pct}% · ${I18n.formatTokensCompact(Number(ev.subagentFresh ?? 0))}`;
+          }
+          case 'effort-comparison': {
+            const hi = Number(ev.highEffortFresh ?? 0);
+            const tot = hi + Number(ev.lowMediumEffortFresh ?? 0);
+            const pct = tot > 0 ? Math.round((hi / tot) * 100) : Math.round(behavior.highEffortFreshShare * 100);
+            return `${String(ev.observedEffort ?? 'high')} ${pct}%`;
+          }
+          case 'post-patch-tool-intensity': {
+            const p = Number(ev.patchCalls ?? 0);
+            const t = Number(ev.postPatchToolCalls ?? 0);
+            return p > 0 ? `${(t / p).toFixed(1)}× / patch` : `${t} tools`;
+          }
+          case 'cache-context':
+            return `${Number(ev.processedToFreshRatio ?? behavior.processedToFreshRatio).toFixed(1)}× · ${copy.cacheShare} ${Math.round(Number(ev.cachedInputShare ?? behavior.cacheShare) * 100)}%`;
+          case 'approval-reviewer-share':
+          default: {
+            const tot = Number(ev.rootSessionFresh ?? 0) + Number(ev.approvalReviewerFresh ?? 0);
+            const pct = tot > 0 ? Math.round((Number(ev.approvalReviewerFresh ?? 0) / tot) * 100) : Math.round(behavior.approvalReviewerFreshShare * 100);
+            return `${pct}% · ${I18n.formatTokensCompact(Number(ev.approvalReviewerFresh ?? 0))}`;
+          }
+        }
+      };
       const behaviorSummary = '<div class="analysis-summary-metrics">' +
         summaryMetric(copy.childThreadsPerRootTask,behavior.childThreadsPerRootTask.toFixed(1)) +
         summaryMetric(copy.highEffortFreshShare,percent(behavior.highEffortFreshShare)) +
         summaryMetric(copy.reasoningOutputShare,percent(behavior.reasoningOutputShare)) + '</div>' +
-        '<details class="analysis-basis" data-persist="analysis:codex:behavior"><summary>' + this.escapeHtml(I18n.visualization.evidenceDetails) + '</summary><div class="cbar-list">' +
+        mixStrip +
+        '<details class="analysis-basis" data-persist="analysis:codex:behavior"><summary>' + this.escapeHtml(I18n.visualization.evidenceDetails) + '</summary>' +
+        '<p class="table-hint">' + this.escapeHtml(copy.structuralProxy) + '</p>' +
+        '<div class="cbar-list">' +
         metric(copy.childFreshShare, percent(behavior.childFreshShare)) +
         metric(copy.approvalFreshShare, percent(behavior.approvalReviewerFreshShare)) +
         metric(copy.processedToFreshRatio, behavior.processedToFreshRatio.toFixed(1)) +
@@ -11511,27 +11593,33 @@ export class UsageWebviewProvider {
         : '<div class="model-list">' + insights.map((insight) => {
             const evidence = Object.entries(insight.evidence).map(([key, value]) => {
               const label = copy.insightEvidenceLabels[key as keyof typeof copy.insightEvidenceLabels] ?? key;
-              const formattedValue = typeof value === 'number' ? I18n.formatNumber(value) : String(value);
+              const formattedValue = typeof value === 'number'
+                ? ((key === 'cachedInputShare' || key === 'reasoningOutputShare')
+                    ? `${Math.round(value * 100)}%`
+                    : key === 'processedToFreshRatio'
+                      ? `${value.toFixed(1)}×`
+                      : I18n.formatNumber(value))
+                : String(value);
               return '<span><span class="model-stat-label">' + this.escapeHtml(label) + '</span><strong>' +
                 this.escapeHtml(formattedValue) + '</strong></span>';
             }).join('');
             return '<details class="model-item" data-persist="codex-insight:' + this.escapeHtml(insight.kind) + '"><summary class="model-header"><span class="model-name">' +
-              this.escapeHtml(copy.insightTitles[insight.kind]) + '</span></summary>' +
+              this.escapeHtml(copy.insightTitles[insight.kind]) + '</span><span data-codex-insight-badge>' +
+              this.escapeHtml(insightBadgeFor(insight)) + '</span></summary>' +
               '<p class="model-details"><strong>' + this.escapeHtml(copy.insightObservation) + ':</strong> ' +
               this.escapeHtml(copy.insightObservations[insight.kind]) + '</p>' +
-              '<div class="model-details model-details-stacked">' + evidence + '</div>' +
               '<p class="model-details"><strong>' + this.escapeHtml(copy.insightConditionalAction) + ':</strong> ' +
-              this.escapeHtml(copy.insightTips[insight.kind]) + '</p></details>';
+              this.escapeHtml(copy.insightTips[insight.kind]) + '</p>' +
+              '<div class="model-details model-details-stacked">' + evidence + '</div></details>';
           }).join('') + '</div>';
       const partial = view.periodCoverage.last30Days.complete
         ? ''
         : '<p class="table-hint">' + this.escapeHtml(copy.recommendationPartial) + '</p>';
       return '<div class="daily-breakdown" data-analysis-summary="codex"><div class="section-header"><h3>' +
-        this.escapeHtml(copy.behavior+' · '+copy.last30Days) + '</h3></div><p class="table-hint">' + this.escapeHtml(copy.structuralProxy) + '</p>' +
+        this.escapeHtml(copy.behavior+' · '+copy.last30Days) + '</h3></div>' +
         partial + behaviorSummary + insightHtml + '</div>' + this.renderUsageDiagnostics('codex') +
         '<div class="action-card"><div class="action-card-head"><span class="action-icon">✨</span><div class="action-card-titles"><h3>' +
-        this.escapeHtml(copy.optimization) + '</h3><p class="action-card-desc">' + this.escapeHtml(copy.structuralProxy) +
-        '</p></div></div>' + this.renderAdviceEffectivenessBody('codex') + '</div>';
+        this.escapeHtml(copy.optimization) + '</h3></div></div>' + this.renderAdviceEffectivenessBody('codex') + '</div>';
 
     }
     const t = I18n.t.popup;
@@ -12190,6 +12278,32 @@ export class UsageWebviewProvider {
            true code/Markdown fields opt into the editor font directly. */
         --ccu-data-font: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
         --ccu-focus: var(--vscode-focusBorder, #007fd4);
+        /* Restrained engineering palette for multi-project trend & area charts */
+        --ccu-series-0: #3b78b5;
+        --ccu-series-1: #2d8a6e;
+        --ccu-series-2: #c98a2b;
+        --ccu-series-3: #7362b8;
+        --ccu-series-4: #c45b4f;
+        --ccu-series-5: #6e7781;
+        --ccu-hm-0: rgba(127, 127, 127, 0.10);
+        --ccu-hm-1: rgba(59, 120, 181, 0.25);
+        --ccu-hm-2: rgba(59, 120, 181, 0.48);
+        --ccu-hm-3: rgba(59, 120, 181, 0.72);
+        --ccu-hm-4: #3b78b5;
+      }
+
+      body.vscode-dark {
+        --ccu-series-0: #5b9bd5;
+        --ccu-series-1: #4db392;
+        --ccu-series-2: #e2a94b;
+        --ccu-series-3: #9585db;
+        --ccu-series-4: #e07b6e;
+        --ccu-series-5: #8b949e;
+        --ccu-hm-0: rgba(255, 255, 255, 0.06);
+        --ccu-hm-1: rgba(91, 155, 213, 0.26);
+        --ccu-hm-2: rgba(91, 155, 213, 0.50);
+        --ccu-hm-3: rgba(91, 155, 213, 0.75);
+        --ccu-hm-4: #5b9bd5;
       }
 
       body {
@@ -12846,9 +12960,21 @@ export class UsageWebviewProvider {
       .project-matrix-basis > summary { cursor: pointer; }
       .project-matrix-area text { fill:var(--vscode-foreground); font-size:10px; }
       .project-matrix-area [role="button"]:focus-visible { outline:2px solid var(--vscode-focusBorder); outline-offset:-2px; }
-      .project-matrix-area-0 {fill:var(--vscode-charts-blue)} .project-matrix-area-1 {fill:var(--vscode-charts-green)}
-      .project-matrix-area-2 {fill:var(--vscode-charts-yellow)} .project-matrix-area-3 {fill:var(--vscode-charts-purple)}
-      .project-matrix-area-4 {fill:var(--vscode-charts-red)} .project-matrix-area-5 {fill:var(--vscode-charts-orange)}
+      .project-matrix-area-hit { transition: fill 0.12s ease; cursor: pointer; }
+      .project-matrix-area-hit:hover { fill: rgba(127, 127, 127, 0.09); }
+      .project-matrix-area line[data-project-area-line] { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; transition: opacity 0.14s ease; }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="0"] { stroke: var(--ccu-series-0); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="1"] { stroke: var(--ccu-series-1); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="2"] { stroke: var(--ccu-series-2); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="3"] { stroke: var(--ccu-series-3); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="4"] { stroke: var(--ccu-series-4); }
+      .project-matrix-area line[data-project-area-line][data-project-series-idx="5"] { stroke: var(--ccu-series-5); }
+      .project-matrix-area-0 { fill: var(--ccu-series-0); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-1 { fill: var(--ccu-series-1); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-2 { fill: var(--ccu-series-2); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-3 { fill: var(--ccu-series-3); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-4 { fill: var(--ccu-series-4); fill-opacity: 0.26; transition: opacity 0.14s ease; }
+      .project-matrix-area-5 { fill: var(--ccu-series-5); fill-opacity: 0.26; transition: opacity 0.14s ease; }
 
       .project-matrix-head {
         display: flex;
@@ -12936,16 +13062,19 @@ export class UsageWebviewProvider {
         background: var(--vscode-editor-background);
         color: var(--vscode-descriptionForeground);
         font-weight: 500;
-        text-align: center;
+        text-align: left;
         white-space: nowrap;
+      }
+      .project-matrix-row:hover > th.project-matrix-project {
+        color: var(--vscode-textLink-foreground, var(--vscode-foreground));
       }
       .project-matrix-grid .project-matrix-project {
         position: sticky;
         left: 0;
         z-index: 2;
         box-sizing: border-box;
-        width: 180px;
-        max-width: 180px;
+        width: 176px;
+        max-width: 176px;
         padding: 3px 12px 3px 0;
         border-right: 1px solid var(--ccu-border);
         background: var(--vscode-editor-background);
@@ -12969,28 +13098,37 @@ export class UsageWebviewProvider {
       }
       .project-matrix-cell {
         box-sizing: border-box;
-        width: 14px;
-        min-width: 14px;
-        height: 14px;
-        border: 1px solid var(--ccu-border);
-        border-radius: 2px;
-        background: var(--vscode-input-background);
+        width: 13px;
+        min-width: 13px;
+        height: 13px;
+        border: 0;
+        border-radius: 3px;
+        background: var(--ccu-hm-0);
+        transition: transform 0.08s ease;
       }
-      .project-matrix-level-1,
-      .project-matrix-level-2,
-      .project-matrix-level-3,
-      .project-matrix-level-4 {
-        border-color: transparent;
-        background: var(--vscode-charts-blue);
-      }
-      .project-matrix-level-1 { opacity: 0.28; }
-      .project-matrix-level-2 { opacity: 0.48; }
-      .project-matrix-level-3 { opacity: 0.72; }
-      .project-matrix-level-4 { opacity: 1; }
+      .project-matrix-level-0 { background: var(--ccu-hm-0); }
+      .project-matrix-level-1 { background: var(--ccu-hm-1); }
+      .project-matrix-level-2 { background: var(--ccu-hm-2); }
+      .project-matrix-level-3 { background: var(--ccu-hm-3); }
+      .project-matrix-level-4 { background: var(--ccu-hm-4); }
       .project-matrix-cell:hover {
-        outline: 1px solid var(--ccu-focus);
+        outline: 1.5px solid var(--ccu-focus);
         outline-offset: 1px;
-        opacity: 1;
+      }
+      .project-matrix-scale-legend {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 4px;
+        margin-top: 6px;
+        font-size: 10px;
+        color: var(--vscode-descriptionForeground);
+      }
+      .project-matrix-legend-swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
       }
       .project-matrix-trend-legend {
         display: flex;
@@ -13006,6 +13144,8 @@ export class UsageWebviewProvider {
         min-width: 0;
         color: var(--vscode-descriptionForeground);
         font-size: 12px;
+        cursor: pointer;
+        transition: opacity 0.14s ease;
       }
       .project-matrix-trend-series > span { min-width: 0; overflow-wrap: anywhere; }
       .project-matrix-trend-series i {
@@ -13036,24 +13176,46 @@ export class UsageWebviewProvider {
         height: 100%;
         flex-direction: column;
         justify-content: flex-end;
+        transition: opacity 0.12s ease;
       }
+      .project-matrix-trend-bars:hover .project-matrix-trend-col:not(:hover) { opacity: 0.72; }
       .project-matrix-trend-90 .project-matrix-trend-col { flex-basis: 12px; width: 12px; min-width: 12px; }
       .project-matrix-trend-stack {
         display: flex;
         height: 160px;
+        gap: 1px;
         flex-direction: column-reverse;
         justify-content: flex-start;
       }
       .project-matrix-trend-segment {
         display: block;
         min-height: 1px;
+        transition: opacity 0.14s ease;
       }
-      .project-matrix-series-0 { background: var(--vscode-charts-blue); }
-      .project-matrix-series-1 { background: var(--vscode-charts-green); }
-      .project-matrix-series-2 { background: var(--vscode-charts-yellow); }
-      .project-matrix-series-3 { background: var(--vscode-charts-purple); }
-      .project-matrix-series-4 { background: var(--vscode-charts-red); }
-      .project-matrix-series-5 { background: var(--vscode-charts-orange); }
+      .project-matrix-trend-segment:last-child { border-radius: 2px 2px 0 0; }
+      .project-matrix-series-0 { background: var(--ccu-series-0); }
+      .project-matrix-series-1 { background: var(--ccu-series-1); }
+      .project-matrix-series-2 { background: var(--ccu-series-2); }
+      .project-matrix-series-3 { background: var(--ccu-series-3); }
+      .project-matrix-series-4 { background: var(--ccu-series-4); }
+      .project-matrix-series-5 { background: var(--ccu-series-5); }
+      [data-hovered-series] .project-matrix-trend-segment,
+      [data-hovered-series] .project-matrix-area polygon,
+      [data-hovered-series] .project-matrix-area rect[data-project-series-idx],
+      [data-hovered-series] .project-matrix-area line[data-project-area-line],
+      [data-hovered-series] [data-project-legend-series] { opacity: 0.22; }
+      [data-hovered-series="0"] [data-project-series-idx="0"],
+      [data-hovered-series="0"] [data-project-legend-series="0"],
+      [data-hovered-series="1"] [data-project-series-idx="1"],
+      [data-hovered-series="1"] [data-project-legend-series="1"],
+      [data-hovered-series="2"] [data-project-series-idx="2"],
+      [data-hovered-series="2"] [data-project-legend-series="2"],
+      [data-hovered-series="3"] [data-project-series-idx="3"],
+      [data-hovered-series="3"] [data-project-legend-series="3"],
+      [data-hovered-series="4"] [data-project-series-idx="4"],
+      [data-hovered-series="4"] [data-project-legend-series="4"],
+      [data-hovered-series="5"] [data-project-series-idx="5"],
+      [data-hovered-series="5"] [data-project-legend-series="5"] { opacity: 1; }
       .project-matrix-trend-date {
         display: block;
         height: 22px;
@@ -13939,8 +14101,8 @@ export class UsageWebviewProvider {
         align-items: start;
       }
       .sharing-template-field {
-        max-width: 520px;
-        margin: 0 0 var(--ccu-space-5);
+        max-width: 480px;
+        margin: 0 0 var(--ccu-space-3);
       }
       .sharing-template-field select {
         min-height: 34px;
@@ -13954,18 +14116,19 @@ export class UsageWebviewProvider {
         display: none;
       }
       .sharing-presentation-title {
-        margin: 0 0 var(--ccu-space-1);
-        font-size: 15px;
+        margin: 0 0 var(--ccu-space-2);
+        font-size: 14px;
       }
       .sharing-presentation-description {
-        margin: 0 0 var(--ccu-space-3);
+        margin: 0 0 var(--ccu-space-2);
         color: var(--vscode-descriptionForeground);
-        line-height: 1.45;
+        font-size: 12px;
+        line-height: 1.4;
       }
       .sharing-controls-panel {
         box-sizing: border-box;
         width: 100%;
-        margin-top: var(--ccu-space-4);
+        margin-top: var(--ccu-space-3);
       }
       .sharing-artifact-preview {
         box-sizing: border-box;
@@ -13979,8 +14142,8 @@ export class UsageWebviewProvider {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        min-height: 24px;
-        margin-bottom: var(--ccu-space-2);
+        min-height: 22px;
+        margin-bottom: var(--ccu-space-1);
         color: var(--vscode-descriptionForeground);
         font-size: 11px;
       }
@@ -13989,25 +14152,25 @@ export class UsageWebviewProvider {
         font-size: 12px;
       }
       .combined-config-card {
-        padding: var(--ccu-space-4);
+        padding: var(--ccu-space-3) 14px;
         border: 1px solid var(--ccu-border);
         border-radius: var(--ccu-radius-panel);
         background: var(--ccu-surface-subtle);
       }
       .combined-config-card h4,
       .sc-config h4 {
-        margin: 0 0 var(--ccu-space-3);
+        margin: 0 0 var(--ccu-space-2);
         font-size: 13px;
       }
       .sharing-controls-panel .sc-field > span {
         color: var(--vscode-foreground);
       }
-      .combined-config-card .table-hint { color: var(--vscode-foreground); }
+      .combined-config-card .table-hint { color: var(--vscode-foreground); font-size: 11px; margin: 4px 0; }
       .combined-heatmap-controls {
         display: grid;
-        grid-template-columns: minmax(0, 2fr) repeat(2, minmax(160px, 0.8fr));
-        gap: var(--ccu-space-3);
-        margin-bottom: var(--ccu-space-4);
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: var(--ccu-space-2) var(--ccu-space-3);
+        margin-bottom: var(--ccu-space-3);
       }
       .combined-heatmap-controls .sc-field input,
       .combined-heatmap-controls .sc-field select {
@@ -14098,25 +14261,73 @@ export class UsageWebviewProvider {
       }
       .combined-privacy-toggle {
         width: fit-content;
-        margin-bottom: var(--ccu-space-2);
+        margin-top: var(--ccu-space-1);
+        margin-bottom: var(--ccu-space-1);
       }
       .combined-privacy-preview {
-        padding: var(--ccu-space-2) var(--ccu-space-3);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px 14px;
+        padding: 6px 10px;
         border-left: 3px solid var(--vscode-testing-iconPassed);
         border-radius: var(--ccu-radius-control);
         background: var(--ccu-surface-muted);
         color: var(--vscode-foreground);
-        font-size: 10px;
+        font-size: 11px;
         line-height: 1.4;
       }
-      .combined-privacy-preview p {
-        margin: 3px 0;
+      .combined-privacy-preview[hidden] {
+        display: none;
       }
-      .combined-activity-disclaimer {
-        margin: var(--ccu-space-2) var(--ccu-space-1) 0;
-        color: var(--vscode-descriptionForeground);
+      .combined-privacy-preview p {
+        margin: 0;
+      }
+      .combined-notes-details {
+        margin-top: var(--ccu-space-2);
         font-size: 11px;
-        line-height: 1.45;
+        color: var(--vscode-foreground);
+      }
+      .combined-notes-details > summary {
+        cursor: pointer;
+        width: fit-content;
+      }
+      [data-codex-mix] {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0 0 var(--ccu-space-3);
+      }
+      [data-codex-pill] {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 9px;
+        border: 1px solid var(--ccu-border);
+        border-radius: 999px;
+        background: var(--ccu-surface-subtle);
+        color: var(--vscode-foreground);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      [data-codex-pill-state="healthy"] { border-color: var(--vscode-charts-green); }
+      [data-codex-pill-state="warn"] { border-color: var(--vscode-charts-orange, #d97706); }
+      button[data-codex-mix-link] {
+        cursor: pointer;
+        font-family: inherit;
+      }
+      button[data-codex-mix-link]:hover {
+        background: var(--vscode-button-secondaryHoverBackground);
+        border-color: var(--ccu-focus);
+      }
+      [data-codex-insight-badge] {
+        margin-inline-start: auto;
+        padding: 2px 8px;
+        border: 1px solid var(--ccu-border);
+        border-radius: 999px;
+        background: var(--ccu-surface-subtle);
+        color: var(--vscode-foreground);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
       }
       .combined-share-actions {
         margin-top: var(--ccu-space-3);
@@ -15723,6 +15934,42 @@ document.addEventListener('click', function(event) {
   var all=control.hasAttribute('data-project-filter-all');root.querySelectorAll('[data-project-filter]').forEach(function(n){n.checked=all;});ccuProjectFilterSend(root,all);
 });
 document.addEventListener('keydown', function(event){if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-project-inspect]')){event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
+document.addEventListener('mouseover', function(event) {
+  var t = event.target;
+  if (!t || !t.closest) { return; }
+  var legendItem = t.closest('[data-project-legend-series]');
+  if (legendItem) {
+    var trend = legendItem.closest('[data-project-matrix-trend]');
+    if (trend) { trend.setAttribute('data-hovered-series', legendItem.getAttribute('data-project-legend-series') || ''); }
+  }
+  var inspectBtn = t.closest('[data-project-inspect]');
+  if (inspectBtn) {
+    var matrix = inspectBtn.closest('[data-project-matrix]');
+    var state = matrix ? ccuProjectMatrixState(matrix) : null;
+    if (matrix && state && !state.selection) {
+      var detail = matrix.querySelector('[data-project-selection]');
+      if (detail) { detail.textContent = inspectBtn.getAttribute('aria-label') || inspectBtn.getAttribute('title') || ''; }
+    }
+  }
+});
+document.addEventListener('mouseout', function(event) {
+  var t = event.target;
+  if (!t || !t.closest) { return; }
+  var legendItem = t.closest('[data-project-legend-series]');
+  if (legendItem && (!event.relatedTarget || !legendItem.contains(event.relatedTarget))) {
+    var trend = legendItem.closest('[data-project-matrix-trend]');
+    if (trend) { trend.removeAttribute('data-hovered-series'); }
+  }
+  var inspectBtn = t.closest('[data-project-inspect]');
+  if (inspectBtn && (!event.relatedTarget || !inspectBtn.contains(event.relatedTarget))) {
+    var matrix = inspectBtn.closest('[data-project-matrix]');
+    var state = matrix ? ccuProjectMatrixState(matrix) : null;
+    if (matrix && state && !state.selection) {
+      var detail = matrix.querySelector('[data-project-selection]');
+      if (detail) { detail.textContent = ''; }
+    }
+  }
+});
 
 function adviceRoot(provider) {
   if (provider === 'optimizer') {

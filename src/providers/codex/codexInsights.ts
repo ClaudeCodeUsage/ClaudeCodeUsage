@@ -109,6 +109,7 @@ export function buildCodexInsights(
   if (needsCompletePeriod && !scope.periodCoverage?.complete) {
     return [];
   }
+  const isAggregateScope = resolvedScope === '7d' || resolvedScope === '30d' || resolvedScope === 'all';
 
   const insights: CodexInsight[] = [];
   const fresh = positive(scope.total.fresh);
@@ -131,10 +132,16 @@ export function buildCodexInsights(
   }
 
   const effort = effortEvidence(scope);
-  if (effort && isSmallChange(scope) && !(scope.childThreads >= 3 && scope.childFreshShare >= 0.4)) {
+  const effortDenom = effort ? effort.highEffortFresh + effort.lowMediumEffortFresh : 0;
+  const highEffortShare = effortDenom > 0 ? effort!.highEffortFresh / effortDenom : 0;
+  if (
+    effort &&
+    !(scope.childThreads >= 3 && scope.childFreshShare >= 0.4) &&
+    (isSmallChange(scope) || (isAggregateScope && scope.rootTasks >= 3 && highEffortShare >= 0.65))
+  ) {
     insights.push({
       kind: 'effort-comparison',
-      severity: 'normal',
+      severity: isAggregateScope && scope.rootTasks >= 3 && highEffortShare >= 0.75 ? 'strong' : 'normal',
       scope: resolvedScope,
       evidence: effort,
       proxy: true,
@@ -143,10 +150,16 @@ export function buildCodexInsights(
 
   const { patchCalls, toolCalls, postPatchToolCalls, compactCount, taskCompleteCount } = scope.structural;
   const toolCallsPerPatch = patchCalls > 0 ? toolCalls / patchCalls : 0;
-  if (isSmallChange(scope) && (postPatchToolCalls >= 5 || toolCallsPerPatch >= 3)) {
+  const postPatchPerPatch = patchCalls > 0 ? postPatchToolCalls / patchCalls : 0;
+  if (
+    (isSmallChange(scope) && (postPatchToolCalls >= 5 || toolCallsPerPatch >= 3)) ||
+    (isAggregateScope && patchCalls >= 3 && (postPatchPerPatch >= 3 || toolCallsPerPatch >= 6))
+  ) {
     insights.push({
       kind: 'post-patch-tool-intensity',
-      severity: postPatchToolCalls >= 8 || toolCallsPerPatch >= 5 ? 'strong' : 'normal',
+      severity: isAggregateScope
+        ? (postPatchPerPatch >= 4 || toolCallsPerPatch >= 8 ? 'strong' : 'normal')
+        : (postPatchToolCalls >= 8 || toolCallsPerPatch >= 5 ? 'strong' : 'normal'),
       scope: resolvedScope,
       evidence: {
         patchCalls: positive(patchCalls),
@@ -158,10 +171,11 @@ export function buildCodexInsights(
   }
 
   const processedToFreshRatio = fresh > 0 ? positive(scope.total.processed) / fresh : 0;
-  if (processedToFreshRatio >= 2.5) {
+  const lowCacheHit = isAggregateScope && scope.total.input > 0 && scope.cacheShare < 0.55 && fresh >= 10_000;
+  if (processedToFreshRatio >= 2.5 || lowCacheHit) {
     insights.push({
       kind: 'cache-context',
-      severity: 'info',
+      severity: lowCacheHit ? 'normal' : 'info',
       scope: resolvedScope,
       evidence: {
         processedToFreshRatio,
