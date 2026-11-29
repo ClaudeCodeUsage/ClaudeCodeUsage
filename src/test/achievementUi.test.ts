@@ -2748,6 +2748,21 @@ test('installed webview uses local extension asset URIs instead of inlining ever
   });
 });
 
+test('installed webview resolves achievement icon URIs from extensionPath instead of symlink-resolved __dirname', async () => {
+  await withProvider(new Map(), async (provider) => {
+    provider.settings = { get: () => true };
+    provider.providerAvailability = { claude: true, codex: true, codexData: true };
+    provider.context.extensionPath = '/tmp/symlinked-extensions/claude-code-usage';
+    provider.panel = { webview: {
+      asWebviewUri: (uri: { fsPath: string }) => ({ toString: () => 'vscode-resource://' + uri.fsPath }),
+      cspSource: 'vscode-resource:',
+    } };
+    const html = provider.renderAchievementData();
+    provider.panel = undefined;
+    assert.match(html, /src="vscode-resource:\/\/\/tmp\/symlinked-extensions\/claude-code-usage\/assets\/achievements\/claude-sonnet-main\.png"/);
+  });
+});
+
 test('five Fable tiers share one icon-led card and keep the next target visible', async () => {
   await withProvider(new Map(), async (provider) => {
     provider.settings = { get: () => true };

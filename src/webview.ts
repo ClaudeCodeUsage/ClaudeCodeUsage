@@ -78,7 +78,7 @@ import { DEFAULT_SECTIONS, ShareSections, buildShareCardData, shareCardFilename 
 import { renderShareCardSvg, ShareCardTheme } from './shareCardSvg';
 import { AchievementSharePreview, highestEarnedAchievements, renderAchievementShareSvg, selectShareAchievements } from './achievementShare';
 import { getAchievementMoneyPricebook } from './achievementMoney';
-import { ACHIEVEMENT_IMAGE_FILES, achievementImageDataUrl, achievementImagePath, renderAchievementWebviewIcon } from './achievementIcons';
+import { ACHIEVEMENT_IMAGE_FILES, achievementImageDataUrl, renderAchievementWebviewIcon } from './achievementIcons';
 import { formatAchievementCompact, formatAchievementInteger } from './achievementFormat';
 import { nextAchievementStage } from './achievementStages';
 import { ACHIEVEMENT_GALLERY, achievementGalleryKey, achievementStatisticsDestination } from './achievementGallery';
@@ -5948,6 +5948,18 @@ export class UsageWebviewProvider {
       this.escapeHtml(copy.note) + '</p></section>';
   }
 
+  private achievementWebviewIconSrc(id: AchievementId): string {
+    const webview = this.panel?.webview;
+    if (webview?.asWebviewUri && this.context.extensionPath) {
+      // Derive from context.extensionPath rather than __dirname so symlinked
+      // extension roots (e.g. /tmp -> /private/tmp or custom symlinks) match
+      // VS Code's default localResourceRoots under context.extensionUri.
+      const assetPath = path.join(this.context.extensionPath, 'assets', 'achievements', ACHIEVEMENT_IMAGE_FILES[id]);
+      return webview.asWebviewUri(vscode.Uri.file(assetPath)).toString();
+    }
+    return achievementImageDataUrl(id);
+  }
+
   private renderAchievementData(): string {
     const copy = achievementCopyFor(I18n.getLocale());
     const appearance = achievementAppearanceCopyFor(I18n.getLocale());
@@ -6080,10 +6092,7 @@ export class UsageWebviewProvider {
         cumulativeLowerBound && (cumulativeVolume || result.group === 'codex')) ? '≥' : '';
       const levelName = series && earnedTiers > 0
         ? copy.levels[tierOrder.indexOf(tier)] : earned ? copy.milestone : copy.locked;
-      const webview = this.panel?.webview;
-      const iconSrc = webview?.asWebviewUri && this.context.extensionPath
-        ? webview.asWebviewUri(vscode.Uri.file(achievementImagePath(result.id))).toString()
-        : achievementImageDataUrl(result.id);
+      const iconSrc = this.achievementWebviewIconSrc(result.id);
       const seriesAttrs = series
         ? ' data-achievement-series="' + series + '" data-achievement-tier="' + tier + '"'
         : '';
@@ -6155,8 +6164,7 @@ export class UsageWebviewProvider {
       const milestoneRules = milestones.length ? '<h5>' + this.escapeHtml(copy.milestone) +
         '</h5><ul class="achievement-level-rules achievement-milestones">' + milestones.map(entry => {
           const metadata=dated(entry);
-          const src = webview?.asWebviewUri && this.context.extensionPath
-            ? webview.asWebviewUri(vscode.Uri.file(achievementImagePath(entry.id))).toString() : achievementImageDataUrl(entry.id);
+          const src = this.achievementWebviewIconSrc(entry.id);
           return '<li data-achievement-milestone="' + entry.id + '" data-achievement-level="' + entry.id + '">' +
             renderAchievementWebviewIcon(entry.id, src, isEarned(entry) ? 'earned' : 'locked', undefined, 'detail') + '<strong>' + this.escapeHtml(copy.titles[entry.id]) +
             '</strong><span>' + this.escapeHtml(compact(entry.target) + ' ' + unitFor(entry.id)) + '</span>'+
@@ -6282,9 +6290,7 @@ export class UsageWebviewProvider {
               cumulativeLowerBound && (entry.series === 'cumulative-volume' || entry.result.group === 'codex') ? '≥' : '') +
             compactValue(entry.nextResult.id,state.progress) + ' / ' + compactValue(entry.nextResult.id,state.target) : proofLabel);
           const displayId = kind === 'next' ? entry.nextResult.id : entry.result.id;
-          const imagePath = achievementImagePath(displayId);
-          const iconSrc = this.panel?.webview?.asWebviewUri && this.context.extensionPath ?
-            this.panel.webview.asWebviewUri(vscode.Uri.file(imagePath)).toString() : achievementImageDataUrl(displayId);
+          const iconSrc = this.achievementWebviewIconSrc(displayId);
           const selectedPin = pins.find(pin => achievementGalleryKey(pin) === key);
           const pinKey = selectedPin ?? (currentPin(key) ? key : entry.milestones.find(row => currentPin(row.id))?.id);
           return '<div class="achievement-overview-item">' + (kind === 'badges' && pinKey ?
@@ -6309,9 +6315,7 @@ export class UsageWebviewProvider {
       visibleResults.filter(isEarned).map(row => row.id));
     const recordButton = (record: AchievementRecord): string => {
       const key = achievementGalleryKey(record.id)!;
-      const iconSrc = this.panel?.webview?.asWebviewUri && this.context.extensionPath
-        ? this.panel.webview.asWebviewUri(vscode.Uri.file(achievementImagePath(record.id))).toString()
-        : achievementImageDataUrl(record.id);
+      const iconSrc = this.achievementWebviewIconSrc(record.id);
       const stamp = record.recordedDay === null ? this.escapeHtml(copy.historicalAward)
         : '<time datetime="' + record.recordedDay + '" title="' + this.escapeHtml(record.timeZone ?? '') + '">' +
           this.escapeHtml(copy.recordedDay + ': ' + record.recordedDay) + '</time>';
@@ -6496,8 +6500,7 @@ export class UsageWebviewProvider {
     const chosen = selectShareAchievements(results, this.achievementShareSelection);
     const accepted = selected === 'achievements' ? this.acceptedAchievementPreview.read(chosen, I18n.getLocale()) : undefined;
     const preview = accepted?.svg ?? '';
-    const iconSrc = (id: AchievementId): string => this.panel?.webview?.asWebviewUri && this.context.extensionPath
-      ? this.panel.webview.asWebviewUri(vscode.Uri.file(achievementImagePath(id))).toString() : achievementImageDataUrl(id);
+    const iconSrc = (id: AchievementId): string => this.achievementWebviewIconSrc(id);
     const choices = results.map((result) => {
       const series=Object.values(ACHIEVEMENT_SERIES).find(ids=>ids.includes(result.id));
       const rank=series?copy.levels[series.indexOf(result.id)]:copy.milestone;

@@ -6,6 +6,8 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [2.5.2] - 2026-11-30
+
 ### Added
 - **Antigravity (Beta) local usage provider** — read-only incremental indexing of
   `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` and
@@ -38,12 +40,29 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   （`carbon`/`argon`/`neon`/`hydrogen` 及 `-tiered` 后缀）与 Gemini 3.1 / 3.8 官方定价，未认证模型仍保持
   `Unpriced (—)`；支持 4 标签切换与三端热力图分享及全部 8 种界面语言。
 
+### Changed
+- **Streamlined Share & Compare layout** — keeps the share preview first, collapses secondary
+  disclaimers into a disclosure section, replaces the verbose privacy block with a compact bar,
+  and maintains WCAG AA foreground contrast on subtle surfaces in light themes.
+  中文：精简 Share & Compare 布局，保持预览区优先，将次要口吻与说明折叠收纳并将隐私清单改为紧凑横条，同时确保浅色主题下辅助表面文本满足 WCAG AA 对比度。
+- **Actionable Codex recommendations & project chart refinements** — enables ratio-based 30-day
+  aggregate recommendations (`effort-comparison`, `post-patch-tool-intensity`, and low-cache-hit
+  `cache-context`) across all 8 UI locales, adds a 30-day cache/effort/top-sessions strip and
+  quantified insight badges, switches Project Heatmap to sparse day headers with discrete 5-level
+  cells and a `Less / More` legend, and applies a 6-color engineering palette with top-edge area
+  strokes and legend hover highlighting on Project Trend / Stacked Area.
+  中文：补全 Codex 30 天聚合窗口建议规则、浓缩概览条、卡片定量徽章及全 8 语种直白文案；优化项目热力图（稀疏日期表头、无边框 5 档色阶与 `Less / More` 图例、悬浮读数）及趋势/面积图（克制 6 色工程色板、顶边勾线与图例悬浮高亮）。
+
 ### Fixed
 - **Windows `.cmd`/`.bat` `agy` shim execution & full salted index cleanup** — safely route
   Windows `.cmd`/`.bat` wrappers through `cmd.exe /d /s /c` with metacharacter validation to avoid Node
   `EINVAL` errors, and sweep all historical salted `antigravity-index-v1-*.json` files during
   `Clear All Extension-Derived Data`.
   中文：修复 Windows 下 `execFile` 直接调用 `agy.cmd` 可能触发 `EINVAL` 的问题，并在清除全部派生数据时一并清扫历史加盐 `antigravity-index-v1-*.json` 文件。
+- **Achievement webview icons in symlinked extension directories** — derive achievement asset URIs
+  from `context.extensionPath` instead of Node's symlink-resolved `__dirname` so icons render cleanly
+  when `--extensions-dir` or `~/.vscode/extensions` traverses a symlink (e.g. `/tmp` on macOS).
+  中文：修复扩展目录经过软链接时（如 macOS `/tmp` 指向 `/private/tmp` 或自定义符号链接扩展目录）成就图标路径与 Webview 默认放行根目录不匹配导致图标不显示的问题。
 
 ## [2.5.1] - 2026-10-29
 
