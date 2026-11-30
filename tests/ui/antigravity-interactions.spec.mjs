@@ -19,18 +19,27 @@ test('provider tabs include Antigravity (Beta) and support 4-tab keyboard naviga
   await expect(page.locator('#provider-tab-compare')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('Antigravity navigates all 6 allowed tabs and omits unsupported Claude/Codex tabs', async ({ page }) => {
+test('Antigravity navigates all 7 allowed tabs and omits unsupported Claude/Codex tabs', async ({ page }) => {
   await openAntigravity(page);
 
-  for (const tab of ['month', 'all', 'sessions', 'projects', 'settings', 'today']) {
+  for (const tab of ['month', 'all', 'sessions', 'projects', 'achievements', 'settings', 'today']) {
     await page.locator(`#tab-${tab}`).click();
     await expect(page.locator(`#${tab}`)).toHaveClass(/active/);
     await expect(page.locator(`#tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
   }
 
-  for (const hiddenTab of ['branches', 'workflows', 'content', 'achievements']) {
+  for (const hiddenTab of ['branches', 'workflows', 'content']) {
     await expect(page.locator(`#tab-${hiddenTab}`)).toHaveCount(0);
   }
+});
+
+test('three-provider gallery shows all Antigravity and tri-provider cards', async ({ page }) => {
+  await openAntigravity(page, { fixture: 'three-provider' });
+  await page.locator('#tab-achievements').click();
+  await expect(page.locator('#achievements')).toBeVisible();
+  await expect(page.locator('.achievement-card')).toHaveCount(64);
+  await expect(page.locator('[data-achievement-series="tri-provider-days"]')).toBeVisible();
+  await expect(page.locator('[data-achievement-series="antigravity-api-total"]')).toBeVisible();
 });
 
 test('Last 30 Days Day->Hour expands zero-IPC and All Time Month->Day loads via host round-trip', async ({ page }) => {

@@ -96,6 +96,15 @@ const MILL = 1_000_000;
 // falls back to the 5-minute rate (what Claude Code writes by default).
 // =====================================================================
 
+// Fable 5.2 / Mythos 5.2 — frontier tier ($8 / $40), verified 2026-11-30.
+const FABLE_5_2: ModelPricing = {
+  input_cost_per_token: 8 / MILL,
+  output_cost_per_token: 40 / MILL,
+  cache_creation_input_token_cost: 10 / MILL,
+  cache_creation_1h_input_token_cost: 16 / MILL,
+  cache_read_input_token_cost: 0.2 / MILL,
+};
+
 // Fable 5.1 / Mythos 5.1 — frontier tier ($10 / $50), verified 2026-09-06.
 // Cache reads are the model-specific exception: 0.025x input ($0.25/MTok).
 // https://platform.claude.com/docs/en/models/fable-5-1/overview
@@ -165,6 +174,15 @@ const SONNET_55: ModelPricing = {
   cache_read_input_token_cost: 0.2 / MILL,
 };
 
+// Haiku 5.5 — verified 2026-11-30 (<=100K standard tier: $0.10 / $0.50).
+const HAIKU_55: ModelPricing = {
+  input_cost_per_token: 0.1 / MILL,
+  output_cost_per_token: 0.5 / MILL,
+  cache_creation_input_token_cost: 0.125 / MILL,
+  cache_creation_1h_input_token_cost: 0.2 / MILL,
+  cache_read_input_token_cost: 0.01 / MILL,
+};
+
 // Haiku 4.5 ($1 / $5)
 const HAIKU_45: ModelPricing = {
   input_cost_per_token: 1 / MILL,
@@ -188,6 +206,14 @@ const HAIKU_35: ModelPricing = {
 // The Bedrock table also publishes batch prices. Claude Code's normal
 // pay-as-you-go inference is not batch inference, so only the standard input /
 // output rates and the cache rates are used here.
+const BEDROCK_FABLE_5_2: ModelPricing = {
+  input_cost_per_token: 8.8 / MILL,
+  output_cost_per_token: 44 / MILL,
+  cache_creation_input_token_cost: 11 / MILL,
+  cache_creation_1h_input_token_cost: 17.6 / MILL,
+  cache_read_input_token_cost: 0.22 / MILL,
+};
+
 const BEDROCK_OPUS_5: ModelPricing = {
   input_cost_per_token: 5.5 / MILL,
   output_cost_per_token: 27.5 / MILL,
@@ -234,6 +260,14 @@ const BEDROCK_SONNET_55: ModelPricing = {
   cache_read_input_token_cost: 0.22 / MILL,
 };
 
+const BEDROCK_HAIKU_55: ModelPricing = {
+  input_cost_per_token: 0.11 / MILL,
+  output_cost_per_token: 0.55 / MILL,
+  cache_creation_input_token_cost: 0.1375 / MILL,
+  cache_creation_1h_input_token_cost: 0.22 / MILL,
+  cache_read_input_token_cost: 0.011 / MILL,
+};
+
 const BEDROCK_HAIKU_45: ModelPricing = {
   input_cost_per_token: 1.1 / MILL,
   output_cost_per_token: 5.5 / MILL,
@@ -262,6 +296,9 @@ function getBedrockPricing(modelName: string): ModelPricing | null {
     .replace(/[._]/g, '-')
     .replace(/\s+/g, '-');
 
+  if (/(?:^|-)(?:fable|mythos)-5-2(?:-|$)/.test(name)) {
+    return BEDROCK_FABLE_5_2;
+  }
   if (/(?:^|-)opus-5-5(?:-|$)/.test(name)) {
     return BEDROCK_OPUS_55;
   }
@@ -288,6 +325,9 @@ function getBedrockPricing(modelName: string): ModelPricing | null {
   }
   if (name.includes('claude-sonnet-4-6') || name.includes('claude-sonnet-4-5')) {
     return BEDROCK_SONNET_45_PLUS;
+  }
+  if (/(?:^|-)haiku-5-5(?:-|$)/.test(name)) {
+    return BEDROCK_HAIKU_55;
   }
   if (name.includes('claude-haiku-4-5') || name.includes('haiku-4-5') || name.includes('haiku-4.5')) {
     return BEDROCK_HAIKU_45;
@@ -326,6 +366,9 @@ function priced(
 // that per-request threshold, so the existing API-equivalent view deliberately
 // excludes it as an unavailable request-level surcharge.
 // https://developers.openai.com/api/docs/models/gpt-6-astra
+const GPT_62_ASTRA = priced(8, 40, 0.4, 10);
+const GPT_62_SOL = priced(2, 10, 0.1, 2.5);
+const GPT_61_TERRA = priced(1, 5, 0.05, 1.25);
 const GPT_6_ASTRA = priced(10, 50, 1, 12.5);
 
 // Standard short-context prices verified 2026-09-30. Keep Sol generations
@@ -347,6 +390,12 @@ const GPT_6_LUNA = priced(0.1, 0.5, 0.01, 0.125);
 // =====================================================================
 const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   // --- OpenAI --- https://developers.openai.com/api/docs/pricing
+  'gpt-6.2-astra': GPT_62_ASTRA,
+  'openai/gpt-6.2-astra': GPT_62_ASTRA,
+  'gpt-6.2-sol': GPT_62_SOL,
+  'openai/gpt-6.2-sol': GPT_62_SOL,
+  'gpt-6.1-terra': GPT_61_TERRA,
+  'openai/gpt-6.1-terra': GPT_61_TERRA,
   'gpt-6-astra': GPT_6_ASTRA,
   // Common proxy-qualified spelling; the official API model id remains the
   // unprefixed `gpt-6-astra` above.
@@ -365,6 +414,10 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'gpt-5.6-luna': priced(0.2, 1.2, 0.02),
   'gpt-5.5': priced(5, 30, 0.5),
   'gpt-5.4': priced(2.5, 15, 0.25),
+  'gpt-5.4-mini': priced(0.75, 4.5, 0.075),
+  'openai/gpt-5.4-mini': priced(0.75, 4.5, 0.075),
+  'gpt-5.4-nano': priced(0.2, 1.25, 0.02),
+  'openai/gpt-5.4-nano': priced(0.2, 1.25, 0.02),
   'gpt-5': priced(1.25, 10, 0.125),
   'gpt-5-mini': priced(0.25, 2, 0.025),
   'gpt-5-nano': priced(0.05, 0.4, 0.005),
@@ -384,6 +437,7 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'gemini-4-neon': priced(3, 15, 0.15),
   'gemini-4-hydrogen': priced(1.5, 7.5, 0.075),
   'gemini-3.8-flash': priced(1.5, 7.5, 0.075),
+  'gemini-3.6-flash': priced(1.5, 7.5, 0.075),
   // <=200K context tier
   'gemini-3.1-pro-preview': priced(2, 12, 0.2),
   'gemini-3.1-pro': priced(2, 12, 0.2),
@@ -447,6 +501,12 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
 // so direct lookups stay fast; anything not listed is resolved by getModelPricing()'s
 // family-aware fallback below.
 const MODEL_PRICING: Record<string, ModelPricing> = {
+  // Claude Fable 5.2 / Mythos 5.2 (2026-11)
+  'claude-fable-5-2': FABLE_5_2,
+  'claude-mythos-5-2': FABLE_5_2,
+  'anthropic/claude-fable-5-2': FABLE_5_2,
+  'anthropic/claude-mythos-5-2': FABLE_5_2,
+
   // Claude Fable 5.1 / Mythos 5.1 (2026-09) — reduced cache-read rate.
   'claude-fable-5-1': FABLE_5_1,
   'claude-mythos-5-1': FABLE_5_1,
@@ -499,6 +559,10 @@ const MODEL_PRICING: Record<string, ModelPricing> = {
 
   // Claude Sonnet 3.5 (2024-10-22)
   'claude-3-5-sonnet-20241022': SONNET,
+
+  // Claude Haiku 5.5 (2026-11)
+  'claude-haiku-5-5': HAIKU_55,
+  'anthropic/claude-haiku-5-5': HAIKU_55,
 
   // Claude Haiku 4.5 (2025-10)
   'claude-haiku-4-5-20251001': HAIKU_45,
@@ -699,12 +763,18 @@ function inferPricingByFamily(modelName: string): { pricing: ModelPricing; famil
 
   // --- Anthropic / Claude ---
   if (name.includes('fable') || name.includes('mythos')) {
+    if (/\b(?:fable|mythos)[._ -]+5[._ -]+2(?:\b|[._ -])/.test(name)) {
+      return { pricing: FABLE_5_2, family: 'Fable 5.2 (frontier tier)' };
+    }
     if (/\b(?:fable|mythos)[._ -]+5[._ -]+1(?:\b|[._ -])/.test(name)) {
       return { pricing: FABLE_5_1, family: 'Fable 5.1 (frontier tier)' };
     }
     return { pricing: FABLE_5, family: 'Fable 5 (frontier tier)' };
   }
   if (name.includes('haiku')) {
+    if (/\bhaiku[._ -]+5[._ -]+5(?:\b|[._ -])/.test(name)) {
+      return { pricing: HAIKU_55, family: 'Haiku 5.5' };
+    }
     if (name.includes('haiku-3') || name.includes('-3-5-haiku') || name.includes('-3-haiku')) {
       return { pricing: HAIKU_35, family: 'Haiku 3.5' };
     }
@@ -726,6 +796,15 @@ function inferPricingByFamily(modelName: string): { pricing: ModelPricing; famil
   }
 
   // --- Other providers ---
+  if (/\bgpt-6\.2-astra(?:\b|-)/.test(name)) {
+    return { pricing: GPT_62_ASTRA, family: 'OpenAI GPT-6.2 Astra' };
+  }
+  if (/\bgpt-6\.2-sol(?:\b|-)/.test(name)) {
+    return { pricing: GPT_62_SOL, family: 'OpenAI GPT-6.2 Sol' };
+  }
+  if (/\bgpt-6\.1-terra(?:\b|-)/.test(name)) {
+    return { pricing: GPT_61_TERRA, family: 'OpenAI GPT-6.1 Terra' };
+  }
   if (name.includes('gpt-6-astra')) {
     return { pricing: GPT_6_ASTRA, family: 'OpenAI GPT-6 Astra' };
   }

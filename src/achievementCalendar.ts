@@ -1,11 +1,13 @@
 import {achievementRollingPeak,type AchievementRollingWindow} from './achievementRollingPeak';
-import { claudeAchievementFamily, codexModelFamily, normalizeCodexAchievementModel } from './achievementModels';
+import { antigravityAchievementFamily, claudeAchievementFamily, codexModelFamily, normalizeCodexAchievementModel } from './achievementModels';
+import type { AntigravityIndexV1 } from './providers/antigravity/antigravityIndex';
 import type { CodexFileAggregate } from './providers/codex/codexIndex';
 import { CODEX_PERIOD_LINEAGE_VERSION } from './providers/codex/codexPeriodIndex';
 import { createCodexParserState } from './providers/codex/codexParser';
 import type { ProviderTokenCounts } from './providers/providerTypes';
 import type { UsageData } from './types';
-import { verifiedCodexAchievementFiles } from './codexAchievementProof';
+import { dayKeyInZone } from './dateKeys';
+import { verifiedCodexAchievementFiles, verifiedCodexAchievementFilesWithCoverage } from './codexAchievementProof';
 import { codexAchievementProofRevision, isImmutableCodexAchievementFiles } from './codexAchievementRevision';
 
 /** Numeric, already-materialized calendar evidence; no source-log I/O. */
@@ -24,25 +26,28 @@ export interface AchievementDayEvidence {
 }
 export interface AchievementTokenEvidence { complete: boolean; output: number; cachedInput: number; lowerBound?: true }
 export interface AchievementCalendarSignals {
-  familyDays: Partial<Record<'sonnet' | 'opus' | 'haiku' | 'fable' | 'astra' | 'sol' | 'luna', number>>;
+  familyDays: Partial<Record<'sonnet' | 'opus' | 'haiku' | 'fable' | 'astra' | 'sol' | 'luna' | 'gemini-pro' | 'gemini-neon' | 'gemini-flash', number>>;
   dualProviderDays: number;
+  triProviderDays?: number;
   activeWeeks: number;
   threeFamilyDay: boolean;
   dualProviderDay: boolean;
+  triProviderDay?: boolean;
   peakFourWeekAverage: number;
   /** Closed arbitrary seven-civil-day window, separate from active calendar weeks. */
   rollingSevenDayPeak?: number;
   rollingSevenDayWindow?: AchievementRollingWindow;
   rollingSevenDayLowerBound?: boolean;
-  /** True only after both normalized day proofs pass validation, not a UI flag. */
+  /** True only after all present normalized day proofs pass validation, not a UI flag. */
   peakEvidenceComplete?: boolean;
   claudeEvidenceComplete?: boolean;
   codexEvidenceComplete?: boolean;
   codexEvidenceUsable?: boolean;
+  antigravityEvidenceComplete?: boolean;
 }
 const DAY_MS = 86_400_000;
 type Family = keyof AchievementCalendarSignals['familyDays'];
-const FAMILIES: Family[] = ['sonnet', 'opus', 'haiku', 'fable', 'astra', 'sol', 'luna'];
+const FAMILIES: Family[] = ['sonnet', 'opus', 'haiku', 'fable', 'astra', 'sol', 'luna', 'gemini-pro', 'gemini-neon', 'gemini-flash'];
 const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -60,16 +65,16 @@ export interface CalendarPeakEvidence extends CalendarPeakContext {
 }
 const CALENDAR_PEAK_RULE_VERSION = 1;
 const CURRENT_PARSER_VERSION = createCodexParserState('achievement-version').schemaVersion;
-export function calendarPeakContext(timeZone: string, claude: boolean, codex: boolean): CalendarPeakContext {
+export function calendarPeakContext(timeZone: string, claude: boolean, codex: boolean, antigravity = false): CalendarPeakContext {
   return { ruleVersion: CALENDAR_PEAK_RULE_VERSION, parserVersion: CURRENT_PARSER_VERSION,
-    periodVersion: CODEX_PERIOD_LINEAGE_VERSION, timeZone, providers: Number(claude) + 2 * Number(codex) };
+    periodVersion: CODEX_PERIOD_LINEAGE_VERSION, timeZone, providers: Number(claude) + 2 * Number(codex) + 4 * Number(antigravity) };
 }
 /** Rebuild an allowlisted DTO; never retain unknown source or personal fields. */
 export function parseCalendarPeakEvidence(value: unknown): CalendarPeakEvidence | undefined {
   if (!object(value) || value.schemaVersion !== 1 || !count(value.peakFourWeekAverage) ||
       !count(value.ruleVersion) || value.ruleVersion < 1 || !count(value.parserVersion) || value.parserVersion < 1 ||
       !count(value.periodVersion) || value.periodVersion < 1 || !count(value.providers) ||
-      value.providers < 1 || value.providers > 3 || typeof value.timeZone !== 'string' || !validTimeZone(value.timeZone)) return undefined;
+      value.providers < 1 || value.providers > 7 || typeof value.timeZone !== 'string' || !validTimeZone(value.timeZone)) return undefined;
   return { schemaVersion: 1, ruleVersion: value.ruleVersion, parserVersion: value.parserVersion,
     periodVersion: value.periodVersion, timeZone: value.timeZone, providers: value.providers,
     peakFourWeekAverage: value.peakFourWeekAverage };
@@ -138,29 +143,38 @@ function validatedDays(evidence: AchievementDayEvidence, asOf: number, additiveC
 }
 
 export function achievementCalendarSignals(input: {
-  claude: AchievementDayEvidence; codex: AchievementDayEvidence; asOfDay: string;
+  claude: AchievementDayEvidence; codex: AchievementDayEvidence; antigravity?: AchievementDayEvidence; asOfDay: string;
 }): AchievementCalendarSignals {
-  const result: AchievementCalendarSignals = { familyDays: Object.fromEntries(FAMILIES.map(f => [f, 0])), dualProviderDays: 0, activeWeeks: 0,
-    threeFamilyDay: false, dualProviderDay: false, peakFourWeekAverage: 0, peakEvidenceComplete: false,
-    claudeEvidenceComplete: false, codexEvidenceComplete: false };
+  const antigravityInput: AchievementDayEvidence = input.antigravity ?? { complete: true, days: [], timeZone: input.claude.timeZone };
+  const result: AchievementCalendarSignals = { familyDays: Object.fromEntries(FAMILIES.map(f => [f, 0])), dualProviderDays: 0, triProviderDays: 0, activeWeeks: 0,
+    threeFamilyDay: false, dualProviderDay: false, triProviderDay: false, peakFourWeekAverage: 0, peakEvidenceComplete: false,
+    claudeEvidenceComplete: false, codexEvidenceComplete: false, antigravityEvidenceComplete: false };
   const asOf = dayTimestamp(input.asOfDay);
   if (!Number.isFinite(asOf)) return result;
   if (!input.claude.timeZone || !validTimeZone(input.claude.timeZone) ||
-      input.claude.timeZone !== input.codex.timeZone) return result;
+      input.claude.timeZone !== input.codex.timeZone ||
+      antigravityInput.timeZone !== input.claude.timeZone) return result;
   const claudeProof = validatedDays(input.claude, asOf);
   const codexProof = validatedDays(input.codex, asOf);
+  const antigravityProof = validatedDays(antigravityInput, asOf);
   result.claudeEvidenceComplete = !!claudeProof && input.claude.complete === true;
   result.codexEvidenceComplete = !!codexProof && input.codex.complete === true;
+  result.antigravityEvidenceComplete = !!antigravityProof && antigravityInput.complete === true;
   result.codexEvidenceUsable = !!codexProof;
   const claude = claudeProof ?? new Map<string, AchievementDay>();
   const codex = codexProof ?? new Map<string, AchievementDay>();
+  const antigravity = antigravityProof ?? new Map<string, AchievementDay>();
   const familyDates = new Map<string, Map<Family, { processed: number; output: number }>>();
-  for (const [rows, provider] of [[claude, 'claude'], [codex, 'codex']] as const) {
+  for (const [rows, provider] of [[claude, 'claude'], [codex, 'codex'], [antigravity, 'antigravity']] as const) {
     for (const [date, row] of rows) {
       const families = familyDates.get(date) ?? new Map();
       for (const [model, tokens] of Object.entries(row.models)) {
-        const codexModel = normalizeCodexAchievementModel(model);
-        const family = provider === 'claude' ? claudeAchievementFamily(model) : codexModel ? codexModelFamily(codexModel) : null;
+        const codexModel = provider === 'codex' ? normalizeCodexAchievementModel(model) : undefined;
+        const family = provider === 'claude'
+          ? claudeAchievementFamily(model)
+          : provider === 'codex'
+            ? (codexModel ? codexModelFamily(codexModel) : null)
+            : antigravityAchievementFamily(model);
         if (!family) continue;
         const bucket = families.get(family) ?? { processed: 0, output: 0 };
         bucket.processed += tokens.processed;
@@ -179,18 +193,26 @@ export function achievementCalendarSignals(input: {
     }
     result.threeFamilyDay ||= qualified >= 3;
   }
-  if (result.claudeEvidenceComplete && result.codexEvidenceComplete) {
-    for (const [date, row] of claude) {
-      const other = codex.get(date);
-      if (row.processed >= 1_000_000 && row.output > 0 && other && other.processed >= 1_000_000 && other.output > 0) result.dualProviderDays++;
+  const hasQualifiedDay = (row: AchievementDay | undefined): boolean =>
+    !!row && row.processed >= 1_000_000 && row.output > 0;
+  const allDates = new Set<string>([...claude.keys(), ...codex.keys(), ...antigravity.keys()]);
+  for (const date of allDates) {
+    let providersQualified = 0;
+    if (result.claudeEvidenceComplete && hasQualifiedDay(claude.get(date))) providersQualified++;
+    if (result.codexEvidenceComplete && hasQualifiedDay(codex.get(date))) providersQualified++;
+    if (result.antigravityEvidenceComplete && hasQualifiedDay(antigravity.get(date))) providersQualified++;
+    if (providersQualified >= 2) result.dualProviderDays++;
+    if (result.claudeEvidenceComplete && result.codexEvidenceComplete && result.antigravityEvidenceComplete && providersQualified === 3) {
+      result.triProviderDays!++;
     }
   }
   result.dualProviderDay = result.dualProviderDays > 0;
+  result.triProviderDay = (result.triProviderDays ?? 0) > 0;
   const rollingDays = new Map<string,bigint>();
-  for(const rows of [claude,codex])for(const [date,row]of rows){
+  for(const rows of [claude,codex,antigravity])for(const [date,row]of rows){
     rollingDays.set(date,(rollingDays.get(date)??0n)+BigInt(row.processed));
   }
-  const rollingComplete=result.claudeEvidenceComplete===true&&result.codexEvidenceComplete===true;
+  const rollingComplete=result.claudeEvidenceComplete===true&&result.codexEvidenceComplete===true&&result.antigravityEvidenceComplete===true;
   const rolling=achievementRollingPeak({asOfDay:input.asOfDay,complete:rollingComplete,
     days:[...rollingDays].map(([day,units])=>({day,units,coverage:rollingComplete?'complete':'partial'}))});
   if(rolling.units!==undefined&&rolling.units<=BigInt(Number.MAX_SAFE_INTEGER)){
@@ -200,7 +222,7 @@ export function achievementCalendarSignals(input: {
   const weekTotals = new Map<number, number>();
   const weekOutputDays = new Map<number, Set<string>>();
   let first = Infinity;
-  for (const rows of [claude, codex]) for (const [date, row] of rows) {
+  for (const rows of [claude, codex, antigravity]) for (const [date, row] of rows) {
     if (row.processed === 0) continue;
     const time = dayTimestamp(date);
     first = Math.min(first, time);
@@ -216,9 +238,9 @@ export function achievementCalendarSignals(input: {
   }
   const currentWeek = monday(asOf);
   result.activeWeeks = [...weekOutputDays].filter(([week, days]) => week < currentWeek && days.size >= 4).length;
-  // Both present providers must be complete. A missing provider is an explicit
+  // All present providers must be complete. A missing provider is an explicit
   // complete-empty input; incomplete evidence never supplies a combined mean.
-  if (!result.claudeEvidenceComplete || !result.codexEvidenceComplete) return result;
+  if (!result.claudeEvidenceComplete || !result.codexEvidenceComplete || !result.antigravityEvidenceComplete) return result;
   result.peakEvidenceComplete = true;
   if (!Number.isFinite(first)) return result;
   const firstWeek = monday(first) + (first === monday(first) ? 0 : 7 * DAY_MS);
@@ -270,39 +292,18 @@ function validBuckets(buckets: unknown, total: ProviderTokenCounts): buckets is 
 /** Callers supply only canonical, reconciled files and their host completeness fence. */
 function validCanonicalFiles(files: readonly CodexFileAggregate[]): boolean {
   if (!Array.isArray(files)) return false;
-  const parents = new Map<string, string | undefined>();
-  for (const file of files) {
-    if (!object(file) || !object(file.session) || !validTokens(file.total) || !validBuckets(file.byModel, file.total)) return false;
-    const { sessionKey, parentSessionKey, role } = file.session;
-    if (typeof sessionKey !== 'string' || !sessionKey.trim() || parents.has(sessionKey) ||
-        (parentSessionKey !== undefined && (typeof parentSessionKey !== 'string' || !parentSessionKey.trim())) ||
-        ((role === 'subagent' || role === 'approval-reviewer') && parentSessionKey === undefined)) return false;
-    parents.set(sessionKey, parentSessionKey);
-  }
-  // Iterative graph walk handles deep ancestry without recursion or O(n²) walks.
-  const verified = new Set<string>();
-  for (const session of parents.keys()) {
-    const path = new Set<string>();
-    let current: string | undefined = session;
-    while (current !== undefined && !verified.has(current)) {
-      if (!parents.has(current) || path.has(current)) return false;
-      path.add(current);
-      current = parents.get(current);
-    }
-    for (const key of path) verified.add(key);
-  }
-  return true;
+  return verifiedCodexAchievementFilesWithCoverage(files).coveredInputCount === files.length;
 }
 
 /** No date projection is required for all-time output/cache proof. */
 export function codexAchievementTokenEvidence(files: readonly CodexFileAggregate[], complete: boolean): AchievementTokenEvidence {
   const fail = (): AchievementTokenEvidence => ({ complete: false, output: 0, cachedInput: 0 });
   if (complete !== true || !Array.isArray(files)) return fail();
-  const verified = verifiedCodexAchievementFiles(files);
+  const { files: verified, coveredInputCount } = verifiedCodexAchievementFilesWithCoverage(files);
   if (files.length && !verified.length) return fail();
   const total = sumTokens(verified.map(file => file.total));
   return total ? { complete: true, output: total.outputTotal, cachedInput: total.cachedInput ?? 0,
-    ...(verified.length < files.length ? { lowerBound: true as const } : {}) } : fail();
+    ...(coveredInputCount < files.length ? { lowerBound: true as const } : {}) } : fail();
 }
 
 /** Validate original dated components without confusing containment with coverage. */
@@ -381,7 +382,7 @@ export function codexAchievementCalendarProjection(files: readonly CodexFileAggr
   const empty = (): CodexAchievementCalendarProjection => ({evidence:{complete:false,days:[],timeZone},
     completeDateFiles:[],completeDateEvidence:{complete:false,days:[],timeZone}});
   if (!indexed || !Array.isArray(files) || !validTimeZone(timeZone)) return empty();
-  const selected = verifiedCodexAchievementFiles(files);
+  const { files: selected, coveredInputCount } = verifiedCodexAchievementFilesWithCoverage(files);
   const proofs: AchievementDayEvidence[] = [], completeDateFiles: CodexFileAggregate[] = [], moneyDays: AchievementDay[] = [];
   for (const file of selected) {
     const witness=file.achievementPeriodWitness, period=file.period;
@@ -397,7 +398,7 @@ export function codexAchievementCalendarProjection(files: readonly CodexFileAggr
   const rows=validatedDays({complete:true,days:proofs.flatMap(proof=>proof.days)},Infinity,true);
   const moneyRows=validatedDays({complete:true,days:moneyDays},Infinity,true);
   if (!rows || !moneyRows) return empty();
-  const whole=wholeCensusComplete && selected.length===files.length && proofs.length===files.length && proofs.every(proof=>proof.complete);
+  const whole=wholeCensusComplete && coveredInputCount===files.length && proofs.length===selected.length && proofs.every(proof=>proof.complete);
   const days=[...rows.values()];
   const sourceRevision=codexAchievementProofRevision(files,{indexed,calendarComplete:wholeCensusComplete,timeZone});
   const projection: CodexAchievementCalendarProjection = {evidence:{complete:whole,days,timeZone,sourceRevision,
@@ -448,4 +449,64 @@ export function claudeAchievementDayEvidence(
         [model, { processed: parts.reduce((a, b) => a + b, 0), output: parts[1] }])) });
   }
   return { complete: true, days: [...days.values()], timeZone };
+}
+
+/** Materialize closed-day evidence from Antigravity's hourly/daily index buckets. */
+export function antigravityAchievementDayEvidence(
+  index: AntigravityIndexV1 | undefined,
+  timeZone: string,
+  complete: boolean,
+): AchievementDayEvidence {
+  const fail = (): AchievementDayEvidence => ({ complete: false, days: [], timeZone });
+  if (complete !== true || !validTimeZone(timeZone) || !index || !object(index.files)) return fail();
+  const byDay = new Map<string, AchievementDay>();
+  for (const file of Object.values(index.files)) {
+    if (!object(file) || !object(file.utcHours)) return fail();
+    if (file.utcDays) {
+      if (timeZone !== 'UTC' || !object(file.utcDays)) return fail();
+      for (const [day, bucket] of Object.entries(file.utcDays)) {
+        if (!Number.isFinite(dayTimestamp(day)) || !validTokens(bucket.tokens)) return fail();
+        const processed = bucket.tokens.inputTotal + bucket.tokens.outputTotal;
+        const output = bucket.tokens.outputTotal;
+        if (!count(processed) || !count(output)) return fail();
+        const row = byDay.get(day) ?? { day, processed: 0, output: 0, models: {} };
+        row.processed += processed;
+        row.output += output;
+        if (!count(row.processed) || !count(row.output)) return fail();
+        for (const [model, mTokens] of Object.entries(bucket.models ?? {})) {
+          if (!validTokens(mTokens)) return fail();
+          const mp = mTokens.inputTotal + mTokens.outputTotal;
+          const mo = mTokens.outputTotal;
+          const prev = Object.prototype.hasOwnProperty.call(row.models, model) ? row.models[model] : { processed: 0, output: 0 };
+          row.models[model] = { processed: prev.processed + mp, output: prev.output + mo };
+          if (!count(row.models[model].processed) || !count(row.models[model].output)) return fail();
+        }
+        byDay.set(day, row);
+      }
+      continue;
+    }
+    for (const [hourKey, bucket] of Object.entries(file.utcHours)) {
+      const ts = Date.parse(`${hourKey}:00:00.000Z`);
+      if (!Number.isFinite(ts) || !object(bucket) || !validTokens(bucket.tokens)) return fail();
+      const day = dayKeyInZone(new Date(ts), timeZone);
+      if (!day || !Number.isFinite(dayTimestamp(day))) return fail();
+      const processed = bucket.tokens.inputTotal + bucket.tokens.outputTotal;
+      const output = bucket.tokens.outputTotal;
+      if (!count(processed) || !count(output)) return fail();
+      const row = byDay.get(day) ?? { day, processed: 0, output: 0, models: {} };
+      row.processed += processed;
+      row.output += output;
+      if (!count(row.processed) || !count(row.output)) return fail();
+      for (const [model, mTokens] of Object.entries(bucket.models ?? {})) {
+        if (!validTokens(mTokens)) return fail();
+        const mp = mTokens.inputTotal + mTokens.outputTotal;
+        const mo = mTokens.outputTotal;
+        const prev = Object.prototype.hasOwnProperty.call(row.models, model) ? row.models[model] : { processed: 0, output: 0 };
+        row.models[model] = { processed: prev.processed + mp, output: prev.output + mo };
+        if (!count(row.models[model].processed) || !count(row.models[model].output)) return fail();
+      }
+      byDay.set(day, row);
+    }
+  }
+  return { complete: true, days: [...byDay.values()], timeZone };
 }

@@ -4,12 +4,15 @@ import {
   type AchievementMoneyBackend, type AchievementMoneyEvidence,
   type AchievementMoneyPricebook,
 } from './achievementMoney';
-import { verifiedCodexAchievementFiles, validAchievementTokenVector, validAchievementBuckets } from './codexAchievementProof';
+import { verifiedCodexAchievementFilesWithCoverage, validAchievementTokenVector, validAchievementBuckets } from './codexAchievementProof';
 import type { CodexFileAggregate } from './providers/codex/codexIndex';
 import { CODEX_PERIOD_LINEAGE_VERSION } from './providers/codex/codexPeriodIndex';
 import type { ProviderTokenCounts, UsageProvider } from './providers/providerTypes';
 import type { UsageData } from './types';
 import { codexAchievementCalendarProjection, type AchievementDayEvidence } from './achievementCalendar';
+import type { AntigravityIndexV1 } from './providers/antigravity/antigravityIndex';
+import { parseAntigravityModelEffort } from './providers/antigravity/antigravitySchema';
+import { dayKeyInZone, resolveTimeZone } from './dateKeys';
 
 /** Accept existing materialized model rows without their dashboard cost/count.
  * referenceUsage is the admitted TTL-complete subset, never the full bucket. */
@@ -164,14 +167,27 @@ function codexVector(tokens: ProviderTokenCounts): bigint[] {
   if (!validAchievementTokenVector(tokens) || count(tokens.cacheWriteInput ?? 0) !== 0n) throw new RangeError('Invalid aggregate');
   return [count(tokens.inputTotal), count(tokens.outputTotal), count(tokens.cachedInput ?? 0)];
 }
-function codexEvidence(models: CodexMoneyModels, book: AchievementMoneyPricebook): MoneyEvidence {
+function cacheSubtractEvidence(
+  provider: 'codex' | 'antigravity',
+  models: CodexMoneyModels,
+  book: AchievementMoneyPricebook,
+  normalizeKey?: (raw: string) => string,
+): MoneyEvidence {
   if (!object(models)) throw new RangeError('Invalid aggregate');
   const sum = zero();
   for (const [model, tokens] of Object.entries(models)) {
     const [input, output, cached] = codexVector(tokens);
-    add(sum, price(model, [input - cached, output, cached], ['input', 'output', 'cacheRead'], book));
+    const pricedModel = normalizeKey ? normalizeKey(model) : model;
+    add(sum, price(pricedModel, [input - cached, output, cached], ['input', 'output', 'cacheRead'], book));
   }
-  return evidence('codex', book, sum);
+  return evidence(provider, book, sum);
+}
+function codexEvidence(models: CodexMoneyModels, book: AchievementMoneyPricebook): MoneyEvidence {
+  return cacheSubtractEvidence('codex', models, book);
+}
+function antigravityBaseModelKey(rawModel: string): string {
+  const parsed = parseAntigravityModelEffort(rawModel);
+  return parsed.baseModel !== 'unknown' ? parsed.baseModel : rawModel;
 }
 /** Pure model aggregation; malformed/unsafe counters return one fixed sentinel.
  * Valid evidence retains empty/unpriced/partial/complete/overflow semantics. */
@@ -180,6 +196,9 @@ export function claudeMoneyEvidenceFromModels(models: ClaudeMoneyModels, backend
 }
 export function codexMoneyEvidenceFromModels(models: CodexMoneyModels, backend: AchievementMoneyBackend): MoneyEvidenceResult {
   try { return codexEvidence(models, getAchievementMoneyPricebook(backend)); } catch { return INVALID; }
+}
+export function antigravityMoneyEvidenceFromModels(models: CodexMoneyModels, backend: AchievementMoneyBackend = 'google'): MoneyEvidenceResult {
+  try { return cacheSubtractEvidence('antigravity', models, getAchievementMoneyPricebook(backend), antigravityBaseModelKey); } catch { return INVALID; }
 }
 function coverage(e: MoneyEvidence): MoneyScopeCoverage {
   return Object.freeze({ status: e.status, pricingCoverage: e.pricingCoverage,
@@ -377,9 +396,12 @@ export function codexAchievementMoneyScopes(input: CodexMoneyScopesInput): Achie
   const result = base('codex', book);
   if (input.complete !== true) return result;
   let files: CodexFileAggregate[];
+  let coveredInputCount = 0;
   try {
     if (!Array.isArray(input.files)) throw new RangeError('Missing file census');
-    files = verifiedCodexAchievementFiles(input.files);
+    const resolved = verifiedCodexAchievementFilesWithCoverage(input.files);
+    files = resolved.files;
+    coveredInputCount = resolved.coveredInputCount;
     if (input.files.length && !files.length) throw new RangeError('No verified files');
   } catch { return { ...result, coverage: { cumulative: INVALID, maxSessionTask: INVALID, completedRollingSevenDayPeak: PENDING } }; }
   let cumulative: MoneyEvidence | undefined, cumulativeCoverage: MoneyScopeCoverage = INVALID;
@@ -423,11 +445,109 @@ export function codexAchievementMoneyScopes(input: CodexMoneyScopesInput): Achie
         }
       }
     } catch { week={coverage:PENDING}; }
-  } else if (input.dayEvidence?.complete === true && files.length === input.files.length) {
+  } else if (input.dayEvidence?.complete === true && coveredInputCount === input.files.length) {
     try { week = weekPeak(codexMoneyDays(files, input.dayEvidence, book), 'codex', book, input.asOfDay); }
     catch { week = { coverage: INVALID }; }
   }
   return { ...result, cumulative, completedRollingSevenDayPeak: week.value, rollingSevenDayWindow:week.window, maxSessionTask: task.value,
     coverage: { cumulative: cumulativeCoverage, maxSessionTask: task.coverage, completedRollingSevenDayPeak: week.coverage,
-      verifiedFiles: files.length, excludedFiles: input.files.length - files.length } };
+      verifiedFiles: coveredInputCount, excludedFiles: input.files.length - coveredInputCount } };
+}
+
+export interface AntigravityMoneyScopesInput {
+  readonly index: AntigravityIndexV1;
+  readonly complete: boolean;
+  readonly timeZone: string;
+  readonly asOfDay: string;
+  readonly backend?: AchievementMoneyBackend;
+}
+
+function addAntigravityModelMap(target: Record<string, ProviderTokenCounts>, source: Record<string, ProviderTokenCounts>): void {
+  for (const [model, tokens] of Object.entries(source)) {
+    codexVector(tokens);
+    const key = antigravityBaseModelKey(model);
+    const existing = target[key] ?? (target[key] = emptyTokens());
+    addTokens(existing, tokens);
+  }
+}
+
+export function antigravityAchievementMoneyScopes(input: AntigravityMoneyScopesInput): AchievementMoneyScopes {
+  const backend = input.backend ?? 'google';
+  let book: AchievementMoneyPricebook;
+  try { book = getAchievementMoneyPricebook(backend); } catch { return base('antigravity'); }
+  const result = base('antigravity', book);
+  if (input.complete !== true || !input.index || !object(input.index.files)) return result;
+  const files = Object.values(input.index.files);
+  const resolvedZone = resolveTimeZone(input.timeZone);
+  let cumulative: MoneyEvidence | undefined;
+  let cumulativeCoverage: MoneyScopeCoverage = INVALID;
+  try {
+    const sum = zero();
+    for (const file of files) {
+      const [fileInput, fileOutput] = codexVector(file.total);
+      const modelSum = fromEvidence(cacheSubtractEvidence('antigravity', file.models, book, antigravityBaseModelKey));
+      if (modelSum.total > fileInput + fileOutput) throw new RangeError('Invalid model subset');
+      modelSum.total = fileInput + fileOutput;
+      add(sum, modelSum);
+    }
+    cumulative = evidence('antigravity', book, sum);
+    cumulativeCoverage = coverage(cumulative);
+  } catch { /* retain invalid coverage */ }
+  let task: Peak = { coverage: PENDING };
+  try {
+    const parts: MoneyEvidence[] = [];
+    for (const file of files) {
+      const [fileInput, fileOutput] = codexVector(file.total);
+      const modelSum = fromEvidence(cacheSubtractEvidence('antigravity', file.models, book, antigravityBaseModelKey));
+      if (modelSum.total > fileInput + fileOutput) throw new RangeError('Invalid model subset');
+      modelSum.total = fileInput + fileOutput;
+      parts.push(evidence('antigravity', book, modelSum));
+    }
+    task = peak(parts, 'antigravity', book);
+  } catch { task = { coverage: INVALID }; }
+  let week: Peak = { coverage: PENDING };
+  try {
+    const byDay = new Map<string, { total: ProviderTokenCounts; models: Record<string, ProviderTokenCounts> }>();
+    let hasSpilledDays = false;
+    for (const file of files) {
+      if (file.utcDays) {
+        hasSpilledDays = true;
+        break;
+      }
+      for (const [hourKey, bucket] of Object.entries(file.utcHours)) {
+        const ts = Date.parse(`${hourKey}:00:00.000Z`);
+        if (!Number.isFinite(ts)) throw new RangeError('Invalid hour key');
+        const day = dayKeyInZone(new Date(ts), resolvedZone);
+        if (!day) continue;
+        const entry = byDay.get(day) ?? { total: emptyTokens(), models: {} };
+        addTokens(entry.total, bucket.tokens);
+        addAntigravityModelMap(entry.models, bucket.models);
+        byDay.set(day, entry);
+      }
+    }
+    if (!hasSpilledDays) {
+      const moneyDays = new Map<string, MoneyEvidence>();
+      for (const [day, entry] of byDay) {
+        const [dIn, dOut] = codexVector(entry.total);
+        const mSum = fromEvidence(cacheSubtractEvidence('antigravity', entry.models, book, antigravityBaseModelKey));
+        mSum.total = dIn + dOut;
+        moneyDays.set(day, evidence('antigravity', book, mSum));
+      }
+      week = weekPeak(moneyDays, 'antigravity', book, input.asOfDay, true);
+    }
+  } catch { week = { coverage: PENDING }; }
+  return {
+    ...result,
+    cumulative,
+    completedRollingSevenDayPeak: week.value,
+    rollingSevenDayWindow: week.window,
+    maxSessionTask: task.value,
+    coverage: {
+      cumulative: cumulativeCoverage,
+      maxSessionTask: task.coverage,
+      completedRollingSevenDayPeak: week.coverage,
+      verifiedFiles: files.length,
+      excludedFiles: 0,
+    },
+  };
 }

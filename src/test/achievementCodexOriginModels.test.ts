@@ -13,7 +13,7 @@ const window = { after: Date.parse('2026-10-09T01:00:00Z'), through: Date.parse(
 const tokens = { inputTotal: 10, cachedInput: 4, outputTotal: 2 };
 const familyLabels = [
   ['gpt-6-sol', 'sol'], ['openai/gpt-6-sol', 'sol'], ['openai/gpt-6.1-astra', 'astra'],
-  ['gpt-6.2-sol', 'sol'], ['openai/gpt-6-luna-2026-09-01', 'luna'],
+  ['gpt-6.9-sol', 'sol'], ['openai/gpt-6-luna-2026-09-01', 'luna'],
   [' GPT-6-SOL ', 'sol'], [' OPENAI/GPT-6.1-ASTRA ', 'astra'],
 ] as const;
 const rejectedLabels = ['gpt-6-sol-custom', 'gpt-6-sol-', 'openai/gpt-6-sol-custom',
@@ -33,7 +33,7 @@ test('origin events admit strict family aliases and future snapshots without cha
       assert.equal(delta.money?.openai?.microUsd, 32);
       assert.equal(delta.money?.openai?.eligibleProcessed, 12);
     }
-    if (model.includes('6.2-sol') || model.includes('2026-09-01') || model.startsWith(' ')) {
+    if (model.includes('6.9-sol') || model.includes('2026-09-01') || model.startsWith(' ')) {
       assert.equal(delta.money, undefined, 'nonmoney normalization never expands monetary alias admission');
     }
   }

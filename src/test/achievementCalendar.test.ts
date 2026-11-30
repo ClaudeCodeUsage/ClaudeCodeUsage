@@ -196,7 +196,7 @@ test('Codex family matching requires a complete named-model grammar before match
     assert.equal(signals([], [day('2026-09-01', 1_000_000, 1, model)]).familyDays.astra, 1, model);
   }
   assert.equal(signals([day('2026-09-01', 1_000_000, 1, 'claude-fable-5')], []).threeFamilyDay, false);
-  assert.deepEqual(Object.keys(signals([], []).familyDays).sort(), ['astra', 'fable', 'haiku', 'luna', 'opus', 'sol', 'sonnet']);
+  assert.deepEqual(Object.keys(signals([], []).familyDays).sort(), ['astra', 'fable', 'gemini-flash', 'gemini-neon', 'gemini-pro', 'haiku', 'luna', 'opus', 'sol', 'sonnet']);
 });
 
 test('civil Mondays and four-week means survive spring and autumn DST transitions', () => {

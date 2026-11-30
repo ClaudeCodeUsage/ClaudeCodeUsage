@@ -76,23 +76,23 @@ See [architecture](ARCHITECTURE.md) for the implementation boundary.
 
 ## What is never cached
 
-Long-term and weekly monetary ranks add only public catalog IDs to the existing envelope: at most 178
+Long-term and weekly monetary ranks add only public catalog IDs to the existing envelope: at most 242
 current records within the unchanged 64 KiB total cap, including auxiliary evidence
 and retained old-rule records. No usage/cost value or source identity is stored per rank.
 Old 144-record v2 envelopes and pins retain provenance;
 new IDs cannot be accepted in v1 or inferred from an old rank. Downgrade readers
 may fail closed without overwriting unknown current records.
 
-The two weekly API-equivalent series each have five levels: Bronze $100, Silver
-$500, Gold $2,500, Platinum $10,000 and Legendary $25,000. Only the last two ranks
-per provider are new; old IDs, thresholds and saved provenance are unchanged.
-The catalog now has 24 monetary conditions within 178 rules and 50 themes. Weekly
-evidence in the released baseline used a completed Monday-start week; the unreleased
+The three weekly API-equivalent series each have five levels: Bronze $100, Silver
+$500, Gold $2,500, Platinum $10,000 and Legendary $25,000. Current catalog totals are
+36 monetary conditions within 242 rules and 64 display themes (covering Claude, Codex, Antigravity,
+combined cross-provider activity, and extension exploration). Weekly
+evidence in the released baseline used a completed Monday-start week; the
 rule-version-3 migration below uses closed rolling seven-day windows in the configured
 timezone with the same frozen reference-price basis. No live weekly receipt, extra
-usage history or storage schema is introduced. The four new IDs are rejected by
+usage history or storage schema is introduced. New IDs are rejected by
 legacy-envelope parsing; a pre-expansion reader fails closed without rewriting
-or clearing either envelope. The reported maximum-envelope fixture is 37,374 bytes
+or clearing either envelope. The reported maximum-envelope fixture is 49,605 bytes
 against the unchanged 65,536-byte cap; this is synthetic validation, not native acceptance.
 
 The compact achievement overview adds no stored fields or source reads. A bounded
@@ -483,7 +483,7 @@ replacement, reset, disable or panel close releases the retained artifact.
 The extension-owned ledger contains only the following validated fields:
 
 - `globalStorage/achievements-v2.json`: the canonical award envelope, at most
-  64 KiB and one current record for each of 178 public rule IDs. Fields are schema/catalog/rule
+  64 KiB and one current record for each of 242 public rule IDs. Fields are schema/catalog/rule
   version, monotonic clear generation/record sequence, four reason enums
   (`existing`, `history`, `usage`, `activity`), unread boolean, optional first-record
   calendar day and timezone, at most six ordered public series pins, automatic/manual

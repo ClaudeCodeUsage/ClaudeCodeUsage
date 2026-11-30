@@ -17,6 +17,7 @@ const stamp = { recordedDay: '2026-10-10', timeZone: 'UTC' };
 const anthropic = getAchievementMoneyPricebook('anthropic').version;
 const bedrock = getAchievementMoneyPricebook('aws-bedrock-in-region').version;
 const openai = getAchievementMoneyPricebook('openai').version;
+const google = getAchievementMoneyPricebook('google').version;
 const claudeId: AchievementMoneyId = 'claude-api-total-bronze';
 const codexId: AchievementMoneyId = 'codex-api-total-bronze';
 type Recording = Parameters<AchievementRecordRepository['recordUsage']>[3];
@@ -98,7 +99,7 @@ test('money receipt grants mixed token/money IDs with only public book identitie
 test('money receipt accepts exactly the enumerated money IDs and provider-specific books', async () => {
   await fixture(async f => {
     const ids = API_ACHIEVEMENT_DEFINITIONS.map(row => row.id);
-    const books = Object.fromEntries(ids.map(id => [id, id.startsWith('codex-') ? openai : anthropic]));
+    const books = Object.fromEntries(ids.map(id => [id, id.startsWith('codex-') ? openai : id.startsWith('antigravity-') ? google : anthropic]));
     const receipt = await f.host.recordUsage(f.initial.generation, 0, ids, recording(books));
     assert.equal(receipt.added.length, ids.length);
     assert.ok(Buffer.byteLength(JSON.stringify(receipt.store)) <= ACHIEVEMENT_RECORD_BYTE_LIMIT);

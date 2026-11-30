@@ -12,6 +12,7 @@ import * as path from 'node:path';
 
 import type { ProviderLimitSnapshot, UsageProvider } from './providers/providerTypes';
 import { acquireCodexIndexLease } from './providers/codex/codexIndexLease';
+import { sweepOrphanedStorageArtifacts } from './storageCleanup';
 import type { ClaudeApiUsageResponse } from './types';
 import { normalizeQuotaWindows } from './quotaWindows';
 import type { WeeklyQuotaObservation } from './weeklyValue';
@@ -29,6 +30,119 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const FUTURE_SKEW_MS = DAY_MS;
 const RESET_CLUSTER_MS = 5 * 60 * 1000;
 const USAGE_DROP_THRESHOLD = 0.15;
+export const QUOTA_OBSERVATION_MAX_REFRESH_PER_WINDOW = 128;
+
+export interface QuotaObservationCompactionOptions {
+  maxRefreshPerWindow?: number;
+}
+
+function isPlainRefresh(item: QuotaObservationV2): boolean {
+  return item.captureReason === 'refresh' && item.flags.length === 0;
+}
+
+function sameClusteredReset(left: number | null, right: number | null): boolean {
+  if (left === null && right === null) return true;
+  if (left === null || right === null) return false;
+  return Math.abs(left - right) <= RESET_CLUSTER_MS;
+}
+
+function samePlateauSignature(anchor: QuotaObservationV2, candidate: QuotaObservationV2): boolean {
+  return (
+    anchor.source === candidate.source &&
+    anchor.confidence === candidate.confidence &&
+    anchor.providerWindowFingerprint === candidate.providerWindowFingerprint &&
+    Math.round(anchor.usedFraction * 100) === Math.round(candidate.usedFraction * 100) &&
+    sameClusteredReset(anchor.resetAt, candidate.resetAt)
+  );
+}
+
+/**
+ * Compact redundant steady-state `refresh` plateaus within each quota window.
+ * Always keeps non-refresh boundaries, flagged observations, first/last rows of
+ * each window, percentage/source/reset transitions, and bounds plain `refresh`
+ * density to `maxRefreshPerWindow` (default 128).
+ */
+export function compactQuotaObservations(
+  observations: readonly QuotaObservationV2[],
+  options: QuotaObservationCompactionOptions = {},
+): QuotaObservationV2[] {
+  const maxRefreshPerWindow = Math.max(
+    2,
+    Math.floor(options.maxRefreshPerWindow ?? QUOTA_OBSERVATION_MAX_REFRESH_PER_WINDOW),
+  );
+  const byWindow = new Map<string, QuotaObservationV2[]>();
+  for (const item of observations) {
+    const key = [item.provider, item.accountFingerprint, item.periodType, item.windowId].join('|');
+    const bucket = byWindow.get(key) ?? [];
+    bucket.push(item);
+    byWindow.set(key, bucket);
+  }
+  const kept: QuotaObservationV2[] = [];
+  for (const windowRows of byWindow.values()) {
+    const ordered = [...windowRows].sort((left, right) =>
+      left.observedAt - right.observedAt ||
+      left.usedFraction - right.usedFraction ||
+      left.captureReason.localeCompare(right.captureReason),
+    );
+    const coalesced: QuotaObservationV2[] = [];
+    let runStart: QuotaObservationV2 | undefined;
+    let runLast: QuotaObservationV2 | undefined;
+    const flushRun = (): void => {
+      if (!runStart) return;
+      coalesced.push(runStart);
+      if (runLast && runLast !== runStart) {
+        coalesced.push(runLast);
+      }
+      runStart = undefined;
+      runLast = undefined;
+    };
+    for (const item of ordered) {
+      if (!isPlainRefresh(item)) {
+        flushRun();
+        coalesced.push(item);
+        continue;
+      }
+      if (runStart && samePlateauSignature(runStart, item)) {
+        runLast = item;
+      } else {
+        flushRun();
+        runStart = item;
+        runLast = undefined;
+      }
+    }
+    flushRun();
+
+    const plainIndexes: number[] = [];
+    for (let i = 0; i < coalesced.length; i += 1) {
+      if (isPlainRefresh(coalesced[i])) {
+        plainIndexes.push(i);
+      }
+    }
+    if (plainIndexes.length <= maxRefreshPerWindow) {
+      kept.push(...coalesced);
+      continue;
+    }
+    // Retain first plain refresh, last (maxRefreshPerWindow - 1) plain refreshes,
+    // plus every non-refresh / flagged observation.
+    const retainIndices = new Set<number>();
+    for (let i = 0; i < coalesced.length; i += 1) {
+      if (!isPlainRefresh(coalesced[i])) retainIndices.add(i);
+    }
+    retainIndices.add(plainIndexes[0]);
+    for (const idx of plainIndexes.slice(-(maxRefreshPerWindow - 1))) {
+      retainIndices.add(idx);
+    }
+    for (let i = 0; i < coalesced.length; i += 1) {
+      if (retainIndices.has(i)) kept.push(coalesced[i]);
+    }
+  }
+  return kept.sort((left, right) =>
+    left.observedAt - right.observedAt ||
+    left.provider.localeCompare(right.provider) ||
+    left.periodType.localeCompare(right.periodType) ||
+    left.windowId.localeCompare(right.windowId),
+  );
+}
 
 export type QuotaPeriodType =
   | 'five-hour'
@@ -630,7 +744,7 @@ export function mergeQuotaCaptures(
     schemaVersion: QUOTA_OBSERVATION_SCHEMA_VERSION,
     fingerprintAlgorithm: 'hmac-sha256-v1',
     observations: compactBySeries(
-      annotateBoundaries(observations, usageDropThreshold),
+      compactQuotaObservations(annotateBoundaries(observations, usageDropThreshold)),
       limitPerSeries,
     ),
   };
@@ -891,6 +1005,7 @@ export async function saveQuotaObservationStoreAtomic(
     await unlink(temporaryPath).catch((error) => {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     });
+    void sweepOrphanedStorageArtifacts(directory).catch(() => undefined);
   }
 }
 
@@ -978,6 +1093,7 @@ async function saveScopeLabelsAtomic(filePath: string, labels: readonly string[]
     await unlink(temporaryPath).catch((error) => {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     });
+    void sweepOrphanedStorageArtifacts(directory).catch(() => undefined);
   }
 }
 
@@ -1057,6 +1173,34 @@ export class QuotaObservationRepository {
         now: this.now(),
       })).store;
       return cloneStore(this.state);
+    });
+  }
+
+  /** Compact redundant steady-state refresh rows on disk under the process lease
+   * only when compaction shrinks the observation count. */
+  compactIfNeeded(): Promise<QuotaObservationStoreV2> {
+    return this.serialized(async () => {
+      const lease = await acquireCodexIndexLease(this.filePath);
+      try {
+        const loaded = await loadQuotaObservationStore(this.filePath, {
+          now: this.now(),
+        });
+        if (loaded.disposition !== 'valid' || loaded.store.observations.length === 0) {
+          this.state = loaded.store;
+          return cloneStore(loaded.store);
+        }
+        const compacted = mergeQuotaCaptures(loaded.store, [], {
+          salt: this.salt,
+          now: this.now(),
+        });
+        if (compacted.observations.length < loaded.store.observations.length) {
+          await saveQuotaObservationStoreAtomic(this.filePath, compacted);
+        }
+        this.state = compacted;
+        return cloneStore(compacted);
+      } finally {
+        await lease.release();
+      }
     });
   }
 

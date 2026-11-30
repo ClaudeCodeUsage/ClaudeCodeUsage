@@ -106,16 +106,25 @@ test('copy covers exactly eight public locales and the current rule and artwork 
   assert.deepEqual(Object.keys(ACHIEVEMENT_COPY).sort(), Object.keys(localeMarkers).sort());
   const legacyIds = ACHIEVEMENT_DEFINITIONS.filter(row => isLegacyAchievementId(row.id)).map(row => row.id);
   const moneyIds = API_ACHIEVEMENT_DEFINITIONS.map(row => row.id);
+  const antigravityNonMoneyBaseIds = ACHIEVEMENT_DEFINITIONS
+    .filter(row => (row.group === 'antigravity' || row.id.startsWith('tri-provider-')) &&
+      !API_ACHIEVEMENT_DEFINITIONS.some(money => money.id === row.id) &&
+      !LONG_TERM_ACHIEVEMENT_DEFINITIONS.some(longTerm => longTerm.id === row.id))
+    .map(row => row.id);
   assert.equal(legacyIds.length, 124, 'the V1 allowlist stays frozen');
-  assert.equal(moneyIds.length, 24);
+  assert.equal(moneyIds.length, 36);
+  assert.equal(antigravityNonMoneyBaseIds.length, 34);
   assert.deepEqual(ACHIEVEMENT_DEFINITIONS.map(row => row.id).sort(),
-    [...legacyIds, ...moneyIds, ...LONG_TERM_ACHIEVEMENT_DEFINITIONS.map(row=>row.id)].sort());
+    [...legacyIds, ...moneyIds, ...LONG_TERM_ACHIEVEMENT_DEFINITIONS.map(row=>row.id), ...antigravityNonMoneyBaseIds].sort());
   const seriesFor = new Map(Object.entries(ACHIEVEMENT_SERIES).flatMap(([key, ids]) => ids.map(id => [id, key] as const)));
   const artworkKeys = new Set(ACHIEVEMENT_DEFINITIONS.map(row => seriesFor.get(row.id) ?? row.id));
   const legacyArtworkKeys = new Set(legacyIds.map(id => seriesFor.get(id) ?? id));
-  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 6);
+  const antigravityNonMoneyArtworkKeys = new Set(antigravityNonMoneyBaseIds.map(id => seriesFor.get(id) ?? id));
+  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 9);
   assert.equal(legacyArtworkKeys.size, 46);
-  assert.deepEqual([...artworkKeys].sort(), [...legacyArtworkKeys, ...Object.keys(API_ACHIEVEMENT_SERIES)].sort());
+  assert.equal(antigravityNonMoneyArtworkKeys.size, 12);
+  assert.deepEqual([...artworkKeys].sort(),
+    [...legacyArtworkKeys, ...Object.keys(API_ACHIEVEMENT_SERIES), ...antigravityNonMoneyArtworkKeys].sort());
   assert.equal(achievementCopyFor('unsupported'), ACHIEVEMENT_COPY.en);
 });
 

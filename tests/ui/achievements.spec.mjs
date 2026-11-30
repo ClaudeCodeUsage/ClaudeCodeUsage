@@ -7,17 +7,25 @@ const { renderAchievementShareSvg } = require('../../out/achievementShare.js');
 const { ACHIEVEMENT_DEFINITIONS, ACHIEVEMENT_SERIES } = require('../../out/achievements.js');
 const { ACHIEVEMENT_GALLERY } = require('../../out/achievementGallery.js');
 
+const TWO_PROVIDER_DEFINITIONS = ACHIEVEMENT_DEFINITIONS.filter(
+  (rule) => rule.group !== 'antigravity' && !rule.id.startsWith('tri-provider-'),
+);
+const TWO_PROVIDER_IDS = new Set(TWO_PROVIDER_DEFINITIONS.map((rule) => rule.id));
+const TWO_PROVIDER_GALLERY = ACHIEVEMENT_GALLERY.filter(
+  (entry) => TWO_PROVIDER_IDS.has(entry.levelIds[0]),
+);
+
 // Detail/legacy milestone artwork is secondary to each card's summary artwork.
 const PRIMARY_GALLERY_ARTWORK = 'summary > .achievement-emblem > [data-icon-context="gallery"] > img[data-achievement-icon]';
 
 async function expectGalleryArtwork(page) {
   const cards = page.locator('.achievement-card');
-  await expect(cards).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(cards).toHaveCount(TWO_PROVIDER_GALLERY.length);
   const icons = cards.locator(PRIMARY_GALLERY_ARTWORK);
-  await expect(icons).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(icons).toHaveCount(TWO_PROVIDER_GALLERY.length);
   expect(await cards.evaluateAll((cards, selector) =>
     cards.map(card => card.querySelectorAll(selector).length), PRIMARY_GALLERY_ARTWORK))
-    .toEqual(ACHIEVEMENT_GALLERY.map(() => 1));
+    .toEqual(TWO_PROVIDER_GALLERY.map(() => 1));
   return icons;
 }
 
@@ -78,12 +86,12 @@ test('achievements are on by default and remain selected after reload', async ({
   await page.locator('#tab-achievements').click();
   await expect(page.locator('#achievements')).toBeVisible();
   // Tiered series occupy one card, including the five-level cumulative ladder.
-  await expect(page.locator('.achievement-card')).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(page.locator('.achievement-card')).toHaveCount(TWO_PROVIDER_GALLERY.length);
   await expectGalleryArtwork(page);
-  await expect(page.locator('.achievement-count')).toContainText(`/ ${ACHIEVEMENT_DEFINITIONS.length}`);
+  await expect(page.locator('.achievement-count')).toContainText(`/ ${TWO_PROVIDER_DEFINITIONS.length}`);
   expect(await page.locator('.achievement-card').evaluateAll(cards =>
     cards.map(card => card.getAttribute('data-achievement-series') ?? card.getAttribute('data-achievement-id')).sort()))
-    .toEqual(ACHIEVEMENT_GALLERY.map(entry => entry.key).sort());
+    .toEqual(TWO_PROVIDER_GALLERY.map(entry => entry.key).sort());
   await expect(page.locator('[data-achievement-id="astra-regular"]')).toContainText('Astra regular');
   await expect(page.locator('[data-achievement-series="effort-breadth"]')).toContainText('Effort explorer');
   await page.locator('#achievements').screenshot({ path: testInfo.outputPath('achievements-dark.png') });
@@ -266,7 +274,7 @@ test('share choices visibly enforce the nine-badge card capacity', async ({ page
 test('turning sharing off keeps achievements but removes the share action', async ({ page }) => {
   await openCodex(page, { shareStudio: false });
   await page.locator('#tab-achievements').click();
-  await expect(page.locator('.achievement-card')).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(page.locator('.achievement-card')).toHaveCount(TWO_PROVIDER_GALLERY.length);
   await expect(page.getByRole('button', { name: 'Achievement card' })).toHaveCount(0);
 });
 

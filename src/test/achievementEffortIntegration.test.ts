@@ -131,7 +131,7 @@ test('actual Codex snapshot owner publishes six bounded effort rows from canonic
   assert.equal(calls.effort, 1);
   assert.equal(calls.files[0], snapshot.files, 'reuse the canonical aggregate census');
   assert.deepEqual(Object.keys(result).sort(), ['pricingVersion', 'referenceDate', 'rows']);
-  assert.equal(result.referenceDate, '2026-10-09');
+  assert.equal(result.referenceDate, '2026-11-30');
   assert.equal(typeof result.pricingVersion, 'string');
   assert.ok(result.pricingVersion.length > 0);
   const keys = ['effort', 'processed', 'output', 'qualifyingRoots', 'microUsd', 'amountPositive',

@@ -72,8 +72,11 @@ function oldV1(ids: readonly AchievementId[] = [], pins: string[] = []): Achieve
 const history = (id: AchievementId): AchievementRecordDraft => ({ id, origin: 'history', recordedDay: null, timeZone: null });
 const weeklyExpansionIds = new Set(['claude-api-week-platinum','claude-api-week-legendary','codex-api-week-platinum','codex-api-week-legendary']);
 const frozenOldIds = () => definitions.filter(row => !weeklyExpansionIds.has(row.id) &&
+  !row.id.startsWith('antigravity-') &&
   (isLegacyAchievementId(row.id) || isAchievementMoneyId(row.id))).map(row => row.id);
-const reference = (id: AchievementId) => getAchievementMoneyPricebook(id.startsWith('codex-') ? 'openai' : 'aws-bedrock-in-region').version;
+const reference = (id: AchievementId) => getAchievementMoneyPricebook(
+  id.startsWith('codex-') ? 'openai' : id.startsWith('antigravity-') ? 'google' : 'aws-bedrock-in-region',
+).version;
 
 test('every frozen v1 series pin survives expanded tier membership and migrates unchanged', async () => {
   await expanded(async api => {
@@ -108,7 +111,7 @@ test('v1 does not infer a new series key even when all its members are old IDs',
 
 test('new high IDs with ruleVersion 1 never become v1 records or legacy initialization proof', async () => {
   await expanded(async api => {
-    assert.equal(highIds.length, 30);
+    assert.equal(highIds.length, 48);
     for (const id of highIds) await fixture(async (legacy, current) => {
       assert.equal(achievementRuleVersion(id), 1);
       assert.equal(isLegacyAchievementId(id), false);
@@ -159,7 +162,7 @@ test('an existing 144-rule v2 canonical envelope wins over stale legacy drafts w
     assert.equal(await readFile(current, 'utf8'), bytes);
     const appended = await host.append(saved.generation, highIds.map(history));
     assert.deepEqual(appended.store.records.slice(0, 144), original.records);
-    assert.equal(appended.store.records.length, 174);
+    assert.equal(appended.store.records.length, 144 + highIds.length);
     assert.equal(appended.store.sequence, 144 + highIds.length);
     assert.deepEqual(appended.store.pins, original.pins);
     assert.equal(appended.store.schemaVersion, 2);
@@ -167,12 +170,12 @@ test('an existing 144-rule v2 canonical envelope wins over stale legacy drafts w
   }));
 });
 
-test('the full 178-rule catalog and largest feasible archived/auxiliary envelope fit the unchanged 64 KiB limit', async t => {
+test('the full 242-rule catalog and largest feasible archived/auxiliary envelope fit the unchanged 64 KiB limit', async t => {
   await expanded(async api => fixture(async (legacy, current) => {
-    assert.equal(definitions.length, 178);
+    assert.equal(definitions.length, 242);
     assert.equal(frozenOldIds().length, 144);
-    assert.equal(highIds.length, 30);
-    assert.equal(new Set(LONG_TERM_ACHIEVEMENT_DEFINITIONS.map(row => row.series)).size, 15);
+    assert.equal(highIds.length, 48);
+    assert.equal(new Set(LONG_TERM_ACHIEVEMENT_DEFINITIONS.map(row => row.series)).size, 24);
     const maximum = Number.MAX_SAFE_INTEGER;
     await writeFile(legacy, JSON.stringify({ ...oldV1(), generation: maximum - 1, sequence: maximum }));
     const host = new api.AchievementRecordRepository(current);
@@ -193,13 +196,13 @@ test('the full 178-rule catalog and largest feasible archived/auxiliary envelope
           timeZone: stamp.timeZone, providers: 3, peakFourWeekAverage: maximum } } };
     // Only the 21 changed legacy IDs can actually be archived: 48 is a cap, not 48 inventable records.
     assert.equal(archived.length, 21);
-    assert.equal(dense.records.length, 178);
+    assert.equal(dense.records.length, 242);
     assert.equal(dense.records.length, ACHIEVEMENT_DEFINITIONS.length);
-    assert.equal(dense.records.filter(row => highIds.includes(row.id)).length, 30);
+    assert.equal(dense.records.filter(row => highIds.includes(row.id)).length, 48);
     assert.equal(dense.auxiliary.activity.settingKeys.length, 29);
     assert.equal(dense.auxiliary.activity.features.length, 4);
     const serialized = JSON.stringify(api.parseAchievementRecordStore(dense));
-    t.diagnostic(`178 current records + 21 archived records + maximal feasible auxiliary proof: ${Buffer.byteLength(serialized)} / 65,536 bytes`);
+    t.diagnostic(`242 current records + 21 archived records + maximal feasible auxiliary proof: ${Buffer.byteLength(serialized)} / 65,536 bytes`);
     assert.ok(Buffer.byteLength(serialized) <= api.ACHIEVEMENT_RECORD_BYTE_LIMIT);
     assert.equal(api.ACHIEVEMENT_RECORD_BYTE_LIMIT, 65_536);
     await writeFile(current, serialized);

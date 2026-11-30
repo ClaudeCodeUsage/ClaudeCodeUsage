@@ -246,3 +246,39 @@ test('an unknown model is reported once, not once per priced record', () => {
     ['Unknown model: unlabelled-model-test-once, using Sonnet pricing as fallback'],
   ]);
 });
+
+test('Nov 2026 models (GPT-6.2, GPT-6.1 Terra, GPT-5.4 mini/nano, Fable 5.2, Haiku 5.5, Gemini 3.6 Flash) resolve exact rates', () => {
+  for (const [model, input, output, cached, write] of [
+    ['gpt-6.2-astra', 8, 40, 0.4, 10],
+    ['openai/gpt-6.2-astra', 8, 40, 0.4, 10],
+    ['gpt-6.2-sol', 2, 10, 0.1, 2.5],
+    ['gpt-6.1-terra', 1, 5, 0.05, 1.25],
+    ['gpt-5.4-mini', 0.75, 4.5, 0.075, 0.75],
+    ['gpt-5.4-nano', 0.2, 1.25, 0.02, 0.2],
+    ['gemini-3.6-flash', 1.5, 7.5, 0.075, 1.5],
+  ] as const) {
+    const p = getModelPricing(model);
+    assert.ok(p, `expected pricing for ${model}`);
+    assert.equal(p!.input_cost_per_token, input / 1_000_000, model);
+    assert.equal(p!.output_cost_per_token, output / 1_000_000, model);
+    assert.equal(p!.cache_read_input_token_cost, cached / 1_000_000, model);
+    assert.equal(p!.cache_creation_input_token_cost, write / 1_000_000, model);
+  }
+  const fable52 = getModelPricing('claude-fable-5-2');
+  assert.equal(fable52?.input_cost_per_token, 8 / 1_000_000);
+  assert.equal(fable52?.output_cost_per_token, 40 / 1_000_000);
+  assert.equal(fable52?.cache_read_input_token_cost, 0.2 / 1_000_000);
+  const haiku55 = getModelPricing('claude-haiku-5-5');
+  assert.equal(haiku55?.input_cost_per_token, 0.1 / 1_000_000);
+  assert.equal(haiku55?.output_cost_per_token, 0.5 / 1_000_000);
+
+  setPricingBackend('aws-bedrock-in-region');
+  try {
+    const brFable = getModelPricing('us.anthropic.claude-fable-5-2-v1:0');
+    assert.equal(brFable?.input_cost_per_token, 8.8 / 1_000_000);
+    const brHaiku = getModelPricing('claude-haiku-5-5');
+    assert.equal(brHaiku?.input_cost_per_token, 0.11 / 1_000_000);
+  } finally {
+    setPricingBackend('anthropic');
+  }
+});

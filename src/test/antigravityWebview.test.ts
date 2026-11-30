@@ -210,7 +210,7 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
     assert.doesNotMatch(agHtml, /id="tab-branches"/);
     assert.doesNotMatch(agHtml, /id="tab-workflows"/);
     assert.doesNotMatch(agHtml, /id="tab-content"/);
-    assert.doesNotMatch(agHtml, /id="tab-achievements"/);
+    assert.match(agHtml, /id="tab-achievements"/);
 
     // Unpriced models show Unpriced hint + zero-IPC Last 30 Days hourly drilldown
     assert.match(agHtml, /Unpriced/);

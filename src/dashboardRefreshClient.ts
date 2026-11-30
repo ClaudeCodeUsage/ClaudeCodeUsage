@@ -528,7 +528,10 @@ function ccuApplyDashboardDataPatch(message) {
   }
   var panel = document.getElementById('provider-panel');
   var valid = panel &&
-    (message.provider === 'claude' || message.provider === 'codex' || message.provider === 'compare') &&
+    (message.provider === 'claude' ||
+      message.provider === 'codex' ||
+      message.provider === 'antigravity' ||
+      message.provider === 'compare') &&
     message.provider === ccuProviderName() &&
     (message.provider === 'compare' ? message.tab === 'all' :
       ['today', 'month', 'all', 'sessions', 'projects', 'content', 'branches', 'workflows', 'achievements', 'settings']
@@ -554,6 +557,9 @@ function ccuApplyDashboardDataPatch(message) {
     __claudeLast30HoursByDay = message.claudeLast30HoursByDay;
     __ccuLastDashboardPatchRevision = revision;
     ccuRestoreDashboardUiAfterPatch(context, panel, message.tab, message.adviceSnapshotIds);
+    if (typeof ccuSetRefreshButtonBusy === 'function') {
+      ccuSetRefreshButtonBusy(false);
+    }
     vscode.postMessage({ command: 'dashboardDataPatchAck', revision: revision, ok: true });
     return true;
   } catch (e) {

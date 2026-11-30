@@ -7,11 +7,12 @@ import type { ClaudeUsageRecord } from './types';
 import {achievementTitleWithoutRank} from './achievementTitles';
 import {achievementUiIcon} from './achievementUiIcons';
 import {compactAchievementLevelNotes,achievementCurrentValue} from './achievementDetailPresentation';
-import {achievementHistoryDates,achievementHistoryCatalogSignature,claudeAchievementHistoryEvidence,
+import {achievementHistoryDates,achievementHistoryCatalogSignature,antigravityAchievementHistoryEvidence,
+  antigravityAchievementSessionHistory,claudeAchievementHistoryEvidence,
   claudeAchievementSessionHistory,type AchievementHistoryDate} from './achievementHistoryDates';
 import type { ClaudeAchievementUsageDelta } from './claudeIncrementalIndex';
 import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from './i18n';
-import {CODEX_ACHIEVEMENT_EFFORTS,EFFORT_STATISTICS_PRICEBOOK_VERSION} from './achievementEffortStatistics';
+import {CODEX_ACHIEVEMENT_EFFORTS,EFFORT_STATISTICS_PRICEBOOK_VERSION,EFFORT_STATISTICS_REFERENCE_DATE} from './achievementEffortStatistics';
 import {EFFORT_PROCESSED,EFFORT_OUTPUT,EFFORT_ROOTS} from './achievementCollaboration';
 import {adaptClaudeQuotaPace,adaptCodexQuotaPace,QUOTA_PACE_MAX_WINDOWS,type QuotaPaceAdapterSnapshot} from './quotaPaceAdapters';
 import {matchesClaudeQuotaPaceWindow,projectCodexQuotaPaceSource} from './quotaPaceSource';
@@ -19,16 +20,18 @@ import { achievementConditionFor } from './achievementConditions';
 import { achievementUnitFor } from './achievementUnit';
 import {API_ACHIEVEMENT_DEFINITIONS,isAchievementMoneyId,type AchievementMoneyFacts,type AchievementMoneyId} from './achievementMoneyCatalog';
 import {cumulativeCrossings} from './achievementMoneyOrigin';
-import type {AchievementMoneyScopes} from './achievementMoneyScopes';
+import {antigravityAchievementMoneyScopes,type AchievementMoneyScopes} from './achievementMoneyScopes';
 import {achievementMoneyCopyFor} from './achievementMoneyCopy';
 import { achievementRuleVersion, isRollingSevenDayAchievement } from './achievementRuleVersions';
 import {achievementRollingCopyFor} from './achievementRollingCopy';
+import {ANTIGRAVITY_ACHIEVEMENT_FAMILIES,antigravityAchievementFamily,type AntigravityModelFamily} from './achievementModels';
 import {
   ACHIEVEMENT_DEFINITIONS,
   ACHIEVEMENT_SERIES,
   CALIBRATED_ACHIEVEMENT_IDS,
   migrateCalibratedAchievementGrants,
   achievementActiveDayKeys,
+  AchievementGroup,
   AchievementId,
   AchievementResult,
   ClaudeSessionAchievementEvidence,
@@ -41,7 +44,7 @@ import {
   notifiableAchievementIds,
   newlyUnlockedPluginAchievements,
 } from './achievements';
-import { achievementCalendarSignals, claudeAchievementDayEvidence, AchievementDayEvidence,
+import { achievementCalendarSignals, antigravityAchievementDayEvidence, claudeAchievementDayEvidence, AchievementDayEvidence,
   CalendarPeakEvidence, calendarPeakContext, parseCalendarPeakEvidence,
   readCalendarPeakEvidence, updateCalendarPeakEvidence } from './achievementCalendar';
 import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
@@ -100,6 +103,7 @@ import {
   SAFE_EXPLORATION_FEATURES,
 } from './achievementActivity';
 import {
+  collectAntigravityOutputHours,
   collectClaudeOutputHours,
   collectCodexOutputHours,
   HourEvidence,
@@ -157,7 +161,7 @@ import {
   AntigravityUsageView,
   buildAntigravityMonthDailyView,
 } from './providers/antigravity/antigravityUsage';
-import { AntigravityIndexProgress } from './providers/antigravity/antigravityIndex';
+import { AntigravityIndexProgress, AntigravityIndexV1 } from './providers/antigravity/antigravityIndex';
 import { buildAntigravityWeeklyValue } from './providers/antigravity/antigravityQuota';
 import { createCodexLocalizedFormatters } from './codexFormat';
 import { getProviderNavClientScript } from './providerNavClient';
@@ -1138,6 +1142,7 @@ export class UsageWebviewProvider {
   private achievementCalendarLowerBounds = new Set<AchievementId>();
   private achievementHistoryAnnotations:Readonly<Partial<Record<AchievementId,AchievementHistoryDate>>> = {};
   private achievementHistoryCache?: {claude:AchievementDayEvidence;codex:CodexAchievementSignals['historyDayEvidence'];
+    antigravity:AntigravityIndexV1 | undefined;
     days:UsageWebviewProvider['dailyDataForEveryDay'];sessions?:ReturnType<typeof claudeAchievementSessionHistory>;
     zone:string;day:string;enabled:string;catalog:string;backend:string};
   private calibratedSessionHistory?: WeakMap<ClaudeUsageRecord[],{zone:string;days:ReturnType<typeof claudeAchievementSessionHistory>}>;
@@ -1166,6 +1171,7 @@ export class UsageWebviewProvider {
   private achievementHourCache?: {
     records: ClaudeUsageRecord[];
     codex: CodexUsageView | null;
+    antigravityIndex: AntigravityIndexV1 | undefined;
     timeZone: string;
     asOfUtcHour: number;
     streak: number;
@@ -1184,15 +1190,19 @@ export class UsageWebviewProvider {
   private achievementCalendarCache?: {
     days: { date: string; data: UsageData }[];
     codexEvidence: CodexAchievementSignals['dayEvidence'];
+    antigravityIndex: AntigravityIndexV1 | undefined;
     timeZone: string;
     asOfDay: string;
     claudeComplete: boolean;
     codexComplete: boolean;
     codexDatesUsable: boolean;
+    antigravityComplete: boolean;
     claudeEnabled: boolean;
     codexEnabled: boolean;
+    antigravityEnabled: boolean;
     claudeProof: AchievementDayEvidence;
     codexProof: AchievementDayEvidence;
+    antigravityProof: AchievementDayEvidence;
     value: ReturnType<typeof achievementCalendarSignals>;
   };
   private pendingAchievementNotice = new Set<AchievementId>();
@@ -3423,7 +3433,9 @@ export class UsageWebviewProvider {
       antigravityProgress?: AntigravityIndexProgress | null;
     },
     snapshot: AntigravityProviderSnapshot | null = null,
+    evidenceTrusted = true,
   ): void {
+    const prevIndex = this.antigravitySnapshot?.index;
     if (this.antigravityView?.dailyForHeatmap !== antigravityView?.dailyForHeatmap) {
       this.invalidateSharingCaches();
     }
@@ -3436,6 +3448,16 @@ export class UsageWebviewProvider {
       antigravity: providerAvailability.antigravity,
       antigravityData: providerAvailability.antigravityData ?? Boolean(antigravityView && antigravityView.allTime.totals.processed > 0),
     };
+    if (!evidenceTrusted) {
+      this.invalidateAchievementEvidence('antigravity');
+    } else if (snapshot?.index) {
+      this.revokedAchievementEvidence.delete('antigravity');
+    }
+    if (prevIndex !== snapshot?.index) {
+      this.achievementHourCache = undefined;
+      this.achievementCalendarCache = undefined;
+      this.achievementHistoryCache = undefined;
+    }
     this.normalizeCurrentProvider();
     if (this.currentProvider === 'antigravity' && !this.isDashboardTabAllowed(this.currentTab)) {
       this.currentTab = 'today';
@@ -3498,7 +3520,9 @@ export class UsageWebviewProvider {
     this.revokedAchievementEvidence.add(provider);
     this.achievementNoticeBaseline.reset(provider === 'claude'
       ? ['claude-usage', 'claude-calendar', 'combined-usage', 'combined-calendar', 'hours']
-      : ['codex-lineage', 'codex-tokens', 'codex-calendar', 'combined-usage', 'combined-calendar', 'hours']);
+      : provider === 'antigravity'
+        ? ['antigravity-usage', 'antigravity-calendar', 'combined-usage', 'combined-calendar', 'hours']
+        : ['codex-lineage', 'codex-tokens', 'codex-calendar', 'combined-usage', 'combined-calendar', 'hours']);
     this.usageAchievementEvidenceEpoch += 1;
     for (const id of this.pendingAchievementGrants) {
       if (!this.isPluginAchievement(id)) this.pendingAchievementGrants.delete(id);
@@ -3531,7 +3555,7 @@ export class UsageWebviewProvider {
   }
 
   private renderRefreshState(): string {
-    return '<div class="dashboard-refresh-feedback" aria-live="polite">' + (['claude', 'codex'] as const).map((provider) => {
+    return '<div class="dashboard-refresh-feedback" aria-live="polite">' + (['claude', 'codex', 'antigravity'] as const).map((provider) => {
       const text = this.refreshStateText(provider);
       return '<p class="table-hint" data-refresh-feedback="' + provider + '"' + (text ? '' : ' hidden') + '>' +
         this.escapeHtml(provider === 'codex' ? 'Codex · ' : 'Claude · ') + this.escapeHtml(text) + '</p>';
@@ -3751,8 +3775,7 @@ export class UsageWebviewProvider {
       LIVE_PATCH_HOURS_START,
       LIVE_PATCH_HOURS_END,
       '<claude-hour-data>',
-    );
-    if (structureHtml === undefined) return undefined;
+    ) ?? panelNeutral;
     return {
       provider: this.currentProvider,
       tab: this.currentProvider === 'compare' ? 'all' : this.currentTab,
@@ -3862,7 +3885,9 @@ export class UsageWebviewProvider {
     if (typeof tab !== 'string') return false;
     if (this.currentProvider === 'compare') return tab === 'all';
     if (this.currentProvider === 'antigravity') {
-      return ['today', 'month', 'all', 'sessions', 'projects', 'settings'].includes(tab);
+      const tabs = ['today', 'month', 'all', 'sessions', 'projects', 'settings'];
+      if (this.setting<boolean>('enableAchievements', true)) tabs.push('achievements');
+      return tabs.includes(tab);
     }
     const tabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'settings'];
     if (this.currentProvider === 'claude') tabs.push('branches', 'workflows');
@@ -4418,7 +4443,7 @@ export class UsageWebviewProvider {
       </head>
       <body class="${this.setting<boolean>('dashboardAutoRefresh', true) ? '' : 'auto-off'}">
         <div class="container">
-          <header><h1>${this.escapeHtml(title)}</h1><div class="actions"><button onclick="refresh()" class="btn-secondary">↻ ${this.escapeHtml(I18n.t.popup.refresh)}</button></div></header>
+          <header><h1>${this.escapeHtml(title)}</h1><div class="actions"><button onclick="refresh()" id="refreshNowBtn" class="btn-secondary btn-refresh-now" title="${this.escapeHtml(I18n.t.popup.refresh)}">↻ ${this.escapeHtml(I18n.t.popup.refresh)}</button></div></header>
           ${this.renderProviderTabs()}
           ${this.renderRefreshState()}
           <div id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-${this.currentProvider}">
@@ -4476,7 +4501,7 @@ export class UsageWebviewProvider {
     const branchesTab = I18n.t.popup.branches;
     const workflowsTab = I18n.t.popup.workflows;
     const settingsTab = I18n.t.popup.settingsTab;
-    const achievementsEnabled = provider !== 'antigravity' && this.setting<boolean>('enableAchievements', true);
+    const achievementsEnabled = this.setting<boolean>('enableAchievements', true);
     const achievementsTab = achievementCopyFor(I18n.getLocale()).tab;
 
     const todayActive = this.currentTab === 'today' ? 'active' : '';
@@ -5096,6 +5121,41 @@ export class UsageWebviewProvider {
     const availability = { ...this.providerAvailability,
       claude: this.acceptedClaudeAchievement ? this.acceptedClaudeAchievement.allTime !== null : this.providerAvailability.claude,
       codex: this.acceptedCodexAchievement ? true : this.providerAvailability.codex };
+    const agIndex = this.revokedAchievementEvidence.has('antigravity') ? undefined : this.antigravitySnapshot?.index;
+    const agView = this.revokedAchievementEvidence.has('antigravity') ? null : this.antigravityView;
+    const agUsageComplete = Boolean(agIndex && agView?.coverage.complete === true);
+    let antigravityTokens = 0;
+    let antigravityOutputTokens = 0;
+    let antigravityCachedInputTokens = 0;
+    let antigravityOutputSessions = 0;
+    let antigravitySubagentCalls = 0;
+    const antigravityFamilyTokens: Record<AntigravityModelFamily, number> = {
+      'gemini-pro': 0, 'gemini-neon': 0, 'gemini-flash': 0,
+    };
+    const antigravityFamilyOutputTokens: Record<AntigravityModelFamily, number> = {
+      'gemini-pro': 0, 'gemini-neon': 0, 'gemini-flash': 0,
+    };
+    if (agUsageComplete && agIndex) {
+      for (const file of Object.values(agIndex.files)) {
+        const input = Math.max(0, file.total.inputTotal ?? 0);
+        const output = Math.max(0, file.total.outputTotal ?? 0);
+        const cached = Math.max(0, file.total.cachedInput ?? 0);
+        antigravityTokens += input + output;
+        antigravityOutputTokens += output;
+        antigravityCachedInputTokens += cached;
+        if (output > 0) antigravityOutputSessions += 1;
+        antigravitySubagentCalls += Math.max(0, file.subagentCalls ?? 0);
+        for (const [model, counts] of Object.entries(file.models)) {
+          const mUsed = Math.max(0, counts.inputTotal ?? 0) + Math.max(0, counts.outputTotal ?? 0);
+          if (!Number.isFinite(mUsed) || mUsed <= 0) continue;
+          const family = antigravityAchievementFamily(model);
+          if (family) {
+            antigravityFamilyTokens[family] += mUsed;
+            antigravityFamilyOutputTokens[family] += Math.max(0, counts.outputTotal ?? 0);
+          }
+        }
+      }
+    }
     const hours = this.achievementHourSignals();
     const claude = this.revokedAchievementEvidence.has('claude') ? null
       : this.acceptedClaudeAchievement ? this.acceptedClaudeAchievement.allTime : this.allTimeData;
@@ -5144,14 +5204,22 @@ export class UsageWebviewProvider {
         dayEvidence?.complete === true && dayEvidence.timeZone === timeZone);
     const codexDatesUsable = codexIndexTrusted && dayEvidence?.timeZone === timeZone &&
       (codexComplete || (dayEvidence.scope === 'verified-subset' && typeof dayEvidence.sourceRevision === 'string'));
+    const antigravityEvidence = availability.antigravity
+      ? antigravityAchievementDayEvidence(agIndex, timeZone, agUsageComplete)
+      : { complete: true, days: [], timeZone };
+    const agCalendarComplete = !availability.antigravity || antigravityEvidence.complete;
     const calendarCache = this.achievementCalendarCache;
     const reusableCalendar = calendarCache && calendarCache.days === claudeDays &&
-      calendarCache.codexEvidence === dayEvidence && calendarCache.timeZone === timeZone &&
+      calendarCache.codexEvidence === dayEvidence &&
+      calendarCache.antigravityIndex === agIndex &&
+      calendarCache.timeZone === timeZone &&
       calendarCache.asOfDay === asOfDay && calendarCache.claudeComplete === claudeComplete &&
       calendarCache.codexComplete === codexComplete &&
       calendarCache.codexDatesUsable === codexDatesUsable &&
+      calendarCache.antigravityComplete === agCalendarComplete &&
       calendarCache.claudeEnabled === availability.claude &&
-      calendarCache.codexEnabled === availability.codex;
+      calendarCache.codexEnabled === availability.codex &&
+      calendarCache.antigravityEnabled === availability.antigravity;
     const claudeProof: AchievementDayEvidence = reusableCalendar ? calendarCache.claudeProof
       : availability.claude
         ? claudeAchievementDayEvidence(claudeDays, timeZone, claudeComplete)
@@ -5161,16 +5229,17 @@ export class UsageWebviewProvider {
         ? { complete: codexComplete, days: codexDatesUsable ? dayEvidence!.days : [], timeZone,
           ...(codexDatesUsable && !codexComplete ? {scope:'verified-subset' as const} : {}) }
         : { complete: true, days: [], timeZone };
+    const antigravityProof: AchievementDayEvidence = reusableCalendar ? calendarCache.antigravityProof : antigravityEvidence;
     const calendar = reusableCalendar ? calendarCache.value
-      : achievementCalendarSignals({ claude: claudeProof, codex: codexProof, asOfDay });
+      : achievementCalendarSignals({ claude: claudeProof, codex: codexProof, antigravity: antigravityProof, asOfDay });
     this.achievementCalendarCache = {
-      days: claudeDays, codexEvidence: dayEvidence, timeZone, asOfDay,
-      claudeComplete, codexComplete, codexDatesUsable, value: calendar,
-      claudeProof, codexProof,
-      claudeEnabled: availability.claude, codexEnabled: availability.codex,
+      days: claudeDays, codexEvidence: dayEvidence, antigravityIndex: agIndex, timeZone, asOfDay,
+      claudeComplete, codexComplete, codexDatesUsable, antigravityComplete: agCalendarComplete, value: calendar,
+      claudeProof, codexProof, antigravityProof,
+      claudeEnabled: availability.claude, codexEnabled: availability.codex, antigravityEnabled: availability.antigravity,
     };
     const peakContext = calendarPeakContext(timeZone,
-      availability.claude, availability.codex);
+      availability.claude, availability.codex, availability.antigravity);
     const peakComplete = calendar.peakEvidenceComplete === true;
     const retainedPeak = readCalendarPeakEvidence(this.achievementCalendarPeak, peakContext, peakComplete);
     const calendarFacts = { ...calendar, peakFourWeekAverage: Math.max(calendar.peakFourWeekAverage, retainedPeak) };
@@ -5185,7 +5254,8 @@ export class UsageWebviewProvider {
         // overwrite a maximum after a settings/provider change.
         const current = calendarPeakContext(resolveTimeZone(I18n.getTimezone()),
           this.acceptedClaudeAchievement ? this.acceptedClaudeAchievement.allTime !== null : this.providerAvailability.claude,
-          this.acceptedCodexAchievement ? true : this.providerAvailability.codex);
+          this.acceptedCodexAchievement ? true : this.providerAvailability.codex,
+          this.providerAvailability.antigravity);
         if (JSON.stringify(current) !== JSON.stringify(peakContext)) return;
         const next = updateCalendarPeakEvidence(this.achievementCalendarPeak, peakContext, peak, true);
         if (next === this.achievementCalendarPeak) return;
@@ -5202,10 +5272,13 @@ export class UsageWebviewProvider {
       ? proof.days.filter((row) => row.day <= asOfDay).map(({ day, processed }) => ({ day, processed })) : [];
     const claudeDayRows = calendar.claudeEvidenceComplete ? currentRows(claudeProof) : [];
     const codexDayRows = calendar.codexEvidenceUsable ? currentRows(codexProof) : [];
-    const active = achievementActiveDayKeys(claudeDayRows, codexDayRows, calendar.codexEvidenceUsable === true);
+    const antigravityDayRows = calendar.antigravityEvidenceComplete ? currentRows(antigravityProof) : [];
+    const active = achievementActiveDayKeys(claudeDayRows, codexDayRows, calendar.codexEvidenceUsable === true,
+      antigravityDayRows, calendar.antigravityEvidenceComplete === true);
     const weekCoverageComplete = calendar.peakEvidenceComplete === true;
     const positiveCalendarProof = (availability.claude && calendar.claudeEvidenceComplete === true) ||
-      (availability.codex && calendar.codexEvidenceUsable === true);
+      (availability.codex && calendar.codexEvidenceUsable === true) ||
+      (availability.antigravity && calendar.antigravityEvidenceComplete === true);
     const codexSubsetTrusted = codexIndexTrusted &&
       (codexVolumeTrusted || codexSignals.verifiedSubset === true);
     const tokenEvidence = codexSubsetTrusted && codexSignals.tokenEvidence?.complete
@@ -5233,21 +5306,25 @@ export class UsageWebviewProvider {
     }
     const state = (provider: SettingProvider, complete: boolean): AchievementEvidenceState =>
       this.revokedAchievementEvidence.has(provider) ? 'stale' : complete ? 'ready' : 'pending';
-    const hasProvider = availability.claude || availability.codex;
+    const hasProvider = availability.claude || availability.codex || availability.antigravity;
     const combinedStale = (availability.claude && this.revokedAchievementEvidence.has('claude')) ||
-      (availability.codex && this.revokedAchievementEvidence.has('codex'));
-    const hourMigrationSettled = !availability.codex ||
+      (availability.codex && this.revokedAchievementEvidence.has('codex')) ||
+      (availability.antigravity && this.revokedAchievementEvidence.has('antigravity'));
+    const hourMigrationSettled = (!availability.codex ||
       codexView?.outputHourProof?.complete === true ||
-      codexView?.outputHourProof?.backfillableFiles === 0;
+      codexView?.outputHourProof?.backfillableFiles === 0) &&
+      (!availability.antigravity || agUsageComplete);
     this.achievementEvidenceStates = {
       'claude-usage': state('claude', !!claude),
       'codex-lineage': state('codex', codexSubsetTrusted),
       'codex-tokens': state('codex', tokenEvidence?.complete === true),
       'claude-calendar': state('claude', claudeComplete),
       'codex-calendar': state('codex', codexComplete),
+      'antigravity-usage': state('antigravity', agUsageComplete),
+      'antigravity-calendar': state('antigravity', agCalendarComplete),
       'combined-usage': combinedStale ? 'stale' : (claude || codexSubsetTrusted ||
-        this.codexAchievementVolume().processed > 0) ? 'ready' : 'pending',
-      'combined-calendar': combinedStale ? 'stale' : hasProvider && claudeComplete && codexComplete ? 'ready' : 'pending',
+        this.codexAchievementVolume().processed > 0 || agUsageComplete) ? 'ready' : 'pending',
+      'combined-calendar': combinedStale ? 'stale' : hasProvider && claudeComplete && codexComplete && agCalendarComplete ? 'ready' : 'pending',
       hours: combinedStale ? 'stale' : hasProvider && claudeComplete && hourMigrationSettled ? 'ready' : 'pending',
       plugin: 'ready',
     };
@@ -5256,21 +5333,29 @@ export class UsageWebviewProvider {
     this.achievementMoneyFacts = {
       claude:claude ? (this.acceptedClaudeAchievement ? this.acceptedClaudeAchievement.money : this.claudeAchievementMoney) : undefined,
       codex:codexSubsetTrusted ? codexSignals.money : undefined,
+      antigravity: agUsageComplete && agIndex
+        ? antigravityAchievementMoneyScopes({ index: agIndex, complete: true, timeZone, asOfDay, backend: 'google' })
+        : undefined,
     };
     const historyProof=codexSubsetTrusted?codexSignals.historyDayEvidence:undefined;
     const sessionHistory=this.calibratedSessionHistory?.get(this.acceptedClaudeAchievement?.records??this.allRecords);
     const historySessions=sessionHistory?.zone===timeZone?sessionHistory.days:undefined;
     const backend=(this.achievementMoneyFacts.claude?.backend??getPricingBackend())==='aws-bedrock-in-region'?'aws-bedrock-in-region':'anthropic';
-    const enabled=Number(!!claude)+':'+Number(availability.codex);
+    const enabled=Number(!!claude)+':'+Number(availability.codex)+':'+Number(availability.antigravity);
     const catalog=achievementHistoryCatalogSignature(),hc=this.achievementHistoryCache;
-    if(!hc||hc.claude!==claudeProof||hc.codex!==historyProof||hc.days!==claudeDays||hc.sessions!==historySessions||
+    if(!hc||hc.claude!==claudeProof||hc.codex!==historyProof||hc.antigravity!==agIndex||hc.days!==claudeDays||hc.sessions!==historySessions||
       hc.zone!==timeZone||hc.day!==asOfDay||hc.enabled!==enabled||hc.catalog!==catalog||hc.backend!==backend){
+      const agHistorySessions = agUsageComplete && agIndex ? antigravityAchievementSessionHistory(agIndex, timeZone) : undefined;
       this.achievementHistoryAnnotations=achievementHistoryDates({timeZone,asOfDay,
-        enabled:{claude:!!claude,codex:availability.codex},
+        enabled:{claude:!!claude,codex:availability.codex,antigravity:availability.antigravity},
         claude:claudeAchievementHistoryEvidence(claudeProof,claudeDays,backend),
         codex:historyProof??{complete:!availability.codex,days:[],timeZone},
-        ...(historySessions?{claudeSessions:historySessions}:{})});
-      this.achievementHistoryCache={claude:claudeProof,codex:historyProof,days:claudeDays,sessions:historySessions,
+        antigravity:agUsageComplete && agIndex
+          ? antigravityAchievementHistoryEvidence(agIndex, antigravityProof)
+          : {complete:!availability.antigravity,days:[],timeZone},
+        ...(historySessions?{claudeSessions:historySessions}:{}),
+        ...(agHistorySessions?{antigravitySessions:agHistorySessions}:{})});
+      this.achievementHistoryCache={claude:claudeProof,codex:historyProof,antigravity:agIndex,days:claudeDays,sessions:historySessions,
         zone:timeZone,day:asOfDay,enabled,catalog,backend};
     }
     const results = evaluateAchievements({
@@ -5297,12 +5382,21 @@ export class UsageWebviewProvider {
       codex: codexSubsetTrusted ? codexSignals : {
         modelCount: 0, efforts: [], familyRootCounts: { astra: 0, sol: 0, luna: 0 },
       },
+      antigravityTokens,
+      antigravityOutputTokens,
+      antigravityCachedInputTokens,
+      antigravityOutputSessions,
+      antigravitySubagentCalls,
+      antigravityFamilyTokens,
+      antigravityFamilyOutputTokens,
     });
     this.achievementCalendarLowerBounds = new Set(results.filter(result => !weekCoverageComplete &&
       positiveCalendarProof && result.progress > 0 &&
-      (/^(active-days-|active-day-streak|active-weeks-|weekly-volume-)/.test(result.id) ||
+      (/^(active-days-|active-day-streak|active-weeks-|weekly-volume-|dual-provider-days-|tri-provider-days-)/.test(result.id) ||
         result.id === 'streak-machine' || result.id === 'three-family-day' ||
-        (!calendar.codexEvidenceComplete && /^(astra|sol|luna)-days-/.test(result.id)))).map(result => result.id));
+        result.id === 'dual-provider-day' || result.id === 'tri-provider-day' ||
+        (!calendar.codexEvidenceComplete && /^(astra|sol|luna)-days-/.test(result.id)) ||
+        (!calendar.antigravityEvidenceComplete && /^antigravity-gemini-(pro|neon|flash)-days-/.test(result.id)))).map(result => result.id));
     const newlyEarned = results.filter((result) =>
       result.unlocked && !this.achievementGrants.has(result.id) &&
       !this.pendingAchievementGrants.has(result.id),
@@ -5320,11 +5414,13 @@ export class UsageWebviewProvider {
     // calendar/hour migration cannot silence independently verified Tokens.
     if ((!this.achievementCalibrationPending || this.achievementCalibrationCommitting) && newlyEarned.length > 0 && this.context.globalState) {
       const ids = newlyEarned.map((result) => result.id);
+      const moneyProvider = (id: AchievementId): 'claude' | 'codex' | 'antigravity' =>
+        id.startsWith('claude-') ? 'claude' : id.startsWith('antigravity-') ? 'antigravity' : 'codex';
       const referencePricebooks = new Map(ids.filter(isAchievementMoneyId).map(id=>[id,
-        this.achievementMoneyFacts[id.startsWith('claude-') ? 'claude' : 'codex']?.pricebookVersion]));
+        this.achievementMoneyFacts[moneyProvider(id)]?.pricebookVersion]));
       const moneyStillEligible = (id: AchievementId): boolean => {
         if (!isAchievementMoneyId(id)) return true;
-        const proof=this.achievementMoneyFacts[id.startsWith('claude-') ? 'claude' : 'codex'];
+        const proof=this.achievementMoneyFacts[moneyProvider(id)];
         const rule=API_ACHIEVEMENT_DEFINITIONS.find(row=>row.id===id)!;
         const value=rule.scope==='cumulative' ? proof?.cumulative?.microUsd : proof?.[rule.scope];
         return !!proof && proof.pricebookVersion===referencePricebooks.get(id) && typeof value==='number' &&
@@ -5509,10 +5605,21 @@ export class UsageWebviewProvider {
         this.setting<boolean>('enableAchievements', true)) this.updateWebview();
   }
 
+  private achievementGroupOrComboVisible(idOrKey: string, group: AchievementGroup): boolean {
+    if ((group === 'claude' || group === 'codex' || group === 'antigravity') && !this.providerAvailability[group]) {
+      return false;
+    }
+    const enabledCount = Number(this.providerAvailability.claude) +
+      Number(this.providerAvailability.codex) +
+      Number(this.providerAvailability.antigravity);
+    if (idOrKey.startsWith('dual-provider-') && enabledCount < 2) return false;
+    if (idOrKey.startsWith('tri-provider-') && enabledCount < 3) return false;
+    return true;
+  }
+
   private achievementRecordVisible(id: AchievementId): boolean {
     const rule = ACHIEVEMENT_DEFINITIONS.find(row => row.id === id);
-    return !!rule && (rule.group !== 'claude' && rule.group !== 'codex' || this.providerAvailability[rule.group]) &&
-      (!id.startsWith('dual-provider-') || this.providerAvailability.claude && this.providerAvailability.codex);
+    return !!rule && this.achievementGroupOrComboVisible(id, rule.group);
   }
 
   private unreadAchievementPacket(visibleIds: string[]): NonNullable<UsageWebviewProvider['achievementUnreadPacket']> | undefined {
@@ -5598,9 +5705,7 @@ export class UsageWebviewProvider {
     const rule = ACHIEVEMENT_DEFINITIONS.find(row => row.id === ids[0]);
     if (!rule) return;
     // Disabled sources cannot acquire a pin, but their saved preferences remain removable.
-    const sourceAllowed = () => !selected ||
-      ((rule.group !== 'claude' && rule.group !== 'codex' || this.providerAvailability[rule.group]) &&
-        (!key.startsWith('dual-provider-') || this.providerAvailability.claude && this.providerAvailability.codex));
+    const sourceAllowed = () => !selected || this.achievementGroupOrComboVisible(key, rule.group);
     if (!sourceAllowed()) { replyFailure(); return; }
     if (selected && !state.records.some(row => ids.includes(row.id))) { replyFailure(); return; }
     const epoch = this.achievementPersistenceEpoch, panel = this.panel;
@@ -5756,7 +5861,10 @@ export class UsageWebviewProvider {
     const cached = this.achievementHourCache;
     const records = this.acceptedClaudeAchievement?.records ?? this.allRecords;
     const codex = this.acceptedCodexAchievement?.view ?? this.codexView;
+    const agIndex = this.revokedAchievementEvidence.has('antigravity') ? undefined : this.antigravitySnapshot?.index;
+    const agView = this.revokedAchievementEvidence.has('antigravity') ? null : this.antigravityView;
     if (cached && cached.records === records && cached.codex === codex &&
+        cached.antigravityIndex === agIndex &&
         cached.timeZone === timeZone && cached.asOfUtcHour === asOfUtcHour) return cached;
     const claudeHours = this.revokedAchievementEvidence.has('claude')
       ? [] : collectClaudeOutputHours(records);
@@ -5772,7 +5880,9 @@ export class UsageWebviewProvider {
     const codexHours = manifestVerified && historicalProof?.complete
       ? historicalProof.hours
       : collectCodexOutputHours(codexRows, timeZone, codexHourlyComplete);
-    const combined = [...new Set([...claudeHours, ...codexHours])];
+    const agHoursComplete = Boolean(agIndex && agView?.coverage.complete === true);
+    const agHours = collectAntigravityOutputHours(agIndex, agHoursComplete, Date.now());
+    const combined = [...new Set([...claudeHours, ...codexHours, ...agHours])];
     const streak = longestOutputHourStreak(combined);
     // Compare equal observation windows; a single old token-heavy task cannot
     // dominate because the portrait counts output-positive hours, not tokens.
@@ -5780,8 +5890,9 @@ export class UsageWebviewProvider {
     const nightPeak = (!(this.acceptedClaudeAchievement?.allTime || this.providerAvailability.claude) || !this.revokedAchievementEvidence.has('claude')) &&
       (!(this.acceptedCodexAchievement || this.providerAvailability.codex) || codexHourlyComplete ||
       (manifestVerified && historicalProof?.complete === true)) &&
+      (!this.providerAvailability.antigravity || agHoursComplete) &&
       nightOutputPeak(combined.filter((hour) => hour >= cutoff), timeZone);
-    this.achievementHourCache = { records, codex, timeZone, asOfUtcHour, streak, nightPeak };
+    this.achievementHourCache = { records, codex, antigravityIndex: agIndex, timeZone, asOfUtcHour, streak, nightPeak };
     const next = updateHourEvidence(this.achievementHourEvidence, streak);
     if (!this.achievementCalibrationPending && next !== this.achievementHourEvidence) {
       const epoch = this.achievementPersistenceEpoch;
@@ -5907,7 +6018,7 @@ export class UsageWebviewProvider {
     if (this.revokedAchievementEvidence.has('codex')) return pending;
     const data = (this.acceptedCodexAchievement?.signals ?? this.codexAchievementSignals).effortStatistics;
     if (!data || data.pricingVersion !== EFFORT_STATISTICS_PRICEBOOK_VERSION ||
-        data.referenceDate !== '2026-10-09' || !Array.isArray(data.rows) || data.rows.length !== 6 ||
+        data.referenceDate !== EFFORT_STATISTICS_REFERENCE_DATE || !Array.isArray(data.rows) || data.rows.length !== 6 ||
         data.rows.some((row,index) => row.effort !== CODEX_ACHIEVEMENT_EFFORTS[index] ||
           [row.processed,row.output,row.qualifyingRoots,row.pricedTokens,row.unpricedTokens].some(value =>
             !Number.isSafeInteger(value) || value < 0) || row.output > row.processed ||
@@ -6037,7 +6148,8 @@ export class UsageWebviewProvider {
     });
     const themeName = (key: string, result: AchievementResult): string => {
       let name = key === 'active-day-streak' ? copy.streakTheme :
-        key === 'dual-provider-days' ? copy.sharedDaysTheme : copy.titles[result.id];
+        key === 'dual-provider-days' ? copy.sharedDaysTheme :
+        key === 'tri-provider-days' ? copy.triSharedDaysTheme : copy.titles[result.id];
       if (ACHIEVEMENT_SERIES[key]) {
         for (const level of copy.levels) {
           const base=achievementTitleWithoutRank(name,level);
@@ -6182,7 +6294,7 @@ export class UsageWebviewProvider {
         }).join('') + '</ol>' : '';
       const statistics = this.achievementStatisticsSection(key);
       const monetaryDetails = monetary ? '<p class="table-hint achievement-money-scope">' +
-        this.escapeHtml(moneyCopy[monetary.scope==='cumulative' ? 'total' : monetary.scope==='completedRollingSevenDayPeak' ? 'week' : monetary.group==='claude' ? 'session' : 'task']) +
+        this.escapeHtml(moneyCopy[monetary.scope==='cumulative' ? 'total' : monetary.scope==='completedRollingSevenDayPeak' ? 'week' : monetary.group==='claude' || monetary.group==='antigravity' ? 'session' : 'task']) +
         '</p>' +
         (quality?.pricingCoverage === undefined ? '' : '<p class="table-hint achievement-money-coverage">' +
           this.escapeHtml(moneyCopy.coverage.replace('{percent}',integer(Math.floor(quality.pricingCoverage*100)))) + '</p>') +
@@ -6227,11 +6339,10 @@ export class UsageWebviewProvider {
         (key === 'effort-breadth' ? this.renderAchievementEffortStatistics(nextTierIndex) : '') +
         statisticsButton + '</div></details></article>';
     };
-    const groups: Array<'claude' | 'codex' | 'combined' | 'plugin'> =
-      ['claude', 'codex', 'combined', 'plugin'];
+    const groups: AchievementGroup[] = ['claude', 'codex', 'antigravity', 'combined', 'plugin'];
     const visibleGroups = groups.filter(group => group === 'combined' || group === 'plugin' || this.providerAvailability[group]);
     const visibleResult = (result: AchievementResult): boolean => visibleGroups.includes(result.group) &&
-      (!result.id.startsWith('dual-provider-') || (this.providerAvailability.claude && this.providerAvailability.codex));
+      this.achievementGroupOrComboVisible(result.id, result.group);
     const visibleCards = presentation.filter(entry => visibleResult(entry.result));
     const overviewRows = visibleCards.map(entry => ({
       key: entry.key, group: entry.result.group,
@@ -6400,6 +6511,14 @@ export class UsageWebviewProvider {
     const seriesCount = overviewRows.filter(entry => entry.earned).length;
     const countLabel = (template: string, earned: number, total: number): string =>
       template.replace('{earned}', integer(earned)).replace('{total}', integer(total));
+    const paginatedCodexGroups = this.codexView?.coverage.identity.paginatedSessionGroups ?? 0;
+    const codexPaginatedHtml = paginatedCodexGroups > 0
+      ? '<p class="achievement-codex-paginated-note">' +
+          this.escapeHtml(copy.codexPaginatedNote) + ' · ' + I18n.formatNumber(paginatedCodexGroups) + '</p>'
+      : '';
+    const antigravityEvidenceHtml = (this.providerAvailability.antigravityData || Boolean(this.antigravityView))
+      ? '<p class="achievement-antigravity-note">' + this.escapeHtml(copy.antigravityEvidenceNote) + '</p>'
+      : '';
     return '<section class="achievement-collection" data-achievement-size="medium" aria-label="' + this.escapeHtml(copy.heading) + '">' +
       '<div class="achievement-intro"><h2><span class="achievement-heading-icon">' + achievementUiIcon('medal') + '</span>' + this.escapeHtml(copy.heading) + '</h2>' +
       '<details class="achievement-evidence-note" data-persist="achievement:evidence"><summary>' +
@@ -6407,7 +6526,7 @@ export class UsageWebviewProvider {
       this.escapeHtml((cumulativeLowerBound || this.achievementCalendarLowerBounds.size > 0 ||
         this.achievementMoneyFacts.codex?.coverage.completedRollingSevenDayPeak?.scopeLowerBound
         ? copy.lowerBoundNote + ' ' : '') + copy.lowerBoundDetails) +
-      '</p><p class="achievement-date-note"><strong>'+this.escapeHtml(management.verifiedDay)+': </strong>'+this.escapeHtml(management.dateNote)+'</p>'+this.renderAchievementMoneyReferences()+'</details>' +
+      '</p>' + codexPaginatedHtml + antigravityEvidenceHtml + '<p class="achievement-date-note"><strong>'+this.escapeHtml(management.verifiedDay)+': </strong>'+this.escapeHtml(management.dateNote)+'</p>'+this.renderAchievementMoneyReferences()+'</details>' +
       '<p class="achievement-count">' +
       '<span>' + this.escapeHtml(countLabel(copy.seriesCount, seriesCount, visibleCards.length)) + '</span> · ' +
       '<span>' + this.escapeHtml(countLabel(copy.levelCount, earnedCount, visibleResults.length)) + '</span></p>' +
@@ -6436,10 +6555,10 @@ export class UsageWebviewProvider {
   private renderAchievementMoneyReferences(): string {
     const copy=achievementMoneyCopyFor(I18n.getLocale()),names=achievementCopyFor(I18n.getLocale());
     const history:string[]=[],current:string[]=[];
-    for(const provider of ['claude','codex'] as const){
+    for(const provider of ['claude','codex','antigravity'] as const){
       if(!this.providerAvailability[provider])continue;
       const facts=this.achievementMoneyFacts[provider];
-      const backend=provider==='codex'?'openai':facts?.backend==='aws-bedrock-in-region'||
+      const backend=provider==='antigravity'?'google':provider==='codex'?'openai':facts?.backend==='aws-bedrock-in-region'||
         (!facts?.backend&&this.setting<string>('pricingBackend','anthropic')==='aws-bedrock-in-region')
         ?'aws-bedrock-in-region':'anthropic';
       const book=getAchievementMoneyPricebook(backend);
@@ -7409,6 +7528,12 @@ export class UsageWebviewProvider {
             return '<li>' + this.escapeHtml(label) + ' · ' + detail + '</li>';
           }).join('') + '</ul>'
         : '';
+      const paginatedGroups = view.coverage.identity.paginatedSessionGroups ?? 0;
+      const paginatedNote = paginatedGroups > 0
+        ? '<p class="model-details">' +
+          this.escapeHtml(achievementCopyFor(I18n.getCurrentLanguage()).codexPaginatedNote) + ' · ' +
+          I18n.formatNumber(paginatedGroups) + '</p>'
+        : '';
       const coverage = '<details class="model-item"><summary>' + this.escapeHtml(copy.coverage) +
         ' · ' + this.escapeHtml(copy.quality) + '</summary><p class="model-details">' +
         this.escapeHtml(copy.indexedLogEntries) + ': ' + I18n.formatNumber(view.coverage.indexedFiles) + '/' +
@@ -7416,7 +7541,7 @@ export class UsageWebviewProvider {
         this.escapeHtml(formatters.formatBytes(view.coverage.indexedBytes)) + '/' +
         this.escapeHtml(formatters.formatBytes(view.coverage.totalBytes)) + ' · ' +
         this.escapeHtml(view.coverage.complete ? copy.complete : copy.partial) + '</p>' +
-        qualityFlags + '</details>';
+        paginatedNote + qualityFlags + '</details>';
       return this.renderUsageData(null, provider, view.today) +
         this.renderCodexTodayHourly(view) + identity + limits + coverage;
     }
@@ -12718,6 +12843,10 @@ export class UsageWebviewProvider {
       .btn-refresh-now {
         display: inline-block;
       }
+      .btn-refresh-now.is-refreshing {
+        opacity: 0.72;
+        cursor: progress;
+      }
 
       /* Session row action buttons. */
       .actions-cell {
@@ -15485,6 +15614,7 @@ export class UsageWebviewProvider {
       .achievement-group { --achievement-accent: var(--vscode-charts-purple); }
       .achievement-group-claude { --achievement-accent: var(--vscode-charts-orange); }
       .achievement-group-codex { --achievement-accent: var(--vscode-charts-blue); }
+      .achievement-group-antigravity { --achievement-accent: var(--vscode-charts-green); }
       .achievement-group h3 { margin: 0 0 12px; font-size: 1.05rem; font-weight: 650; }
       .achievement-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--achievement-card-width)), 1fr)); gap: 10px; align-items: start; }
       .achievement-card { --achievement-tier-color: var(--vscode-foreground); position: relative; min-width: 0; border: 1px solid var(--vscode-panel-border); border-radius: 11px; background: var(--vscode-editor-background); overflow: hidden; }
@@ -16567,8 +16697,9 @@ function backToAchievements() {
   if (document.getElementById('tab-achievements')) { showTab('achievements'); restoreAchievementReturnFocus(); }
   else {
     var origin = ccuReadUiState().achievementShareOrigin;
-    if ((origin !== 'claude' && origin !== 'codex') || !document.getElementById('provider-tab-' + origin)) {
-      origin = document.getElementById('provider-tab-codex') ? 'codex' : 'claude';
+    if ((origin !== 'claude' && origin !== 'codex' && origin !== 'antigravity') || !document.getElementById('provider-tab-' + origin)) {
+      origin = document.getElementById('provider-tab-codex') ? 'codex'
+        : document.getElementById('provider-tab-claude') ? 'claude' : 'antigravity';
     }
     showProvider(origin, 'achievements');
   }
@@ -16582,7 +16713,7 @@ function restoreAchievementReturnFocus() {
 }
 function openAchievementShare() {
   var origin = document.querySelector('.provider-tab[aria-selected="true"]');
-  if (origin && (origin.id === 'provider-tab-claude' || origin.id === 'provider-tab-codex')) {
+  if (origin && (origin.id === 'provider-tab-claude' || origin.id === 'provider-tab-codex' || origin.id === 'provider-tab-antigravity')) {
     ccuWriteUiState('achievementShareOrigin', origin.id.replace('provider-tab-', ''));
   }
   try { localStorage.setItem('ccu.sharing.template', 'achievements'); } catch (e) {}
@@ -16997,7 +17128,26 @@ function resetCombinedHeatmapPreferences() {
   if (status) { status.textContent = __combinedHeatmapCopy.resetSharing + '…'; }
   runLocalDataAction('reset-sharing-preferences');
 }
+var __ccuRefreshBusyTimer = null;
+function ccuSetRefreshButtonBusy(busy) {
+  if (__ccuRefreshBusyTimer) {
+    clearTimeout(__ccuRefreshBusyTimer);
+    __ccuRefreshBusyTimer = null;
+  }
+  var button = document.getElementById('refreshNowBtn');
+  if (button) {
+    button.classList.toggle('is-refreshing', !!busy);
+    button.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+  if (busy) {
+    __ccuRefreshBusyTimer = setTimeout(function() {
+      ccuSetRefreshButtonBusy(false);
+    }, 15000);
+  }
+}
+
 function refresh() {
+  ccuSetRefreshButtonBusy(true);
   vscode.postMessage({ command: 'refresh' });
 }
 
@@ -18860,6 +19010,9 @@ window.addEventListener('message', async function(event) {
       element.textContent = message.text ? prefix + String(message.text) : '';
       element.hidden = !message.text;
     });
+    if (typeof ccuSetRefreshButtonBusy === 'function') {
+      ccuSetRefreshButtonBusy(false);
+    }
   }
   if (message.command === 'settingValidationError' && typeof message.key === 'string') {
     var errId = 'set_' + message.key.replace(/[^a-zA-Z0-9]/g, '_') + '_error';

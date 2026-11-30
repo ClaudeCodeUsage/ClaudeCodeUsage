@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { constants, Stats } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import * as path from 'node:path';
+import { pseudonymousIdentityKey } from './codexIdentity';
 import { CODEX_ZSTD_LIMITS, CodexZstdError, inspectCodexZstdHeader } from './codexZstd';
 
 export type CodexSourceArea = 'sessions' | 'archive';
@@ -68,6 +69,18 @@ export function pseudonymousFileKey(
     ? absolutePath.slice(0, -4)
     : absolutePath;
   return createHmac('sha256', salt).update(canonicalPath).digest('hex');
+}
+
+const ROLLOUT_PAGE_UUID_RE =
+  /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?\.jsonl(?:\.zst)?$/i;
+
+export function pseudonymousRolloutPageKey(
+  salt: string,
+  absolutePath: string,
+): string | undefined {
+  const match = ROLLOUT_PAGE_UUID_RE.exec(path.basename(absolutePath));
+  if (!match) return undefined;
+  return pseudonymousIdentityKey(salt, match[2] ?? match[1]);
 }
 
 function samePhysicalFile(expected: Stats, actual: Stats): boolean {

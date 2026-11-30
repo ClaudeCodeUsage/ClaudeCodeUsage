@@ -57,16 +57,16 @@ test('review targets and all tier icons come directly from the production catalo
   assert.equal(JSON.stringify(ACHIEVEMENT_DEFINITIONS), definitionsBefore);
 });
 
-test('review catalog includes twenty-four monetary conditions in six provider-specific themes', () => {
-  assert.equal(API_ACHIEVEMENT_DEFINITIONS.length, 24);
-  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 6);
+test('review catalog includes thirty-six monetary conditions in nine provider-specific themes', () => {
+  assert.equal(API_ACHIEVEMENT_DEFINITIONS.length, 36);
+  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 9);
   for (const locale of ['zh-CN', 'en']) {
     const catalog = achievementCatalog(locale);
     const monetary = catalog.filter((card: any) => card.levels.some((level: any) => isAchievementMoneyId(level.id)));
-    assert.equal(monetary.length, 6);
+    assert.equal(monetary.length, 9);
     assert.deepEqual(monetary.flatMap((card: any) => card.levels.map((level: any) => level.id)),
       API_ACHIEVEMENT_DEFINITIONS.map(rule => rule.id));
-    for (const provider of ['claude', 'codex']) {
+    for (const provider of ['claude', 'codex', 'antigravity']) {
       const cards = monetary.filter((card: any) => card.group === provider);
       assert.deepEqual(cards.map((card: any) => card.levels.length), [4, 5, 3]);
       assert.equal(cards.reduce((sum: number, card: any) => sum + card.levels.length, 0), 12);
@@ -80,30 +80,31 @@ test('review catalog includes twenty-four monetary conditions in six provider-sp
       assert.match(card.note, /microUSD/);
     }
     const fourTier = catalog.filter((card: any) => card.levels.length === 4);
-    assert.deepEqual(fourTier.map((card: any) => card.key), ['claude-api-total', 'codex-api-total']);
+    assert.deepEqual(fourTier.map((card: any) => card.key), ['claude-api-total', 'codex-api-total', 'antigravity-api-total']);
     for (const card of fourTier) {
       assert.deepEqual(card.levels.map((level: any) => level.tier), ['ordinary', 'silver', 'gold', 'platinum']);
       assert.deepEqual(card.levels.map((level: any) => level.label), achievementCopyFor(locale).levels.slice(0, 4));
     }
     const markdown = renderCatalogMarkdown(catalog, locale);
-    assert.match(markdown, locale === 'en' ? /2 four-tier series/ : /2 个四级系列/);
+    assert.match(markdown, locale === 'en' ? /3 four-tier series/ : /3 个四级系列/);
     assert.match(markdown, new RegExp(`${ACHIEVEMENT_DEFINITIONS.length} ${locale === 'en' ? 'award conditions' : '个解锁条件'}`));
     assert.match(markdown, new RegExp(`${ACHIEVEMENT_GALLERY.length} ${locale === 'en' ? 'default theme cards' : '张主题卡'}`));
   }
 });
 
-test('API badges select six versioned coin or pouch emblems without changing award identities', () => {
+test('API badges select nine versioned coin or pouch emblems without changing award identities', () => {
   const images = new Set<string>();
   for (const rule of API_ACHIEVEMENT_DEFINITIONS) {
-    const expected = rule.id.replace(/-(bronze|silver|gold|platinum|legendary)$/, '-v242-v2.png');
+    const suffix = rule.id.startsWith('antigravity-') ? '-v253.png' : '-v242-v2.png';
+    const expected = rule.id.replace(/-(bronze|silver|gold|platinum|legendary)$/, suffix);
     assert.equal(ACHIEVEMENT_IMAGE_FILES[rule.id], expected);
     const bytes = Buffer.from(achievementImageDataUrl(rule.id).split(',')[1], 'base64');
     assert.equal(bytes.readUInt32BE(16), 256);
     assert.equal(bytes.readUInt32BE(20), 256);
     images.add(expected);
   }
-  assert.equal(images.size, 6);
-  assert.equal(API_ACHIEVEMENT_DEFINITIONS.length, 24);
+  assert.equal(images.size, 9);
+  assert.equal(API_ACHIEVEMENT_DEFINITIONS.length, 36);
 });
 
 test('monetary review displays floored USD while retaining exact production microUSD targets', () => {
@@ -147,7 +148,7 @@ test('joint qualifications use production per-level copy alongside formal repeti
 
 test('mobile review sheets explicitly show catalog conditions, not personal unlock progress', () => {
   const catalog = achievementCatalog('zh-CN');
-  for (const group of ['claude', 'codex', 'combined', 'plugin']) {
+  for (const group of ['claude', 'codex', 'antigravity', 'combined', 'plugin']) {
     const html = renderCatalogGroup(catalog, group, 'zh-CN');
     assert.match(html, /图鉴审阅，非个人解锁记录/);
     assert.doesNotMatch(html, /<script|https?:|fetch\(|setInterval\(|已获得|<progress/);

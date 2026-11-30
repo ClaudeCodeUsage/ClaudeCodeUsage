@@ -1,0 +1,161 @@
+import { lstat, readdir, readFile, rm, unlink } from 'node:fs/promises';
+import * as path from 'node:path';
+
+const DEFAULT_MIN_AGE_MS = 5 * 60_000;
+const DEFAULT_THROTTLE_MS = 10 * 60_000;
+const DEFAULT_PENDING_LOCK_STALE_MS = 30 * 60_000;
+
+const PID_TEMP_PATTERNS: readonly RegExp[] = [
+  /^codex-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
+  /^antigravity-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
+  /^\.(?:quota-observations-v2|quota-scope-labels-v1)\.json\.(\d+)\.[a-f0-9]{12}\.tmp$/,
+];
+const LOCK_PENDING_PATTERN = /^.*\.lock\.pending-[a-f0-9-]+$/;
+
+const lastSweepByDirectory = new Map<string, number>();
+
+export interface StorageCleanupOptions {
+  now?: number;
+  minAgeMs?: number;
+  throttleMs?: number;
+  isProcessAlive?: (pid: number) => boolean;
+}
+
+export interface StorageCleanupResult {
+  removedFiles: number;
+  removedDirs: number;
+}
+
+function defaultIsProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code !== 'ESRCH';
+  }
+}
+
+function matchedTempPid(name: string): number | undefined {
+  for (const pattern of PID_TEMP_PATTERNS) {
+    const match = pattern.exec(name);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (Number.isInteger(pid) && pid > 0) return pid;
+  }
+  return undefined;
+}
+
+async function isPendingLockDirReapable(
+  dirPath: string,
+  now: number,
+  isProcessAlive: (pid: number) => boolean,
+): Promise<boolean> {
+  let entries;
+  try {
+    entries = await readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  if (entries.length === 0) return true;
+  for (const entry of entries) {
+    if (!entry.isFile()) return false;
+    try {
+      const parsed = JSON.parse(await readFile(path.join(dirPath, entry.name), 'utf8')) as {
+        pid?: unknown;
+        createdAt?: unknown;
+      };
+      if (!Number.isInteger(parsed.pid) || (parsed.pid as number) <= 0) return false;
+      const alive = isProcessAlive(parsed.pid as number);
+      const stale = typeof parsed.createdAt === 'number' &&
+        Number.isFinite(parsed.createdAt) &&
+        now - parsed.createdAt >= DEFAULT_PENDING_LOCK_STALE_MS;
+      if (alive && !stale) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Best-effort throttled sweep of extension-owned orphaned temp files and aborted
+ * `.lock.pending-*` directories left behind by crashed processes. Never touches
+ * symlinks, live-PID temp files, recent (< minAgeMs) artifacts, or unknown files.
+ */
+export async function sweepOrphanedStorageArtifacts(
+  directory: string,
+  options: StorageCleanupOptions = {},
+): Promise<StorageCleanupResult> {
+  const now = options.now ?? Date.now();
+  const minAgeMs = Math.max(0, Math.floor(options.minAgeMs ?? DEFAULT_MIN_AGE_MS));
+  const throttleMs = Math.max(0, Math.floor(options.throttleMs ?? DEFAULT_THROTTLE_MS));
+  const isProcessAlive = options.isProcessAlive ?? defaultIsProcessAlive;
+  const resolved = path.resolve(directory);
+
+  if (throttleMs > 0) {
+    const previous = lastSweepByDirectory.get(resolved);
+    if (previous !== undefined && now >= previous && now - previous < throttleMs) {
+      return { removedFiles: 0, removedDirs: 0 };
+    }
+    lastSweepByDirectory.set(resolved, now);
+  }
+
+  let names: string[];
+  try {
+    names = await readdir(resolved);
+  } catch {
+    return { removedFiles: 0, removedDirs: 0 };
+  }
+
+  let removedFiles = 0;
+  let removedDirs = 0;
+
+  for (const name of names) {
+    const pid = matchedTempPid(name);
+    const isPendingLock = pid === undefined && LOCK_PENDING_PATTERN.test(name);
+    if (pid === undefined && !isPendingLock) continue;
+
+    const fullPath = path.join(resolved, name);
+    let info;
+    try {
+      info = await lstat(fullPath);
+    } catch {
+      continue;
+    }
+    if (info.isSymbolicLink()) continue;
+    const ageMs = now - info.mtimeMs;
+    if (!Number.isFinite(ageMs) || ageMs < minAgeMs) continue;
+
+    if (pid !== undefined) {
+      if (!info.isFile() || isProcessAlive(pid)) continue;
+      try {
+        await unlink(fullPath);
+        removedFiles += 1;
+      } catch {
+        // Best-effort cleanup only.
+      }
+      continue;
+    }
+
+    if (info.isFile()) {
+      try {
+        await unlink(fullPath);
+        removedFiles += 1;
+      } catch {
+        // Best-effort cleanup only.
+      }
+      continue;
+    }
+
+    if (info.isDirectory() && await isPendingLockDirReapable(fullPath, now, isProcessAlive)) {
+      try {
+        await rm(fullPath, { recursive: true, force: true });
+        removedDirs += 1;
+      } catch {
+        // Best-effort cleanup only.
+      }
+    }
+  }
+
+  return { removedFiles, removedDirs };
+}

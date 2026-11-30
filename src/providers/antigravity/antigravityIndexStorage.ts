@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
 import { AntigravityIndexV1 } from './antigravityIndex';
+import { sweepOrphanedStorageArtifacts } from '../../storageCleanup';
 
 const MAX_ANTIGRAVITY_INDEX_BYTES = 128 * 1024 * 1024;
 
@@ -108,4 +109,5 @@ export async function saveAntigravityIndexAtomic(
   }
   await handle.close();
   await rename(tmpPath, indexPath);
+  void sweepOrphanedStorageArtifacts(dir).catch(() => undefined);
 }

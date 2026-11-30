@@ -27,9 +27,21 @@ export const API_ACHIEVEMENT_DEFINITIONS = [
   {id:'codex-api-task-bronze',group:'codex',target:10_000_000,scope:'maxSessionTask'},
   {id:'codex-api-task-silver',group:'codex',target:100_000_000,scope:'maxSessionTask'},
   {id:'codex-api-task-gold',group:'codex',target:1_000_000_000,scope:'maxSessionTask'},
+  {id:'antigravity-api-total-bronze',group:'antigravity',target:100_000_000,scope:'cumulative'},
+  {id:'antigravity-api-total-silver',group:'antigravity',target:1_000_000_000,scope:'cumulative'},
+  {id:'antigravity-api-total-gold',group:'antigravity',target:10_000_000_000,scope:'cumulative'},
+  {id:'antigravity-api-total-platinum',group:'antigravity',target:100_000_000_000,scope:'cumulative'},
+  {id:'antigravity-api-week-bronze',group:'antigravity',target:100_000_000,scope:'completedRollingSevenDayPeak'},
+  {id:'antigravity-api-week-silver',group:'antigravity',target:500_000_000,scope:'completedRollingSevenDayPeak'},
+  {id:'antigravity-api-week-gold',group:'antigravity',target:2_500_000_000,scope:'completedRollingSevenDayPeak'},
+  {id:'antigravity-api-week-platinum',group:'antigravity',target:10_000_000_000,scope:'completedRollingSevenDayPeak'},
+  {id:'antigravity-api-week-legendary',group:'antigravity',target:25_000_000_000,scope:'completedRollingSevenDayPeak'},
+  {id:'antigravity-api-session-bronze',group:'antigravity',target:10_000_000,scope:'maxSessionTask'},
+  {id:'antigravity-api-session-silver',group:'antigravity',target:100_000_000,scope:'maxSessionTask'},
+  {id:'antigravity-api-session-gold',group:'antigravity',target:1_000_000_000,scope:'maxSessionTask'},
 ] as const;
 export type AchievementMoneyId = typeof API_ACHIEVEMENT_DEFINITIONS[number]['id'];
-export type AchievementMoneyFacts = Partial<Record<'claude'|'codex',AchievementMoneyScopes>>;
+export type AchievementMoneyFacts = Partial<Record<'claude'|'codex'|'antigravity',AchievementMoneyScopes>>;
 const known = new Set<string>(API_ACHIEVEMENT_DEFINITIONS.map(row=>row.id));
 export function isAchievementMoneyId(id: string): id is AchievementMoneyId { return known.has(id); }
 export function achievementMoneyProgress(facts: AchievementMoneyFacts | undefined): Record<AchievementMoneyId,number> {
@@ -37,7 +49,7 @@ export function achievementMoneyProgress(facts: AchievementMoneyFacts | undefine
     const input=facts?.[row.group];
     if (input?.provider!==row.group) return 0;
     const backend=input.backend;
-    if (!backend || (row.group==='codex' ? backend!=='openai' : backend!=='anthropic' && backend!=='aws-bedrock-in-region') ||
+    if (!backend || (row.group==='codex' ? backend!=='openai' : row.group==='antigravity' ? backend!=='google' : backend!=='anthropic' && backend!=='aws-bedrock-in-region') ||
         input.pricebookVersion!==getAchievementMoneyPricebook(backend).version ||
         !['complete','partial'].includes(input.coverage?.[row.scope]?.status)) return 0;
     const raw=row.scope==='cumulative' ? input.cumulative?.microUsd : input[row.scope];

@@ -4,12 +4,13 @@ export const RESOURCE_CAPABILITIES = [
   'refresh',
   'quota',
   'codex-index',
+  'antigravity-index',
   'codex-history',
   'hourly-history',
   'advice-personalization',
 ] as const;
 
-export const RESOURCE_SCOPES = ['extension', 'claude', 'codex', 'advice'] as const;
+export const RESOURCE_SCOPES = ['extension', 'claude', 'codex', 'antigravity', 'advice'] as const;
 
 export const RESOURCE_CREATORS = [
   'extension',

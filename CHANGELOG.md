@@ -6,6 +6,13 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+- **Antigravity & tri-provider achievements (64 display themes / 242 award conditions)** — adds 15 Antigravity & tri-provider badge emblems, 12 Google API reference spend conditions across 3 series (`antigravity-api-{total,week,session}` under `api-reference-2026-11-google-v1`, 36 monetary conditions total across 9 series), 10 Gemini/Antigravity progression series (with Platinum & Legendary tiers), `tri-provider-days` / `tri-provider-day`, and the `Achievements` tab in the Antigravity dashboard.
+- **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
+
+### Fixed
+- **Codex paginated rollout reconciliation** — recognizes `history_mode: "paginated"` + `history_base` continuation segments in deduplication and achievement proofs so full Codex history reconciles without being held as ambiguous duplicates or forcing a full disk rescan.
+
 ## [2.5.2] - 2026-11-30
 
 ### Added

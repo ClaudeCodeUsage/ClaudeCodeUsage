@@ -13,10 +13,10 @@ import { codexCollaborationEvidence, AchievementCollaborationEvidence } from './
 import { RECALIBRATED_ACHIEVEMENT_IDS_V2, isLegacyAchievementId } from './achievementRuleVersions';
 import { LONG_TERM_ACHIEVEMENT_DEFINITIONS, type LongTermAchievementId } from './achievementLongTerm';
 
-import { claudeAchievementFamily, codexModelFamily, normalizeCodexAchievementModel,
-  type CodexModelFamily, type ClaudeModelFamily } from './achievementModels';
-export { claudeAchievementFamily, codexModelFamily } from './achievementModels';
-export type { CodexModelFamily, ClaudeModelFamily } from './achievementModels';
+import { antigravityAchievementFamily, claudeAchievementFamily, codexModelFamily, normalizeCodexAchievementModel,
+  type AntigravityModelFamily, type CodexModelFamily, type ClaudeModelFamily } from './achievementModels';
+export { antigravityAchievementFamily, claudeAchievementFamily, codexModelFamily } from './achievementModels';
+export type { AntigravityModelFamily, CodexModelFamily, ClaudeModelFamily } from './achievementModels';
 type EffortTier = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 const SPECTRUM_EFFORTS: readonly EffortTier[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
@@ -76,6 +76,13 @@ export interface AchievementFacts {
   activity?: AchievementActivity;
   longestStreak?: number;
   codex: CodexAchievementSignals;
+  antigravityTokens?: number;
+  antigravityOutputTokens?: number;
+  antigravityCachedInputTokens?: number;
+  antigravityOutputSessions?: number;
+  antigravitySubagentCalls?: number;
+  antigravityFamilyTokens?: Partial<Record<AntigravityModelFamily, number>>;
+  antigravityFamilyOutputTokens?: Partial<Record<AntigravityModelFamily, number>>;
 }
 
 interface ClaudeModelTokens {
@@ -216,6 +223,8 @@ export function achievementActiveDayKeys(
   claudeDays: Iterable<{ day: string; processed: number }>,
   codexDays: Iterable<{ day: string; processed: number }>,
   codexDaysTrusted: boolean,
+  antigravityDays: Iterable<{ day: string; processed: number }> = [],
+  antigravityDaysTrusted = false,
 ): Set<string> {
   const days = new Set<string>();
   const add = (rows: Iterable<{ day: string; processed: number }>): void => {
@@ -231,10 +240,11 @@ export function achievementActiveDayKeys(
   };
   add(claudeDays);
   if (codexDaysTrusted) add(codexDays);
+  if (antigravityDaysTrusted) add(antigravityDays);
   return days;
 }
 
-export type AchievementGroup = 'claude' | 'codex' | 'combined' | 'plugin';
+export type AchievementGroup = 'claude' | 'codex' | 'antigravity' | 'combined' | 'plugin';
 
 /** Auditable milestones: no badge is awarded just for opening a model once. */
 export const ACHIEVEMENT_DEFINITIONS = [
@@ -362,6 +372,40 @@ export const ACHIEVEMENT_DEFINITIONS = [
   { id: 'weekly-average-gold', group: 'combined', target: 5_000_000_000 },
   { id: 'three-family-day', group: 'combined', target: 1 },
   { id: 'dual-provider-day', group: 'combined', target: 1 },
+  { id: 'tri-provider-days-bronze', group: 'combined', target: 7 },
+  { id: 'tri-provider-days-silver', group: 'combined', target: 30 },
+  { id: 'tri-provider-days-gold', group: 'combined', target: 100 },
+  { id: 'tri-provider-day', group: 'combined', target: 1 },
+  { id: 'antigravity-gemini-pro-bronze', group: 'antigravity', target: 100_000_000 },
+  { id: 'antigravity-gemini-pro-silver', group: 'antigravity', target: 1_000_000_000 },
+  { id: 'antigravity-gemini-pro-gold', group: 'antigravity', target: 10_000_000_000 },
+  { id: 'antigravity-gemini-neon-bronze', group: 'antigravity', target: 100_000_000 },
+  { id: 'antigravity-gemini-neon-silver', group: 'antigravity', target: 1_000_000_000 },
+  { id: 'antigravity-gemini-neon-gold', group: 'antigravity', target: 10_000_000_000 },
+  { id: 'antigravity-gemini-flash-bronze', group: 'antigravity', target: 50_000_000 },
+  { id: 'antigravity-gemini-flash-silver', group: 'antigravity', target: 500_000_000 },
+  { id: 'antigravity-gemini-flash-gold', group: 'antigravity', target: 5_000_000_000 },
+  { id: 'antigravity-gemini-pro-days-bronze', group: 'antigravity', target: 7 },
+  { id: 'antigravity-gemini-pro-days-silver', group: 'antigravity', target: 30 },
+  { id: 'antigravity-gemini-pro-days-gold', group: 'antigravity', target: 120 },
+  { id: 'antigravity-gemini-neon-days-bronze', group: 'antigravity', target: 7 },
+  { id: 'antigravity-gemini-neon-days-silver', group: 'antigravity', target: 30 },
+  { id: 'antigravity-gemini-neon-days-gold', group: 'antigravity', target: 120 },
+  { id: 'antigravity-gemini-flash-days-bronze', group: 'antigravity', target: 7 },
+  { id: 'antigravity-gemini-flash-days-silver', group: 'antigravity', target: 30 },
+  { id: 'antigravity-gemini-flash-days-gold', group: 'antigravity', target: 120 },
+  { id: 'antigravity-output-bronze', group: 'antigravity', target: 2_000_000 },
+  { id: 'antigravity-output-silver', group: 'antigravity', target: 20_000_000 },
+  { id: 'antigravity-output-gold', group: 'antigravity', target: 200_000_000 },
+  { id: 'antigravity-cache-read-bronze', group: 'antigravity', target: 100_000_000 },
+  { id: 'antigravity-cache-read-silver', group: 'antigravity', target: 1_000_000_000 },
+  { id: 'antigravity-cache-read-gold', group: 'antigravity', target: 10_000_000_000 },
+  { id: 'antigravity-sessions-bronze', group: 'antigravity', target: 10 },
+  { id: 'antigravity-sessions-silver', group: 'antigravity', target: 100 },
+  { id: 'antigravity-sessions-gold', group: 'antigravity', target: 1_000 },
+  { id: 'antigravity-subagents-bronze', group: 'antigravity', target: 25 },
+  { id: 'antigravity-subagents-silver', group: 'antigravity', target: 250 },
+  { id: 'antigravity-subagents-gold', group: 'antigravity', target: 2_500 },
   ...LONG_TERM_ACHIEVEMENT_DEFINITIONS,
   ...API_ACHIEVEMENT_DEFINITIONS,
 ] as const;
@@ -407,8 +451,19 @@ export const ACHIEVEMENT_SERIES: Record<string, readonly AchievementId[]> = {
   'opus-days': ['opus-days-bronze', 'opus-days-silver', 'opus-days-gold'],
   'haiku-days': ['haiku-days-bronze', 'haiku-days-silver', 'haiku-days-gold'],
   'dual-provider-days': ['dual-provider-days-bronze', 'dual-provider-days-silver', 'dual-provider-days-gold'],
+  'tri-provider-days': ['tri-provider-days-bronze', 'tri-provider-days-silver', 'tri-provider-days-gold'],
   'active-weeks': ['active-weeks-bronze', 'active-weeks-silver', 'active-weeks-gold'],
   'weekly-average': ['weekly-average-bronze', 'weekly-average-silver', 'weekly-average-gold'],
+  'antigravity-gemini-pro': ['antigravity-gemini-pro-bronze', 'antigravity-gemini-pro-silver', 'antigravity-gemini-pro-gold'],
+  'antigravity-gemini-neon': ['antigravity-gemini-neon-bronze', 'antigravity-gemini-neon-silver', 'antigravity-gemini-neon-gold'],
+  'antigravity-gemini-flash': ['antigravity-gemini-flash-bronze', 'antigravity-gemini-flash-silver', 'antigravity-gemini-flash-gold'],
+  'antigravity-gemini-pro-days': ['antigravity-gemini-pro-days-bronze', 'antigravity-gemini-pro-days-silver', 'antigravity-gemini-pro-days-gold'],
+  'antigravity-gemini-neon-days': ['antigravity-gemini-neon-days-bronze', 'antigravity-gemini-neon-days-silver', 'antigravity-gemini-neon-days-gold'],
+  'antigravity-gemini-flash-days': ['antigravity-gemini-flash-days-bronze', 'antigravity-gemini-flash-days-silver', 'antigravity-gemini-flash-days-gold'],
+  'antigravity-output': ['antigravity-output-bronze', 'antigravity-output-silver', 'antigravity-output-gold'],
+  'antigravity-cache-read': ['antigravity-cache-read-bronze', 'antigravity-cache-read-silver', 'antigravity-cache-read-gold'],
+  'antigravity-sessions': ['antigravity-sessions-bronze', 'antigravity-sessions-silver', 'antigravity-sessions-gold'],
+  'antigravity-subagents': ['antigravity-subagents-bronze', 'antigravity-subagents-silver', 'antigravity-subagents-gold'],
   ...API_ACHIEVEMENT_SERIES,
 };
 for (const rule of LONG_TERM_ACHIEVEMENT_DEFINITIONS) {
@@ -483,12 +538,27 @@ function positiveUsage(tokens: ProviderTokenCounts | undefined): boolean {
  * inherited fork prefixes, unknown models, and zero usage cannot award.
  */
 export function codexModelSignals(files: readonly CodexFileAggregate[]): CodexAchievementSignals {
+  const verifiedFiles = verifiedCodexAchievementFiles(files);
   const bySession = new Map<string, CodexFileAggregate>();
   const ambiguousSessions = new Set<string>();
   const processedBySession = new Map<string, number>();
-  for (const file of files) {
+  const verifiedSessionKeys = new Set<string>();
+  for (const file of verifiedFiles) {
     const key = file.session.sessionKey;
     if (!key) continue;
+    verifiedSessionKeys.add(key);
+    if (bySession.has(key)) ambiguousSessions.add(key);
+    bySession.set(key, file);
+    const input = file.total.inputTotal;
+    const output = file.total.outputTotal;
+    if (!Number.isSafeInteger(input) || input < 0 ||
+        !Number.isSafeInteger(output) || output < 0 ||
+        !Number.isSafeInteger(input + output)) continue;
+    processedBySession.set(key, Math.max(processedBySession.get(key) ?? 0, input + output));
+  }
+  for (const file of files) {
+    const key = file.session.sessionKey;
+    if (!key || verifiedSessionKeys.has(key)) continue;
     if (bySession.has(key)) ambiguousSessions.add(key);
     bySession.set(key, file);
     const input = file.total.inputTotal;
@@ -532,7 +602,7 @@ export function codexModelSignals(files: readonly CodexFileAggregate[]): CodexAc
     for (const key of seen) rootBySession.set(key, root);
     return root;
   };
-  for (const file of verifiedCodexAchievementFiles(files)) {
+  for (const file of verifiedFiles) {
     const root = verifiedRoot(file);
     if (!root) continue;
     // The subset selector has already verified the complete model vector,
@@ -617,13 +687,16 @@ function safeCount(value: number | undefined): number {
 }
 
 export function evaluateAchievements(facts: AchievementFacts): AchievementResult[] {
-  const combined = safeCount(facts.claudeTokens) + safeCount(facts.codexTokens);
+  const combined = safeCount(facts.claudeTokens) + safeCount(facts.codexTokens) + safeCount(facts.antigravityTokens);
   const diverseFamilies = (['sonnet', 'opus', 'haiku'] as const)
     .filter((family) => safeCount(facts.claudeFamilyTokens?.[family]) >= 10_000_000 &&
       safeCount(facts.claudeFamilyOutputTokens?.[family]) >= 20_000).length +
     (['astra', 'sol', 'luna'] as const)
       .filter((family) => safeCount(facts.codex.collaboration?.rainbowFamilies[family].processed) >= 10_000_000 &&
         safeCount(facts.codex.collaboration?.rainbowFamilies[family].output) >= 20_000).length +
+    (['gemini-pro', 'gemini-neon', 'gemini-flash'] as const)
+      .filter((family) => safeCount(facts.antigravityFamilyTokens?.[family]) >= 10_000_000 &&
+        safeCount(facts.antigravityFamilyOutputTokens?.[family]) >= 20_000).length +
     (safeCount(facts.fable?.processedTokens) >= 10_000_000 && safeCount(facts.fable?.outputTokens) >= 20_000 ? 1 : 0);
   const values: Record<Exclude<AchievementId,LongTermAchievementId>, number> = {
     ...achievementMoneyProgress(facts.money),
@@ -752,6 +825,40 @@ export function evaluateAchievements(facts: AchievementFacts): AchievementResult
     'weekly-average-gold': safeCount(facts.calendar?.peakFourWeekAverage),
     'three-family-day': facts.calendar?.threeFamilyDay ? 1 : 0,
     'dual-provider-day': facts.calendar?.dualProviderDay ? 1 : 0,
+    'tri-provider-days-bronze': safeCount(facts.calendar?.triProviderDays),
+    'tri-provider-days-silver': safeCount(facts.calendar?.triProviderDays),
+    'tri-provider-days-gold': safeCount(facts.calendar?.triProviderDays),
+    'tri-provider-day': facts.calendar?.triProviderDay ? 1 : 0,
+    'antigravity-gemini-pro-bronze': safeCount(facts.antigravityFamilyTokens?.['gemini-pro']),
+    'antigravity-gemini-pro-silver': safeCount(facts.antigravityFamilyTokens?.['gemini-pro']),
+    'antigravity-gemini-pro-gold': safeCount(facts.antigravityFamilyTokens?.['gemini-pro']),
+    'antigravity-gemini-neon-bronze': safeCount(facts.antigravityFamilyTokens?.['gemini-neon']),
+    'antigravity-gemini-neon-silver': safeCount(facts.antigravityFamilyTokens?.['gemini-neon']),
+    'antigravity-gemini-neon-gold': safeCount(facts.antigravityFamilyTokens?.['gemini-neon']),
+    'antigravity-gemini-flash-bronze': safeCount(facts.antigravityFamilyTokens?.['gemini-flash']),
+    'antigravity-gemini-flash-silver': safeCount(facts.antigravityFamilyTokens?.['gemini-flash']),
+    'antigravity-gemini-flash-gold': safeCount(facts.antigravityFamilyTokens?.['gemini-flash']),
+    'antigravity-gemini-pro-days-bronze': safeCount(facts.calendar?.familyDays['gemini-pro']),
+    'antigravity-gemini-pro-days-silver': safeCount(facts.calendar?.familyDays['gemini-pro']),
+    'antigravity-gemini-pro-days-gold': safeCount(facts.calendar?.familyDays['gemini-pro']),
+    'antigravity-gemini-neon-days-bronze': safeCount(facts.calendar?.familyDays['gemini-neon']),
+    'antigravity-gemini-neon-days-silver': safeCount(facts.calendar?.familyDays['gemini-neon']),
+    'antigravity-gemini-neon-days-gold': safeCount(facts.calendar?.familyDays['gemini-neon']),
+    'antigravity-gemini-flash-days-bronze': safeCount(facts.calendar?.familyDays['gemini-flash']),
+    'antigravity-gemini-flash-days-silver': safeCount(facts.calendar?.familyDays['gemini-flash']),
+    'antigravity-gemini-flash-days-gold': safeCount(facts.calendar?.familyDays['gemini-flash']),
+    'antigravity-output-bronze': safeCount(facts.antigravityOutputTokens),
+    'antigravity-output-silver': safeCount(facts.antigravityOutputTokens),
+    'antigravity-output-gold': safeCount(facts.antigravityOutputTokens),
+    'antigravity-cache-read-bronze': safeCount(facts.antigravityCachedInputTokens),
+    'antigravity-cache-read-silver': safeCount(facts.antigravityCachedInputTokens),
+    'antigravity-cache-read-gold': safeCount(facts.antigravityCachedInputTokens),
+    'antigravity-sessions-bronze': safeCount(facts.antigravityOutputSessions),
+    'antigravity-sessions-silver': safeCount(facts.antigravityOutputSessions),
+    'antigravity-sessions-gold': safeCount(facts.antigravityOutputSessions),
+    'antigravity-subagents-bronze': safeCount(facts.antigravitySubagentCalls),
+    'antigravity-subagents-silver': safeCount(facts.antigravitySubagentCalls),
+    'antigravity-subagents-gold': safeCount(facts.antigravitySubagentCalls),
   };
   return ACHIEVEMENT_DEFINITIONS.map(rule => {
     const progress = safeCount(values['baseId' in rule ? rule.baseId : rule.id]);

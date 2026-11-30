@@ -11,6 +11,7 @@ import {
   unlink,
 } from 'node:fs/promises';
 import * as path from 'node:path';
+import { sweepOrphanedStorageArtifacts } from '../../storageCleanup';
 
 const DEFAULT_RETRY_DELAY_MS = 50;
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -270,6 +271,7 @@ export async function acquireCodexIndexLease(
   const isProcessAlive = options.isProcessAlive ?? processIsAlive;
   const startedAt = now();
   await mkdir(path.dirname(indexPath), { recursive: true });
+  void sweepOrphanedStorageArtifacts(path.dirname(indexPath)).catch(() => undefined);
 
   while (true) {
     if (shouldCancel()) {
