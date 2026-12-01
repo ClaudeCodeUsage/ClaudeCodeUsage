@@ -30,6 +30,8 @@ import {
   readFileFingerprint,
 } from './multiWindowCoordinator';
 import { StatusBarManager } from './statusBar';
+import { CompanionViewProvider, type CompanionSnapshot, type CompanionProviderId, type CompanionProviderSnapshot } from './companionView';
+import { enabledNativeProviders, nativeUsageSummaries } from './nativeUsageSummary';
 import { UsageWebviewProvider } from './webview';
 import { AchievementCalibrationSingleFlight, AchievementCalibrationResult, AchievementCalibrationCommitResult, shouldFetchQuotaForRefresh } from './achievementCalibration';
 import { codexAchievementHistoryEvidence } from './achievementHistoryDates';
@@ -526,6 +528,7 @@ export class ClaudeCodeUsageExtension {
   private static readonly CODEX_FIRST_BACKFILL_BLUR_DEADLINE_MS = 10_000;
   private statusBar: StatusBarManager;
   private webviewProvider: UsageWebviewProvider;
+  private readonly companionView: CompanionViewProvider;
   private apiClient: ClaudeApiClient;
   private settings: SettingsStore;
   private refreshTimer: NodeJS.Timeout | undefined;
@@ -906,6 +909,19 @@ export class ClaudeCodeUsageExtension {
       void this.replayPendingClientReset();
     };
 
+    this.companionView = new CompanionViewProvider(context.extensionUri, () => this.getCompanionSnapshot(), {
+      switchProvider: (provider) => this.switchStatusBarProvider(provider),
+      openDashboard: () => this.webviewProvider.show(),
+      openSettings: () => this.webviewProvider.show('settings'),
+      refresh: () => this.refreshData(true, 'manual'),
+      refreshQuotas: () => this.refreshAllQuotas(),
+    });
+    if (typeof vscode.window.registerWebviewViewProvider === 'function') {
+      this.context.subscriptions.push(
+        vscode.window.registerWebviewViewProvider(CompanionViewProvider.viewType, this.companionView),
+      );
+    }
+
     this.setupCommands();
     this.loadConfiguration();
     this.refreshQuotaObservationViews();
@@ -1053,6 +1069,12 @@ export class ClaudeCodeUsageExtension {
       vscode.commands.registerCommand('claudeCodeUsage.refreshPricing', () => {
         this.refreshPricing();
       }),
+      vscode.commands.registerCommand('claudeCodeUsage.switchStatusBarProvider', (provider?: unknown) =>
+        this.switchStatusBarProvider(provider)),
+      vscode.commands.registerCommand('claudeCodeUsage.refreshAllQuotas', () =>
+        this.refreshAllQuotas()),
+      vscode.commands.registerCommand('claudeCodeUsage.openDashboardSettings', () =>
+        this.webviewProvider.show('settings')),
       vscode.commands.registerCommand('claudeCodeUsage.refreshQuota', () => {
         void this.refreshClaudeQuotaManually();
       }),
@@ -1111,6 +1133,33 @@ export class ClaudeCodeUsageExtension {
     ];
 
     commands.forEach(command => this.context.subscriptions.push(command));
+  }
+
+  private async switchStatusBarProvider(requested?: unknown): Promise<void> {
+    if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
+    const config = this.getConfiguration();
+    const providers = enabledNativeProviders(config);
+    const selected = requested === undefined
+      ? providers[(providers.indexOf(this.currentStatusBarProvider(config)) + 1) % providers.length]
+      : providers.find((provider) => provider === requested);
+    if (!selected || selected === config.statusBarProvider) return;
+
+    await this.settings.set('statusBarProvider', selected);
+    this.onSettingsChangedFromPanel('statusBarProvider');
+  }
+
+  private async refreshAllQuotas(): Promise<void> {
+    if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
+    const config = this.getConfiguration();
+    const refreshes: Promise<void>[] = [];
+    if (config.usageLimitTracking) refreshes.push(this.refreshClaudeQuotaManually());
+    // Codex quota is last observed in local logs. The ordinary local refresh is
+    // its synchronization path and needs no credential or remote request.
+    if (config.codexEnabled) refreshes.push(this.refreshCodexData('manual'));
+    if (config.antigravityEnabled !== false && config.antigravityQuotaEnabled === true) {
+      refreshes.push(this.refreshAntigravityData('manual'));
+    }
+    await Promise.all(refreshes);
   }
 
   /** One owner holds progress and quiet mode across duplicate command invocations. */
@@ -2429,6 +2478,7 @@ export class ClaudeCodeUsageExtension {
     this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
     this.webviewProvider.updateQuota(limits);
     this.webviewProvider.updateQuotaPace?.(pace, this.cache.usageLimits ?? null);
+    this.syncNativeUsageViews(this.getConfiguration());
   }
 
   /** Export the token heatmap as a GitHub-profile-ready SVG (a "contribution
@@ -2762,6 +2812,9 @@ export class ClaudeCodeUsageExtension {
     this.activePricingRevision = getPricingRevision();
     this.applyFormattingConfiguration(config);
     this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
+    this.applyStatusBarHoverOptions(config);
+    this.syncCompanionSetting(config);
+    this.syncNativeUsageViews(config);
 
     // Listen for configuration changes
     vscode.workspace.onDidChangeConfiguration(e => {
@@ -2839,6 +2892,9 @@ export class ClaudeCodeUsageExtension {
       quotaFiveHourOnly: s.get<boolean>('quotaFiveHourOnly'),
       resetCountdownFormat: s.get<'decimal' | 'units' | 'clock'>('resetCountdownFormat'),
       statusBarQuotaFormat: s.get<string>('statusBarQuotaFormat'),
+      statusBarHoverQuickActions: s.get<boolean>('statusBarHoverQuickActions') === true,
+      statusBarHoverMultiProvider: s.get<boolean>('statusBarHoverMultiProvider') === true,
+      enableSidebarCompanion: s.get<boolean>('enableSidebarCompanion') === true,
       usageLimitTracking: s.get<boolean>('usageLimitTracking'),
       // Local refresh, presentation and calibration never look up credentials.
       // Only explicit advice/optimizer preparation or sending opts in.
@@ -3031,6 +3087,71 @@ export class ClaudeCodeUsageExtension {
     };
   }
 
+  private currentStatusBarProvider(config: ExtensionConfig): CompanionProviderId {
+    if (config.statusBarProvider !== 'auto') return config.statusBarProvider;
+    if (this.cache.records.length > 0) return 'claude';
+    if (this.codexHasData) return 'codex';
+    if (this.antigravityHasData) return 'antigravity';
+    return 'claude';
+  }
+
+  private applyStatusBarHoverOptions(config: ExtensionConfig): void {
+    this.statusBar.setHoverOptions?.({
+      quickActions: config.statusBarHoverQuickActions === true,
+      multiProvider: config.statusBarHoverMultiProvider === true,
+    });
+  }
+
+  private syncCompanionSetting(config: ExtensionConfig): void {
+    const enabled = config.enableSidebarCompanion === true;
+    this.companionView?.setEnabled(enabled);
+    void vscode.commands.executeCommand('setContext', 'claudeCodeUsage.companionEnabled', enabled);
+  }
+
+  private getNativeUsageSummaries(config: ExtensionConfig) {
+    return nativeUsageSummaries(config, {
+      claude: this.claudeRenderSnapshot,
+      claudeQuota: this.cache.usageLimits ?? null,
+      claudeFiveHourBurn: () => this.getClaudeFiveHourBurn(),
+      codex: this.codexView,
+      antigravity: this.antigravityView,
+    });
+  }
+
+  private getCompanionSnapshot(): CompanionSnapshot {
+    const config = this.getConfiguration();
+    const providers = this.getNativeUsageSummaries(config);
+    const selected = this.currentStatusBarProvider(config);
+    return {
+      providers,
+      activeProvider: providers.some(({ id }) => id === selected) ? selected : 'claude',
+    };
+  }
+
+  private syncNativeUsageViews(config: ExtensionConfig): void {
+    if (config.statusBarHoverQuickActions || config.statusBarHoverMultiProvider) {
+      const names = achievementCopyFor(I18n.getLocale()).groups;
+      const providers: CompanionProviderSnapshot[] = config.statusBarHoverMultiProvider
+        ? this.getNativeUsageSummaries(config)
+        : enabledNativeProviders(config).map((id) => ({ id }));
+      this.statusBar.setMultiProviderSummary?.(providers.map((provider) => {
+        const common = { provider: provider.id, name: names[provider.id] };
+        const windows = provider.quotaWindows ?? [];
+        return {
+          ...common,
+          todayCost: provider.costLabel && provider.todayCost ? `≈${provider.todayCost}` : provider.todayCost,
+          coreTokens: provider.coreTokens,
+          remainingQuota: windows.length
+            ? windows.map(({ label, utilization }) =>
+                `${label} ${Math.round(100 - Math.max(0, Math.min(100, utilization)))}%`).join(' · ')
+            : undefined,
+          eta: windows.find(({ eta }) => eta)?.eta,
+        };
+      }));
+    }
+    if (config.enableSidebarCompanion === true) this.companionView?.update();
+  }
+
   private syncProviderUi(trigger: RefreshTrigger = 'settings'): void {
     const config = this.getConfiguration();
     if (config.showWeeklyQuotaPace === true && config.usageLimitTracking) {
@@ -3045,16 +3166,7 @@ export class ClaudeCodeUsageExtension {
     this.tryProviderUiUpdate(() => this.webviewProvider.updateAdviceEffectivenessData(
       this.buildAdviceEffectivenessProviderStates(config),
     ));
-    const selected =
-      config.statusBarProvider === 'auto'
-        ? claudeHasData
-          ? 'claude'
-          : this.codexHasData
-            ? 'codex'
-            : this.antigravityHasData
-              ? 'antigravity'
-              : 'claude'
-        : config.statusBarProvider;
+    const selected = this.currentStatusBarProvider(config);
     if (selected === 'codex') {
       if (this.codexView) {
         this.statusBar.updateCodex(
@@ -3083,6 +3195,8 @@ export class ClaudeCodeUsageExtension {
     } else {
       this.statusBar.setProvider('claude');
     }
+
+    this.syncNativeUsageViews(config);
 
     const initialHydration = trigger === 'startup' && !this.codexDashboardHydrated &&
       Boolean(this.codexView);
@@ -3506,6 +3620,7 @@ export class ClaudeCodeUsageExtension {
           this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
           this.webviewProvider.updateQuota(retry);
           this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(), this.cache.usageLimits ?? null);
+          this.syncNativeUsageViews(this.getConfiguration());
         }
       });
     }, 8_000);
@@ -4290,6 +4405,7 @@ export class ClaudeCodeUsageExtension {
     'showScopedWeekly', 'quotaFiveHourOnly', 'showResetInStatusBar', 'resetCountdownFormat',
     'statusBarQuotaFormat', 'statusBarProvider', 'codex.statusMetric', 'codex.statusBarUsageFormat',
     'antigravity.statusMetric', 'showWeeklyQuotaPace',
+    'statusBarHoverQuickActions', 'statusBarHoverMultiProvider',
   ]);
 
   // Presentation-only dashboard toggles must not restart watchers, recreate
@@ -4312,6 +4428,10 @@ export class ClaudeCodeUsageExtension {
   /** Dashboard Settings change — status-bar-only toggles apply in place, others reload. */
   private onSettingsChangedFromPanel(key?: string): void {
     if (this.disposed) return;
+    if (key === 'enableSidebarCompanion') {
+      this.syncCompanionSetting(this.getConfiguration());
+      return;
+    }
     if (key === 'customModelPricing') {
       const config = this.getConfiguration();
       setCustomModelPricing(config.customModelPricing ?? '');
@@ -4354,6 +4474,7 @@ export class ClaudeCodeUsageExtension {
     if (key && ClaudeCodeUsageExtension.STATUS_BAR_ONLY_SETTINGS.has(key)) {
       const config = this.getConfiguration();
       this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
+      this.applyStatusBarHoverOptions(config);
       this.statusBar.setClaudeQuotaMeta?.(this.getClaudeFiveHourBurn(), null);
       this.statusBar.updateQuota(this.cache.usageLimits ?? null, this.getClaudeQuotaPaceSnapshot());
       if (key === 'showWeeklyQuotaPace') this.webviewProvider.updateQuotaPace?.(
@@ -4438,6 +4559,8 @@ export class ClaudeCodeUsageExtension {
     }
     this.applyFormattingConfiguration(config);
     this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
+    this.applyStatusBarHoverOptions(config);
+    this.syncCompanionSetting(config);
     this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(),this.cache.usageLimits ?? null);
 
     // Restart auto-refresh with new interval
@@ -6132,6 +6255,7 @@ export class ClaudeCodeUsageExtension {
         this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
         this.webviewProvider.updateQuota(limits);
         this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(), this.cache.usageLimits ?? null);
+        this.syncNativeUsageViews(this.getConfiguration());
         if (!limits && !this.cache.usageLimits && !this.quotaColdRetryDone) {
           this.quotaColdRetryDone = true;
           this.scheduleQuotaColdRetry();
@@ -6656,6 +6780,7 @@ export class ClaudeCodeUsageExtension {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposed = true;
+    this.companionView?.dispose();
     this.claudeRenderSnapshot = undefined;
     this.claudeFiveHourSamples = [];
     this.configurationGeneration += 1;

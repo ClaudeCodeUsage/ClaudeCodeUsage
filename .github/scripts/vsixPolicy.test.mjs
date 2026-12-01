@@ -26,6 +26,9 @@ const minimalEntries = [
   'extension/out/i18n/locales/id.js',
   'extension/out/webview-assets/dashboard.css',
   'extension/out/webview-assets/dashboard.js',
+  'extension/out/webview-assets/companion.css',
+  'extension/out/webview-assets/companion.js',
+  'extension/assets/sidebar-icon.svg',
 ];
 
 const validBundle = [
@@ -164,7 +167,7 @@ test('VSIX policy rejects duplicate archive entries', () => {
   );
 });
 
-test('VSIX policy requires the manifest, bundled main, 4 workers, 8 locales, and webview assets', () => {
+test('VSIX policy requires the manifest, bundled main, 4 workers, 8 locales, webview assets, and the sidebar icon', () => {
   for (const required of minimalEntries) {
     assert.throws(
       () => assertSafeVsixEntries(minimalEntries.filter((entry) => entry !== required)),

@@ -135,6 +135,7 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
     const label = tr.label ?? it.label;
     const help = tr.help !== undefined ? tr.help : it.help;
     const id = 'set_' + it.key.replace(/[^a-zA-Z0-9]/g, '_');
+    const helpId = it.optIn && help ? id + '_help' : '';
     const onCh = (type: string): string =>
       it.key === 'codex.statusBarUsageFormat' ? ' data-change="setCodexUsageFormat"' :
       ` data-change="setSetting" data-setting-key="${it.key}" data-setting-type="${type}"`;
@@ -145,6 +146,7 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
         id +
         '"' +
         (it.value ? ' checked' : '') +
+        (helpId ? ' aria-describedby="' + helpId + '"' : '') +
         onCh('boolean') +
         '><span class="set-slider"></span></label>';
     } else if (it.type === 'enum') {
@@ -210,7 +212,9 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
         onCh('string') +
         '>';
     }
-    const helpHtml = help ? '<div class="set-help">' + esc(help) + '</div>' : '';
+    const helpHtml = help
+      ? '<div class="set-help"' + (helpId ? ' id="' + helpId + '"' : '') + '>' + esc(help) + '</div>'
+      : '';
     const validationHtml = it.key === 'customModelPricing'
       ? '<div id="' + id + '_error" class="set-help" role="alert" aria-live="polite" hidden></div>'
       : '';

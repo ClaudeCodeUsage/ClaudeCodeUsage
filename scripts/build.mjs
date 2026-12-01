@@ -100,12 +100,21 @@ async function buildWebviewAssets({ minify }) {
       plugins: [createClientHelperInjectionPlugin()],
     }),
     esbuild.build({
-      entryPoints: [path.join(REPO_ROOT, 'src/webview/styles/dashboard.css')],
-      outfile: path.join(REPO_ROOT, 'out/webview-assets/dashboard.css'),
+      entryPoints: [path.join(REPO_ROOT, 'src/webview/client/companion.ts')],
+      outfile: path.join(REPO_ROOT, 'out/webview-assets/companion.js'),
+      bundle: true,
+      platform: 'browser',
+      format: 'iife',
+      target: ['es2020'],
+      minify,
+    }),
+    ...['dashboard', 'companion'].map((name) => esbuild.build({
+      entryPoints: [path.join(REPO_ROOT, 'src/webview/styles', name + '.css')],
+      outfile: path.join(REPO_ROOT, 'out/webview-assets', name + '.css'),
       bundle: true,
       minify,
       target: ['es2020'],
-    }),
+    })),
   ]);
 }
 

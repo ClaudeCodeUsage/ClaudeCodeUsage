@@ -24,11 +24,14 @@ const WORKER_ENTRIES = [
 const WEBVIEW_ASSET_ENTRIES = [
   'extension/out/webview-assets/dashboard.css',
   'extension/out/webview-assets/dashboard.js',
+  'extension/out/webview-assets/companion.css',
+  'extension/out/webview-assets/companion.js',
 ];
 
 const REQUIRED_ENTRIES = [
   ...ROOT_METADATA_ENTRIES,
   'extension/package.json',
+  'extension/assets/sidebar-icon.svg',
   'extension/out/extension.js',
   ...WORKER_ENTRIES,
   ...LOCALE_ENTRIES,

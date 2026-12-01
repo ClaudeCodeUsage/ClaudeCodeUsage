@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: '오류',
       refreshFailed: '사용량 새로 고침에 실패했습니다. 다시 시도하거나 진단 로그를 확인하세요.',
       currentSession: '현재 세션',
+      refreshQuota: '할당량 새로 고침',
+      coreTokens: '핵심 토큰',
+      quotaRemaining: '남은 할당량',
+      fiveHourEta: '5시간 한도 도달 예상',
+    },
+    companion: {
+      openDashboard: '전체 대시보드 열기',
+      quotaAndPace: '할당량 및 소진 속도',
+      recentSession: '최근 세션',
+      noData: '사용 가능한 데이터 없음',
     },
     releaseAnnouncement: {
-      v230: '새 기능: Codex Beta 사용량과 로컬 최적화 안내, 설치된 전체 버전에 맞는 릴리스 알림, 그리고 오래된 모델별 주간 Opus 옵션 제거.',
+      v230: '새 기능: Codex 사용량과 로컬 최적화 안내, 설치된 전체 버전에 맞는 릴리스 알림, 그리고 오래된 모델별 주간 Opus 옵션 제거.',
       v231: '새 기능: 정확한 Codex 최근 30일 통계, 재설정을 인식하는 주간 한도 추정, 로컬 SVG/Markdown 공유를 지원하는 개인정보 보호 통합 활동 히트맵.',
       v232: '2.3.2 새 기능: Claude와 Codex의 30/90일 프로젝트 활동 매트릭스, 완전한 차트 드릴다운, 상태를 보존하는 새로 고침, 고정 기준 환율의 간결한 통화 선택.',
       v252: '2.5.2 새 기능: Antigravity (Beta) 읽기 전용 로그 추적, 선택적 agy CLI 한도 조회(기본 꺼짐), customModelPricing 사용자 지정 단가, 3개 공급자 비교 및 히트맵 공유를 지원합니다.',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: '사이드바 사용량 보기 표시',
+      help: 'VS Code 사이드바에 사용량과 할당량을 간략히 표시합니다.',
+    },
+    statusBarHoverQuickActions: {
+      label: '상태 표시줄 마우스 오버 작업',
+      help: '마우스를 올려 사용량이나 할당량을 새로 고치고, 제공자를 바꾸거나 대시보드 설정을 열 수 있습니다.',
+    },
+    statusBarHoverMultiProvider: {
+      label: '상태 표시줄 마우스 오버에 모든 제공자 표시',
+      help: '활성화된 제공자의 오늘 비용, 토큰 수, 남은 할당량을 비교합니다.',
+    },
     "advice.apiFormat": {
       label: 'API 형식',
       help: 'anthropic = /v1/messages · openai = chat-completions.',

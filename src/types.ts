@@ -420,6 +420,9 @@ export interface ExtensionConfig {
   antigravityQuotaCliPath?: string;
   customModelPricing?: string;
   statusBarProvider: 'auto' | 'claude' | 'codex' | 'antigravity';
+  statusBarHoverQuickActions: boolean;
+  statusBarHoverMultiProvider: boolean;
+  enableSidebarCompanion: boolean;
   codexStatusMetric: 'fresh' | 'processed' | 'output';
   // Optional display-only template; empty preserves codexStatusMetric.
   codexStatusBarUsageFormat?: string;

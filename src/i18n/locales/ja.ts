@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: 'エラー',
       refreshFailed: '使用量の更新に失敗しました。再試行するか診断ログを確認してください。',
       currentSession: '現在のセッション',
+      refreshQuota: 'クォータを更新',
+      coreTokens: '主要トークン数',
+      quotaRemaining: '残りクォータ',
+      fiveHourEta: '5 時間枠の上限到達予測',
+    },
+    companion: {
+      openDashboard: 'ダッシュボード全体を開く',
+      quotaAndPace: 'クォータと消費ペース',
+      recentSession: '直近のセッション',
+      noData: 'データがありません',
     },
     releaseAnnouncement: {
-      v230: '新機能：Codex Beta の使用量とローカル最適化ガイド、完全なバージョンに対応するリリース通知、および古いモデル別の週間 Opus オプションの削除。',
+      v230: '新機能：Codex の使用量とローカル最適化ガイド、完全なバージョンに対応するリリース通知、および古いモデル別の週間 Opus オプションの削除。',
       v231: '新機能：正確な Codex の直近 30 日集計、リセットを考慮した週間枠の推定、ローカル SVG／Markdown 共有に対応したプライバシー保護の統合アクティビティヒートマップ。',
       v232: '2.3.2 の新機能：Claude と Codex の30／90日プロジェクト活動マトリクス、完全なチャートドリルダウン、状態を保つ更新、固定参照レートのコンパクトな通貨選択。',
       v252: '2.5.2 の新機能：Antigravity (Beta) の読み取り専用ログ追跡、任意有効の公式 agy クォータ取得（既定オフ）、customModelPricing 上書き、3プロバイダー比較とヒートマップ共有を追加しました。',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: 'サイドバーに使用状況を表示',
+      help: 'VS Code のサイドバーに使用量とクォータをコンパクトに表示します。',
+    },
+    statusBarHoverQuickActions: {
+      label: 'ステータスバーのホバー操作',
+      help: 'ホバー表示から使用量やクォータの更新、プロバイダーの切り替え、設定の表示ができます。',
+    },
+    statusBarHoverMultiProvider: {
+      label: 'ホバー表示にすべてのプロバイダーを表示',
+      help: '有効なプロバイダーごとに今日のコスト、トークン数、残りクォータを比較します。',
+    },
     "advice.apiFormat": {
       label: 'API 形式',
       help: 'anthropic = /v1/messages · openai = chat-completions.',

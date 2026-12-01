@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: 'Fehler',
       refreshFailed: 'Aktualisierung fehlgeschlagen. Erneut versuchen oder Diagnoselogs prüfen.',
       currentSession: 'Session',
+      refreshQuota: 'Kontingente aktualisieren',
+      coreTokens: 'Kerntokens',
+      quotaRemaining: 'Restkontingent',
+      fiveHourEta: 'Zeit bis zum 5-Std.-Limit',
+    },
+    companion: {
+      openDashboard: 'Vollständiges Dashboard öffnen',
+      quotaAndPace: 'Kontingent und Tempo',
+      recentSession: 'Letzte Sitzung',
+      noData: 'Keine Daten verfügbar',
     },
     releaseAnnouncement: {
-      v230: 'Neu: Codex-Beta-Nutzung und lokale Optimierungshinweise, versionsgenaue Release-Hinweise und Entfernung der veralteten modellspezifischen wöchentlichen Opus-Option.',
+      v230: 'Neu: Codex-Nutzung und lokale Optimierungshinweise, versionsgenaue Release-Hinweise und Entfernung der veralteten modellspezifischen wöchentlichen Opus-Option.',
       v231: 'Neu: korrekte 30-Tage-Codex-Werte, reset-bewusste Wochenschätzungen und eine private kombinierte Aktivitäts-Heatmap mit lokalem SVG- und Markdown-Export.',
       v232: 'Neu in 2.3.2: eine 30-/90-Tage-Projektaktivitätsmatrix für Claude und Codex, vollständige Diagramm-Drilldowns, zustandserhaltende Aktualisierung und eine kompakte Währungsauswahl mit festen Referenzkursen.',
       v252: 'Neu in 2.5.2: schreibgeschütztes Antigravity-(Beta)-Transkript-Tracking, optionale agy-Quotenabfrage (standardmäßig aus), customModelPricing-Überschreibung sowie 3-Anbieter-Vergleich und -Heatmap.',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: 'Begleitansicht anzeigen',
+      help: 'Zeigt Nutzung und Kontingente kompakt in der VS Code-Seitenleiste.',
+    },
+    statusBarHoverQuickActions: {
+      label: 'Aktionen im Statusleisten-Tooltip',
+      help: 'Aktualisiert Nutzung oder Kontingente, wechselt den Anbieter oder öffnet die Dashboard-Einstellungen.',
+    },
+    statusBarHoverMultiProvider: {
+      label: 'Alle Anbieter im Statusleisten-Tooltip',
+      help: 'Vergleicht heutige Kosten, Tokens und Restkontingente der aktivierten Anbieter.',
+    },
     "advice.apiFormat": {
       label: 'API-Format',
       help: 'anthropic = /v1/messages · openai = chat-completions.',

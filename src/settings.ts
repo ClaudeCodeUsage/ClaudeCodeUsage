@@ -27,8 +27,7 @@ import {
 // The catalog below drives BOTH the read/write plumbing and the dashboard
 // panel rendering, so adding a setting is a one-line change here.
 //
-// Setting labels/help are intentionally English (technical identifiers); the
-// panel chrome — group headers, buttons, notes — is localised via i18n.
+// The English catalog labels/help are fallbacks for the settings-panel copy in i18n.
 
 export type SettingType = 'boolean' | 'number' | 'enum' | 'string';
 export type SettingStorage = 'config' | 'state' | 'secret';
@@ -57,6 +56,8 @@ export interface SettingDef {
   // Compatibility-only settings remain readable/resettable but are omitted
   // from the dashboard so a superseding control can be the single UI switch.
   visible?: boolean;
+  // An opt-in boolean is enabled only by an explicit true.
+  optIn?: true;
   // Dashboard visibility. Omitted settings are Claude-only; explicitly list
   // both providers for truly shared controls.
   providers?: SettingProvider[];
@@ -514,6 +515,17 @@ export const SETTINGS: SettingDef[] = [
     help: 'Off by default. When on, the Sessions tab shows Resume and Delete buttons. Both ACT on your Claude Code — resume reopens a conversation (and reloads it into context), delete moves its log file to the OS trash — which is at odds with this extension being read-only, so they stay opt-in together.',
   },
   {
+    key: 'enableSidebarCompanion',
+    type: 'boolean',
+    default: false,
+    optIn: true,
+    storage: 'state',
+    group: 'features',
+    label: 'Show sidebar companion',
+    help: 'Show a compact usage and quota view in the VS Code sidebar.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
     key: 'showConversationViewer',
     type: 'boolean',
     default: true,
@@ -557,6 +569,28 @@ export const SETTINGS: SettingDef[] = [
     help: 'Auto prefers Claude, then Codex, then Antigravity.',
     enumValues: ['auto', 'claude', 'codex', 'antigravity'],
     enumLabels: ['Auto', 'Claude', 'Codex', 'Antigravity'],
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'statusBarHoverQuickActions',
+    type: 'boolean',
+    default: false,
+    optIn: true,
+    storage: 'state',
+    group: 'statusBar',
+    label: 'Status bar hover actions',
+    help: 'Refresh usage or quotas, switch providers, or open dashboard settings from the hover.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'statusBarHoverMultiProvider',
+    type: 'boolean',
+    default: false,
+    optIn: true,
+    storage: 'state',
+    group: 'statusBar',
+    label: 'All providers in status bar hover',
+    help: 'Compare today’s cost, tokens, and remaining quota for enabled providers.',
     providers: ['claude', 'codex', 'antigravity'],
   },
   {
@@ -1112,10 +1146,8 @@ export class SettingsStore {
     const compatibleFormat = def.key === 'advice.apiFormat'
       ? this.context.globalState.get<unknown>(ADVICE_FORMAT_MIGRATION_KEY) : undefined;
     const defaultValue = isAdviceFormat(compatibleFormat) ? compatibleFormat : def.default;
-    const value = this.context.globalState.get<T>(
-      STATE_PREFIX + def.key,
-      defaultValue as unknown as T,
-    );
+    const value = this.context.globalState.get<unknown>(STATE_PREFIX + def.key, defaultValue);
+    if (def.optIn) return (value === true) as T;
     if (def.key === 'codex.statusBarUsageFormat') return (isValidCodexUsageFormat(value) ? value.trim() : '') as T;
     return (def.key === 'displayCurrency'
       ? normalizeDisplayCurrencyCode(value)
@@ -1309,7 +1341,7 @@ export class SettingsStore {
   /** Clamp/validate a value against the def so the panel can't store garbage. */
   private coerce(def: SettingDef, value: boolean | number | string): boolean | number | string {
     if (def.type === 'boolean') {
-      return !!value;
+      return def.optIn ? value === true : !!value;
     }
     if (def.type === 'number') {
       let n = typeof value === 'number'

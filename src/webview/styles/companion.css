@@ -1,0 +1,118 @@
+body {
+  margin: 0;
+  padding: 0.75rem;
+  background: var(--vscode-sideBar-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  overflow-wrap: anywhere;
+}
+
+main, .companion-card, .companion-card-content, .companion-header {
+  display: grid;
+  gap: 0.75em;
+  min-inline-size: 0;
+}
+
+.companion-actions, .companion-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+}
+
+.companion-providers[hidden] {
+  display: none;
+}
+
+.companion-actions button:last-child {
+  flex: 1;
+  text-align: start;
+}
+
+button {
+  appearance: none;
+  max-inline-size: 100%;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 2px;
+  padding: 0.3em 0.55em;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  font: inherit;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+button[aria-pressed="true"] {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  border-color: var(--vscode-focusBorder);
+}
+
+button:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+.companion-card {
+  gap: 0.65em;
+  padding: 0.65em;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 3px;
+}
+
+h2, p {
+  margin: 0;
+}
+
+h2 {
+  font-size: 1em;
+}
+
+.companion-session-title {
+  margin-block-start: 0.2em;
+  padding-block-start: 0.7em;
+  border-block-start: 1px solid var(--vscode-panel-border);
+}
+
+.companion-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.12em 0.45em;
+}
+
+.companion-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.companion-muted {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.companion-meter {
+  display: grid;
+  gap: 0.18em;
+}
+
+meter {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 0.45em;
+}
+
+meter::-webkit-meter-bar {
+  background: transparent;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 2px;
+}
+
+meter::-webkit-meter-optimum-value {
+  background: var(--vscode-progressBar-background);
+}

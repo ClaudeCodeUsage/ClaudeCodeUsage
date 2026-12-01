@@ -2522,8 +2522,14 @@ export class UsageWebviewProvider {
         case 'resetSetting':
           if (this.settings && typeof message.key === 'string') {
             await this.settings.reset(message.key);
-            // Reset re-renders fully so the control visually reverts to default.
-            this.onSettingsChanged?.();
+            // Repaint this control without refreshing provider sources.
+            if (message.key === 'enableSidebarCompanion' || message.key === 'statusBarHoverQuickActions' ||
+                message.key === 'statusBarHoverMultiProvider') {
+              this.onSettingsChanged?.(message.key);
+              this.updateWebview();
+            } else {
+              this.onSettingsChanged?.();
+            }
           }
           break;
         case 'resetAllSettings':

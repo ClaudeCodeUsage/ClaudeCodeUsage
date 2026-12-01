@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: 'Erro',
       refreshFailed: 'Falha ao atualizar o uso. Tente novamente ou verifique os logs de diagnóstico.',
       currentSession: 'Sessão',
+      refreshQuota: 'Atualizar cota',
+      coreTokens: 'Tokens principais',
+      quotaRemaining: 'Cota restante',
+      fiveHourEta: 'Previsão de atingir o limite de 5 h',
+    },
+    companion: {
+      openDashboard: 'Abrir painel completo',
+      quotaAndPace: 'Cota e ritmo de consumo',
+      recentSession: 'Sessão mais recente',
+      noData: 'Nenhum dado disponível',
     },
     releaseAnnouncement: {
-      v230: 'Novidades: uso do Codex Beta e orientações locais de otimização, avisos da versão exata instalada e remoção da opção semanal obsoleta do Opus por modelo.',
+      v230: 'Novidades: uso do Codex e orientações locais de otimização, avisos da versão exata instalada e remoção da opção semanal obsoleta do Opus por modelo.',
       v231: 'Novidades: totais corretos dos últimos 30 dias do Codex, estimativas semanais cientes de redefinições e um mapa de calor combinado e privado com exportação local em SVG e Markdown.',
       v232: 'Novidades da 2.3.2: matriz de atividade por projeto em 30/90 dias para Claude e Codex, detalhamento completo dos gráficos, atualização que preserva o estado e seletor compacto de moeda com taxas de referência fixas.',
       v252: 'Novidades da 2.5.2: suporte Antigravity (Beta) somente leitura, consulta opcional de cota via agy (desativada por padrão), preços customModelPricing e mapa de calor para 3 provedores.',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: 'Mostrar resumo na barra lateral',
+      help: 'Exibe um resumo de uso e cotas na barra lateral do VS Code.',
+    },
+    statusBarHoverQuickActions: {
+      label: 'Ações na dica da barra de status',
+      help: 'Atualize o uso ou as cotas, altere o provedor ou abra as configurações do painel pela dica.',
+    },
+    statusBarHoverMultiProvider: {
+      label: 'Todos os provedores na dica da barra de status',
+      help: 'Compare custo de hoje, tokens e cota restante dos provedores ativados.',
+    },
     "advice.apiFormat": {
       label: 'Formato da API',
       help: 'anthropic = /v1/messages · openai = chat-completions.',

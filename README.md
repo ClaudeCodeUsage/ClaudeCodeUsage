@@ -304,7 +304,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
   month/day/hour drill-downs, state-preserving refresh, accessible charts, and
   lower watcher/title-index overhead. Patch-level
   details stay in the changelog and GitHub Releases.
-- **Codex Beta, enabled by default** — usage records are discovered only from
+- **Codex, enabled by default** — usage records are discovered only from
   `sessions/**/*.jsonl` and `archived_sessions/**/*.jsonl`; credential,
   database, and unknown files stay excluded. Separately, the extension streams
   exactly `$CODEX_HOME/session_index.jsonl` to map `id` to `thread_name` for
@@ -612,6 +612,16 @@ Everything else — refresh interval, status-bar items, number/date formatting,
 project grouping, content analysis, and all the AI advice / Optimizer options —
 is in the dashboard's ⚙ Settings tab. Upgrading keeps your existing values: a
 one-time migration copies them out of `settings.json` on first launch.
+
+Under **Status bar**, enable `statusBarHoverQuickActions` for refresh,
+provider switching, quota refresh, and dashboard settings links. Enable
+`statusBarHoverMultiProvider` for today's estimated costs, uncached input plus
+output tokens, and available quota across enabled providers.
+
+Under **General**, enable `enableSidebarCompanion` to add the Usage Companion
+to the Activity Bar. It shows the selected provider's quota, today's usage,
+and recent session data where available. You can move the view to the Secondary
+Side Bar. All three settings default to off.
 
 For a custom quota status-bar layout, choose **Custom** in ⚙ Settings. The
 template accepts `{5h.pct}`, `{wk.pct}` (or `{7d.pct}`), and

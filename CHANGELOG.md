@@ -7,6 +7,8 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 ## [Unreleased]
 
 ### Added
+- **Status bar hover actions and provider summary** — two independent opt-in settings add refresh and navigation links, or show today's estimated costs, core tokens, and available quota side by side.
+- **Usage Companion** — an opt-in VS Code sidebar view shows quota, today's usage, and available session telemetry for the selected provider.
 - **Antigravity & tri-provider + Claude work-style achievements (68 display themes / 254 award conditions)** — adds 15 Antigravity & tri-provider badge emblems, 12 Google API reference spend conditions across 3 series (`antigravity-api-{total,week,session}` under `api-reference-2026-11-google-v1`, 36 monetary conditions total across 9 series), 10 Gemini/Antigravity progression series (with Platinum & Legendary tiers), `tri-provider-days` / `tri-provider-day`, the `Achievements` tab in the Antigravity dashboard, plus 4 Claude work-style achievement series (`claude-cache-mastery`, `claude-subagent-orchestrator`, `claude-effort-spectrum`, `claude-skill-craft`) with 4 bespoke terracotta sticker emblems.
 - **Claude persistent disk index (`P1c`) & off-main-thread Worker** — persists deduplicated Claude incremental aggregates to `claude-index-v1-<hmac>.json` (using pseudonymous HMAC keys under `ccu.claude.machineSalt`, never writing raw paths, titles, or prompts) for warm zero-body-read startup and adds a `Rebuild Claude Derived Index` action/command.
 - **Claude native telemetry, localized diagnostics & subagent tree** — parses native `thinking_tokens`, `effort`, 5m vs 1h cache creation splits, `cost-state` (API/tool durations, line diffs), `compact_boundary`, `advisorModel`, `speed: "fast"` (2×), and `inference_geo` (`us`/`eu` 1.1×); localizes Content diagnostics (`renderInsights`, `renderCacheWarmth`, spend-attribution causes) across all 8 UI locales, enables `showEfficiency` and `showInsights` by default while keeping `showCostliestMessages` prompt text strictly opt-in, and surfaces expandable session telemetry + parent/subagent trees.
@@ -1370,11 +1372,11 @@ are deferred to the next version; neither is implemented in 2.5.0.
   all-model and model-scoped weekly cap reported by Anthropic, plus used monthly
   credits when available. Model-scoped status-bar display remains opt-in and is
   named dynamically instead of assuming Opus.
-- **Codex Beta** — local-only Codex usage views for processed, uncached input +
+- **Codex** — local-only Codex usage views for processed, uncached input +
   output, cached input, input cache-hit rate, output, reasoning, model, effort,
   thread structure, index coverage, quality flags, and last-observed limit
   snapshots.
-- **Provider-aware dashboard** — Claude, Codex Beta, and side-by-side Compare
+- **Provider-aware dashboard** — Claude, Codex, and side-by-side Compare
   modes preserve provider-specific semantics; Compare does not sum cost or quota.
 - **Immediate Codex entry during backfill** — once an allowed Codex home is
   detected, its provider tab appears before the first index finishes and shows
@@ -1439,7 +1441,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 - **Quota warns at the same points as the official Claude app.**
   The quota indicator and every bar in its tooltip now turn amber at 75% and red at 90%, instead of 80% and 95%.
   The context-window indicator keeps the earlier 80% and 95% steps.
-- **Unified Claude/Codex dashboard shell** — Codex Beta now uses the same
+- **Unified Claude/Codex dashboard shell** — Codex now uses the same
   header/action order, navigation rhythm, summary cards, detail rows, token
   composition, tables, spacing, and responsive behavior as the existing Claude
   dashboard. Usage limits are compact summary cards, recent-task identity is no
@@ -1458,7 +1460,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 - **Generic model-scoped weekly setting** — the earlier `showOpusWeekly` choice
   migrates to `showScopedWeekly`, follows the model name supplied by Anthropic,
   and nests a shared-reset cap into the weekly status-bar segment.
-- **One Claude/Codex dashboard render stack** — Codex Beta is now a provider
+- **One Claude/Codex dashboard render stack** — Codex is now a provider
   switch inside `webview.ts`. It uses the same render functions, HTML shell,
   class names, stylesheet, header/action order, tabs, summary cards, detail
   rows, charts, tables, spacing, and responsive behavior as Claude.
@@ -1522,7 +1524,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   runtime date or timezone semantics.
 - **Codex index self-recovery** — malformed JSON and unsupported persisted index
   schemas are atomically preserved as timestamped `.corrupt-*.json` backups,
-  then rebuilt from local usage records instead of leaving Codex Beta stuck in
+  then rebuilt from local usage records instead of leaving Codex stuck in
   an error state. Diagnostics expose only a safe recovery reason, never the
   index path or contents; unrelated filesystem errors still fail closed.
 - **Codex fork overcounting** — copied token histories replayed into child

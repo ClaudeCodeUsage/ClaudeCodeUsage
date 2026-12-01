@@ -1,0 +1,6 @@
+{
+  "ccu.companion.title": "使用状況の概要",
+  "ccu.command.switchStatusBarProvider": "ステータスバーのプロバイダーを切り替え",
+  "ccu.command.refreshAllQuotas": "すべてのクォータを更新",
+  "ccu.command.openDashboardSettings": "ダッシュボード設定を開く"
+}

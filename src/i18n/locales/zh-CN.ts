@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: '错误',
       refreshFailed: '用量刷新失败。请重试或查看诊断日志。',
       currentSession: '当前会话',
+      refreshQuota: '刷新配额',
+      coreTokens: '核心 Token 数',
+      quotaRemaining: '剩余配额',
+      fiveHourEta: '预计触及 5 小时上限',
+    },
+    companion: {
+      openDashboard: '打开完整仪表板',
+      quotaAndPace: '配额与消耗速度',
+      recentSession: '最近会话',
+      noData: '暂无数据',
     },
     releaseAnnouncement: {
-      v230: '新功能：Codex Beta 用量与本地优化建议、与安装版本精确对应的更新说明，并移除已过时的特定模型每周 Opus 选项。',
+      v230: '新功能：Codex 用量与本地优化建议、与安装版本精确对应的更新说明，并移除已过时的特定模型每周 Opus 选项。',
       v231: '新功能：准确的 Codex 最近 30 天统计、可识别重置的每周额度估算，以及可导出本地 SVG／Markdown 的隐私安全综合活动热力图。',
       v232: '2.3.2 新功能：Claude 与 Codex 的 30／90 天项目活动矩阵、完整图表下钻、保留界面状态的刷新，以及采用固定参考汇率的紧凑币种下拉栏。',
       v252: '2.5.2 新功能：新增 Antigravity (Beta) 只读本地对话日志索引、可选官方 agy CLI 配额查询（默认关闭）、customModelPricing 自定义单价及三端对比与热力图分享。',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: '显示侧边栏摘要',
+      help: '在 VS Code 侧边栏查看用量与配额摘要。',
+    },
+    statusBarHoverQuickActions: {
+      label: '状态栏悬停操作',
+      help: '在悬停提示中刷新用量或配额、切换服务商，或打开仪表板设置。',
+    },
+    statusBarHoverMultiProvider: {
+      label: '状态栏悬停显示所有服务商',
+      help: '比较已启用服务商的今日费用、Token 数和剩余配额。',
+    },
     "advice.apiFormat": {
       label: 'API 格式',
       help: 'anthropic = /v1/messages · openai = chat-completions.',

@@ -349,6 +349,16 @@ export interface Translations {
     error: string;
     refreshFailed: string;
     currentSession: string;
+    refreshQuota: string;
+    coreTokens: string;
+    quotaRemaining: string;
+    fiveHourEta: string;
+  };
+  companion: {
+    openDashboard: string;
+    quotaAndPace: string;
+    recentSession: string;
+    noData: string;
   };
   releaseAnnouncement: {
     v230: string;
@@ -718,7 +728,9 @@ export interface LocaleBundle {
   readonly shareCardArtifact: ShareCardArtifactTranslations;
   readonly heatmapArtifact: HeatmapArtifactTranslations;
   readonly shareBadges: Record<string, ShareBadgeEntry>;
-  readonly settingsI18n: Record<string, { label: string; help: string }>;
+  readonly settingsI18n: Record<string, { label: string; help: string }> &
+    Record<'statusBarHoverQuickActions' | 'statusBarHoverMultiProvider' | 'enableSidebarCompanion',
+      { label: string; help: string }>;
   readonly weeklyQuotaPace: WeeklyQuotaPaceTranslations;
   readonly apiHeatmapUi: ApiHeatmapUiTranslations;
   readonly codexCompressionRuntimeUnsupported: string;

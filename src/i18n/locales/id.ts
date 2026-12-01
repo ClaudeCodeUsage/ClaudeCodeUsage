@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: 'Error',
       refreshFailed: 'Gagal menyegarkan penggunaan. Coba lagi atau periksa log diagnostik.',
       currentSession: 'Sesi',
+      refreshQuota: 'Perbarui kuota',
+      coreTokens: 'Token inti',
+      quotaRemaining: 'Sisa kuota',
+      fiveHourEta: 'Perkiraan mencapai batas 5 jam',
+    },
+    companion: {
+      openDashboard: 'Buka dasbor lengkap',
+      quotaAndPace: 'Kuota dan laju pemakaian',
+      recentSession: 'Sesi terbaru',
+      noData: 'Tidak ada data',
     },
     releaseAnnouncement: {
-      v230: 'Yang baru: penggunaan Codex Beta dan panduan optimasi lokal, catatan rilis yang sesuai dengan versi lengkap terpasang, serta penghapusan opsi Opus mingguan khusus model yang sudah usang.',
+      v230: 'Yang baru: penggunaan Codex dan panduan optimasi lokal, catatan rilis yang sesuai dengan versi lengkap terpasang, serta penghapusan opsi Opus mingguan khusus model yang sudah usang.',
       v231: 'Yang baru: statistik 30 hari Codex yang akurat, estimasi batas mingguan yang mengenali reset, dan heatmap aktivitas gabungan privat dengan ekspor SVG serta Markdown lokal.',
       v232: 'Baru di 2.3.2: matriks aktivitas proyek 30/90 hari untuk Claude dan Codex, drill-down grafik lengkap, refresh yang mempertahankan state, serta pemilih mata uang ringkas dengan kurs referensi tetap.',
       v252: 'Baru di 2.5.2: pelacakan log lokal Antigravity (Beta) baca-saja, kuota agy opsional (nonaktif secara default), tarif kustom customModelPricing, serta perbandingan dan heatmap 3 penyedia.',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: 'Tampilkan ringkasan di bilah samping',
+      help: 'Tampilkan ringkasan penggunaan dan kuota di bilah samping VS Code.',
+    },
+    statusBarHoverQuickActions: {
+      label: 'Tindakan di tooltip bilah status',
+      help: 'Perbarui penggunaan atau kuota, ganti penyedia, atau buka pengaturan dasbor dari tooltip.',
+    },
+    statusBarHoverMultiProvider: {
+      label: 'Semua penyedia di tooltip bilah status',
+      help: 'Bandingkan biaya hari ini, token, dan sisa kuota untuk penyedia yang aktif.',
+    },
     "advice.apiFormat": {
       label: 'Format API',
       help: 'anthropic = /v1/messages · openai = chat-completions.',

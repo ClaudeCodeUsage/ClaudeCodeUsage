@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: 'Error',
       refreshFailed: 'Usage refresh failed. Retry or check diagnostic logs.',
       currentSession: 'Session',
+      refreshQuota: 'Refresh Quota',
+      coreTokens: 'Core tokens',
+      quotaRemaining: 'Remaining quota',
+      fiveHourEta: '5-hour cap ETA',
+    },
+    companion: {
+      openDashboard: 'Open Full Dashboard',
+      quotaAndPace: 'Quota & Pace',
+      recentSession: 'Most Recent Session',
+      noData: 'No data available',
     },
     releaseAnnouncement: {
-      v230: "What's new — Codex Beta usage and local optimization guidance, exact-version release notes, and removal of the obsolete model-specific weekly Opus option.",
+      v230: "What's new — Codex usage and local optimization guidance, exact-version release notes, and removal of the obsolete model-specific weekly Opus option.",
       v231: 'Accurate 30-day Codex totals, reset-aware weekly allowance estimates, and a private combined activity heatmap with local SVG and Markdown sharing.',
       v232: 'New in 2.3.2: a 30/90-day project activity matrix for Claude and Codex, complete chart drill-downs, state-preserving refresh, and a compact fixed-rate currency selector.',
       v252: 'New in 2.5.2: Antigravity (Beta) read-only transcript tracking, optional agy CLI quota tracking (off by default), customModelPricing overrides, and 3-provider Compare & Heatmap sharing.',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: 'Show sidebar companion',
+      help: 'Show a compact usage and quota view in the VS Code sidebar.',
+    },
+    statusBarHoverQuickActions: {
+      label: 'Status bar hover actions',
+      help: 'Refresh usage or quotas, switch providers, or open dashboard settings from the hover.',
+    },
+    statusBarHoverMultiProvider: {
+      label: 'All providers in status bar hover',
+      help: 'Compare today’s cost, tokens, and remaining quota for enabled providers.',
+    },
     "codex.statusBarUsageFormat": {
       label: 'Codex status-bar usage format',
       help: 'Optional string, up to 120 characters; empty (default) keeps codex.statusMetric as the fallback. Today’s placeholders: {input} = total input including cached input; {output} = output; {cachedInput} = cached input; {cacheHitRate} = rounded cached input / input × 100, without %; {processed} = input + output. Example: CX | In {input} | Out {output} | Cache {cacheHitRate}%. Unsupported or malformed placeholders, control characters and VS Code $( icon syntax are rejected. Unavailable components show —; zero input makes the rate unknown. Indexed subtotals keep the existing * marker and tooltip.',

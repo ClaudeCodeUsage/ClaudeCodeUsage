@@ -10,9 +10,19 @@ export const bundle: LocaleBundle = {
       error: '錯誤',
       refreshFailed: '使用量重新整理失敗。請重試或查看診斷日誌。',
       currentSession: '當前會話',
+      refreshQuota: '更新配額',
+      coreTokens: '核心權杖數',
+      quotaRemaining: '剩餘配額',
+      fiveHourEta: '預估觸及 5 小時上限',
+    },
+    companion: {
+      openDashboard: '開啟完整儀表板',
+      quotaAndPace: '配額與消耗速度',
+      recentSession: '最近工作階段',
+      noData: '沒有可用資料',
     },
     releaseAnnouncement: {
-      v230: '新功能：Codex Beta 用量與本機優化建議、與安裝版本精確對應的更新說明，並移除已過時的特定模型每週 Opus 選項。',
+      v230: '新功能：Codex 用量與本機優化建議、與安裝版本精確對應的更新說明，並移除已過時的特定模型每週 Opus 選項。',
       v231: '新功能：正確的 Codex 最近 30 天統計、可識別重置的每週額度估算，以及可匯出本機 SVG／Markdown 的隱私安全綜合活動熱力圖。',
       v232: '2.3.2 新功能：Claude 與 Codex 的 30／90 天專案活動矩陣、完整圖表下鑽、保留介面狀態的重新整理，以及採用固定參考匯率的精簡幣別下拉選單。',
       v252: '2.5.2 新功能：新增 Antigravity (Beta) 唯讀本機日誌追蹤、選填官方 agy 配額查詢（預設關閉）、customModelPricing 自訂單價與三供應商比對／熱力圖匯出。',
@@ -1152,6 +1162,18 @@ export const bundle: LocaleBundle = {
     },
   },
   settingsI18n: {
+    enableSidebarCompanion: {
+      label: '顯示側邊欄摘要',
+      help: '在 VS Code 側邊欄顯示精簡的用量與配額資訊。',
+    },
+    statusBarHoverQuickActions: {
+      label: '狀態列懸停操作',
+      help: '從懸停提示更新用量或配額、切換供應商，或開啟儀表板設定。',
+    },
+    statusBarHoverMultiProvider: {
+      label: '狀態列懸停顯示所有供應商',
+      help: '比較已啟用供應商今天的費用、權杖數與剩餘配額。',
+    },
     "advice.apiFormat": {
       label: 'API 格式',
       help: 'anthropic = /v1/messages · openai = chat-completions.',
