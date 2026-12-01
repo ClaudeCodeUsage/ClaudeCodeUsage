@@ -118,12 +118,23 @@ import {
 } from './sharingCommandIntent';
 import { parseConversation } from './conversationLog';
 import { renderConversationViewer } from './conversationViewerHtml';
+import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from './claudeUiCopy';
+import type { ClaudeCredentialStatus } from './claudeApiClient';
+import type { ClaudeFiveHourBurnEstimate } from './claudeQuotaBurn';
 import { formatUsageDate, shortUsageDate } from './usageDateLabels';
-import { normalizeQuotaWindows } from './quotaWindows';
+import {
+  creditsFromUsage,
+  liveQuotaWindows,
+  normalizeQuotaWindows,
+  visibleQuotaWindows,
+} from './quotaWindows';
 import {
   CUSTOM_QUOTA_STATUS_TEMPLATE,
   FIVE_HOUR_QUOTA_STATUS_TEMPLATE,
   WEEKLY_QUOTA_STATUS_TEMPLATE,
+  formatMonthlyReset,
+  formatResetCell,
+  formatSharePercent,
 } from './quotaFormat';
 import {
   buildWeeklyValueTimeline,
@@ -219,6 +230,7 @@ import { buildAdviceComparisonResultEnvelope } from './adviceEffectiveness/compa
 import {
   AttributionScope,
   BranchUsage,
+  ClaudeSessionCostState,
   CostlyMessage,
   ClaudeApiUsageResponse,
   ContentAnalysis,
@@ -402,6 +414,7 @@ interface LocalDataUiCopy {
   network: string;
   clearability: string;
   actions: string;
+  rebuildClaudeIndex: string;
   rebuildIndex: string;
   rebuildAntigravityIndex: string;
   quotaScope: string;
@@ -433,6 +446,7 @@ function localDataUiCopy(locale: string): LocalDataUiCopy {
       network: '可能的网络交互',
       clearability: '清除方式',
       actions: '安全清除与重建',
+      rebuildClaudeIndex: '重建 Claude 索引…',
       rebuildIndex: '重建 Codex 索引…',
       rebuildAntigravityIndex: '重建 Antigravity 索引…',
       quotaScope: '额度历史范围',
@@ -462,6 +476,7 @@ function localDataUiCopy(locale: string): LocalDataUiCopy {
     network: 'Possible network interaction',
     clearability: 'Clearing route',
     actions: 'Safe clearing and rebuild',
+    rebuildClaudeIndex: 'Rebuild Claude index…',
     rebuildIndex: 'Rebuild Codex index…',
     rebuildAntigravityIndex: 'Rebuild Antigravity index…',
     quotaScope: 'Quota-history scope',
@@ -1309,6 +1324,8 @@ export class UsageWebviewProvider {
   // Real quota utilisation (pushed asynchronously) for the workflow quota
   // guard banner; dismissal lasts for the lifetime of this window.
   private usageLimits: ClaudeApiUsageResponse | null = null;
+  private claudeFiveHourBurn: ClaudeFiveHourBurnEstimate | null = null;
+  private claudeCredentialStatus: ClaudeCredentialStatus | null = null;
   private claudeQuotaPaceSnapshot: QuotaPaceAdapterSnapshot | null = null;
   private lastWeeklyQuotaPaceHtml: string | undefined;
   private claudeWeeklyQuotaHistory: WeeklyQuotaObservation[] = [];
@@ -2564,6 +2581,9 @@ export class UsageWebviewProvider {
         case 'refreshPricing':
           vscode.commands.executeCommand('claudeCodeUsage.refreshPricing');
           break;
+        case 'refreshClaudeQuota':
+          vscode.commands.executeCommand('claudeCodeUsage.refreshQuota');
+          break;
         case 'getAdvice':
           vscode.commands.executeCommand('claudeCodeUsage.getAdvice');
           break;
@@ -3603,14 +3623,35 @@ export class UsageWebviewProvider {
     }
   }
 
+  setClaudeQuotaMeta(
+    fiveHourBurn?: ClaudeFiveHourBurnEstimate | null,
+    credentialStatus?: ClaudeCredentialStatus | null,
+  ): void {
+    if (fiveHourBurn !== undefined) this.claudeFiveHourBurn = fiveHourBurn;
+    if (credentialStatus !== undefined) this.claudeCredentialStatus = credentialStatus;
+  }
+
   /** Receive quota utilisation (decoupled from local data; see extension.ts). */
-  updateQuota(usageLimits: ClaudeApiUsageResponse | null): void {
-    if (!usageLimits) {
+  updateQuota(
+    usageLimits: ClaudeApiUsageResponse | null,
+    fiveHourBurn?: ClaudeFiveHourBurnEstimate | null,
+    credentialStatus?: ClaudeCredentialStatus | null,
+  ): void {
+    const hasMeta = fiveHourBurn !== undefined || credentialStatus !== undefined;
+    if (!usageLimits && !hasMeta) {
       return;
     }
-    const changed = JSON.stringify(usageLimits) !== JSON.stringify(this.usageLimits);
+    const nextLimits = usageLimits ?? (hasMeta ? null : this.usageLimits);
+    const nextBurn = fiveHourBurn !== undefined ? fiveHourBurn : this.claudeFiveHourBurn;
+    const nextCred = credentialStatus !== undefined ? credentialStatus : this.claudeCredentialStatus;
+    const changed =
+      JSON.stringify(nextLimits) !== JSON.stringify(this.usageLimits) ||
+      JSON.stringify(nextBurn) !== JSON.stringify(this.claudeFiveHourBurn) ||
+      JSON.stringify(nextCred) !== JSON.stringify(this.claudeCredentialStatus);
     if (!changed) return;
-    this.usageLimits = usageLimits;
+    this.usageLimits = nextLimits;
+    this.claudeFiveHourBurn = nextBurn;
+    this.claudeCredentialStatus = nextCred;
     // Re-render only on change so the cheap quota poll doesn't redraw the
     // dashboard (and reset scroll position) every tick.
     if (changed && this.panel && !this.isLoading && this.setting<boolean>('dashboardAutoRefresh', true)) {
@@ -5365,6 +5406,10 @@ export class UsageWebviewProvider {
       claudeCacheReadTokens: claude?.totalCacheReadTokens ?? 0,
       claudeCacheCreationTokens: claude?.totalCacheCreationTokens ?? 0,
       claudeOutputSessions: fable.allOutputSessions,
+      claudeHighCacheSessions: claude ? claudeSessionEvidence?.highCacheHitSessions ?? 0 : 0,
+      claudeSubagentWorkflowSessions: claude ? claudeSessionEvidence?.subagentWorkflowSessions ?? 0 : 0,
+      claudeEffortQualifiedTiers: claude ? claudeSessionEvidence?.claudeEffortQualifiedTiers ?? 0 : 0,
+      claudeSkillWorkflowSessions: claude ? claudeSessionEvidence?.skillWorkflowSessions ?? 0 : 0,
       codexTokens: this.codexAchievementVolume().processed,
       codexOutputTokens: tokenEvidence?.output ?? 0,
       codexCachedInputTokens: tokenEvidence?.cachedInput ?? 0,
@@ -6719,6 +6764,7 @@ export class UsageWebviewProvider {
       '<p id="localDataExclusions" class="table-hint"></p>' +
       '<div class="local-data-heading"><h4>' + esc(copy.actions) + '</h4></div>' +
       '<div class="local-data-actions" role="group" aria-label="' + esc(copy.actions) + '">' +
+      '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'rebuild-claude-index\')">' + esc(copy.rebuildClaudeIndex) + '</button>' +
       '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'rebuild-codex-index\')">' + esc(copy.rebuildIndex) + '</button>' +
       '<button class="btn-secondary btn-small" type="button" onclick="runLocalDataAction(\'rebuild-antigravity-index\')">' + esc(copy.rebuildAntigravityIndex) + '</button>' +
       '<label class="local-data-scope-label" for="localDataQuotaScope">' + esc(copy.quotaScope) + '</label>' +
@@ -7566,7 +7612,8 @@ export class UsageWebviewProvider {
           ? ' · ' + this.escapeHtml(I18n.t.popup.lastActive) + ': ' +
             this.escapeHtml(this.formatDate(latestActivityDate))
           : '') + '</p>';
-    const todaySummary = emptyRangeHint + this.renderUsageData(this.todayData, provider) +
+    const todaySummary = this.renderClaudeQuotaCard() + emptyRangeHint +
+      this.renderUsageData(this.todayData, provider) +
       this.renderTodayInsights(provider);
     const hourlyDisplayRows = completeDisplayRange(
       clockHourKeys().map(formatHourLabel),
@@ -7683,6 +7730,153 @@ export class UsageWebviewProvider {
     return todaySummary + hourlyBreakdown;
   }
 
+  private renderClaudeQuotaCard(): string {
+    if (this.setting<boolean>('usageLimitTracking', true) === false) {
+      return '';
+    }
+    if (!this.usageLimits && !this.claudeCredentialStatus) {
+      return '';
+    }
+    const q = claudeQuotaCopyFor(I18n.getCurrentLanguage());
+    const t = I18n.t.popup;
+    const now = Date.now();
+    const cred = this.claudeCredentialStatus;
+    const resetFmt = this.setting<'decimal' | 'clock'>('resetCountdownFormat', 'decimal');
+    const windows = visibleQuotaWindows(liveQuotaWindows(normalizeQuotaWindows(this.usageLimits)));
+    const sessionWin = windows.find((w) => w.kind === 'session');
+    const weeklyAllWin = windows.find((w) => w.kind === 'weekly_all');
+    const scopedWins = windows.filter((w) => w.kind === 'weekly_scoped');
+    const credits = creditsFromUsage(this.usageLimits);
+    const burn = this.claudeFiveHourBurn;
+
+    const fmtSec = (sec: number): string => {
+      const m = Math.max(1, Math.round(sec / 60));
+      if (m < 60) return `${m}m`;
+      const h = Math.floor(m / 60);
+      const rem = m % 60;
+      return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
+    };
+
+    let burnNote = '';
+    if (burn) {
+      const resetText = fmtSec(Math.round(burn.remainingWindowMs / 1000));
+      let headline = '';
+      if (burn.status === 'exhausted') {
+        headline = q.paceExhausted.replace('{reset}', resetText);
+      } else if (burn.status === 'projected-hit' && burn.projectedSecondsToCap !== undefined) {
+        headline = q.estCapIn
+          .replace('{eta}', fmtSec(burn.projectedSecondsToCap))
+          .replace('{reset}', resetText);
+      } else if (burn.status === 'projected-safe' && burn.projectedEndPercent !== undefined) {
+        headline = q.paceSafeFinish
+          .replace('{projected}', String(Math.round(burn.projectedEndPercent)))
+          .replace('{reset}', resetText);
+      } else if (burn.status === 'idle') {
+        headline = q.paceIdle.replace('{reset}', resetText);
+      }
+      const ratePart = burn.burnRatePerHour !== undefined
+        ? q.burnRateLabel.replace('{rate}', burn.burnRatePerHour.toFixed(1))
+        : '';
+      const combined = [headline, ratePart].filter((x) => x).join(' · ');
+      if (combined) {
+        const warnCls = burn.status === 'exhausted' || burn.status === 'projected-hit' ? ' quota-burn-warn' : '';
+        burnNote = '<div class="claude-quota-burn' + warnCls + '">' + this.escapeHtml(combined) + '</div>';
+      }
+    }
+
+    const renderBar = (label: string, pct: number, decimals: number, resetText: string, badge?: string): string => {
+      const clamped = Math.max(0, Math.min(100, pct));
+      const tone = clamped >= 90 ? ' quota-bar-danger' : clamped >= 75 ? ' quota-bar-warn' : '';
+      return (
+        '<div class="claude-quota-row">' +
+        '<div class="claude-quota-row-head">' +
+        '<span class="claude-quota-row-label">' + this.escapeHtml(label) +
+        (badge ? ' <span class="cause-badge">' + this.escapeHtml(badge) + '</span>' : '') + '</span>' +
+        '<span class="claude-quota-row-val">' + this.escapeHtml(formatSharePercent(pct, decimals)) +
+        (resetText ? ' · ' + this.escapeHtml(resetText) : '') + '</span>' +
+        '</div>' +
+        '<div class="cbm-track"><div class="cbm-fill' + tone + '" style="width:' + clamped.toFixed(1) + '%"></div></div>' +
+        '</div>'
+      );
+    };
+
+    const layers: string[] = [];
+    if (sessionWin) {
+      const resetCell = formatResetCell(sessionWin.resetsAt, { format: resetFmt, now });
+      layers.push(
+        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer-title">' + this.escapeHtml(q.fiveHourLayer) + '</div>' +
+        renderBar(t.quota5h, sessionWin.utilization, sessionWin.decimals, resetCell, sessionWin.isActive ? q.activeBindingBadge : undefined) +
+        burnNote +
+        '</div>'
+      );
+    }
+    if (weeklyAllWin) {
+      const resetCell = formatResetCell(weeklyAllWin.resetsAt, { format: resetFmt, now });
+      layers.push(
+        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer-title">' + this.escapeHtml(q.sevenDayLayer) + '</div>' +
+        renderBar(t.quotaAllModels, weeklyAllWin.utilization, weeklyAllWin.decimals, resetCell, weeklyAllWin.isActive ? q.activeBindingBadge : undefined) +
+        '</div>'
+      );
+    }
+    if (scopedWins.length > 0) {
+      const scopedBars = scopedWins.map((w) => {
+        const resetCell = formatResetCell(w.resetsAt, { format: resetFmt, now });
+        return renderBar(w.scopeLabel || t.quotaScoped, w.utilization, w.decimals, resetCell, w.isActive ? q.activeBindingBadge : undefined);
+      }).join('');
+      layers.push(
+        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer-title">' + this.escapeHtml(q.scopedLayer) + '</div>' +
+        scopedBars +
+        '</div>'
+      );
+    }
+    if (this.usageLimits) {
+      const extraText = credits && credits.used > 0
+        ? (credits.currency === 'USD' ? I18n.formatUsdBaseline(credits.used, 2) : `${credits.used.toFixed(2)} ${credits.currency}`) +
+          (credits.resetsAt ? ' · ' + formatMonthlyReset(credits.resetsAt) : '')
+        : q.extraUsageDisabled;
+      const extraBadge = credits && credits.used > 0 ? q.extraUsageActive : q.extraUsageDisabled;
+      layers.push(
+        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer-title">' + this.escapeHtml(q.extraUsageLayer) +
+        ' <span class="cause-badge">' + this.escapeHtml(extraBadge) + '</span></div>' +
+        '<div class="claude-quota-extra-val">' + this.escapeHtml(extraText) + '</div>' +
+        '</div>'
+      );
+    }
+
+    const credLabel = cred?.source === 'keychain'
+      ? q.credSourceKeychain
+      : cred?.source === 'file'
+        ? q.credSourceFile
+        : q.credSourceUnknown;
+    const updatedText = cred?.lastFetchAt
+      ? ' · ' + q.lastUpdated + ': ' + new Date(cred.lastFetchAt).toLocaleTimeString(I18n.getLocale(), { hour12: false })
+      : '';
+    const rateLimitedSec = cred && cred.rateLimitedUntil > now
+      ? Math.ceil((cred.rateLimitedUntil - now) / 1000)
+      : 0;
+    const hintHtml = [
+      cred?.source === 'keychain' ? '<div class="claude-quota-hint">' + this.escapeHtml(q.keychainHint) + '</div>' : '',
+      rateLimitedSec > 0 ? '<div class="claude-quota-hint quota-burn-warn">' + this.escapeHtml(q.rateLimitedWait.replace('{sec}', String(rateLimitedSec))) + '</div>' : '',
+    ].filter((x) => x).join('');
+
+    return (
+      '<section class="usage-summary claude-quota-card" data-claude-quota-card>' +
+      '<div class="claude-quota-header">' +
+      '<div><h3>' + this.escapeHtml(q.cardTitle) + '</h3>' +
+      '<div class="claude-quota-meta">' + this.escapeHtml(credLabel + updatedText) + '</div></div>' +
+      '<button type="button" class="btn-secondary btn-small" data-refresh-claude-quota onclick="refreshClaudeQuota()" title="' +
+      this.escapeHtml(q.refreshQuota) + '">↻ ' + this.escapeHtml(q.refreshQuota) + '</button>' +
+      '</div>' +
+      (layers.length > 0 ? '<div class="claude-quota-layers">' + layers.join('') + '</div>' : '') +
+      hintHtml +
+      '</section>'
+    );
+  }
+
   private renderCodexTodayHourly(view: CodexUsageView): string {
     const rows = view.todayCoverage.complete
       ? completeDisplayRange(
@@ -7772,7 +7966,7 @@ export class UsageWebviewProvider {
    * (cacheRead tokens × the input−cacheRead price gap, per model). Off by
    * default — not everyone wants cost-efficiency framing. */
   private renderEfficiencyChips(data: UsageData): string {
-    if (!this.setting<boolean>('showEfficiency', false) || !data || data.messageCount <= 0) {
+    if (!this.setting<boolean>('showEfficiency', true) || !data || data.messageCount <= 0) {
       return '';
     }
     const costPerMsg = data.totalCost / data.messageCount;
@@ -7797,6 +7991,105 @@ export class UsageWebviewProvider {
       chips += chip('Cache savings', I18n.formatCurrency(savings), 'What cache reads saved vs. paying full input price');
     }
     return '<div class="eff-chips">' + chips + '</div>';
+  }
+
+  private renderClaudeNativeTelemetry(data: UsageData): string {
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
+    const split = data.cacheWriteSplit;
+    const hasSplit = !!(split && (split.tokens5m > 0 || split.tokens1h > 0));
+    const hasExactThinking = (data.exactThinkingRecords ?? 0) > 0 && (data.totalThinkingTokens ?? 0) > 0;
+    const effortEntries = Object.entries(data.effortBreakdown ?? {})
+      .filter(([, e]) => e && (e.count > 0 || e.cost > 0))
+      .sort((a, b) => b[1].cost - a[1].cost);
+    const advisorTotal = Object.values(data.advisorInvocations ?? {}).reduce((sum, n) => sum + (n || 0), 0);
+    const fastTurns = data.fastModeTurns ?? 0;
+    const geoTurns = data.regionalGeoTurns ?? 0;
+
+    if (!hasSplit && !hasExactThinking && effortEntries.length === 0 && advisorTotal === 0 && fastTurns === 0 && geoTurns === 0) {
+      return '';
+    }
+
+    const parts: string[] = [];
+
+    if (hasSplit && split) {
+      const totalWriteTokens = split.tokens5m + split.tokens1h;
+      const pct5m = totalWriteTokens > 0 ? Math.round((split.tokens5m / totalWriteTokens) * 100) : 0;
+      const pct1h = totalWriteTokens > 0 ? Math.max(0, 100 - pct5m) : 0;
+      parts.push(
+        '<div class="claude-native-block">' +
+        '<div class="claude-native-head"><span>' + this.escapeHtml(dc.cacheWriteSplitTitle) + '</span></div>' +
+        '<div class="cost-comp-bar">' +
+        '<div class="cost-comp-seg seg-cache-creation" style="width:' + pct5m + '%;"></div>' +
+        '<div class="cost-comp-seg seg-cache-1h" style="width:' + pct1h + '%;"></div>' +
+        '</div>' +
+        '<div class="cost-comp-legend">' +
+        '<span class="legend-item"><span class="legend-dot seg-cache-creation"></span>' +
+        this.escapeHtml(dc.cacheWrite5m) + ': ' + I18n.formatNumber(split.tokens5m) +
+        ' (' + I18n.formatCurrency(split.cost5m) + ', ' + pct5m + '%)</span>' +
+        '<span class="legend-item"><span class="legend-dot seg-cache-1h"></span>' +
+        this.escapeHtml(dc.cacheWrite1h) + ': ' + I18n.formatNumber(split.tokens1h) +
+        ' (' + I18n.formatCurrency(split.cost1h) + ', ' + pct1h + '%)</span>' +
+        '</div></div>'
+      );
+    }
+
+    if (effortEntries.length > 0) {
+      const maxEffortCost = Math.max(...effortEntries.map(([, e]) => e.cost), 0.0001);
+      const effortRows = effortEntries.map(([tier, e]) => {
+        const w = Math.max(4, Math.round((e.cost / maxEffortCost) * 100));
+        return (
+          '<div class="claude-effort-row">' +
+          '<span class="claude-effort-tier">' + this.escapeHtml(tier) + '</span>' +
+          '<div class="cbm-mid"><div class="cbm-track"><div class="cbm-fill claude-effort-fill" style="width:' + w + '%"></div></div></div>' +
+          '<span class="claude-effort-val">' + I18n.formatCurrency(e.cost) + ' · ' +
+          I18n.formatNumber(e.count) + ' ' + this.escapeHtml(dc.effortTurns) + '</span>' +
+          '</div>'
+        );
+      }).join('');
+      parts.push(
+        '<div class="claude-native-block">' +
+        '<div class="claude-native-head"><span>' + this.escapeHtml(dc.effortDistributionTitle) + '</span></div>' +
+        '<div class="claude-effort-list">' + effortRows + '</div></div>'
+      );
+    }
+
+    const pills: string[] = [];
+    if (hasExactThinking) {
+      const thinkCostPart = (data.thinkingCost ?? 0) > 0 ? ' · ' + I18n.formatCurrency(data.thinkingCost!) : '';
+      pills.push(
+        '<span class="eff-chip"><span class="eff-label">' + this.escapeHtml(dc.exactThinkingLabel) +
+        ' (' + this.escapeHtml(dc.thinkingExactTag) + ')</span><span class="eff-value">' +
+        I18n.formatNumber(data.totalThinkingTokens ?? 0) + thinkCostPart + '</span></span>'
+      );
+    }
+    if (advisorTotal > 0) {
+      const advisorDetail = Object.entries(data.advisorInvocations ?? {})
+        .sort((a, b) => b[1] - a[1])
+        .map(([model, n]) => this.shortModelName(model) + ' ×' + n)
+        .join(', ');
+      pills.push(
+        '<span class="eff-chip"><span class="eff-label">' + this.escapeHtml(dc.advisorCallsLabel) +
+        '</span><span class="eff-value">' + I18n.formatNumber(advisorTotal) +
+        (advisorDetail ? ' (' + this.escapeHtml(advisorDetail) + ')' : '') + '</span></span>'
+      );
+    }
+    if (fastTurns > 0) {
+      pills.push(
+        '<span class="eff-chip"><span class="eff-label">' + this.escapeHtml(dc.fastModeTurnsLabel) +
+        '</span><span class="eff-value">' + I18n.formatNumber(fastTurns) + ' ' + this.escapeHtml(dc.effortTurns) + '</span></span>'
+      );
+    }
+    if (geoTurns > 0) {
+      pills.push(
+        '<span class="eff-chip"><span class="eff-label">' + this.escapeHtml(dc.regionalGeoTurnsLabel) +
+        '</span><span class="eff-value">' + I18n.formatNumber(geoTurns) + ' ' + this.escapeHtml(dc.effortTurns) + '</span></span>'
+      );
+    }
+    if (pills.length > 0) {
+      parts.push('<div class="eff-chips claude-native-pills">' + pills.join('') + '</div>');
+    }
+
+    return '<div class="claude-native-telemetry" data-claude-native-telemetry>' + parts.join('') + '</div>';
   }
 
   private renderCodexIndexedSubtotal(indexedSubtotal?: boolean): string {
@@ -8122,6 +8415,7 @@ export class UsageWebviewProvider {
       '</div>' +
       '</div>' +
       costComposition +
+      (provider === 'claude' ? this.renderClaudeNativeTelemetry(data) : '') +
       '</div>';
 
     if (Object.keys(data.modelBreakdown).length > 0) {
@@ -9157,10 +9451,12 @@ export class UsageWebviewProvider {
     }
 
     const t = I18n.t.popup;
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
 
     // Thinking share per session is only available while content analysis is
-    // enabled; the column collapses to "-" otherwise (estimate, see hint).
+    // enabled or exact output_tokens_details.thinking_tokens was logged.
     const thinkingMap = this.contentAnalysis ? this.contentAnalysis.thinkingBySession : null;
+    let hasAnyExactThinking = false;
 
     // Mark sessions outside the current workspace so the list can default to "this project".
     const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '';
@@ -9189,34 +9485,69 @@ export class UsageWebviewProvider {
       const fullName = s.title || s.sessionId;
       const displayName = fullName.length > 40 ? fullName.slice(0, 40) + '…' : fullName;
       const ts = thinkingMap ? thinkingMap[s.sessionId] : undefined;
-      const thinkingShare = ts && ts.assistantTotal > 0 ? ts.thinking / ts.assistantTotal : null;
+      const exactThinkingTokens = (d.exactThinkingRecords ?? 0) > 0 && (d.totalThinkingTokens ?? 0) > 0
+        ? d.totalThinkingTokens!
+        : null;
+      if (exactThinkingTokens !== null) {
+        hasAnyExactThinking = true;
+      }
+      const estimatedShare = ts && ts.assistantTotal > 0 ? ts.thinking / ts.assistantTotal : null;
+      const thinkingShare = exactThinkingTokens !== null && d.totalOutputTokens > 0
+        ? Math.min(1, exactThinkingTokens / d.totalOutputTokens)
+        : estimatedShare;
       // Models that omit their raw reasoning (Fable 5 / Opus 4.8) log empty
       // thinking text, so the estimate reads ~0 even though thinking was on.
-      const thinkingHidden = !!(ts && ts.hiddenThinking);
+      const thinkingHidden = exactThinkingTokens === null && !!(ts && ts.hiddenThinking);
       // Calibrated absolute (Phase 8): thinking share × the session's EXACT
       // output tokens = a billing-anchored "real thinking tokens" figure.
-      const realThinkingTokens =
-        thinkingShare !== null ? Math.round(thinkingShare * d.totalOutputTokens) : null;
-      // Tooltip: calibrated token figure + (for heavy sessions) the effort hint
+      const realThinkingTokens = exactThinkingTokens !== null
+        ? exactThinkingTokens
+        : (thinkingShare !== null ? Math.round(thinkingShare * d.totalOutputTokens) : null);
+      // Tooltip: exact/calibrated token figure + (for heavy sessions) the effort hint
       // + a note when part/all of the thinking is hidden by the model.
       const thinkingTitle = [
         realThinkingTokens !== null && realThinkingTokens > 0
-          ? '~' + I18n.formatNumber(realThinkingTokens) + ' ' + t.thinkingTokensCalibrated
+          ? (exactThinkingTokens !== null
+              ? I18n.formatNumber(realThinkingTokens) + ' ' + dc.exactThinkingLabel + ' (' + dc.thinkingExactTag + ')'
+              : '~' + I18n.formatNumber(realThinkingTokens) + ' ' + t.thinkingTokensCalibrated)
           : '',
         thinkingShare !== null && thinkingShare > 0.6 ? t.effortHint : '',
         thinkingHidden ? t.thinkingHidden : '',
       ].filter((x) => x).join(' · ');
-      // Cell text: a measurable share wins; else "hidden" when the model hid it;
+      // Cell text: exact/measurable share wins; else "hidden" when the model hid it;
       // else "-". A "*" marks a partial measurement when some turns were hidden.
       const thinkingCell =
         thinkingShare !== null && thinkingShare > 0
-          ? this.formatPercent(thinkingShare) + (thinkingHidden ? '*' : '') + (thinkingShare > 0.6 ? ' ⚠' : '')
+          ? this.formatPercent(thinkingShare) +
+            (exactThinkingTokens !== null ? ' · ' + dc.thinkingExactTag : thinkingHidden ? '*' : '') +
+            (thinkingShare > 0.6 ? ' ⚠' : '')
           : thinkingHidden
             ? t.thinkingHiddenShort
             : '-';
       // Distinct short model names for this session → the model filter matches on these.
       const rowModels = [...new Set(Object.keys(d.modelBreakdown || {}).map((m) => this.shortModelName(m)))];
       rowModels.forEach((m) => modelSet.add(m));
+      const subagents = s.subagents ?? [];
+      const compactCount = s.compactCount ?? 0;
+      const hasTelemetry =
+        subagents.length > 0 ||
+        !!s.costState ||
+        compactCount > 0 ||
+        (d.cacheWriteSplit?.tokens1h ?? 0) > 0 ||
+        !!(d.effortBreakdown && Object.keys(d.effortBreakdown).length > 0) ||
+        !!(d.advisorInvocations && Object.keys(d.advisorInvocations).length > 0) ||
+        (d.fastModeTurns ?? 0) > 0 ||
+        (d.exactThinkingRecords ?? 0) > 0;
+      const detailId = 'claude-session-detail-' + s.sessionId.replace(/[^A-Za-z0-9_-]/g, '_');
+      const badges = [
+        subagents.length > 0
+          ? '<span class="session-badge">' + I18n.formatNumber(subagents.length) + ' ' + this.escapeHtml(dc.subagentCountBadge) + '</span>'
+          : '',
+        compactCount > 0
+          ? '<span class="session-badge">' + this.escapeHtml(dc.compactionsLabel) + ' ×' + I18n.formatNumber(compactCount) + '</span>'
+          : '',
+      ].filter((x) => x).join('');
+      const detailHtml = hasTelemetry ? this.renderClaudeSessionTelemetryDetail(s, dc) : '';
       rows +=
         '<tr class="sort-row' + (foreign ? ' session-foreign' : '') + '"' +
         ' data-sort-time="' + s.startTime.getTime() + '"' +
@@ -9234,7 +9565,13 @@ export class UsageWebviewProvider {
         this.escapeHtml(this.formatDateTime(s.startTime)) +
         '</td>' +
         '<td class="name-cell" title="' + this.escapeHtml(fullName + ' (' + s.sessionId + ')') + '">' +
+        (hasTelemetry
+          ? '<button type="button" class="session-action session-detail-toggle" data-session-detail-toggle aria-expanded="false" aria-controls="' +
+            this.escapeHtml(detailId) + '" title="' + this.escapeHtml(dc.telemetryDetails) +
+            '" onclick="toggleSessionDetails(this)">▶</button>'
+          : '') +
         this.escapeHtml(displayName) +
+        (badges ? '<span class="session-badges">' + badges + '</span>' : '') +
         '</td>' +
         this.renderProjectCell(s.projectName, s.projectPath) +
         '<td class="cost-cell">' + I18n.formatCurrency(d.totalCost) + '</td>' +
@@ -9271,7 +9608,11 @@ export class UsageWebviewProvider {
             '" data-title="' + this.escapeHtml(fullName) + '" onclick="deleteSession(this)">🗑</button>'
           : '') +
         '</td>' +
-        '</tr>';
+        '</tr>' +
+        (hasTelemetry
+          ? '<tr data-sort-child data-session-detail id="' + this.escapeHtml(detailId) +
+            '" data-expanded="false" style="display:none"><td colspan="14">' + detailHtml + '</td></tr>'
+          : '');
     });
 
     const th = (key: string, label: string): string =>
@@ -9336,9 +9677,140 @@ export class UsageWebviewProvider {
       '</table>' +
       '</div>' +
       '</div>' +
-      '<p class="table-hint">' + t.thinkingShare + ': ' + t.estimatedNote + '</p>' +
+      '<p class="table-hint">' + t.thinkingShare + ': ' +
+      (hasAnyExactThinking
+        ? this.escapeHtml(dc.exactThinkingLabel + ' (' + dc.thinkingExactTag + ') / ' + t.estimatedNote)
+        : t.estimatedNote) + '</p>' +
       '</div>'
     );
+  }
+
+  private renderClaudeSessionTelemetryDetail(
+    session: SessionUsage,
+    dc: ReturnType<typeof claudeDiagnosticsCopyFor>,
+  ): string {
+    const t = I18n.t.popup;
+    const d = session.data;
+    const items: string[] = [];
+    const kv = (label: string, value: string): void => {
+      items.push(
+        '<div class="session-telemetry-kv"><span class="session-telemetry-k">' + this.escapeHtml(label) +
+        '</span><span class="session-telemetry-v">' + this.escapeHtml(value) + '</span></div>'
+      );
+    };
+
+    if (session.costState) {
+      const cs = session.costState;
+      if (cs.totalAPIDuration > 0) kv(dc.apiDurationLabel, this.formatDurationMs(cs.totalAPIDuration));
+      if (cs.totalToolDuration > 0) kv(dc.toolDurationLabel, this.formatDurationMs(cs.totalToolDuration));
+      if (cs.totalLinesAdded > 0 || cs.totalLinesRemoved > 0) {
+        kv(dc.linesChangedLabel, '+' + I18n.formatNumber(cs.totalLinesAdded) + ' / -' + I18n.formatNumber(cs.totalLinesRemoved));
+      }
+    }
+    if (d.cacheWriteSplit && (d.cacheWriteSplit.tokens5m > 0 || d.cacheWriteSplit.tokens1h > 0)) {
+      kv(
+        dc.cacheWriteSplitTitle,
+        dc.cacheWrite5m + ': ' + I18n.formatNumber(d.cacheWriteSplit.tokens5m) + ' · ' +
+        dc.cacheWrite1h + ': ' + I18n.formatNumber(d.cacheWriteSplit.tokens1h),
+      );
+    }
+    if ((d.exactThinkingRecords ?? 0) > 0 && (d.totalThinkingTokens ?? 0) > 0) {
+      kv(
+        dc.exactThinkingLabel,
+        I18n.formatNumber(d.totalThinkingTokens!) +
+        ((d.thinkingCost ?? 0) > 0 ? ' · ' + I18n.formatCurrency(d.thinkingCost!) : ''),
+      );
+    }
+    if (d.effortBreakdown && Object.keys(d.effortBreakdown).length > 0) {
+      const effortText = Object.entries(d.effortBreakdown)
+        .sort((a, b) => b[1].cost - a[1].cost)
+        .map(([tier, e]) => tier + ' ×' + I18n.formatNumber(e.count) + ' (' + I18n.formatCurrency(e.cost) + ')')
+        .join(', ');
+      kv(dc.effortDistributionTitle, effortText);
+    }
+    if (d.advisorInvocations && Object.keys(d.advisorInvocations).length > 0) {
+      const adv = Object.entries(d.advisorInvocations)
+        .sort((a, b) => b[1] - a[1])
+        .map(([model, n]) => this.shortModelName(model) + ' ×' + I18n.formatNumber(n))
+        .join(', ');
+      kv(dc.advisorCallsLabel, adv);
+    }
+    if ((d.fastModeTurns ?? 0) > 0) {
+      kv(dc.fastModeTurnsLabel, I18n.formatNumber(d.fastModeTurns!) + ' ' + dc.effortTurns);
+    }
+    if ((d.regionalGeoTurns ?? 0) > 0) {
+      kv(dc.regionalGeoTurnsLabel, I18n.formatNumber(d.regionalGeoTurns!) + ' ' + dc.effortTurns);
+    }
+    if ((session.compactCount ?? 0) > 0) {
+      kv(
+        dc.compactionsLabel,
+        '×' + I18n.formatNumber(session.compactCount!) +
+        ((session.compactDroppedTokens ?? 0) > 0
+          ? ' (' + I18n.formatNumber(session.compactDroppedTokens!) + ' ' + dc.droppedTokensLabel + ')'
+          : ''),
+      );
+    }
+
+    const telemetryGrid = items.length > 0
+      ? '<div class="session-telemetry-grid">' + items.join('') + '</div>'
+      : '';
+
+    let treeHtml = '';
+    const subagents = session.subagents ?? [];
+    if (subagents.length > 0) {
+      const main = session.mainData;
+      const totalCost = Math.max(0.000001, d.totalCost);
+      const treeRow = (
+        label: string,
+        typeText: string,
+        rowData: UsageData,
+        taskText?: string,
+        isMain: boolean = false,
+      ): string => {
+        const models = Object.keys(rowData.modelBreakdown || {}).map((m) => this.shortModelName(m));
+        const modelLabel = models.length > 0 ? [...new Set(models)].join(', ') : '—';
+        const sharePct = d.totalCost > 0 ? Math.round((rowData.totalCost / totalCost) * 100) : 0;
+        const tok = rowData.totalInputTokens + rowData.totalOutputTokens + rowData.totalCacheCreationTokens + rowData.totalCacheReadTokens;
+        return (
+          '<tr class="' + (isMain ? 'subagent-main-row' : 'subagent-child-row') + '">' +
+          '<td><strong>' + this.escapeHtml(label) + '</strong>' +
+          (taskText ? '<div class="subagent-task">' + this.escapeHtml(taskText) + '</div>' : '') + '</td>' +
+          '<td>' + this.escapeHtml(typeText) + '</td>' +
+          '<td>' + this.escapeHtml(modelLabel) + '</td>' +
+          '<td class="cost-cell">' + I18n.formatCurrency(rowData.totalCost) + '</td>' +
+          '<td class="number-cell">' + sharePct + '%</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(tok) + '</td>' +
+          '<td class="number-cell">' + I18n.formatNumber(rowData.messageCount) + '</td>' +
+          '</tr>'
+        );
+      };
+      const childRows = subagents.map((sub) =>
+        treeRow(
+          sub.agentId,
+          sub.workflowName ? sub.agentType + ' · ' + sub.workflowName : sub.agentType,
+          sub.data,
+          sub.task,
+          false,
+        )
+      ).join('');
+      treeHtml =
+        '<div class="subagent-tree-wrap">' +
+        '<div class="subagent-tree-title">' + this.escapeHtml(dc.subagentTreeTitle) + '</div>' +
+        '<table class="subagent-tree-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(dc.subagentTaskLabel) + '</th>' +
+        '<th>' + this.escapeHtml(dc.agentTypeLabel) + '</th>' +
+        '<th>' + this.escapeHtml(t.model) + '</th>' +
+        '<th>' + this.escapeHtml(t.cost) + '</th>' +
+        '<th>' + this.escapeHtml(dc.sessionShareLabel) + '</th>' +
+        '<th>' + this.escapeHtml(t.totalTokens) + '</th>' +
+        '<th>' + this.escapeHtml(t.messages) + '</th>' +
+        '</tr></thead><tbody>' +
+        (main ? treeRow(dc.mainThreadLabel, dc.mainThreadLabel, main, undefined, true) : '') +
+        childRows +
+        '</tbody></table></div>';
+    }
+
+    return '<div class="session-detail-panel">' + telemetryGrid + treeHtml + '</div>';
   }
 
   private formatAdviceSnoozeDate(value: number): string {
@@ -9498,9 +9970,30 @@ export class UsageWebviewProvider {
   }
 
   /** A table cell showing the project's friendly name with its full path beneath. */
-  private renderProjectCell(name: string, fullPath: string): string {
+  private renderProjectCell(name: string, fullPath: string, extraHtml: string = ''): string {
     const safeName = this.escapeHtml(name || 'unknown');
-    return '<td class="project-cell"><div class="project-name">' + safeName + '</div>' + this.projectPathLine(fullPath || '') + '</td>';
+    return '<td class="project-cell"><div class="project-name">' + safeName + '</div>' +
+      this.projectPathLine(fullPath || '') + extraHtml + '</td>';
+  }
+
+  private renderProjectTelemetryLine(costState?: ClaudeSessionCostState): string {
+    if (!costState) return '';
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
+    const parts: string[] = [];
+    if (costState.totalAPIDuration > 0) {
+      parts.push(dc.apiDurationLabel + ' ' + this.formatDurationMs(costState.totalAPIDuration));
+    }
+    if (costState.totalToolDuration > 0) {
+      parts.push(dc.toolDurationLabel + ' ' + this.formatDurationMs(costState.totalToolDuration));
+    }
+    if (costState.totalLinesAdded > 0 || costState.totalLinesRemoved > 0) {
+      parts.push(
+        '+' + I18n.formatNumber(costState.totalLinesAdded) +
+        '/-' + I18n.formatNumber(costState.totalLinesRemoved) + ' ' + dc.linesChangedLabel,
+      );
+    }
+    if (parts.length === 0) return '';
+    return '<div class="project-telemetry">' + this.escapeHtml(parts.join(' · ')) + '</div>';
   }
 
   /** A project directory line with a small copy-to-clipboard icon. */
@@ -9763,8 +10256,8 @@ export class UsageWebviewProvider {
     }
 
     const t = I18n.t.popup;
-    // Opt-in efficiency column (cost per message), gated like the Today chips.
-    const showEff = this.setting<boolean>('showEfficiency', false);
+    // Efficiency column (cost per message), enabled by default with showEfficiency.
+    const showEff = this.setting<boolean>('showEfficiency', true);
     const effCell = (d: UsageData): string =>
       showEff
         ? '<td class="number-cell">' +
@@ -9797,7 +10290,7 @@ export class UsageWebviewProvider {
         const path = only ? only.projectPath : group.groupPath;
         rows +=
           '<tr class="sort-row"' + sortAttrs + '>' +
-          this.renderProjectCell(name, path) +
+          this.renderProjectCell(name, path, this.renderProjectTelemetryLine(only?.costState ?? group.costState)) +
           '<td class="number-cell">' + I18n.formatNumber(group.sessionCount) + '</td>' +
           usageCells(group.data) +
           '<td class="date-cell">' + this.escapeHtml(this.formatDateTime(group.lastSeen)) + '</td>' +
@@ -9814,6 +10307,7 @@ export class UsageWebviewProvider {
           ' <span class="group-count">(' + group.projectCount + ')</span>' +
           '</div>' +
           this.projectPathLine(group.groupPath) +
+          this.renderProjectTelemetryLine(group.costState) +
           '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(group.sessionCount) + '</td>' +
           usageCells(group.data) +
@@ -9825,6 +10319,7 @@ export class UsageWebviewProvider {
             '<td class="project-cell project-child-cell">' +
             '<div class="project-name">&nbsp;&nbsp;' + this.escapeHtml(child.projectName) + '</div>' +
             this.projectPathLine(child.projectPath, 2) +
+            this.renderProjectTelemetryLine(child.costState) +
             '</td>' +
             '<td class="number-cell">' + I18n.formatNumber(child.sessionCount) + '</td>' +
             usageCells(child.data) +
@@ -11247,9 +11742,10 @@ export class UsageWebviewProvider {
   }
 
   private renderInsights(): string {
-    if (!this.setting<boolean>('showInsights', false) || !this.allRecords || this.allRecords.length === 0) {
+    if (!this.setting<boolean>('showInsights', true) || !this.allRecords || this.allRecords.length === 0) {
       return '';
     }
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
     const cards: string[] = [];
     const analysis = this.getAnalysis();
     const money = (n: number): string => I18n.formatCurrency(n);
@@ -11259,26 +11755,21 @@ export class UsageWebviewProvider {
     if (churn && churn.wastedUsd >= 0.5) {
       cards.push(
         '<div class="insight-card">' +
-          '<div class="insight-head"><span class="insight-title">Cache-churn bill</span>' +
-          '<span class="insight-tag">estimate · last 30 days</span></div>' +
+          '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.cacheChurnTitle) + '</span>' +
+          '<span class="insight-tag">' + this.escapeHtml(dc.estimateLast30Days) + '</span></div>' +
           '<div class="insight-hero">' + money(churn.wastedUsd) + '</div>' +
-          '<div class="insight-sub">wasted re-writing cache a warm cache would have served cheaply</div>' +
+          '<div class="insight-sub">' + this.escapeHtml(dc.cacheChurnSub) + '</div>' +
           '<div class="insight-split">' +
-          '<span class="insight-pill"><b>' + money(churn.idleUsd) + '</b> · idle gaps · ' + churn.idleCount + '×</span>' +
-          '<span class="insight-pill"><b>' + money(churn.switchUsd) + '</b> · model switches · ' + churn.switchCount + '×</span>' +
+          '<span class="insight-pill"><b>' + money(churn.idleUsd) + '</b> · ' + this.escapeHtml(dc.idleGaps) + ' · ' + churn.idleCount + '×</span>' +
+          '<span class="insight-pill"><b>' + money(churn.switchUsd) + '</b> · ' + this.escapeHtml(dc.modelSwitches) + ' · ' + churn.switchCount + '×</span>' +
           '</div>' +
-          '<div class="insight-tip">💡 Most is recoverable — keep momentum inside the ~60-min warm window and batch same-model work.</div>' +
-          '<div class="insight-note">A switch can still be worth it if the other model is cheaper per token; this counts only the churn cost.</div>' +
+          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.cacheChurnTip) + '</div>' +
+          '<div class="insight-note">' + this.escapeHtml(dc.cacheChurnNote) + '</div>' +
           '</div>'
       );
     }
 
-    // Cache TTL by model / provider — how long each model's cache stays warm
-    // (the durable, cross-user-comparable signal; it drifts over time). Bar and
-    // number are the SAME metric (TTL) so there's no ambiguity; hit rate and
-    // volume ride along as secondary. (Provider is the family's nominal vendor;
-    // the serving endpoint isn't logged — a true cross-provider comparison needs
-    // pooled cross-user data, reserved via dataContribution.ts.)
+    // Cache TTL by model / provider.
     const byModel = analysis.byModel;
     const withTtl = byModel.filter((s) => s.ttlMin != null);
     if (byModel.length >= 2 && withTtl.length >= 1) {
@@ -11288,9 +11779,10 @@ export class UsageWebviewProvider {
           const ttl = s.ttlMin;
           const w = ttl != null ? Math.max(4, Math.round((ttl / maxTtl) * 100)) : 0;
           const ttlLabel = ttl != null ? '~' + ttl + ' min' : '—';
-          const sub = Math.round(s.hitRate * 100) + '% hit · ' + I18n.formatNumber(s.tokens) + ' tok';
+          const hitPct = Math.round(s.hitRate * 100) + '%';
+          const sub = hitPct + ' ' + dc.hitShort + ' · ' + I18n.formatNumber(s.tokens) + ' ' + dc.tokensShort;
           return (
-            '<div class="cbm-row" title="' + this.escapeHtml(s.provider + ' · warm ' + ttlLabel + ' · ' + Math.round(s.hitRate * 100) + '% cache hit · ' + I18n.formatNumber(s.tokens) + ' tokens · ' + s.turns + ' turns') + '">' +
+            '<div class="cbm-row" title="' + this.escapeHtml(s.provider + ' · ' + ttlLabel + ' · ' + hitPct + ' ' + dc.hitShort + ' · ' + I18n.formatNumber(s.tokens) + ' ' + dc.tokensShort + ' · ' + s.turns + ' ' + dc.turnsUnit) + '">' +
             '<div class="cbm-label">' + this.escapeHtml(this.shortModelName(s.model)) +
             '<span class="cbm-provider">' + this.escapeHtml(s.provider) + '</span></div>' +
             '<div class="cbm-mid"><div class="cbm-track"><div class="cbm-fill" style="width:' + w + '%"></div></div>' +
@@ -11302,39 +11794,34 @@ export class UsageWebviewProvider {
         .join('');
       cards.push(
         '<div class="insight-card">' +
-          '<div class="insight-head"><span class="insight-title">Cache warmth by model</span>' +
-          '<span class="insight-tag">last 30 days</span></div>' +
-          '<div class="insight-sub">how long each model keeps your cache warm (bar &amp; number = estimated warm window; hit rate + volume below)</div>' +
+          '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.cacheWarmthByModelTitle) + '</span>' +
+          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
+          '<div class="insight-sub">' + this.escapeHtml(dc.cacheWarmthByModelSub) + '</div>' +
           '<div class="cbm-list">' + rows + '</div>' +
-          '<div class="insight-tip">💡 A shorter warm window means that model re-writes cache sooner after an idle gap — keep momentum tighter on it, or lean on the longer-lived model for stop-start work.</div>' +
-          '<div class="insight-note">Warm window is inferred from idle-gap hit rates; “—” means too few gaps to estimate yet. The serving provider isn\'t logged, so provider is nominal.</div>' +
+          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.cacheWarmthByModelTip) + '</div>' +
+          '<div class="insight-note">' + this.escapeHtml(dc.cacheWarmthByModelNote) + '</div>' +
           '</div>'
       );
     }
 
-    // Model right-sizing (C5) is DEFERRED, not rendered. Carl's call: output size
-    // is a weak proxy for task difficulty, and "use a cheaper model for simple
-    // tasks" isn't an insight users lack — in practice they habitually stay on
-    // the top model and just tack a simple task onto a long one. A worthwhile
-    // version needs a real judgement of each task's "difficulty", which means
-    // sampling prompt text through the (opt-in, user-key) AI-advice API — and
-    // that upload must be clearly labelled. `modelRightsizing` stays in
-    // dataLoader as dormant scaffolding for that v2. (analysis.rightsizing is
-    // still computed weekly but intentionally not shown.)
+    // Model right-sizing (C5) is DEFERRED, not rendered.
     void analysis.rightsizing;
 
     // Session health: big one-shot turns → a nudge toward more checkpoints.
     const health = analysis.health;
     if (health) {
       const bigK = Math.round(health.biggestOut / 1000);
+      const sub = dc.bigOneShotSub
+        .replace('{count}', I18n.formatNumber(health.jumboCount))
+        .replace('{maxK}', I18n.formatNumber(bigK));
       cards.push(
         '<div class="insight-card">' +
-          '<div class="insight-head"><span class="insight-title">Big one-shot turns</span>' +
-          '<span class="insight-tag">last 30 days</span></div>' +
+          '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.bigOneShotTitle) + '</span>' +
+          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
           '<div class="insight-hero">' + Math.round(health.jumboSharePct) + '%</div>' +
-          '<div class="insight-sub">of your output came from ' + health.jumboCount + ' single turns over 4k tokens each (largest ≈ ' + bigK + 'k)</div>' +
-          '<div class="insight-tip">💡 Big one-shot generations are costlier and slower to review, and a wrong direction is caught late. More, smaller checkpoints keep review cheap and catch mistakes early — reserve the big one-shots for when you genuinely can\'t monitor the run.</div>' +
-          '<div class="insight-note">A large single turn is sometimes exactly right (a whole file, a long doc); this is a habit signal, not a verdict.</div>' +
+          '<div class="insight-sub">' + this.escapeHtml(sub) + '</div>' +
+          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.bigOneShotTip) + '</div>' +
+          '<div class="insight-note">' + this.escapeHtml(dc.bigOneShotNote) + '</div>' +
           '</div>'
       );
     }
@@ -11350,55 +11837,54 @@ export class UsageWebviewProvider {
           const inPeak = (((h - pk) % 24) + 24) % 24 < 4;
           const height = Math.max(2, Math.round((v / max) * 100));
           return (
-            '<div class="hr-col" title="' + hh(h) + ' · ' + I18n.formatNumber(v) + ' tokens">' +
+            '<div class="hr-col" title="' + hh(h) + ' · ' + I18n.formatNumber(v) + ' ' + this.escapeHtml(dc.tokensShort) + '">' +
             '<div class="hr-bar' + (inPeak ? ' pk' : '') + '" style="height:' + height + '%"></div>' +
             (h % 6 === 0 ? '<div class="hr-lab">' + String(h).padStart(2, '0') + '</div>' : '<div class="hr-lab"></div>') +
             '</div>'
           );
         })
         .join('');
+      const sub = dc.activeHoursSub.replace('{pct}', String(Math.round(hrs.peakShare)));
       cards.push(
         '<div class="insight-card">' +
-          '<div class="insight-head"><span class="insight-title">Your active hours</span>' +
-          '<span class="insight-tag">last 30 days</span></div>' +
+          '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.activeHoursTitle) + '</span>' +
+          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
           '<div class="insight-hero">' + hh(pk) + '–' + hh(pk + 4) + '</div>' +
-          '<div class="insight-sub">your busiest 4-hour window — ' + Math.round(hrs.peakShare) + '% of your work happens then (bars = tokens per hour of day, your timezone)</div>' +
+          '<div class="insight-sub">' + this.escapeHtml(sub) + '</div>' +
           '<div class="hr-spark">' + bars + '</div>' +
-          '<div class="insight-tip">💡 Protect that window for the heavy work, and try to keep a task inside one warm session there — momentum in your peak hours is where the cache stays hot and review is sharpest.</div>' +
+          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.activeHoursTip) + '</div>' +
           '</div>'
       );
     }
 
-    // Skill ROI: output returned per $ spent, per skill/plugin. Bar AND the
-    // right-hand number are the SAME metric (out tokens per $) so they line up;
-    // cost + turns ride along as secondary. Sorted by ROI so the bars rank.
+    // Skill ROI: output returned per $ spent, per skill/plugin.
     const roi = (analysis.skillRoi || []).slice().sort((a, b) => b.outPerUsd - a.outPerUsd);
     if (roi.length >= 2) {
       const maxRoi = Math.max(...roi.map((s) => s.outPerUsd), 1);
       const rows = roi
         .map((s) => {
           const short = s.name.includes(':') ? s.name.slice(s.name.indexOf(':') + 1) : s.name;
-          const roiLabel = I18n.formatNumber(Math.round(s.outPerUsd)); // output tokens per $
+          const roiLabel = I18n.formatNumber(Math.round(s.outPerUsd));
           const w = Math.max(4, Math.round((s.outPerUsd / maxRoi) * 100));
           return (
-            '<div class="cbm-row" title="' + this.escapeHtml(s.name + ' · ' + s.kind + ' · ' + roiLabel + ' output tokens per $ · ' + money(s.costUsd) + ' · ' + s.turns + ' turns') + '">' +
+            '<div class="cbm-row" title="' + this.escapeHtml(s.name + ' · ' + s.kind + ' · ' + roiLabel + ' ' + dc.outTokensPerUsd + ' · ' + money(s.costUsd) + ' · ' + s.turns + ' ' + dc.turnsUnit) + '">' +
             '<div class="cbm-label">' + this.escapeHtml(short) +
-            '<span class="cbm-provider">' + s.kind + '</span></div>' +
+            '<span class="cbm-provider">' + this.escapeHtml(s.kind) + '</span></div>' +
             '<div class="cbm-mid"><div class="cbm-track"><div class="cbm-fill" style="width:' + w + '%"></div></div>' +
-            '<div class="cbm-sub">' + this.escapeHtml(money(s.costUsd) + ' · ' + s.turns + ' turns') + '</div></div>' +
-            '<div class="cbm-pct" title="output tokens per $">' + roiLabel + '<span class="cbm-unit">/$</span></div>' +
+            '<div class="cbm-sub">' + this.escapeHtml(money(s.costUsd) + ' · ' + s.turns + ' ' + dc.turnsUnit) + '</div></div>' +
+            '<div class="cbm-pct" title="' + this.escapeHtml(dc.outTokensPerUsd) + '">' + roiLabel + '<span class="cbm-unit">/$</span></div>' +
             '</div>'
           );
         })
         .join('');
       cards.push(
         '<div class="insight-card">' +
-          '<div class="insight-head"><span class="insight-title">Skill ROI</span>' +
-          '<span class="insight-tag">last 30 days</span></div>' +
-          '<div class="insight-sub">output tokens returned per $ spent while each skill / plugin was active (bar &amp; number = out tokens per $; cost + turns below)</div>' +
+          '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.skillRoiTitle) + '</span>' +
+          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
+          '<div class="insight-sub">' + this.escapeHtml(dc.skillRoiSub) + '</div>' +
           '<div class="cbm-list">' + rows + '</div>' +
-          '<div class="insight-tip">💡 A low out-tokens/$ skill is burning context for little output — worth invoking deliberately, or trimming what it loads. A high one is a lean win you can lean on.</div>' +
-          '<div class="insight-note">Only turns Claude Code tagged with a skill/plugin (≥2.1) are counted; cost is attributed to the active skill and output isn\'t "value", so treat it as a proxy.</div>' +
+          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.skillRoiTip) + '</div>' +
+          '<div class="insight-note">' + this.escapeHtml(dc.skillRoiNote) + '</div>' +
           '</div>'
       );
     }
@@ -11407,39 +11893,40 @@ export class UsageWebviewProvider {
       return '';
     }
     return (
-      '<div class="insights-panel"><h3>Experimental insights</h3>' +
-      '<p class="table-hint">Our own estimates from your local logs — heuristics, not standardized metrics (hence opt-in + labelled). No prompts leave your machine.</p>' +
+      '<div class="insights-panel"><h3>' + this.escapeHtml(dc.experimentalInsightsTitle) + '</h3>' +
+      '<p class="table-hint">' + this.escapeHtml(dc.experimentalInsightsHint) + '</p>' +
       cards.join('') +
       '</div>'
     );
   }
 
-  /** Opt-in (showEfficiency) "cache warmth" insight: an estimate of how long the
-   * prompt cache stays warm while idle, measured from the user's own turns.
-   * Aggregate only (no prompts) — so it rides on the efficiency toggle. */
+  /** "cache warmth" insight: an estimate of how long the prompt cache stays
+   * warm while idle, measured from the user's own turns. Aggregate only. */
   private renderCacheWarmth(): string {
-    if (!this.setting<boolean>('showEfficiency', false) || !this.allRecords || this.allRecords.length === 0) {
+    if (!this.setting<boolean>('showEfficiency', true) || !this.allRecords || this.allRecords.length === 0) {
       return '';
     }
     const est = this.getAnalysis().ttl; // recomputed at most weekly
     if (!est) {
       return '';
     }
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
+    const intro = dc.cacheWarmthIntro.replace('{samples}', I18n.formatNumber(est.sampleN));
+    const body = dc.cacheWarmthBody
+      .replace('{est}', this.escapeHtml(String(est.estimateMin)))
+      .replace('{cold}', this.escapeHtml(String(est.coldFromMin)));
     return (
-      '<div class="costly-panel"><h3>Cache warmth</h3>' +
-      '<p class="table-hint">Estimated from ' + I18n.formatNumber(est.sampleN) +
-      ' of your same-model turns — the cache TTL is platform-side and can vary, so this is a measurement, not a guarantee.</p>' +
-      '<div class="cache-warmth">Your prompt cache appears to stay warm for about <strong>' + est.estimateMin +
-      ' min</strong> of idle; the hit rate drops off after ~' + est.coldFromMin +
-      ' min. Keep a complex task moving within that window to avoid re-paying for cold-cache rewrites.</div>' +
+      '<div class="costly-panel"><h3>' + this.escapeHtml(dc.cacheWarmthTitle) + '</h3>' +
+      '<p class="table-hint">' + this.escapeHtml(intro) + '</p>' +
+      '<div class="cache-warmth">' + body + '</div>' +
       '</div>'
     );
   }
 
   private renderCostliestMessages(): string {
-    // Own opt-in (separate from showEfficiency) because it displays your prompt
-    // text — a privacy step above the aggregate efficiency chips.
-    if (!this.setting<boolean>('showCostliestMessages', false)) {
+    const showPromptText = this.setting<boolean>('showCostliestMessages', false);
+    const showNumericInsights = this.setting<boolean>('showInsights', true);
+    if (!showPromptText && !showNumericInsights) {
       return '';
     }
     const top = this.costliestMessages || [];
@@ -11447,15 +11934,14 @@ export class UsageWebviewProvider {
       return '';
     }
     const t = I18n.t.popup;
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
     const detailRow = (label: string, value: string): string =>
-      '<div class="costly-kv"><span>' + label + '</span><span>' + value + '</span></div>';
-    // Bold row for the two signals that explain a costly turn.
+      '<div class="costly-kv"><span>' + this.escapeHtml(label) + '</span><span>' + value + '</span></div>';
     const detailRowBold = (label: string, value: string): string =>
-      '<div class="costly-kv costly-kv-strong"><span>' + label + '</span><span>' + value + '</span></div>';
-    // Human gap since the previous turn; "New conversation" for a session's first.
+      '<div class="costly-kv costly-kv-strong"><span>' + this.escapeHtml(label) + '</span><span>' + value + '</span></div>';
     const fmtGap = (ms: number | undefined): string => {
       if (ms === undefined) {
-        return 'New conversation';
+        return dc.newConversation;
       }
       const m = Math.round(ms / 60000);
       if (m < 60) {
@@ -11464,56 +11950,97 @@ export class UsageWebviewProvider {
       const h = Math.floor(m / 60);
       return h < 24 ? h + 'h ' + (m % 60) + 'm' : (h / 24).toFixed(1) + 'd';
     };
-    // Which token type drove the cost? Names the reason a turn was expensive so
-    // the prompt alone isn't the only signal Carl has to go on.
     const driverOf = (m: CostlyMessage): string => {
       const parts: { key: string; v: number }[] = [
-        { key: 'cache writes (miss)', v: m.costCacheWrite },
-        { key: 'output', v: m.costOutput },
-        { key: 'uncached input', v: m.costInput },
-        { key: 'cache reads', v: m.costCacheRead },
+        { key: dc.driverCacheWrite, v: m.costCacheWrite },
+        { key: dc.driverOutput, v: m.costOutput },
+        { key: dc.driverUncachedInput, v: m.costInput },
+        { key: dc.driverCacheRead, v: m.costCacheRead },
       ];
       parts.sort((a, b) => b.v - a.v);
       const share = m.cost > 0 ? Math.round((parts[0].v / m.cost) * 100) : 0;
-      return `${parts[0].key} (${share}% of cost)`;
+      return `${parts[0].key} (${share}%)`;
     };
     let rows = '';
     top.forEach((m, i) => {
       const tokens = m.inputTokens + m.outputTokens + m.cacheCreationTokens + m.cacheReadTokens;
       const inputSide = m.inputTokens + m.cacheCreationTokens + m.cacheReadTokens;
       const hitRate = inputSide > 0 ? m.cacheReadTokens / inputSide : 0;
-      const promptText = m.prompt && m.prompt.trim() ? m.prompt.trim() : '(no prompt captured)';
-      const promptShort = promptText.length > 80 ? promptText.slice(0, 80) + '…' : promptText;
-      const truncated = !!(m.prompt && m.prompt.length >= 4000);
+      const promptText = showPromptText && m.prompt && m.prompt.trim()
+        ? m.prompt.trim()
+        : dc.noPromptCaptured;
+      const summaryLabel = showPromptText
+        ? (promptText.length > 80 ? promptText.slice(0, 80) + '…' : promptText)
+        : [
+            this.shortModelName(m.model),
+            m.projectName || '',
+            I18n.formatNumber(tokens) + ' ' + dc.tokensShort,
+          ].filter((x) => x).join(' · ');
+      const summaryTitle = showPromptText ? promptText : summaryLabel;
+      const truncated = !!(showPromptText && m.prompt && m.prompt.length >= 4000);
       const skillLabel = m.skill ? (m.plugin ? m.skill + ' · ' + m.plugin : m.skill) : '—';
-      // Cost split — the key to telling a cache miss from a long answer.
       const costSplit =
-        'write ' + I18n.formatCurrency(m.costCacheWrite) +
-        ' · read ' + I18n.formatCurrency(m.costCacheRead) +
-        ' · out ' + I18n.formatCurrency(m.costOutput) +
-        ' · in ' + I18n.formatCurrency(m.costInput);
+        dc.writeShort + ' ' + I18n.formatCurrency(m.costCacheWrite) +
+        ' · ' + dc.readShort + ' ' + I18n.formatCurrency(m.costCacheRead) +
+        ' · ' + dc.outShort + ' ' + I18n.formatCurrency(m.costOutput) +
+        ' · ' + dc.inShort + ' ' + I18n.formatCurrency(m.costInput);
+      const causeBadges = (m.causes ?? [])
+        .map((c) => '<span class="cause-badge">' + this.escapeHtml(dc.causeBadges[c] ?? c) + '</span>')
+        .join('');
+      const hasSplit = (m.cacheCreation5mTokens ?? 0) > 0 || (m.cacheCreation1hTokens ?? 0) > 0;
+      const splitLine = hasSplit
+        ? dc.cacheWrite5m + ' ' + I18n.formatNumber(m.cacheCreation5mTokens ?? 0) +
+          ' (' + I18n.formatCurrency(m.costCacheWrite5m ?? 0) + ') · ' +
+          dc.cacheWrite1h + ' ' + I18n.formatNumber(m.cacheCreation1hTokens ?? 0) +
+          ' (' + I18n.formatCurrency(m.costCacheWrite1h ?? 0) + ')'
+        : '';
+      const hasThinking = (m.thinkingTokens ?? 0) > 0;
+      const thinkLine = hasThinking
+        ? I18n.formatNumber(m.thinkingTokens!) +
+          ((m.costThinking ?? 0) > 0 ? ' (' + I18n.formatCurrency(m.costThinking!) + ')' : '')
+        : '';
+      const modePills = [
+        m.effort ? 'effort: ' + m.effort : '',
+        m.advisorModel ? dc.advisorCallsLabel + ': ' + this.shortModelName(m.advisorModel) : '',
+        m.speed === 'fast' ? dc.fastModeTurnsLabel : '',
+        m.inferenceGeo ? dc.regionalGeoTurnsLabel + ': ' + m.inferenceGeo : '',
+        m.afterCompact ? dc.causeBadges['post-compact-rebuild'] : '',
+      ].filter((x) => x).join(' · ');
       rows +=
         '<details class="costly-row" data-persist="costly-' + i + '"><summary>' +
         '<span class="costly-rank">' + (i + 1) + '</span>' +
-        '<span class="costly-name" title="' + this.escapeHtml(promptText) + '">' + this.escapeHtml(promptShort) + '</span>' +
+        '<span class="costly-name" title="' + this.escapeHtml(summaryTitle) + '">' + this.escapeHtml(summaryLabel) + '</span>' +
+        (causeBadges ? '<span class="costly-causes">' + causeBadges + '</span>' : '') +
         '<span class="costly-cost">' + I18n.formatCurrency(m.cost) + '</span>' +
         '</summary><div class="costly-detail">' +
-        (m.prompt
-          ? '<div class="costly-prompt">' + this.escapeHtml(promptText) + (truncated ? '\n… (truncated)' : '') + '</div>'
-          : '') +
-        detailRow('Main cost driver', this.escapeHtml(driverOf(m))) +
-        detailRowBold('Cache-hit rate', this.formatPercent(hitRate)) +
-        detailRowBold('Time since last turn', this.escapeHtml(fmtGap(m.gapMs)) +
-          (m.gapMs !== undefined && m.gapMs > 5 * 60000 ? ' ⚠ past cache TTL' : '')) +
-        // Name the likely cache-miss cause when the hit rate is low.
-        (hitRate < 0.2 && m.prevModel && m.prevModel !== m.model
-          ? detailRowBold('Likely cause', 'model switch (' + this.escapeHtml(this.shortModelName(m.prevModel)) + ' → ' + this.escapeHtml(this.shortModelName(m.model)) + ') flushed the cache')
-          : hitRate < 0.2 && m.gapMs !== undefined && m.gapMs > 5 * 60000
-            ? detailRowBold('Likely cause', 'idle ' + this.escapeHtml(fmtGap(m.gapMs)) + ' — cache went cold')
+        (showPromptText && m.prompt
+          ? '<div class="costly-prompt">' + this.escapeHtml(promptText) + (truncated ? '\n' + dc.truncatedLabel : '') + '</div>'
+          : !showPromptText
+            ? '<div class="costly-prompt-hidden">' + this.escapeHtml(dc.promptHiddenHint) + '</div>'
             : '') +
-        detailRow('Cost split', this.escapeHtml(costSplit)) +
+        (causeBadges ? detailRow(dc.causesLabel, causeBadges) : '') +
+        detailRow(dc.mainCostDriver, this.escapeHtml(driverOf(m))) +
+        detailRowBold(dc.cacheHitRate, this.formatPercent(hitRate)) +
+        detailRowBold(dc.timeSinceLastTurn, this.escapeHtml(fmtGap(m.gapMs)) +
+          (m.gapMs !== undefined && m.gapMs > 5 * 60000 ? ' ⚠ ' + this.escapeHtml(dc.pastCacheTtlWarn) : '')) +
+        (hitRate < 0.2 && m.prevModel && m.prevModel !== m.model
+          ? detailRowBold(
+              dc.likelyCause,
+              this.escapeHtml(
+                dc.causeModelSwitch
+                  .replace('{prev}', this.shortModelName(m.prevModel))
+                  .replace('{next}', this.shortModelName(m.model)),
+              ),
+            )
+          : hitRate < 0.2 && m.gapMs !== undefined && m.gapMs > 5 * 60000
+            ? detailRowBold(dc.likelyCause, this.escapeHtml(dc.causeColdIdle.replace('{gap}', fmtGap(m.gapMs))))
+            : '') +
+        detailRow(dc.costSplit, this.escapeHtml(costSplit)) +
+        (splitLine ? detailRow(dc.cacheWriteSplitTitle, this.escapeHtml(splitLine)) : '') +
+        (thinkLine ? detailRow(dc.exactThinkingLabel, this.escapeHtml(thinkLine)) : '') +
+        (modePills ? detailRow(dc.effortDistributionTitle, this.escapeHtml(modePills)) : '') +
         detailRow(t.model, this.escapeHtml(m.model)) +
-        detailRow('Skill', this.escapeHtml(skillLabel)) +
+        detailRow(dc.skillLabel, this.escapeHtml(skillLabel)) +
         detailRow(t.totalTokens, I18n.formatNumber(tokens)) +
         detailRow(t.inputTokens, I18n.formatNumber(m.inputTokens)) +
         detailRow(t.outputTokens, I18n.formatNumber(m.outputTokens)) +
@@ -11522,9 +12049,12 @@ export class UsageWebviewProvider {
         detailRow(t.project, this.escapeHtml(m.projectName || '—')) +
         '</div></details>';
     });
+    const title = showPromptText ? dc.topCostliestTitle : dc.topCostliestNumericTitle;
+    const hint = showPromptText ? dc.topCostliestHint : dc.topCostliestNumericHint;
     return (
-      '<div class="costly-panel"><h3>Top 10 costliest messages</h3>' +
-      '<p class="table-hint">Single responses ranked by cost. Expand for the prompt and a cost split — a high "cache writes (miss)" share means the context was re-sent uncached, not that the answer was long.</p>' +
+      '<div class="costly-panel" data-costly-mode="' + (showPromptText ? 'prompt' : 'numeric') + '"><h3>' +
+      this.escapeHtml(title) + '</h3>' +
+      '<p class="table-hint">' + this.escapeHtml(hint) + '</p>' +
       rows +
       '</div>'
     );
@@ -14070,6 +14600,195 @@ export class UsageWebviewProvider {
         background: var(--vscode-textBlockQuote-background);
         border-left: 3px solid var(--vscode-textBlockQuote-border);
         color: var(--vscode-foreground);
+      }
+      .costly-prompt-hidden {
+        font-size: 11px;
+        color: var(--vscode-descriptionForeground);
+        margin: 0 0 8px;
+        font-style: italic;
+      }
+      .costly-causes {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .cause-badge {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10px;
+        border: 1px solid var(--vscode-panel-border);
+        color: var(--vscode-foreground);
+        background: var(--vscode-badge-background, transparent);
+      }
+      .claude-native-telemetry {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid var(--vscode-panel-border);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .claude-native-head {
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 4px;
+        color: var(--vscode-foreground);
+      }
+      .seg-cache-1h {
+        background: var(--vscode-charts-orange, #e67e22);
+      }
+      .claude-effort-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .claude-effort-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+      }
+      .claude-effort-tier {
+        flex: 0 0 64px;
+        font-weight: 600;
+        text-transform: lowercase;
+      }
+      .claude-effort-val {
+        flex: 0 0 auto;
+        color: var(--vscode-descriptionForeground);
+        font-variant-numeric: tabular-nums;
+      }
+      .session-badges {
+        display: inline-flex;
+        gap: 4px;
+        margin-left: 6px;
+        vertical-align: middle;
+      }
+      .session-badge {
+        font-size: 10px;
+        padding: 1px 5px;
+        border-radius: 999px;
+        border: 1px solid var(--vscode-panel-border);
+        color: var(--vscode-descriptionForeground);
+      }
+      .session-detail-panel {
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .session-telemetry-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 6px 14px;
+      }
+      .session-telemetry-kv {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        border-bottom: 1px dashed var(--vscode-panel-border);
+        padding-bottom: 3px;
+      }
+      .session-telemetry-k { color: var(--vscode-descriptionForeground); }
+      .session-telemetry-v { font-weight: 600; text-align: right; }
+      .subagent-tree-title {
+        font-size: 11px;
+        font-weight: 600;
+        margin-bottom: 4px;
+        color: var(--vscode-foreground);
+      }
+      .subagent-tree-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+      }
+      .subagent-tree-table th,
+      .subagent-tree-table td {
+        padding: 4px 6px;
+        border-bottom: 1px solid var(--vscode-panel-border);
+        text-align: left;
+      }
+      .subagent-task {
+        font-size: 10px;
+        color: var(--vscode-descriptionForeground);
+        margin-top: 2px;
+      }
+      .project-telemetry {
+        font-size: 10px;
+        color: var(--vscode-descriptionForeground);
+        margin-top: 2px;
+      }
+      .claude-quota-card {
+        margin-bottom: 14px;
+      }
+      .claude-quota-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .claude-quota-header h3 {
+        margin: 0 0 2px;
+      }
+      .claude-quota-meta {
+        font-size: 11px;
+        color: var(--vscode-descriptionForeground);
+      }
+      .claude-quota-layers {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 10px;
+      }
+      .claude-quota-layer {
+        border: 1px solid var(--vscode-panel-border);
+        border-radius: 6px;
+        padding: 8px 10px;
+        background: var(--vscode-editorWidget-background, transparent);
+      }
+      .claude-quota-layer-title {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--vscode-descriptionForeground);
+        margin-bottom: 6px;
+      }
+      .claude-quota-row {
+        margin-bottom: 6px;
+      }
+      .claude-quota-row:last-child {
+        margin-bottom: 0;
+      }
+      .claude-quota-row-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
+        margin-bottom: 3px;
+      }
+      .claude-quota-row-val {
+        font-variant-numeric: tabular-nums;
+      }
+      .quota-bar-warn { background: var(--vscode-charts-orange, #e67e22); }
+      .quota-bar-danger { background: var(--vscode-errorForeground, #f14c4c); }
+      .claude-quota-burn {
+        font-size: 11px;
+        color: var(--vscode-foreground);
+        margin-top: 6px;
+      }
+      .quota-burn-warn {
+        color: var(--vscode-charts-orange, #e67e22);
+        font-weight: 600;
+      }
+      .claude-quota-extra-val {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .claude-quota-hint {
+        font-size: 11px;
+        color: var(--vscode-descriptionForeground);
+        margin-top: 8px;
       }
 
       /* Share card panel (All tab): config card + responsive preview. Styled to
@@ -17159,6 +17878,19 @@ function refreshPricing() {
   vscode.postMessage({ command: 'refreshPricing' });
 }
 
+function refreshClaudeQuota() {
+  var btn = document.querySelector('[data-refresh-claude-quota]');
+  if (btn) {
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    setTimeout(function() {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+    }, 4000);
+  }
+  vscode.postMessage({ command: 'refreshClaudeQuota' });
+}
+
 function getAdvice() {
   vscode.postMessage({ command: 'getAdvice' });
 }
@@ -18426,6 +19158,7 @@ function syncChartBarSelection(date, isSelected) {
 window.refresh = refresh;
 window.openSettings = openSettings;
 window.refreshPricing = refreshPricing;
+window.refreshClaudeQuota = refreshClaudeQuota;
 window.getAdvice = getAdvice;
 window.sendOptimizer = sendOptimizer;
 window.toggleProjectGroup = toggleProjectGroup;

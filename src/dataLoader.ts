@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 // Removed tinyglobby dependency - using native fs instead
 // Removed zod dependency - using native validation instead
-import { calculateCostBreakdown, getModelRatesPerMillion } from './pricing';
+import { calculateCostBreakdown, calculateCostBreakdownDetailed, getModelRatesPerMillion } from './pricing';
 import { addClaudeReferenceUsage, claudeReferenceUsage, hasKnownClaudeCacheCreationShape, normalizeClaudeNativeUsage } from './claudeReferenceUsage';
 import { detachedPromptPrefix, isRetryDuplicatePrompt } from './promptDedup';
 import {
@@ -29,6 +29,12 @@ import {
   AttributionEntry,
   AttributionScope,
   BranchUsage,
+  ClaudeCacheWriteSplit,
+  ClaudeCompactEvent,
+  ClaudeCostlyMessageCause,
+  ClaudeEffortUsage,
+  ClaudeSessionCostState,
+  ClaudeSessionSubagentSummary,
   ClaudeUsageRecord,
   CostlyMessage,
   ContentAnalysis,
@@ -45,6 +51,160 @@ import {
   UsageData,
   WorkflowUsage,
 } from './types';
+
+const ALLOWED_EFFORT_TIERS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const ALLOWED_SPEED_MODES = new Set(['standard', 'fast']);
+const ALLOWED_INFERENCE_GEO = new Set(['global', 'us', 'eu', 'not_available']);
+
+export function normalizeClaudeEffort(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  return ALLOWED_EFFORT_TIERS.has(normalized) ? normalized : undefined;
+}
+
+export function normalizeClaudeSpeed(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  return ALLOWED_SPEED_MODES.has(normalized) ? normalized : undefined;
+}
+
+export function normalizeClaudeInferenceGeo(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  return ALLOWED_INFERENCE_GEO.has(normalized) ? normalized : undefined;
+}
+
+export function extractClaudeThinkingTokens(usage: unknown): number | undefined {
+  if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return undefined;
+  const details = (usage as { output_tokens_details?: unknown }).output_tokens_details;
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return undefined;
+  const raw = (details as { thinking_tokens?: unknown }).thinking_tokens;
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : undefined;
+}
+
+function nonNegativeFiniteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+export function parseClaudeCostState(parsed: Record<string, unknown>): ClaudeSessionCostState | null {
+  if (parsed.type !== 'cost-state') return null;
+  const apiDuration = nonNegativeFiniteNumber(parsed.totalAPIDuration) ?? 0;
+  const apiNoRetries = nonNegativeFiniteNumber(parsed.totalAPIDurationWithoutRetries);
+  const toolDuration = nonNegativeFiniteNumber(parsed.totalToolDuration) ?? 0;
+  const linesAdded = nonNegativeFiniteNumber(parsed.totalLinesAdded) ?? 0;
+  const linesRemoved = nonNegativeFiniteNumber(parsed.totalLinesRemoved) ?? 0;
+  const totalDuration = nonNegativeFiniteNumber(parsed.totalDuration);
+  const totalCostUSD = nonNegativeFiniteNumber(parsed.totalCostUSD);
+  if (
+    apiDuration === 0 &&
+    toolDuration === 0 &&
+    linesAdded === 0 &&
+    linesRemoved === 0 &&
+    totalCostUSD === undefined
+  ) {
+    return null;
+  }
+  return {
+    totalAPIDuration: apiDuration,
+    ...(apiNoRetries !== undefined ? { totalAPIDurationWithoutRetries: apiNoRetries } : {}),
+    totalToolDuration: toolDuration,
+    totalLinesAdded: linesAdded,
+    totalLinesRemoved: linesRemoved,
+    ...(totalDuration !== undefined ? { totalDuration } : {}),
+    ...(totalCostUSD !== undefined ? { totalCostUSD } : {}),
+  };
+}
+
+export function parseClaudeCompactBoundary(parsed: Record<string, unknown>): ClaudeCompactEvent | null {
+  if (parsed.type !== 'system' || parsed.subtype !== 'compact_boundary') return null;
+  const meta = parsed.compactMetadata;
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+  const m = meta as Record<string, unknown>;
+  const timestamp = typeof parsed.timestamp === 'string' ? parsed.timestamp : '';
+  const trigger = typeof m.trigger === 'string' && m.trigger.length <= 40 ? m.trigger : undefined;
+  const preTokens = nonNegativeFiniteNumber(m.preTokens);
+  const postTokens = nonNegativeFiniteNumber(m.postTokens);
+  const droppedTokens = nonNegativeFiniteNumber(m.cumulativeDroppedTokens) ??
+    (preTokens !== undefined && postTokens !== undefined && preTokens >= postTokens
+      ? preTokens - postTokens
+      : undefined);
+  const durationMs = nonNegativeFiniteNumber(m.durationMs);
+  return {
+    timestamp,
+    ...(trigger ? { trigger } : {}),
+    ...(preTokens !== undefined ? { preTokens } : {}),
+    ...(postTokens !== undefined ? { postTokens } : {}),
+    ...(droppedTokens !== undefined ? { droppedTokens } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+  };
+}
+
+export function mergeSessionCostStates(states: readonly ClaudeSessionCostState[]): ClaudeSessionCostState | undefined {
+  if (states.length === 0) return undefined;
+  let totalAPIDuration = 0;
+  let totalAPIDurationWithoutRetries = 0;
+  let hasApiNoRetries = false;
+  let totalToolDuration = 0;
+  let totalLinesAdded = 0;
+  let totalLinesRemoved = 0;
+  let totalDuration = 0;
+  let hasTotalDuration = false;
+  let totalCostUSD = 0;
+  let hasCostUSD = false;
+  for (const state of states) {
+    totalAPIDuration += state.totalAPIDuration;
+    if (state.totalAPIDurationWithoutRetries !== undefined) {
+      totalAPIDurationWithoutRetries += state.totalAPIDurationWithoutRetries;
+      hasApiNoRetries = true;
+    }
+    totalToolDuration += state.totalToolDuration;
+    totalLinesAdded += state.totalLinesAdded;
+    totalLinesRemoved += state.totalLinesRemoved;
+    if (state.totalDuration !== undefined) {
+      totalDuration += state.totalDuration;
+      hasTotalDuration = true;
+    }
+    if (state.totalCostUSD !== undefined) {
+      totalCostUSD += state.totalCostUSD;
+      hasCostUSD = true;
+    }
+  }
+  return {
+    totalAPIDuration,
+    ...(hasApiNoRetries ? { totalAPIDurationWithoutRetries } : {}),
+    totalToolDuration,
+    totalLinesAdded,
+    totalLinesRemoved,
+    ...(hasTotalDuration ? { totalDuration } : {}),
+    ...(hasCostUSD ? { totalCostUSD } : {}),
+  };
+}
+
+export interface ClaudeSessionTelemetrySummary {
+  costState?: ClaudeSessionCostState;
+  compactCount?: number;
+  compactDroppedTokens?: number;
+}
+
+const sessionTelemetryByRecords = new WeakMap<
+  readonly ClaudeUsageRecord[],
+  Map<string, ClaudeSessionTelemetrySummary>
+>();
+
+export function registerClaudeRecordTelemetry(
+  records: readonly ClaudeUsageRecord[],
+  telemetryBySession: Map<string, ClaudeSessionTelemetrySummary>,
+): void {
+  if (telemetryBySession.size > 0) {
+    sessionTelemetryByRecords.set(records, telemetryBySession);
+  }
+}
+
+export function getClaudeRecordTelemetry(
+  records: readonly ClaudeUsageRecord[],
+): Map<string, ClaudeSessionTelemetrySummary> | undefined {
+  return sessionTelemetryByRecords.get(records);
+}
 
 /** In-memory provenance only; never accept this flag from JSONL metadata. */
 type ClaudeSessionEvidenceRecord = ClaudeUsageRecord & { _unownedAgentSession?: true };
@@ -136,6 +296,14 @@ function usageModelName(value: unknown): string | undefined {
 export function compactUsageRecord(data: ClaudeUsageRecord): ClaudeUsageRecord {
   const sourceUsage = normalizeClaudeNativeUsage(data.message.usage);
   const model = usageModelName(data.message.model);
+  const thinkingTokens = extractClaudeThinkingTokens(sourceUsage);
+  const speed = normalizeClaudeSpeed(sourceUsage.speed);
+  const inferenceGeo = normalizeClaudeInferenceGeo(sourceUsage.inference_geo);
+  const rawAny = data as unknown as Record<string, unknown>;
+  const effort = normalizeClaudeEffort(rawAny.perTurnEffort ?? rawAny.effort ?? data._effort);
+  const advisorModel = usageModelName(rawAny.advisorModel ?? data._advisorModel);
+  const thinkingDurationMs = nonNegativeFiniteNumber(rawAny.thinkingDurationMs ?? data._thinkingDurationMs);
+  const afterCompact = data._afterCompact === true ? true : undefined;
   const usage: ClaudeUsageRecord['message']['usage'] = {
     input_tokens: sourceUsage.input_tokens,
     output_tokens: sourceUsage.output_tokens,
@@ -155,6 +323,10 @@ export function compactUsageRecord(data: ClaudeUsageRecord): ClaudeUsageRecord {
           ? { ephemeral_5m_input_tokens: sourceUsage.cache_creation.ephemeral_5m_input_tokens } : {}),
       },
     } : {}),
+    ...(thinkingTokens !== undefined
+      ? { output_tokens_details: { thinking_tokens: thinkingTokens } } : {}),
+    ...(speed !== undefined ? { speed } : {}),
+    ...(inferenceGeo !== undefined ? { inference_geo: inferenceGeo } : {}),
   };
   return {
     timestamp: data.timestamp,
@@ -167,6 +339,10 @@ export function compactUsageRecord(data: ClaudeUsageRecord): ClaudeUsageRecord {
     ...(data.costUSD !== undefined ? { costUSD: data.costUSD } : {}),
     ...(data.requestId !== undefined ? { requestId: data.requestId } : {}),
     ...(data.isApiErrorMessage !== undefined ? { isApiErrorMessage: data.isApiErrorMessage } : {}),
+    ...(effort !== undefined ? { _effort: effort } : {}),
+    ...(advisorModel !== undefined ? { _advisorModel: advisorModel } : {}),
+    ...(thinkingDurationMs !== undefined ? { _thinkingDurationMs: thinkingDurationMs } : {}),
+    ...(afterCompact ? { _afterCompact: true } : {}),
   };
 }
 
@@ -878,6 +1054,8 @@ export class ClaudeDataLoader {
       // wrote `summary`. A custom title always wins over an AI one.
       const aiTitleBySession: Record<string, string> = Object.create(null);
       const customTitleBySession: Record<string, string> = Object.create(null);
+      const fileCostStatesBySession = new Map<string, ClaudeSessionCostState[]>();
+      const compactStatsBySession = new Map<string, { count: number; droppedTokens: number }>();
       // Content analysis (last `windowDays` days, default 30) is optional —
       // skipped when the user disables it via claudeCodeUsage.enableContentAnalysis.
       const analysis = analyzeContent ? newAnalysisAcc(analysisCutoffMs) : null;
@@ -949,6 +1127,8 @@ export class ClaudeDataLoader {
           // to drop API-error retry re-logs of the same prompt from the Messages
           // count (see promptDedup.ts).
           const recentPrompts = new Map<string, number>();
+          let latestFileCostState: ClaudeSessionCostState | null = null;
+          let pendingAfterCompact = false;
           for (const line of lines) {
             linesParsed += 1;
             stats.linesScanned += 1;
@@ -970,6 +1150,19 @@ export class ClaudeDataLoader {
               } else if (lineAny.type === 'summary' && typeof lineAny.summary === 'string') {
                 // Legacy location (older Claude Code versions).
                 aiTitleBySession[sessionInfo.sessionId] = lineAny.summary;
+              }
+
+              const costState = parseClaudeCostState(lineAny);
+              if (costState) {
+                latestFileCostState = costState;
+              }
+              const compactEvent = parseClaudeCompactBoundary(lineAny);
+              if (compactEvent) {
+                pendingAfterCompact = true;
+                const prev = compactStatsBySession.get(sessionInfo.sessionId) ?? { count: 0, droppedTokens: 0 };
+                prev.count += 1;
+                prev.droppedTokens += compactEvent.droppedTokens ?? 0;
+                compactStatsBySession.set(sessionInfo.sessionId, prev);
               }
 
               // A sub-agent log's first user message is the task that was
@@ -1066,6 +1259,10 @@ export class ClaudeDataLoader {
               // Prefer the real working directory (`cwd`) recorded in the log line
               // over the lossy, dash-encoded folder name when it is available.
               const record = compactUsageRecord(data as ClaudeUsageRecord);
+              if (pendingAfterCompact) {
+                record._afterCompact = true;
+                pendingAfterCompact = false;
+              }
               record._sessionId = sessionInfo.sessionId;
               tagClaudeSessionEvidence(record, file);
               record._projectDirEncoded = sessionInfo.projectPath;
@@ -1113,6 +1310,11 @@ export class ClaudeDataLoader {
               // raw lines can expose source data; per-line console RPCs can
               // also exhaust workbench/native resources on corrupt history.
             }
+          }
+          if (latestFileCostState) {
+            const list = fileCostStatesBySession.get(sessionInfo.sessionId) ?? [];
+            list.push(latestFileCostState);
+            fileCostStatesBySession.set(sessionInfo.sessionId, list);
           }
         } catch {
           filesFailed += 1;
@@ -1238,6 +1440,18 @@ export class ClaudeDataLoader {
           contentAnalysis.calibration = { realOutputTokens, realInputSideTokens };
         }
       }
+      if (fileCostStatesBySession.size > 0 || compactStatsBySession.size > 0) {
+        const telemetryBySession = new Map<string, ClaudeSessionTelemetrySummary>();
+        for (const sessionId of new Set([...fileCostStatesBySession.keys(), ...compactStatsBySession.keys()])) {
+          const mergedCostState = mergeSessionCostStates(fileCostStatesBySession.get(sessionId) ?? []);
+          const compact = compactStatsBySession.get(sessionId);
+          telemetryBySession.set(sessionId, {
+            ...(mergedCostState ? { costState: mergedCostState } : {}),
+            ...(compact && compact.count > 0 ? { compactCount: compact.count, compactDroppedTokens: compact.droppedTokens } : {}),
+          });
+        }
+        registerClaudeRecordTelemetry(records, telemetryBySession);
+      }
       return { records, contentAnalysis, diagnostics: diagnostics() };
     } catch {
       filesFailed = Math.max(filesFailed, 1);
@@ -1345,6 +1559,18 @@ export class ClaudeDataLoader {
       messageCount: 0,
       modelBreakdown: {},
     };
+    let totalThinkingTokens = 0;
+    let thinkingCost = 0;
+    let exactThinkingRecords = 0;
+    let tokens5m = 0;
+    let tokens1h = 0;
+    let cost5m = 0;
+    let cost1h = 0;
+    let hasExplicitCacheSplit = false;
+    const effortBreakdown: Record<string, ClaudeEffortUsage> = {};
+    const advisorInvocations: Record<string, number> = {};
+    let fastModeTurns = 0;
+    let regionalGeoTurns = 0;
 
     for (const record of records) {
       // Synthetic user-prompt markers: count towards Messages and nothing else.
@@ -1372,7 +1598,7 @@ export class ClaudeDataLoader {
       }
 
       // Cost split by token type; the total is the sum of the four components.
-      const costParts = calculateCostBreakdown(usage, model);
+      const costParts = calculateCostBreakdownDetailed(usage, model);
       const calculatedCost = costParts.input + costParts.output + costParts.cacheWrite + costParts.cacheRead;
 
       data.totalInputTokens += usage.input_tokens;
@@ -1386,6 +1612,51 @@ export class ClaudeDataLoader {
       data.costBreakdown.cacheRead += costParts.cacheRead;
       // messageCount intentionally NOT incremented here — it counts the
       // synthetic user-prompt markers above, i.e. messages the user typed.
+
+      const explicitThinking = extractClaudeThinkingTokens(usage);
+      if (explicitThinking !== undefined) {
+        exactThinkingRecords += 1;
+        totalThinkingTokens += costParts.thinkingTokens;
+        thinkingCost += costParts.thinking;
+      }
+      if (usage.cache_creation?.ephemeral_1h_input_tokens !== undefined ||
+          usage.cache_creation?.ephemeral_5m_input_tokens !== undefined) {
+        hasExplicitCacheSplit = true;
+        tokens5m += costParts.tokens5m;
+        tokens1h += costParts.tokens1h;
+        cost5m += costParts.cacheWrite5m;
+        cost1h += costParts.cacheWrite1h;
+      }
+
+      const effort = normalizeClaudeEffort(record._effort);
+      if (effort) {
+        const eff = effortBreakdown[effort] ?? (effortBreakdown[effort] = {
+          inputTokens: 0,
+          outputTokens: 0,
+          thinkingTokens: 0,
+          cacheCreationTokens: 0,
+          cacheReadTokens: 0,
+          cost: 0,
+          count: 0,
+        });
+        eff.inputTokens += usage.input_tokens;
+        eff.outputTokens += usage.output_tokens;
+        eff.thinkingTokens += costParts.thinkingTokens;
+        eff.cacheCreationTokens += usage.cache_creation_input_tokens || 0;
+        eff.cacheReadTokens += usage.cache_read_input_tokens || 0;
+        eff.cost += calculatedCost;
+        eff.count += 1;
+      }
+      const advisor = usageModelName(record._advisorModel);
+      if (advisor) {
+        advisorInvocations[advisor] = (advisorInvocations[advisor] || 0) + 1;
+      }
+      if (usage.speed === 'fast') {
+        fastModeTurns += 1;
+      }
+      if (usage.inference_geo === 'us' || usage.inference_geo === 'eu') {
+        regionalGeoTurns += 1;
+      }
 
       if (!data.modelBreakdown[model]) {
         data.modelBreakdown[model] = {
@@ -1409,6 +1680,27 @@ export class ClaudeDataLoader {
       if (reference) {
         modelData.referenceUsage = addClaudeReferenceUsage(modelData.referenceUsage, reference);
       }
+    }
+
+    if (exactThinkingRecords > 0) {
+      data.exactThinkingRecords = exactThinkingRecords;
+      data.totalThinkingTokens = totalThinkingTokens;
+      data.thinkingCost = thinkingCost;
+    }
+    if (hasExplicitCacheSplit && (tokens5m > 0 || tokens1h > 0)) {
+      data.cacheWriteSplit = { tokens5m, tokens1h, cost5m, cost1h };
+    }
+    if (Object.keys(effortBreakdown).length > 0) {
+      data.effortBreakdown = effortBreakdown;
+    }
+    if (Object.keys(advisorInvocations).length > 0) {
+      data.advisorInvocations = advisorInvocations;
+    }
+    if (fastModeTurns > 0) {
+      data.fastModeTurns = fastModeTurns;
+    }
+    if (regionalGeoTurns > 0) {
+      data.regionalGeoTurns = regionalGeoTurns;
     }
 
     return data;
@@ -1741,7 +2033,7 @@ export class ClaudeDataLoader {
         if (!u || !model || model === '<synthetic>' || r.isApiErrorMessage) {
           continue;
         }
-        const cb = calculateCostBreakdown(u, model);
+        const cb = calculateCostBreakdownDetailed(u, model);
         const cost = cb.input + cb.output + cb.cacheWrite + cb.cacheRead;
         const nowMs = Date.parse(r.timestamp);
         const gapMs = prevTurnMs !== undefined && !isNaN(nowMs) ? nowMs - prevTurnMs : undefined;
@@ -1753,6 +2045,21 @@ export class ClaudeDataLoader {
         if (cost <= 0) {
           continue;
         }
+        const cacheCreationTokens = u.cache_creation_input_tokens || 0;
+        const cacheReadTokens = u.cache_read_input_tokens || 0;
+        const inputSide = u.input_tokens + cacheCreationTokens + cacheReadTokens;
+        const hitRate = inputSide > 0 ? cacheReadTokens / inputSide : 0;
+        const causes: ClaudeCostlyMessageCause[] = [];
+        if (hitRate < 0.2 && priorModel && priorModel !== model) causes.push('model-switch-flush');
+        else if (hitRate < 0.2 && gapMs !== undefined && gapMs > 5 * 60_000) causes.push('cold-cache-idle');
+        if (r._afterCompact) causes.push('post-compact-rebuild');
+        if (cb.cacheWrite1h >= cost * 0.25 && cb.tokens1h > 0) causes.push('cache-1h-write');
+        if (cb.thinkingTokens > 0 && cb.thinking >= cost * 0.25) causes.push('heavy-thinking');
+        if (r._effort === 'max' || r._effort === 'xhigh') causes.push('high-effort');
+        if (u.speed === 'fast') causes.push('fast-mode');
+        if (cb.output >= cost * 0.35 && u.output_tokens >= 3000) causes.push('large-output');
+        const hasSplit = u.cache_creation?.ephemeral_1h_input_tokens !== undefined ||
+          u.cache_creation?.ephemeral_5m_input_tokens !== undefined;
         consider({
           timestamp: r.timestamp,
           cost,
@@ -1760,12 +2067,28 @@ export class ClaudeDataLoader {
           prevModel: priorModel,
           inputTokens: u.input_tokens,
           outputTokens: u.output_tokens,
-          cacheCreationTokens: u.cache_creation_input_tokens || 0,
-          cacheReadTokens: u.cache_read_input_tokens || 0,
+          cacheCreationTokens,
+          cacheReadTokens,
           costInput: cb.input,
           costOutput: cb.output,
           costCacheWrite: cb.cacheWrite,
           costCacheRead: cb.cacheRead,
+          ...(hasSplit ? {
+            cacheCreation1hTokens: cb.tokens1h,
+            cacheCreation5mTokens: cb.tokens5m,
+            costCacheWrite1h: cb.cacheWrite1h,
+            costCacheWrite5m: cb.cacheWrite5m,
+          } : {}),
+          ...(cb.thinkingTokens > 0 ? {
+            thinkingTokens: cb.thinkingTokens,
+            costThinking: cb.thinking,
+          } : {}),
+          ...(r._effort ? { effort: r._effort } : {}),
+          ...(u.speed && u.speed !== 'standard' ? { speed: u.speed } : {}),
+          ...(u.inference_geo && (u.inference_geo === 'us' || u.inference_geo === 'eu') ? { inferenceGeo: u.inference_geo } : {}),
+          ...(r._advisorModel ? { advisorModel: r._advisorModel } : {}),
+          ...(r._afterCompact ? { afterCompact: true } : {}),
+          ...(causes.length > 0 ? { causes } : {}),
           model,
           skill: r._skill,
           plugin: r._plugin,
@@ -2447,6 +2770,7 @@ export class ClaudeDataLoader {
    *   sessions and narrows them with client-side time / project / model filters.
    */
   static getSessionBreakdown(records: ClaudeUsageRecord[], limit: number = 1000): ClaudeSessionUsage[] {
+    const telemetryBySession = getClaudeRecordTelemetry(records);
     // Internal grouping tables have no inherited keys. Public rows/snapshots
     // still use their existing ordinary-object shape.
     const recordsBySession: Record<string, ClaudeUsageRecord[]> = Object.create(null);
@@ -2467,6 +2791,51 @@ export class ClaudeDataLoader {
       const peakContextTokens = sessionRecords.reduce((peak, r) => Math.max(peak, this.recordContextTokens(r)), 0);
 
       const title = sessionRecords.find((r) => r._sessionTitle)?._sessionTitle;
+      const telemetry = telemetryBySession?.get(sessionId);
+
+      // Build parent-child subagent breakdown only when nested agent logs exist.
+      const subagentBuckets = new Map<string, ClaudeUsageRecord[]>();
+      const mainRecords: ClaudeUsageRecord[] = [];
+      for (const r of sessionRecords) {
+        if (r._agentId) {
+          let list = subagentBuckets.get(r._agentId);
+          if (!list) {
+            list = [];
+            subagentBuckets.set(r._agentId, list);
+          }
+          list.push(r);
+        } else {
+          mainRecords.push(r);
+        }
+      }
+      let mainData: UsageData | undefined;
+      let subagents: ClaudeSessionSubagentSummary[] | undefined;
+      if (subagentBuckets.size > 0) {
+        mainData = this.calculateUsageData(mainRecords);
+        subagents = [...subagentBuckets.entries()]
+          .map(([agentId, agentRecords]): ClaudeSessionSubagentSummary => {
+            const bounds = recordTimestampBounds(agentRecords);
+            const firstAgent = agentRecords[0];
+            return {
+              agentId,
+              agentType: firstAgent._agentType || 'unknown',
+              ...(firstAgent._workflowId ? { workflowId: firstAgent._workflowId } : {}),
+              ...(firstAgent._workflowName ? { workflowName: firstAgent._workflowName } : {}),
+              ...(agentRecords.find((r) => r._agentTask)?._agentTask
+                ? { task: agentRecords.find((r) => r._agentTask)!._agentTask }
+                : {}),
+              startTime: new Date(bounds.first),
+              endTime: new Date(bounds.last),
+              data: this.calculateUsageData(agentRecords),
+            };
+          })
+          .filter((a) => a.data.totalCost > 0 || a.data.totalOutputTokens > 0 || a.data.totalInputTokens > 0)
+          .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+        if (subagents.length === 0) {
+          subagents = undefined;
+          mainData = undefined;
+        }
+      }
 
       return {
         sessionId,
@@ -2477,6 +2846,14 @@ export class ClaudeDataLoader {
         endTime,
         data: this.calculateUsageData(sessionRecords),
         peakContextTokens,
+        ...(mainData ? { mainData } : {}),
+        ...(subagents ? { subagents } : {}),
+        ...(telemetry?.costState ? { costState: telemetry.costState } : {}),
+        ...(telemetry?.compactCount ? { compactCount: telemetry.compactCount } : {}),
+        ...(telemetry?.compactDroppedTokens ? { compactDroppedTokens: telemetry.compactDroppedTokens } : {}),
+        ...(sessionRecords.some((r) => !!(r._skill || r._plugin || r._workflowName)) || subagents?.some((a) => !!a.workflowName)
+          ? { hasSkillOrWorkflow: true }
+          : {}),
         ...(sessionRecords.some((r) => (r as ClaudeSessionEvidenceRecord)._unownedAgentSession)
           ? { _unownedAgentSession: true as const } : {}),
       };
@@ -3094,13 +3471,22 @@ export class ClaudeDataLoader {
 
       const timestamps = recordTimestampBounds(projectRecords);
       const first = projectRecords[0];
+      const sessionIds = new Set(projectRecords.map((r) => r._sessionId || 'unknown'));
+      const telemetryBySession = getClaudeRecordTelemetry(records);
+      const projCostStates = telemetryBySession
+        ? [...sessionIds]
+            .map((sid) => telemetryBySession.get(sid)?.costState)
+            .filter((s): s is ClaudeSessionCostState => Boolean(s))
+        : [];
+      const projCostState = mergeSessionCostStates(projCostStates);
       const project: ProjectUsage = {
         projectName: first._projectName || 'unknown',
         projectPath: displayPathByKey[key],
-        sessionCount: new Set(projectRecords.map((r) => r._sessionId || 'unknown')).size,
+        sessionCount: sessionIds.size,
         firstSeen: new Date(timestamps.first),
         lastSeen: new Date(timestamps.last),
         data: this.calculateUsageData(projectRecords),
+        ...(projCostState ? { costState: projCostState } : {}),
       };
 
       if (!groups[groupKey]) {
@@ -3111,12 +3497,21 @@ export class ClaudeDataLoader {
     });
 
     // 4. Aggregate each group.
+    const telemetryBySessionForGroup = getClaudeRecordTelemetry(records);
     const result: ProjectGroup[] = Object.values(groups).map((g) => {
       const timestamps = recordTimestampBounds(g.records);
-      const sessionCount = new Set(g.records.map((r) => r._sessionId || 'unknown')).size;
+      const sessionIds = new Set(g.records.map((r) => r._sessionId || 'unknown'));
+      const sessionCount = sessionIds.size;
       const children = g.children.sort((a, b) => b.lastSeen.getTime() - a.lastSeen.getTime());
       const pathSegments = g.displayPath.split(/[\\/]/).filter((s) => s.length > 0);
       const groupName = pathSegments.length > 0 ? pathSegments[pathSegments.length - 1] : g.displayPath;
+      const groupCostState = telemetryBySessionForGroup
+        ? mergeSessionCostStates(
+            [...sessionIds]
+              .map((sid) => telemetryBySessionForGroup.get(sid)?.costState)
+              .filter((s): s is ClaudeSessionCostState => Boolean(s)),
+          )
+        : undefined;
 
       return {
         groupName,
@@ -3127,6 +3522,7 @@ export class ClaudeDataLoader {
         firstSeen: new Date(timestamps.first),
         lastSeen: new Date(timestamps.last),
         data: this.calculateUsageData(g.records),
+        ...(groupCostState ? { costState: groupCostState } : {}),
         children,
       };
     });

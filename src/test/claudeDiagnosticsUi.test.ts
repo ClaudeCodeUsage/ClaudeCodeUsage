@@ -1,0 +1,253 @@
+import { test } from 'node:test';
+import * as assert from 'node:assert/strict';
+import Module = require('node:module');
+import * as path from 'node:path';
+
+const originalLoad = (Module as unknown as { _load: Function })._load;
+(Module as unknown as { _load: Function })._load = function (request: string, parent: unknown, isMain: boolean) {
+  if (request === 'vscode') {
+    return {
+      env: { language: 'en', machineId: 'test-machine', clipboard: { writeText: async () => undefined } },
+      workspace: { workspaceFolders: [], getConfiguration: () => ({ get: (_k: string, d: unknown) => d }) },
+      window: { activeColorTheme: { kind: 2 } },
+      ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3 },
+      Uri: { file: (p: string) => ({ fsPath: p, path: p, toString: () => `file://${p}` }) },
+      EventEmitter: class { event = () => ({ dispose: () => {} }); fire() {} dispose() {} },
+    };
+  }
+  return originalLoad.call(this, request, parent, isMain);
+};
+
+import { I18n } from '../i18n';
+import { SETTINGS } from '../settings';
+import { claudeDiagnosticsCopyFor } from '../claudeUiCopy';
+import { UsageWebviewProvider } from '../webview';
+import type { CostlyMessage, ProjectGroup, SessionUsage, UsageData } from '../types';
+
+function makeSettingsStub(overrides: Record<string, unknown> = {}) {
+  return {
+    get: <T>(key: string): T => {
+      if (key in overrides) return overrides[key] as T;
+      const spec = SETTINGS.find((s) => s.key === key);
+      return (spec ? spec.default : undefined) as T;
+    },
+    forWebview: () => [],
+  };
+}
+
+function makeUsageData(overrides: Partial<UsageData> = {}): UsageData {
+  return {
+    totalInputTokens: 1000,
+    totalOutputTokens: 2000,
+    totalCacheCreationTokens: 5000,
+    totalCacheReadTokens: 20000,
+    totalCost: 1.25,
+    costBreakdown: { input: 0.05, output: 0.4, cacheWrite: 0.65, cacheRead: 0.15 },
+    messageCount: 4,
+    modelBreakdown: {
+      'claude-opus-4-6': {
+        inputTokens: 1000,
+        outputTokens: 2000,
+        cacheCreationTokens: 5000,
+        cacheReadTokens: 20000,
+        cost: 1.25,
+        count: 4,
+      },
+    },
+    totalThinkingTokens: 900,
+    thinkingCost: 0.18,
+    exactThinkingRecords: 2,
+    cacheWriteSplit: { tokens5m: 2000, tokens1h: 3000, cost5m: 0.25, cost1h: 0.4 },
+    effortBreakdown: {
+      max: {
+        inputTokens: 1000,
+        outputTokens: 2000,
+        thinkingTokens: 900,
+        cacheCreationTokens: 5000,
+        cacheReadTokens: 20000,
+        cost: 1.25,
+        count: 4,
+      },
+    },
+    advisorInvocations: { 'claude-sonnet-4-6': 2 },
+    fastModeTurns: 1,
+    regionalGeoTurns: 2,
+    ...overrides,
+  };
+}
+
+test('settings defaults enable showEfficiency & showInsights and include antigravity achievements', () => {
+  const eff = SETTINGS.find((s) => s.key === 'showEfficiency');
+  const ins = SETTINGS.find((s) => s.key === 'showInsights');
+  const costly = SETTINGS.find((s) => s.key === 'showCostliestMessages');
+  const ach = SETTINGS.find((s) => s.key === 'enableAchievements');
+  const notices = SETTINGS.find((s) => s.key === 'showAchievementNotices');
+  assert.equal(eff?.default, true);
+  assert.equal(ins?.default, true);
+  assert.equal(costly?.default, false);
+  assert.ok(ach?.providers?.includes('antigravity'));
+  assert.ok(notices?.providers?.includes('antigravity'));
+});
+
+test('claudeDiagnosticsCopyFor localizes headlines across all 8 locales without English leakage', () => {
+  const nonEn = ['zh-CN', 'zh-TW', 'de-DE', 'ja', 'ko', 'pt-BR', 'id'] as const;
+  const en = claudeDiagnosticsCopyFor('en');
+  for (const locale of nonEn) {
+    const copy = claudeDiagnosticsCopyFor(locale);
+    assert.notEqual(copy.experimentalInsightsTitle, en.experimentalInsightsTitle, locale);
+    assert.notEqual(copy.cacheWarmthTitle, en.cacheWarmthTitle, locale);
+    assert.notEqual(copy.topCostliestNumericTitle, en.topCostliestNumericTitle, locale);
+    assert.notEqual(copy.subagentTreeTitle, en.subagentTreeTitle, locale);
+  }
+});
+
+test('Claude webview diagnostics render native fields, localize in zh-CN, and keep prompts hidden unless opted in', () => {
+  const prevLang = I18n.getCurrentLanguage();
+  try {
+    I18n.setLanguage('zh-CN');
+    const dc = claudeDiagnosticsCopyFor('zh-CN');
+    const usage = makeUsageData();
+    const secretPrompt = 'TOP_SECRET_PROMPT_SHOULD_NOT_APPEAR_BY_DEFAULT';
+    const costly: CostlyMessage[] = [{
+      timestamp: '2026-11-30T10:00:00.000Z',
+      cost: 2.34,
+      inputTokens: 500,
+      outputTokens: 1200,
+      cacheCreationTokens: 3000,
+      cacheReadTokens: 100,
+      costInput: 0.02,
+      costOutput: 0.32,
+      costCacheWrite: 1.99,
+      costCacheRead: 0.01,
+      cacheCreation5mTokens: 500,
+      cacheCreation1hTokens: 2500,
+      costCacheWrite5m: 0.25,
+      costCacheWrite1h: 1.74,
+      thinkingTokens: 600,
+      costThinking: 0.12,
+      effort: 'max',
+      speed: 'fast',
+      inferenceGeo: 'us',
+      advisorModel: 'claude-sonnet-4-6',
+      afterCompact: true,
+      causes: ['cache-1h-write', 'post-compact-rebuild', 'high-effort'],
+      model: 'claude-opus-4-6',
+      prompt: secretPrompt,
+      projectName: 'demo-proj',
+      sessionId: 'sess-1',
+      gapMs: 600_000,
+    }];
+
+    const providerDefault = new UsageWebviewProvider(
+      { extensionUri: { fsPath: path.resolve(__dirname, '../..') } } as never,
+    );
+    providerDefault.settings = makeSettingsStub({ showInsights: true, showEfficiency: true, showCostliestMessages: false }) as never;
+    (providerDefault as unknown as {
+      allTimeData: UsageData;
+      costliestMessages: CostlyMessage[];
+      sessionBreakdown: SessionUsage[];
+      projectBreakdown: ProjectGroup[];
+    }).allTimeData = usage;
+    (providerDefault as unknown as { costliestMessages: CostlyMessage[] }).costliestMessages = costly;
+    (providerDefault as unknown as { sessionBreakdown: SessionUsage[] }).sessionBreakdown = [{
+      sessionId: 'sess-1',
+      title: 'Subagent run',
+      projectName: 'demo-proj',
+      projectPath: '/tmp/demo-proj',
+      startTime: new Date('2026-11-30T09:00:00Z'),
+      endTime: new Date('2026-11-30T09:10:00Z'),
+      data: usage,
+      peakContextTokens: 28000,
+      mainData: makeUsageData({ totalCost: 0.8, messageCount: 2 }),
+      subagents: [{
+        agentId: 'agent-a1',
+        agentType: 'Explore',
+        task: 'Scan auth routes',
+        startTime: new Date('2026-11-30T09:01:00Z'),
+        endTime: new Date('2026-11-30T09:04:00Z'),
+        data: makeUsageData({ totalCost: 0.45, messageCount: 2 }),
+      }],
+      costState: {
+        totalAPIDuration: 12000,
+        totalToolDuration: 4500,
+        totalLinesAdded: 42,
+        totalLinesRemoved: 7,
+      },
+      compactCount: 1,
+      compactDroppedTokens: 1500,
+    }];
+    (providerDefault as unknown as { projectBreakdown: ProjectGroup[] }).projectBreakdown = [{
+      groupName: 'demo-proj',
+      groupPath: '/tmp/demo-proj',
+      isGitRepo: true,
+      projectCount: 1,
+      sessionCount: 1,
+      firstSeen: new Date('2026-11-30T09:00:00Z'),
+      lastSeen: new Date('2026-11-30T09:10:00Z'),
+      data: usage,
+      costState: {
+        totalAPIDuration: 12000,
+        totalToolDuration: 4500,
+        totalLinesAdded: 42,
+        totalLinesRemoved: 7,
+      },
+      children: [{
+        projectName: 'demo-proj',
+        projectPath: '/tmp/demo-proj',
+        sessionCount: 1,
+        firstSeen: new Date('2026-11-30T09:00:00Z'),
+        lastSeen: new Date('2026-11-30T09:10:00Z'),
+        data: usage,
+        costState: {
+          totalAPIDuration: 12000,
+          totalToolDuration: 4500,
+          totalLinesAdded: 42,
+          totalLinesRemoved: 7,
+        },
+      }],
+    }];
+
+    const usageHtml = (providerDefault as unknown as { renderUsageData: (d: UsageData, p: 'claude') => string })
+      .renderUsageData(usage, 'claude');
+    assert.ok(usageHtml.includes('data-claude-native-telemetry'));
+    assert.ok(usageHtml.includes(dc.cacheWriteSplitTitle));
+    assert.ok(usageHtml.includes(dc.effortDistributionTitle));
+    assert.ok(usageHtml.includes(dc.advisorCallsLabel));
+    assert.ok(usageHtml.includes(dc.fastModeTurnsLabel));
+    assert.ok(usageHtml.includes(dc.regionalGeoTurnsLabel));
+
+    const costlyNumericHtml = (providerDefault as unknown as { renderCostliestMessages: () => string })
+      .renderCostliestMessages();
+    assert.ok(costlyNumericHtml.includes('data-costly-mode="numeric"'));
+    assert.ok(costlyNumericHtml.includes(dc.promptHiddenHint));
+    assert.ok(costlyNumericHtml.includes(dc.causeBadges['cache-1h-write']));
+    assert.ok(!costlyNumericHtml.includes(secretPrompt), 'prompt text must never render when opt-in is off');
+    assert.ok(!costlyNumericHtml.includes('class="costly-prompt"'));
+
+    const sessionsHtml = (providerDefault as unknown as { renderSessionData: (p: 'claude') => string })
+      .renderSessionData('claude');
+    assert.ok(sessionsHtml.includes(dc.thinkingExactTag));
+    assert.ok(sessionsHtml.includes('data-session-detail-toggle'));
+    assert.ok(sessionsHtml.includes('subagent-tree-table'));
+    assert.ok(sessionsHtml.includes('agent-a1'));
+    assert.ok(sessionsHtml.includes('+42 / -7'));
+
+    const projectsHtml = (providerDefault as unknown as { renderProjectData: (p: 'claude') => string })
+      .renderProjectData('claude');
+    assert.ok(projectsHtml.includes('class="project-telemetry"'));
+    assert.ok(projectsHtml.includes('+42/-7'));
+
+    // Opt-in enabled reveals prompt text cleanly.
+    const providerOptIn = new UsageWebviewProvider(
+      { extensionUri: { fsPath: path.resolve(__dirname, '../..') } } as never,
+    );
+    providerOptIn.settings = makeSettingsStub({ showInsights: true, showCostliestMessages: true }) as never;
+    (providerOptIn as unknown as { costliestMessages: CostlyMessage[] }).costliestMessages = costly;
+    const costlyPromptHtml = (providerOptIn as unknown as { renderCostliestMessages: () => string })
+      .renderCostliestMessages();
+    assert.ok(costlyPromptHtml.includes('data-costly-mode="prompt"'));
+    assert.ok(costlyPromptHtml.includes(secretPrompt));
+  } finally {
+    I18n.setLanguage(prevLang);
+  }
+});

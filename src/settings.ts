@@ -440,11 +440,11 @@ export const SETTINGS: SettingDef[] = [
   {
     key: 'showEfficiency',
     type: 'boolean',
-    default: false,
+    default: true,
     storage: 'state',
     group: 'features',
     label: 'Show efficiency insights',
-    help: 'Off by default (not everyone wants these). Adds cost/message, tokens/message and realised cache savings to Today / month / all-time and the projects table. (The "top 10 costliest messages" panel has its own toggle below.)',
+    help: 'On by default. Adds cost/message, tokens/message and realised cache savings to Today / month / all-time and the projects table. (The "top 10 costliest messages" prompt view has its own toggle below.)',
   },
   {
     key: 'enableShareCard',
@@ -464,7 +464,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'features',
     label: 'Show local achievements',
     help: 'On by default. Recognize evidence-backed local usage milestones and show the Achievements tab. Turning it off hides the tab and stops new grants without deleting existing badges.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'showAchievementNotices',
@@ -474,7 +474,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'features',
     label: 'Show achievement notices',
     help: 'Show brief in-panel unlock notices. Turning them off keeps achievements and unread records.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'showCostliestMessages',
@@ -498,11 +498,11 @@ export const SETTINGS: SettingDef[] = [
   {
     key: 'showInsights',
     type: 'boolean',
-    default: false,
+    default: true,
     storage: 'state',
     group: 'features',
     label: 'Show experimental insights',
-    help: 'Off by default. Adds an "Experimental insights" section to the Content tab — our own estimates from your local logs (e.g. a cache-churn bill: $ spent re-writing cache after model switches / idle gaps). These are computed heuristics, not standardized metrics, so they stay opt-in and are labelled as estimates.',
+    help: 'On by default. Adds an "Experimental insights" section to the Content tab — local estimates from your logs (cache-churn bill, cache warmth by model, big one-shots, active hours, skill ROI, and numeric top-spend breakdown). These are computed heuristics, not standardized metrics, and stay labelled as estimates.',
   },
   {
     key: 'enableSessionActions',

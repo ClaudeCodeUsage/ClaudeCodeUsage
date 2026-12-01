@@ -72,7 +72,7 @@ test('a pre-expansion 174-rule reader fails closed on new weekly IDs without rew
     let oldApi:typeof import('../achievementRecordStore');
     try{
       definitions.splice(0,definitions.length,...full.filter(r=>!newIds.includes(r.id)));
-      assert.equal(definitions.length,238);
+      assert.equal(definitions.length,250);
       delete require.cache[modulePath];oldApi=require('../achievementRecordStore');
     }finally{
       definitions.splice(0,definitions.length,...full);delete require.cache[modulePath];

@@ -86,9 +86,10 @@ export function achievementOverviewTopic(key: string): string {
   if (key.startsWith('weekly-')) return 'weeks';
   if (/^(active-|streak-machine|dual-provider-|tri-provider-)/.test(key)) return 'activity';
   if (/^(settings-|safe-feature-|local-)/.test(key)) return 'plugin';
-  if (/^(agent-|root-portfolio|antigravity-subagents)/.test(key)) return 'agents';
-  if (/^(same-root-|model-relay-|model-rainbow|three-family-)/.test(key)) return 'model-breadth';
+  if (/^(agent-|root-portfolio|antigravity-subagents|claude-subagent-orchestrator)/.test(key)) return 'agents';
+  if (/^(same-root-|model-relay-|model-rainbow|three-family-|claude-effort-spectrum)/.test(key)) return 'model-breadth';
   if (/^(claude-output|codex-output|antigravity-output|codex-cache|antigravity-cache|claude-cache|cache-wizard)/.test(key)) return 'token-shape';
+  if (key === 'claude-skill-craft') return 'skills';
   return key;
 }
 

@@ -3,6 +3,7 @@ export const RESOURCE_KINDS = ['timer', 'watcher', 'worker', 'network', 'backfil
 export const RESOURCE_CAPABILITIES = [
   'refresh',
   'quota',
+  'claude-index',
   'codex-index',
   'antigravity-index',
   'codex-history',
@@ -16,6 +17,7 @@ export const RESOURCE_CREATORS = [
   'extension',
   'refresh-coordinator',
   'claude-api-client',
+  'claude-index-client',
   'codex-index-client',
   'codex-index-worker',
   'codex-file-pass-pool',

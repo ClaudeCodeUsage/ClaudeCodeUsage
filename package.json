@@ -113,6 +113,11 @@
         "category": "Claude Code Usage"
       },
       {
+        "command": "claudeCodeUsage.refreshQuota",
+        "title": "Refresh Claude Official Quota",
+        "category": "Claude Code Usage"
+      },
+      {
         "command": "claudeCodeUsage.getAdvice",
         "title": "Get AI Usage Advice",
         "category": "Claude Code Usage"
@@ -145,6 +150,11 @@
       {
         "command": "claudeCodeUsage.manageLocalData",
         "title": "Manage Local Data and Privacy",
+        "category": "Claude Code Usage"
+      },
+      {
+        "command": "claudeCodeUsage.rebuildClaudeIndex",
+        "title": "Rebuild Claude Derived Index",
         "category": "Claude Code Usage"
       },
       {

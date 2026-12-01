@@ -8,6 +8,7 @@ const DEFAULT_PENDING_LOCK_STALE_MS = 30 * 60_000;
 const PID_TEMP_PATTERNS: readonly RegExp[] = [
   /^codex-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
   /^antigravity-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
+  /^claude-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
   /^\.(?:quota-observations-v2|quota-scope-labels-v1)\.json\.(\d+)\.[a-f0-9]{12}\.tmp$/,
 ];
 const LOCK_PENDING_PATTERN = /^.*\.lock\.pending-[a-f0-9-]+$/;

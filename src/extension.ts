@@ -6,13 +6,22 @@ import { createHash, randomBytes } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { renderHeatmapSvg } from './heatmapSvg';
 import * as vscode from 'vscode';
-import { ClaudeDataLoader } from './dataLoader';
+import { ClaudeDataLoader, registerClaudeRecordTelemetry } from './dataLoader';
 import {
   ClaudeUsageIndex,
   claudeUsageDashboardSnapshot,
+  collectClaudeIndexTelemetry,
   createClaudeUsageIndex,
   updateClaudeUsageIndex,
 } from './claudeIncrementalIndex';
+import { ClaudeIndexClient, ClaudeWorkerError } from './claudeIndexClient';
+import {
+  claudeIndexCanonicalName,
+  claudeIndexStoragePath,
+  restoreClaudeIndexFromDisk,
+  saveClaudeIndexAtomic,
+  serializeClaudeIndexV1,
+} from './claudeIndexStorage';
 import { StatusBarManager } from './statusBar';
 import { UsageWebviewProvider } from './webview';
 import { AchievementCalibrationSingleFlight, AchievementCalibrationResult, AchievementCalibrationCommitResult, shouldFetchQuotaForRefresh } from './achievementCalibration';
@@ -50,7 +59,13 @@ import {
   AntigravityUsageView,
   buildAntigravityUsageView,
 } from './providers/antigravity/antigravityUsage';
-import { ClaudeApiClient } from './claudeApiClient';
+import { ClaudeApiClient, type ClaudeCredentialStatus } from './claudeApiClient';
+import {
+  appendClaudeFiveHourSample,
+  computeClaudeFiveHourBurn,
+  type ClaudeFiveHourBurnEstimate,
+  type ClaudeFiveHourSample,
+} from './claudeQuotaBurn';
 import {
   buildOptimizerSystemPrompt,
 } from './advisor';
@@ -582,6 +597,7 @@ export class ClaudeCodeUsageExtension {
   private quotaColdRetryTimer: NodeJS.Timeout | undefined;
   private quotaColdRetryTimerLease: ResourceLease | undefined;
   private claudeProfileGeneration: number = 0;
+  private claudeFiveHourSamples: ClaudeFiveHourSample[] = [];
   private quotaObservationGeneration: number = 0;
   private clearingQuotaHistory: boolean = false;
   private claudeWeeklyQuotaHistory: WeeklyQuotaObservation[] = [];
@@ -610,6 +626,10 @@ export class ClaudeCodeUsageExtension {
   /** In-memory source ownership only; never written as a raw path. */
   private codexSnapshotHome?: string;
   private codexSkipPersistedHydration = false;
+  private claudeSalt?: string;
+  private claudeIndexClient?: ClaudeIndexClient;
+  private claudeIndexSaveChain: Promise<void> = Promise.resolve();
+  private claudeForceNextReload = false;
   private claudeDashboardHydrated = false;
   private claudeRenderSnapshot?: ReturnType<typeof claudeUsageDashboardSnapshot>;
   private claudeUsageSource?: string;
@@ -768,6 +788,16 @@ export class ClaudeCodeUsageExtension {
       );
     }
     this.antigravityProvider = this.createAntigravityProvider(this.getConfiguration());
+    const existingClaudeSalt = context.globalState.get<string>('ccu.claude.machineSalt');
+    this.claudeSalt = existingClaudeSalt ?? randomBytes(32).toString('hex');
+    if (!existingClaudeSalt) {
+      this.queueInitializationWrite(() =>
+        context.globalState.update('ccu.claude.machineSalt', this.claudeSalt),
+      );
+    }
+    if (context.globalStorageUri?.fsPath) {
+      this.claudeIndexClient = new ClaudeIndexClient();
+    }
     // Migrate any pre-2.1 settings.json values for the keys that have moved out
     // of the VS Code Settings UI into the dashboard-managed store. Runs once.
     this.queueInitializationWrite(() => this.settings.migrateOnce());
@@ -1010,6 +1040,9 @@ export class ClaudeCodeUsageExtension {
       vscode.commands.registerCommand('claudeCodeUsage.refreshPricing', () => {
         this.refreshPricing();
       }),
+      vscode.commands.registerCommand('claudeCodeUsage.refreshQuota', () => {
+        void this.refreshClaudeQuotaManually();
+      }),
       vscode.commands.registerCommand('claudeCodeUsage.getAdvice', () => {
         this.getAdvice();
       }),
@@ -1031,6 +1064,9 @@ export class ClaudeCodeUsageExtension {
       vscode.commands.registerCommand('claudeCodeUsage.manageLocalData', () => {
         this.webviewProvider.show('settings');
         queueMicrotask(() => this.webviewProvider.requestLocalDataInventoryRefresh());
+      }),
+      vscode.commands.registerCommand('claudeCodeUsage.rebuildClaudeIndex', () => {
+        void this.runLocalDataActionInteractive('rebuild-claude-index');
       }),
       vscode.commands.registerCommand('claudeCodeUsage.rebuildCodexIndex', () => {
         void this.runLocalDataActionInteractive('rebuild-codex-index');
@@ -1177,7 +1213,7 @@ export class ClaudeCodeUsageExtension {
 
   private async derivedFileFamilyNames(
     filePath: string,
-    family: 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
+    family: 'claude-index' | 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
   ): Promise<string[]> {
     const directory = path.dirname(filePath);
     const canonical = path.basename(filePath);
@@ -1194,6 +1230,9 @@ export class ClaudeCodeUsageExtension {
           achievementRecordAuxiliaryName(name);
       }
       if (name === canonical) return true;
+      if (family === 'claude-index') {
+        return claudeIndexCanonicalName(name) !== null;
+      }
       if (family === 'codex-index') {
         return codexIndexCanonicalName(name) === canonical;
       }
@@ -1209,7 +1248,7 @@ export class ClaudeCodeUsageExtension {
 
   private async localFileFamilyInventory(
     filePath: string,
-    family: 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
+    family: 'claude-index' | 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
   ): Promise<{
     approximateBytes: number | null;
     itemCount: number;
@@ -1221,7 +1260,9 @@ export class ClaudeCodeUsageExtension {
         ? (await fs.promises.readdir(path.dirname(filePath))).filter(name => codexIndexCanonicalName(name) !== null)
         : family === 'antigravity-index'
           ? (await fs.promises.readdir(path.dirname(filePath))).filter(name => antigravityIndexCanonicalName(name) !== null)
-          : await this.derivedFileFamilyNames(filePath, family);
+          : family === 'claude-index'
+            ? (await fs.promises.readdir(path.dirname(filePath))).filter(name => claudeIndexCanonicalName(name) !== null)
+            : await this.derivedFileFamilyNames(filePath, family);
       const stats = await Promise.all(names.map((name) =>
         fs.promises.lstat(path.join(path.dirname(filePath), name)),
       ));
@@ -1248,7 +1289,7 @@ export class ClaudeCodeUsageExtension {
 
   private async removeDerivedFileFamily(
     filePath: string,
-    family: 'codex-index' | 'antigravity-index' | 'quota-observations',
+    family: 'claude-index' | 'codex-index' | 'antigravity-index' | 'quota-observations',
   ): Promise<void> {
     const directory = path.dirname(filePath);
     const names = await this.derivedFileFamilyNames(filePath, family);
@@ -1280,6 +1321,18 @@ export class ClaudeCodeUsageExtension {
     try {
       const names = await fs.promises.readdir(directory);
       return [...new Set(names.map(codexIndexCanonicalName).filter((name): name is string => name !== null))]
+        .sort().map(name => path.join(directory, name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  private async claudeDerivedIndexPaths(): Promise<string[]> {
+    const directory = this.context.globalStorageUri.fsPath;
+    try {
+      const names = await fs.promises.readdir(directory);
+      return [...new Set(names.map(claudeIndexCanonicalName).filter((name): name is string => name !== null))]
         .sort().map(name => path.join(directory, name));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
@@ -1416,11 +1469,13 @@ export class ClaudeCodeUsageExtension {
       zh ? chinese : english;
     const indexPath = path.join(this.context.globalStorageUri.fsPath, 'codex-index-v1.json');
     const agIndexTarget = path.join(this.context.globalStorageUri.fsPath, 'antigravity-index-v1.json');
+    const clIndexTarget = path.join(this.context.globalStorageUri.fsPath, 'claude-index-v1.json');
     const quotaPath = path.join(this.context.globalStorageUri.fsPath, QUOTA_OBSERVATION_FILE);
     const achievementPath = path.join(this.context.globalStorageUri.fsPath, ACHIEVEMENT_RECORD_FILE);
-    const [indexFile, agIndexFile, quotaFile, achievementFile, achievementRecords] = await Promise.all([
+    const [indexFile, agIndexFile, clIndexFile, quotaFile, achievementFile, achievementRecords] = await Promise.all([
       this.localFileFamilyInventory(indexPath, 'codex-index'),
       this.localFileFamilyInventory(agIndexTarget, 'antigravity-index'),
+      this.localFileFamilyInventory(clIndexTarget, 'claude-index'),
       this.localFileFamilyInventory(quotaPath, 'quota-observations'),
       this.localFileFamilyInventory(achievementPath, 'achievement-records'),
       loadAchievementRecords(achievementPath).then(async current => {
@@ -1459,6 +1514,7 @@ export class ClaudeCodeUsageExtension {
     );
     const saltKeys = stateKeys.filter((key) =>
       key === QUOTA_FINGERPRINT_SALT_KEY ||
+      key === 'ccu.claude.machineSalt' ||
       key === 'ccu.codex.machineSalt' ||
       key === 'ccu.antigravity.machineSalt',
     );
@@ -1529,6 +1585,15 @@ export class ClaudeCodeUsageExtension {
         ...agIndexFile,
         networkInteraction: local('None', '无'),
         clearability: local('Clear and rebuild from R3', '清除后从 R3 重建'),
+      },
+      {
+        id: 'P1c',
+        category: local('P1c · Claude incremental index', 'P1c · Claude 增量索引'),
+        locationClass: local('Extension global storage / claude index', '插件全局存储 / Claude 索引'),
+        schema: 'internal schema 1',
+        ...clIndexFile,
+        networkInteraction: local('None', '无'),
+        clearability: local('Clear and rebuild from R1', '清除后从 R1 重建'),
       },
       {
         id: 'P2',
@@ -1988,6 +2053,9 @@ export class ClaudeCodeUsageExtension {
   ): Promise<LocalDataActionResult> {
     const zh = I18n.getLocale() === 'zh-CN';
     switch (action) {
+      case 'rebuild-claude-index':
+        await this.clearClaudeDerivedIndex(true);
+        return { ok: true, message: zh ? 'Claude 派生索引已安全重建。' : 'The Claude derived index was safely rebuilt.' };
       case 'rebuild-codex-index':
         await this.clearCodexDerivedIndex(true);
         return { ok: true, message: zh ? 'Codex 派生索引已安全重建。' : 'The Codex derived index was safely rebuilt.' };
@@ -2036,6 +2104,28 @@ export class ClaudeCodeUsageExtension {
         return { ok: true, message: zh ? 'BYOK 建议密钥已从 SecretStorage 清除。' : 'The BYOK advice secret was cleared from SecretStorage.' };
       case 'clear-all-derived-data':
         return this.clearAllExtensionDerivedData();
+    }
+  }
+
+  private async clearClaudeDerivedIndex(rebuild: boolean): Promise<void> {
+    this.claudeIndexClient?.cancel();
+    if (this.claudeIndexClient) {
+      await this.claudeIndexClient.whenIdle();
+    }
+    await this.claudeIndexSaveChain?.catch(() => undefined);
+    if (this.context?.globalStorageUri?.fsPath) {
+      for (const indexPath of await this.claudeDerivedIndexPaths()) {
+        await this.removeDerivedFileFamily(indexPath, 'claude-index');
+      }
+      await this.removeDerivedFileFamily(
+        path.join(this.context.globalStorageUri.fsPath, 'claude-index-v1.json'),
+        'claude-index',
+      );
+    }
+    this.claudeForceNextReload = true;
+    this.clearClaudeUsageSource();
+    if (rebuild && !this.disposed && this.windowActivity.focused) {
+      await this.refreshData(true, 'manual');
     }
   }
 
@@ -2153,9 +2243,23 @@ export class ClaudeCodeUsageExtension {
       await this.webviewProvider.clearAchievementGrants({ holdUntilReload: true });
       await this.clearCodexDerivedIndex(false);
       await this.clearAntigravityDerivedIndex(false);
+      if (this.claudeIndexClient) {
+        this.claudeIndexClient.cancel();
+        await this.claudeIndexClient.whenIdle();
+        await this.claudeIndexClient.dispose();
+        this.claudeIndexClient = undefined;
+      }
+      await this.claudeIndexSaveChain?.catch(() => undefined);
       for (const indexPath of await this.codexDerivedIndexPaths()) {
         await this.removeDerivedFileFamilyWithLease(indexPath, 'codex-index');
       }
+      for (const indexPath of await this.claudeDerivedIndexPaths()) {
+        await this.removeDerivedFileFamily(indexPath, 'claude-index');
+      }
+      await this.removeDerivedFileFamily(
+        path.join(this.context.globalStorageUri.fsPath, 'claude-index-v1.json'),
+        'claude-index',
+      );
       for (const indexPath of await this.antigravityDerivedIndexPaths()) {
         await this.removeDerivedFileFamily(indexPath, 'antigravity-index');
       }
@@ -2213,6 +2317,9 @@ export class ClaudeCodeUsageExtension {
     if ((await this.codexDerivedIndexPaths()).length > 0) {
       throw new Error('local-data-clear:codex-index-postcondition-failed');
     }
+    if ((await this.claudeDerivedIndexPaths()).length > 0) {
+      throw new Error('local-data-clear:claude-index-postcondition-failed');
+    }
     const quotaPath = path.join(
       this.context.globalStorageUri.fsPath,
       QUOTA_OBSERVATION_FILE,
@@ -2266,6 +2373,49 @@ export class ClaudeCodeUsageExtension {
       const message = error instanceof Error ? error.message : String(error);
       vscode.window.showErrorMessage(`${I18n.t.popup.pricingUpdateFailed}: ${message}`);
     }
+  }
+
+  private recordFiveHourBurnSample(usage: ClaudeApiUsageResponse | null, observedAt: number): void {
+    const win = normalizeQuotaWindows(usage).find((w) => w.kind === 'session');
+    if (!win || !win.resetsAt) return;
+    const resetAt = Date.parse(win.resetsAt);
+    if (!Number.isFinite(resetAt) || resetAt <= observedAt) return;
+    this.claudeFiveHourSamples ??= [];
+    this.claudeFiveHourSamples = appendClaudeFiveHourSample(this.claudeFiveHourSamples, {
+      observedAt,
+      usedPercent: win.utilization,
+      resetAt,
+    });
+  }
+
+  private getClaudeFiveHourBurn(): ClaudeFiveHourBurnEstimate | null {
+    const win = normalizeQuotaWindows(this.cache.usageLimits ?? null).find((w) => w.kind === 'session');
+    return computeClaudeFiveHourBurn({
+      current: win,
+      history: this.claudeFiveHourSamples ?? [],
+      now: Date.now(),
+    });
+  }
+
+  private getClaudeCredentialStatus(): ClaudeCredentialStatus | null {
+    return typeof this.apiClient?.getCredentialStatus === 'function'
+      ? this.apiClient.getCredentialStatus()
+      : null;
+  }
+
+  private async refreshClaudeQuotaManually(): Promise<void> {
+    if (this.disposed || this.localDataClearedRequiresReload) return;
+    const config = this.getConfiguration();
+    const limits = await this.maybeFetchUsageLimits(config, { force: true });
+    if (this.disposed || this.localDataClearedRequiresReload) return;
+    const pace = this.getClaudeQuotaPaceSnapshot();
+    const burn = this.getClaudeFiveHourBurn();
+    const credStatus = this.getClaudeCredentialStatus();
+    this.statusBar.setClaudeQuotaMeta?.(burn, credStatus);
+    this.statusBar.updateQuota(limits, pace);
+    this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
+    this.webviewProvider.updateQuota(limits);
+    this.webviewProvider.updateQuotaPace?.(pace, this.cache.usageLimits ?? null);
   }
 
   /** Export the token heatmap as a GitHub-profile-ready SVG (a "contribution
@@ -2872,6 +3022,7 @@ export class ClaudeCodeUsageExtension {
     const config = this.getConfiguration();
     if (config.showWeeklyQuotaPace === true && config.usageLimitTracking) {
       const pace = this.getClaudeQuotaPaceSnapshot();
+      this.statusBar.setClaudeQuotaMeta?.(this.getClaudeFiveHourBurn(), null);
       this.statusBar.updateQuota(this.cache.usageLimits ?? null, pace);
       this.webviewProvider.updateQuotaPace?.(pace, this.cache.usageLimits ?? null);
     }
@@ -3335,7 +3486,11 @@ export class ClaudeCodeUsageExtension {
       }
       void this.maybeFetchUsageLimits(this.getConfiguration()).then((retry) => {
         if (retry) {
+          const burn = this.getClaudeFiveHourBurn();
+          const credStatus = this.getClaudeCredentialStatus();
+          this.statusBar.setClaudeQuotaMeta?.(burn, credStatus);
           this.statusBar.updateQuota(retry, this.getClaudeQuotaPaceSnapshot());
+          this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
           this.webviewProvider.updateQuota(retry);
           this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(), this.cache.usageLimits ?? null);
         }
@@ -4139,6 +4294,7 @@ export class ClaudeCodeUsageExtension {
     if (key && ClaudeCodeUsageExtension.STATUS_BAR_ONLY_SETTINGS.has(key)) {
       const config = this.getConfiguration();
       this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
+      this.statusBar.setClaudeQuotaMeta?.(this.getClaudeFiveHourBurn(), null);
       this.statusBar.updateQuota(this.cache.usageLimits ?? null, this.getClaudeQuotaPaceSnapshot());
       if (key === 'showWeeklyQuotaPace') this.webviewProvider.updateQuotaPace?.(
         this.getClaudeQuotaPaceSnapshot(),this.cache.usageLimits ?? null);
@@ -4320,8 +4476,10 @@ export class ClaudeCodeUsageExtension {
     delete this.deliveredRefreshStates.claude;
     this.cache.usageLimits = null;
     this.claudeWeeklyQuotaHistory = [];
+    this.claudeFiveHourSamples = [];
     this.statusBar.updateUsageData(null, null);
     this.statusBar.updateContext(null);
+    this.statusBar.setClaudeQuotaMeta?.(null, null);
     this.statusBar.updateQuota(null);
     this.tryProviderUiUpdate(() => this.webviewProvider.clearClaudeSource());
     this.tryProviderUiUpdate(() => this.webviewProvider.updateRefreshState?.('claude', { failed: false }));
@@ -4349,7 +4507,10 @@ export class ClaudeCodeUsageExtension {
     this.cache.usageLimitsBackoffUntil = new Date(0);
     this.cache.usageLimitsFailStreak = 0;
     this.quotaColdRetryDone = false;
+    this.claudeFiveHourSamples = [];
+    this.statusBar.setClaudeQuotaMeta?.(null, null);
     this.statusBar.updateQuota(null);
+    this.webviewProvider.setClaudeQuotaMeta?.(null, null);
     this.webviewProvider.updateQuota(null);
     this.claudeWeeklyQuotaHistory = [];
     this.activeClaudeQuotaFingerprint = fingerprintForStableIdentity(
@@ -5125,7 +5286,10 @@ export class ClaudeCodeUsageExtension {
     this.cache.usageLimitsBackoffUntil = new Date(0);
     this.claudeProfileGeneration += 1;
     this.activeClaudeQuotaFingerprint = undefined;
+    this.claudeFiveHourSamples = [];
+    this.statusBar.setClaudeQuotaMeta?.(null, null);
     this.statusBar.updateQuota(this.cache.usageLimits ?? null, null);
+    this.webviewProvider.setClaudeQuotaMeta?.(null, null);
     this.webviewProvider.updateQuotaPace?.(null);
     this.claudeWeeklyQuotaHistory = [];
     this.webviewProvider.updateWeeklyQuotaHistory([]);
@@ -5456,7 +5620,10 @@ export class ClaudeCodeUsageExtension {
         ? fingerprintForStableIdentity(this.quotaFingerprintSalt, 'claude', signal) ?? null : null});
   }
 
-  private async maybeFetchUsageLimits(config: ExtensionConfig): Promise<ClaudeApiUsageResponse | null> {
+  private async maybeFetchUsageLimits(
+    config: ExtensionConfig,
+    options?: { force?: boolean },
+  ): Promise<ClaudeApiUsageResponse | null> {
     if (
       this.disposed ||
       this.localDataClearedRequiresReload ||
@@ -5465,6 +5632,7 @@ export class ClaudeCodeUsageExtension {
       return null;
     }
     const now = Date.now();
+    const force = options?.force === true;
     const age = Date.now() - this.cache.usageLimitsLastUpdate.getTime();
     // Activity-aware cache: 20 s while Claude Code is actively writing (so the
     // quota keeps pace during high-consumption ultracode runs), 120 s when
@@ -5475,10 +5643,8 @@ export class ClaudeCodeUsageExtension {
     // refresh cadence: 60 s while active, 120 s idle. Local cost still updates
     // every ~8 s via the fs watcher — only the quota number is throttled.
     const ttl = this.isActive() ? 60000 : 120000;
-    // Bypass the cache when a cached window has already reset — otherwise the
-    // status bar would show the rolled-forward 0% estimate for up to a full
-    // TTL before the real new-window value arrives.
-    if (this.cache.usageLimits && age < ttl && !this.hasExpiredWindow(this.cache.usageLimits)) {
+    // Bypass the cache when forced (e.g. macOS Keychain account switch) or when a cached window has already reset.
+    if (!force && this.cache.usageLimits && age < ttl && !this.hasExpiredWindow(this.cache.usageLimits)) {
       return this.cache.usageLimits;
     }
     const profileGeneration = this.claudeProfileGeneration;
@@ -5519,7 +5685,7 @@ export class ClaudeCodeUsageExtension {
       // Another window of this profile may already hold a fresher success for
       // the same account. The lookup shares this request's ownership, so a
       // blur, settings change or disposal cancels both.
-      shared = await this.adoptSharedQuota(ttl, controller.signal);
+      shared = force ? null : await this.adoptSharedQuota(ttl, controller.signal);
       // While backing off after a 429, keep the cached value without refetching.
       if (!shared && current() &&
           now >= this.cache.usageLimitsBackoffUntil.getTime()) {
@@ -5551,6 +5717,7 @@ export class ClaudeCodeUsageExtension {
       // expired-window bypass so a just-rolled window can't trigger an immediate
       // refetch.
       this.cache.usageLimitsBackoffUntil = new Date(Date.now() + 30000);
+      this.recordFiveHourBurnSample(fetched, observedAt);
       await this.recordClaudeQuotaObservation(fetched, observedAt, current);
       return current() ? fetched : this.cache.usageLimits;
     }
@@ -5761,7 +5928,11 @@ export class ClaudeCodeUsageExtension {
       // request delay the local usage refresh.
       if (shouldFetchQuotaForRefresh(request)) void this.maybeFetchUsageLimits(config).then((limits) => {
         if (!current()) return;
+        const burn = this.getClaudeFiveHourBurn();
+        const credStatus = this.getClaudeCredentialStatus();
+        this.statusBar.setClaudeQuotaMeta?.(burn, credStatus);
         this.statusBar.updateQuota(limits, this.getClaudeQuotaPaceSnapshot());
+        this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
         this.webviewProvider.updateQuota(limits);
         this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(), this.cache.usageLimits ?? null);
         if (!limits && !this.cache.usageLimits && !this.quotaColdRetryDone) {
@@ -5937,24 +6108,124 @@ export class ClaudeCodeUsageExtension {
         ? createClaudeUsageIndex()
         : this.cache.claudeIndex;
       failureStage = 'planning';
-      const loaded = await updateClaudeUsageIndex(baseIndex, dataDirectory, {
-        analyzeContent: config.enableContentAnalysis,
-        windowDays: config.advicePromptWindowDays,
-        manifest,
-        beforeBodyReads: async () => {
+      const storageDir = this.context?.globalStorageUri?.fsPath;
+      const claudeSalt = this.claudeSalt;
+      const canUseWorker =
+        Boolean(this.claudeIndexClient) &&
+        Boolean(storageDir) &&
+        Boolean(claudeSalt) &&
+        (this.cache.manifest === null || baseIndex.files.size === 0 || this.claudeForceNextReload) &&
+        !request.calibration;
+      let loaded: ClaudeUsageIndexUpdateResult | undefined;
+      if (canUseWorker && this.claudeIndexClient && storageDir && claudeSalt) {
+        const forceReload = Boolean(request.forceReload || this.claudeForceNextReload);
+        this.claudeForceNextReload = false;
+        const workerIndexPath = claudeIndexStoragePath(storageDir, dataDirectory, claudeSalt);
+        const workerLease = this.resourceOwnership.register({
+          kind: 'worker',
+          capability: 'claude-index',
+          scope: 'claude',
+          creator: 'claude-index-client',
+          stopConditions: [
+            'settled',
+            'cancelled',
+            'window-blur',
+            'feature-disabled',
+            'extension-dispose',
+            'settings-change',
+            'profile-change',
+          ],
+          boundedException: 'none',
+        });
+        try {
+          failureStage = 'read-parse';
+          const workerResult = await this.claudeIndexClient.refresh({
+            dataDirectory,
+            indexPath: workerIndexPath,
+            salt: claudeSalt,
+            analyzeContent: config.enableContentAnalysis,
+            windowDays: config.advicePromptWindowDays,
+            timeZone,
+            pricingBackend: config.pricingBackend,
+            customModelPricing: config.customModelPricing,
+            forceReload,
+            manifestEntries: [...manifest.entries.entries()],
+            achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
+          });
           if (!indexCurrent()) throw new Error('achievement-calibration:source-retired');
-        },
-        // Explicit rebuilds remain quiet even if their underlying index happens
-        // to reuse an append plan. Only an ordinary accepted observation proves live origin.
-        achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
-        onStage: (stage, counters) => {
-          failureStage = stage;
-          if (counters) Object.assign(observed, counters);
-        },
-        log: (line) => this.outputChannel.appendLine(
-          `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] ${line}`
-        ),
-      });
+          const hydrated = await restoreClaudeIndexFromDisk(
+            workerResult.persistedIndex,
+            manifest,
+            claudeSalt,
+            { probeMetadata: false, runtimeHints: workerResult.runtimeHints },
+          );
+          const hydratedRecords = [...hydrated.index.visibleRecords.values()];
+          registerClaudeRecordTelemetry(
+            hydratedRecords,
+            collectClaudeIndexTelemetry(hydrated.index),
+          );
+          loaded = {
+            index: hydrated.index,
+            records: hydratedRecords,
+            contentAnalysis: hydrated.index.contentAnalysis,
+            diagnostics: workerResult.diagnostics,
+            ...(workerResult.achievementUsageDelta
+              ? { achievementUsageDelta: workerResult.achievementUsageDelta }
+              : {}),
+          };
+          this.outputChannel.appendLine(
+            `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] claude worker: disk=${workerResult.matchedFromDisk}/${manifest.entries.size}, bodies=${workerResult.diagnostics.bodyReads}, saved=${workerResult.savedToDisk}`,
+          );
+        } catch (err) {
+          if (err instanceof ClaudeWorkerError && (err.code === 'cancelled' || err.code === 'disposed')) {
+            return;
+          }
+          // Fall back to in-process incremental indexing if worker script is unavailable.
+          loaded = undefined;
+        } finally {
+          if (workerLease.active) {
+            await workerLease.stop('settled', () => undefined);
+          }
+        }
+      }
+      if (!loaded) {
+        loaded = await updateClaudeUsageIndex(baseIndex, dataDirectory, {
+          analyzeContent: config.enableContentAnalysis,
+          windowDays: config.advicePromptWindowDays,
+          manifest,
+          beforeBodyReads: async () => {
+            if (!indexCurrent()) throw new Error('achievement-calibration:source-retired');
+          },
+          // Explicit rebuilds remain quiet even if their underlying index happens
+          // to reuse an append plan. Only an ordinary accepted observation proves live origin.
+          achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
+          onStage: (stage, counters) => {
+            failureStage = stage;
+            if (counters) Object.assign(observed, counters);
+          },
+          log: (line) => this.outputChannel.appendLine(
+            `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] ${line}`
+          ),
+        });
+        if (
+          storageDir &&
+          claudeSalt &&
+          loaded.diagnostics.filesFailed === 0 &&
+          !this.clearingAllLocalData &&
+          !this.localDataClearedRequiresReload &&
+          !request.calibration &&
+          (loaded.diagnostics.bodyReads > 0 ||
+            loaded.diagnostics.changed.delete > 0 ||
+            loaded.diagnostics.changed.move > 0)
+        ) {
+          const indexToPersist = loaded.index;
+          const targetPath = claudeIndexStoragePath(storageDir, dataDirectory, claudeSalt);
+          this.claudeIndexSaveChain = this.claudeIndexSaveChain
+            .catch(() => undefined)
+            .then(() => saveClaudeIndexAtomic(targetPath, serializeClaudeIndexV1(indexToPersist, claudeSalt)))
+            .catch(() => undefined);
+        }
+      }
       Object.assign(observed, loaded.diagnostics);
       // The completed in-memory producer result is not another scan. Preserve
       // its verified native delta under source authority even after UI Cancel.
@@ -6107,6 +6378,7 @@ export class ClaudeCodeUsageExtension {
     if (this.disposal) return this.disposal;
     this.disposed = true;
     this.claudeRenderSnapshot = undefined;
+    this.claudeFiveHourSamples = [];
     this.configurationGeneration += 1;
     this.disposal = (async () => {
       const failures: unknown[] = [];
@@ -6133,11 +6405,14 @@ export class ClaudeCodeUsageExtension {
       this.codexWorkerCancellationRequested = true;
       this.codexProvider.cancel();
       this.antigravityProvider?.cancel();
+      this.claudeIndexClient?.cancel();
       const providerStopped = await capture(Promise.all([
         this.waitForCodexProviderRetirements(),
         this.codexProvider.dispose(),
         this.antigravityProvider ? this.antigravityProvider.dispose() : Promise.resolve(),
+        this.claudeIndexClient ? this.claudeIndexClient.dispose() : Promise.resolve(),
       ]));
+      await capture(this.claudeIndexSaveChain ?? Promise.resolve());
       while (this.activeCodexRefreshes.size > 0) {
         await Promise.allSettled([...this.activeCodexRefreshes]);
       }

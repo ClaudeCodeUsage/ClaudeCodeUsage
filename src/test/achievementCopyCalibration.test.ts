@@ -113,18 +113,26 @@ test('copy covers exactly eight public locales and the current rule and artwork 
     .map(row => row.id);
   assert.equal(legacyIds.length, 124, 'the V1 allowlist stays frozen');
   assert.equal(moneyIds.length, 36);
+  const claudeWorkStyleBaseIds = ACHIEVEMENT_DEFINITIONS
+    .filter(row => row.group === 'claude' &&
+      /^(?:claude-cache-mastery-|claude-subagent-orchestrator-|claude-effort-spectrum-|claude-skill-craft-)/.test(row.id) &&
+      !LONG_TERM_ACHIEVEMENT_DEFINITIONS.some(longTerm => longTerm.id === row.id))
+    .map(row => row.id);
   assert.equal(antigravityNonMoneyBaseIds.length, 34);
+  assert.equal(claudeWorkStyleBaseIds.length, 12);
   assert.deepEqual(ACHIEVEMENT_DEFINITIONS.map(row => row.id).sort(),
-    [...legacyIds, ...moneyIds, ...LONG_TERM_ACHIEVEMENT_DEFINITIONS.map(row=>row.id), ...antigravityNonMoneyBaseIds].sort());
+    [...legacyIds, ...moneyIds, ...LONG_TERM_ACHIEVEMENT_DEFINITIONS.map(row=>row.id), ...antigravityNonMoneyBaseIds, ...claudeWorkStyleBaseIds].sort());
   const seriesFor = new Map(Object.entries(ACHIEVEMENT_SERIES).flatMap(([key, ids]) => ids.map(id => [id, key] as const)));
   const artworkKeys = new Set(ACHIEVEMENT_DEFINITIONS.map(row => seriesFor.get(row.id) ?? row.id));
   const legacyArtworkKeys = new Set(legacyIds.map(id => seriesFor.get(id) ?? id));
   const antigravityNonMoneyArtworkKeys = new Set(antigravityNonMoneyBaseIds.map(id => seriesFor.get(id) ?? id));
+  const claudeWorkStyleArtworkKeys = new Set(claudeWorkStyleBaseIds.map(id => seriesFor.get(id) ?? id));
   assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 9);
   assert.equal(legacyArtworkKeys.size, 46);
   assert.equal(antigravityNonMoneyArtworkKeys.size, 12);
+  assert.equal(claudeWorkStyleArtworkKeys.size, 4);
   assert.deepEqual([...artworkKeys].sort(),
-    [...legacyArtworkKeys, ...Object.keys(API_ACHIEVEMENT_SERIES), ...antigravityNonMoneyArtworkKeys].sort());
+    [...legacyArtworkKeys, ...Object.keys(API_ACHIEVEMENT_SERIES), ...antigravityNonMoneyArtworkKeys, ...claudeWorkStyleArtworkKeys].sort());
   assert.equal(achievementCopyFor('unsupported'), ACHIEVEMENT_COPY.en);
 });
 

@@ -37,7 +37,7 @@ test('three-provider gallery shows all Antigravity and tri-provider cards', asyn
   await openAntigravity(page, { fixture: 'three-provider' });
   await page.locator('#tab-achievements').click();
   await expect(page.locator('#achievements')).toBeVisible();
-  await expect(page.locator('.achievement-card')).toHaveCount(64);
+  await expect(page.locator('.achievement-card')).toHaveCount(68);
   await expect(page.locator('[data-achievement-series="tri-provider-days"]')).toBeVisible();
   await expect(page.locator('[data-achievement-series="antigravity-api-total"]')).toBeVisible();
 });

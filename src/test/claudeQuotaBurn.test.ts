@@ -1,0 +1,189 @@
+import { test } from 'node:test';
+import * as assert from 'node:assert/strict';
+import Module = require('node:module');
+import * as path from 'node:path';
+import * as os from 'node:os';
+import * as fs from 'node:fs/promises';
+
+const originalLoad = (Module as unknown as { _load: Function })._load;
+(Module as unknown as { _load: Function })._load = function (request: string, parent: unknown, isMain: boolean) {
+  if (request === 'vscode') {
+    return {
+      env: { language: 'en', machineId: 'test-machine', clipboard: { writeText: async () => undefined } },
+      workspace: { workspaceFolders: [], getConfiguration: () => ({ get: (_k: string, d: unknown) => d }) },
+      window: { activeColorTheme: { kind: 2 } },
+      ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3 },
+      Uri: { file: (p: string) => ({ fsPath: p, path: p, toString: () => `file://${p}` }) },
+      EventEmitter: class { event = () => ({ dispose: () => {} }); fire() {} dispose() {} },
+    };
+  }
+  return originalLoad.call(this, request, parent, isMain);
+};
+
+import { appendClaudeFiveHourSample, computeClaudeFiveHourBurn } from '../claudeQuotaBurn';
+import { ClaudeApiClient } from '../claudeApiClient';
+import { I18n } from '../i18n';
+import { claudeQuotaCopyFor } from '../claudeUiCopy';
+import { UsageWebviewProvider } from '../webview';
+import type { QuotaWindow } from '../quotaWindows';
+import type { ClaudeApiUsageResponse, UsageData } from '../types';
+
+test('computeClaudeFiveHourBurn projects hit-wall from recent 5–60 min slope and ignores expired/cross-window samples', () => {
+  const now = Date.parse('2026-12-01T12:00:00.000Z');
+  const resetAt = now + 2 * 60 * 60 * 1000;
+  const win: QuotaWindow = {
+    kind: 'session',
+    utilization: 60,
+    decimals: 0,
+    resetsAt: new Date(resetAt).toISOString(),
+    isActive: true,
+  };
+  let samples = appendClaudeFiveHourSample([], {
+    observedAt: now - 30 * 60 * 1000,
+    usedPercent: 30,
+    resetAt,
+  });
+  // Unrelated window resetAt should be ignored when appending
+  samples = appendClaudeFiveHourSample(samples, {
+    observedAt: now - 20 * 60 * 1000,
+    usedPercent: 40,
+    resetAt: resetAt + 1000,
+  });
+
+  const est = computeClaudeFiveHourBurn({ current: win, history: samples, now });
+  assert.ok(est);
+  assert.equal(est.status, 'projected-hit');
+  assert.equal(est.basis, 'recent-window');
+  assert.ok(est.burnRatePerHour && Math.abs(est.burnRatePerHour - 60) < 0.1);
+  // 40% left at 60%/hr = 40 minutes = 2400 seconds
+  assert.equal(est.projectedSecondsToCap, 2400);
+
+  // Slow recent rate -> projected-safe
+  const safeEst = computeClaudeFiveHourBurn({
+    current: { ...win, utilization: 25 },
+    history: [{ observedAt: now - 60 * 60 * 1000, usedPercent: 15, resetAt }],
+    now,
+  });
+  assert.ok(safeEst);
+  assert.equal(safeEst.status, 'projected-safe');
+  assert.equal(safeEst.basis, 'recent-window');
+
+  // Window-average fallback when >= 15m elapsed and >= 5% used with no recent sample
+  const avgEst = computeClaudeFiveHourBurn({
+    current: { ...win, utilization: 60 },
+    history: [],
+    now,
+  });
+  assert.ok(avgEst);
+  assert.equal(avgEst.basis, 'window-average');
+
+  // Exhausted
+  const exh = computeClaudeFiveHourBurn({ current: { ...win, utilization: 100 }, history: [], now });
+  assert.equal(exh?.status, 'exhausted');
+
+  // Idle & expired
+  const idle = computeClaudeFiveHourBurn({ current: { ...win, utilization: 0 }, history: [], now });
+  assert.equal(idle?.status, 'idle');
+  assert.equal(
+    computeClaudeFiveHourBurn({ current: { ...win, resetsAt: new Date(now - 1000).toISOString() }, now }),
+    null,
+  );
+});
+
+test('ClaudeApiClient.getCredentialStatus reports sanitized credential status without secrets', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ccu-cred-status-'));
+  try {
+    const emptyClient = new ClaudeApiClient(null, dir);
+    const s1 = emptyClient.getCredentialStatus();
+    assert.equal(s1.source, 'none');
+    assert.equal(s1.hasToken, false);
+    assert.equal(s1.lastFetchAt, null);
+
+    await fs.writeFile(
+      path.join(dir, '.credentials.json'),
+      JSON.stringify({ claudeAiOauth: { accessToken: 'secret-token', expiresAt: Date.now() + 3_600_000 } }),
+    );
+    const fileClient = new ClaudeApiClient(null, dir, 'test-salt');
+    await fileClient.currentQuotaIdentitySignal();
+    const s2 = fileClient.getCredentialStatus();
+    assert.equal(s2.source, 'file');
+    assert.equal(s2.hasToken, true);
+    assert.equal(JSON.stringify(s2).includes('secret-token'), false);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Today quota card renders layered 5h burn countdown, scoped caps, Extra Usage, and Refresh button in zh-CN', () => {
+  const prevLang = I18n.getCurrentLanguage();
+  try {
+    I18n.setLanguage('zh-CN');
+    const q = claudeQuotaCopyFor('zh-CN');
+    const now = Date.now();
+    const provider = new UsageWebviewProvider({
+      extensionUri: { fsPath: path.resolve(__dirname, '../..') },
+    } as never);
+    const limits: ClaudeApiUsageResponse = {
+      five_hour: { utilization: 62, resets_at: new Date(now + 2 * 3_600_000).toISOString() },
+      seven_day: { utilization: 28, resets_at: new Date(now + 4 * 24 * 3_600_000).toISOString() },
+      limits: [
+        { kind: 'session', percent: 62, resets_at: new Date(now + 2 * 3_600_000).toISOString(), is_active: true },
+        { kind: 'weekly_all', percent: 28, resets_at: new Date(now + 4 * 24 * 3_600_000).toISOString(), is_active: false },
+        {
+          kind: 'weekly_scoped',
+          percent: 45,
+          resets_at: new Date(now + 4 * 24 * 3_600_000).toISOString(),
+          is_active: true,
+          scope: { model: { display_name: 'Opus' } },
+        },
+      ],
+      extra_usage: { is_enabled: true, monthly_limit: 10000, used_credits: 1234, currency: 'USD' },
+    };
+    const burn = computeClaudeFiveHourBurn({
+      current: {
+        kind: 'session',
+        utilization: 62,
+        decimals: 0,
+        resetsAt: new Date(now + 2 * 3_600_000).toISOString(),
+        isActive: true,
+      },
+      history: [{
+        observedAt: now - 30 * 60_000,
+        usedPercent: 32,
+        resetAt: now + 2 * 3_600_000,
+      }],
+      now,
+    });
+    provider.updateQuota(limits, burn, {
+      source: 'keychain',
+      hasToken: true,
+      lastFetchAt: now,
+      rateLimitedUntil: 0,
+      lastError: 'none',
+    });
+    (provider as unknown as { todayData: UsageData }).todayData = {
+      totalInputTokens: 100,
+      totalOutputTokens: 200,
+      totalCacheCreationTokens: 0,
+      totalCacheReadTokens: 0,
+      totalCost: 0.5,
+      costBreakdown: { input: 0.1, output: 0.4, cacheWrite: 0, cacheRead: 0 },
+      messageCount: 1,
+      modelBreakdown: {},
+    };
+    const html = (provider as unknown as { renderTodayData: (p: 'claude') => string }).renderTodayData('claude');
+    assert.ok(html.includes('data-claude-quota-card'));
+    assert.ok(html.includes('data-refresh-claude-quota'));
+    assert.ok(html.includes(q.cardTitle));
+    assert.ok(html.includes(q.fiveHourLayer));
+    assert.ok(html.includes(q.sevenDayLayer));
+    assert.ok(html.includes(q.scopedLayer));
+    assert.ok(html.includes(q.extraUsageLayer));
+    assert.ok(html.includes(q.credSourceKeychain));
+    assert.ok(html.includes(q.keychainHint));
+    assert.ok(html.includes('Opus'));
+    assert.ok(html.includes('$12.34'));
+  } finally {
+    I18n.setLanguage(prevLang);
+  }
+});

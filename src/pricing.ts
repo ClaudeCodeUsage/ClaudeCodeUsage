@@ -45,6 +45,46 @@ export interface TokenUsage {
     ephemeral_1h_input_tokens?: number;
     ephemeral_5m_input_tokens?: number;
   };
+  output_tokens_details?: {
+    thinking_tokens?: number;
+  };
+  speed?: string;
+  inference_geo?: string;
+}
+
+/**
+ * Split cache-creation cost and token counts between 1-hour (2x base input)
+ * and 5-minute (1.25x base input) writes when the usage record carries them.
+ */
+export function cacheCreationCostSplit(
+  tokens: TokenUsage,
+  pricing: ModelPricing,
+): { cost5m: number; cost1h: number; tokens5m: number; tokens1h: number } {
+  const fiveMRate = pricing.cache_creation_input_token_cost;
+  const split = tokens.cache_creation;
+  const oneH = Math.max(0, split?.ephemeral_1h_input_tokens || 0);
+  const fiveMExplicit = split?.ephemeral_5m_input_tokens;
+  // Total is the max of the flat field and the split's sum, so a record that
+  // carries only one of the two shapes is still priced fully.
+  const total = Math.max(
+    tokens.cache_creation_input_tokens || 0,
+    oneH + Math.max(0, fiveMExplicit || 0),
+  );
+  if (total <= 0) {
+    return { cost5m: 0, cost1h: 0, tokens5m: 0, tokens1h: 0 };
+  }
+  const tokens5m = fiveMExplicit != null ? Math.max(0, fiveMExplicit) : Math.max(0, total - oneH);
+  const tokens1h = Math.max(0, oneH);
+  if (fiveMRate == null) {
+    return { cost5m: 0, cost1h: 0, tokens5m, tokens1h };
+  }
+  const oneHRate = pricing.cache_creation_1h_input_token_cost ?? fiveMRate;
+  return {
+    cost5m: tokens5m * fiveMRate,
+    cost1h: tokens1h * oneHRate,
+    tokens5m,
+    tokens1h,
+  };
 }
 
 /**
@@ -57,25 +97,27 @@ export interface TokenUsage {
  * Claude Code's default 5-minute writes and every older/proxy log.
  */
 function cacheCreationCost(tokens: TokenUsage, pricing: ModelPricing): number {
-  const fiveMRate = pricing.cache_creation_input_token_cost;
-  if (fiveMRate == null) {
-    return 0;
+  const { cost5m, cost1h } = cacheCreationCostSplit(tokens, pricing);
+  return cost5m + cost1h;
+}
+
+/**
+ * Multiplier for Anthropic Fast Mode (2x) and US/EU regional inference (1.1x)
+ * on direct Anthropic inference. Returns 1 when not applicable.
+ */
+export function claudePricingMultiplier(tokens: TokenUsage, modelName?: string): number {
+  if (pricingBackend !== 'anthropic') return 1;
+  if (modelName && !/claude|sonnet|opus|haiku|fable|mythos/i.test(modelName)) {
+    return 1;
   }
-  const split = tokens.cache_creation;
-  const oneH = split?.ephemeral_1h_input_tokens || 0;
-  const fiveMExplicit = split?.ephemeral_5m_input_tokens;
-  // Total is the max of the flat field and the split's sum, so a record that
-  // carries only one of the two shapes is still priced fully.
-  const total = Math.max(
-    tokens.cache_creation_input_tokens || 0,
-    oneH + (fiveMExplicit || 0)
-  );
-  if (total <= 0) {
-    return 0;
+  let mult = 1;
+  if (tokens.speed === 'fast') {
+    mult *= 2;
   }
-  const oneHRate = pricing.cache_creation_1h_input_token_cost ?? fiveMRate;
-  const fiveM = fiveMExplicit != null ? fiveMExplicit : Math.max(0, total - oneH);
-  return fiveM * fiveMRate + oneH * oneHRate;
+  if (tokens.inference_geo === 'us' || tokens.inference_geo === 'eu') {
+    mult *= 1.1;
+  }
+  return mult;
 }
 
 const MILL = 1_000_000;
@@ -1040,7 +1082,12 @@ export function getStrictModelPricing(
  * @param pricing Pricing information
  * @returns Total cost (USD)
  */
-export function calculateCostFromPricing(tokens: TokenUsage, pricing: ModelPricing): number {
+export function calculateCostFromPricing(
+  tokens: TokenUsage,
+  pricing: ModelPricing,
+  modelName?: string,
+): number {
+  const mult = claudePricingMultiplier(tokens, modelName);
   let cost = 0;
 
   // Input tokens cost
@@ -1061,7 +1108,7 @@ export function calculateCostFromPricing(tokens: TokenUsage, pricing: ModelPrici
     cost += tokens.cache_read_input_tokens * pricing.cache_read_input_token_cost;
   }
 
-  return cost;
+  return cost * mult;
 }
 
 /**
@@ -1077,7 +1124,7 @@ export function calculateCostFromTokens(tokens: TokenUsage, modelName: string | 
     return 0;
   }
 
-  return calculateCostFromPricing(tokens, pricing);
+  return calculateCostFromPricing(tokens, pricing, modelName);
 }
 
 /**
@@ -1092,11 +1139,69 @@ export function calculateCostBreakdown(
   if (!pricing) {
     return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
   }
+  const mult = claudePricingMultiplier(tokens, modelName);
   return {
-    input: tokens.input_tokens * (pricing.input_cost_per_token || 0),
-    output: tokens.output_tokens * (pricing.output_cost_per_token || 0),
-    cacheWrite: cacheCreationCost(tokens, pricing),
-    cacheRead: (tokens.cache_read_input_tokens || 0) * (pricing.cache_read_input_token_cost || 0),
+    input: tokens.input_tokens * (pricing.input_cost_per_token || 0) * mult,
+    output: tokens.output_tokens * (pricing.output_cost_per_token || 0) * mult,
+    cacheWrite: cacheCreationCost(tokens, pricing) * mult,
+    cacheRead: (tokens.cache_read_input_tokens || 0) * (pricing.cache_read_input_token_cost || 0) * mult,
+  };
+}
+
+/**
+ * Detailed cost breakdown including 5m/1h cache write split and exact thinking tokens/cost.
+ */
+export function calculateCostBreakdownDetailed(
+  tokens: TokenUsage,
+  modelName: string | undefined,
+): {
+  input: number;
+  output: number;
+  cacheWrite: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  cacheRead: number;
+  thinking: number;
+  tokens5m: number;
+  tokens1h: number;
+  thinkingTokens: number;
+} {
+  const pricing = getModelPricing(modelName);
+  const split = pricing
+    ? cacheCreationCostSplit(tokens, pricing)
+    : cacheCreationCostSplit(tokens, {});
+  const rawThinking = tokens.output_tokens_details?.thinking_tokens;
+  const thinkingTokens = typeof rawThinking === 'number' && Number.isFinite(rawThinking) && rawThinking > 0
+    ? Math.min(rawThinking, Math.max(0, tokens.output_tokens || 0))
+    : 0;
+  if (!pricing) {
+    return {
+      input: 0,
+      output: 0,
+      cacheWrite: 0,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+      cacheRead: 0,
+      thinking: 0,
+      tokens5m: split.tokens5m,
+      tokens1h: split.tokens1h,
+      thinkingTokens,
+    };
+  }
+  const mult = claudePricingMultiplier(tokens, modelName);
+  const cacheWrite5m = split.cost5m * mult;
+  const cacheWrite1h = split.cost1h * mult;
+  return {
+    input: tokens.input_tokens * (pricing.input_cost_per_token || 0) * mult,
+    output: tokens.output_tokens * (pricing.output_cost_per_token || 0) * mult,
+    cacheWrite: cacheWrite5m + cacheWrite1h,
+    cacheWrite5m,
+    cacheWrite1h,
+    cacheRead: (tokens.cache_read_input_tokens || 0) * (pricing.cache_read_input_token_cost || 0) * mult,
+    thinking: thinkingTokens * (pricing.output_cost_per_token || 0) * mult,
+    tokens5m: split.tokens5m,
+    tokens1h: split.tokens1h,
+    thinkingTokens,
   };
 }
 

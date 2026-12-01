@@ -60,6 +60,10 @@ export interface AchievementFacts {
   claudeCacheReadTokens?: number;
   claudeCacheCreationTokens?: number;
   claudeOutputSessions?: number;
+  claudeHighCacheSessions?: number;
+  claudeSubagentWorkflowSessions?: number;
+  claudeEffortQualifiedTiers?: number;
+  claudeSkillWorkflowSessions?: number;
   codexTokens: number;
   activeDays: number;
   claudeFamilies: string[];
@@ -108,19 +112,81 @@ export interface ClaudeSessionAchievementEvidence {
   outputSessions: number;
   fableOutputSessions: number;
   fableMixedFamilySession: boolean;
+  highCacheHitSessions?: number;
+  subagentWorkflowSessions?: number;
+  claudeEffortQualifiedTiers?: number;
+  skillWorkflowSessions?: number;
 }
+
+const CLAUDE_WORKSTYLE_EFFORTS = new Set<string>(['low', 'medium', 'high', 'xhigh', 'max']);
 
 export function claudeSessionAchievementEvidence(sessions: Iterable<{
   sessionId?: string;
-  data: { totalOutputTokens: number; modelBreakdown: ClaudeModelRows };
+  hasSkillOrWorkflow?: boolean;
+  subagents?: readonly { agentId?: string; data: { totalOutputTokens: number } }[];
+  data: {
+    totalInputTokens?: number;
+    totalOutputTokens: number;
+    totalCacheCreationTokens?: number;
+    totalCacheReadTokens?: number;
+    effortBreakdown?: Record<string, { outputTokens: number }>;
+    modelBreakdown: ClaudeModelRows;
+  };
 }>): ClaudeSessionAchievementEvidence {
-  const bySession = new Map<string, { output: boolean; fable: boolean; other: boolean }>();
+  const bySession = new Map<string, {
+    output: boolean;
+    fable: boolean;
+    other: boolean;
+    inputTokens: number;
+    cacheCreationTokens: number;
+    cacheReadTokens: number;
+    subagentIdsWithOutput: Set<string>;
+    effortsWithOutput: Set<string>;
+    skillWorkflow: boolean;
+  }>();
   let index = 0;
-  for (const { sessionId, data } of sessions) {
+  for (const row of sessions) {
+    const { sessionId, data } = row;
     const key = sessionId ? `id:${sessionId}` : `row:${index}`;
     index++;
-    const evidence = bySession.get(key) ?? { output: false, fable: false, other: false };
+    const evidence = bySession.get(key) ?? {
+      output: false,
+      fable: false,
+      other: false,
+      inputTokens: 0,
+      cacheCreationTokens: 0,
+      cacheReadTokens: 0,
+      subagentIdsWithOutput: new Set<string>(),
+      effortsWithOutput: new Set<string>(),
+      skillWorkflow: false,
+    };
     evidence.output ||= Number.isSafeInteger(data.totalOutputTokens) && data.totalOutputTokens > 0;
+    if (Number.isSafeInteger(data.totalInputTokens) && (data.totalInputTokens ?? 0) >= 0) {
+      evidence.inputTokens += data.totalInputTokens!;
+    }
+    if (Number.isSafeInteger(data.totalCacheCreationTokens) && (data.totalCacheCreationTokens ?? 0) >= 0) {
+      evidence.cacheCreationTokens += data.totalCacheCreationTokens!;
+    }
+    if (Number.isSafeInteger(data.totalCacheReadTokens) && (data.totalCacheReadTokens ?? 0) >= 0) {
+      evidence.cacheReadTokens += data.totalCacheReadTokens!;
+    }
+    if (row.hasSkillOrWorkflow) {
+      evidence.skillWorkflow = true;
+    }
+    if (row.subagents) {
+      row.subagents.forEach((sub, sIdx) => {
+        if (Number.isSafeInteger(sub.data.totalOutputTokens) && sub.data.totalOutputTokens > 0) {
+          evidence.subagentIdsWithOutput.add(sub.agentId ? `a:${sub.agentId}` : `s:${sIdx}`);
+        }
+      });
+    }
+    if (data.effortBreakdown) {
+      for (const [tier, e] of Object.entries(data.effortBreakdown)) {
+        if (CLAUDE_WORKSTYLE_EFFORTS.has(tier) && e && Number.isSafeInteger(e.outputTokens) && e.outputTokens > 0) {
+          evidence.effortsWithOutput.add(tier);
+        }
+      }
+    }
     for (const [model, tokens] of Object.entries(data.modelBreakdown)) {
       if (!positiveOutput(tokens)) continue;
       const family = claudeAchievementFamily(model);
@@ -132,12 +198,43 @@ export function claudeSessionAchievementEvidence(sessions: Iterable<{
   let outputSessions = 0;
   let fableOutputSessions = 0;
   let fableMixedFamilySession = false;
+  let highCacheHitSessions = 0;
+  let subagentWorkflowSessions = 0;
+  let skillWorkflowSessions = 0;
+  const effortSessionCounts = new Map<string, number>();
   for (const evidence of bySession.values()) {
     if (evidence.output) outputSessions++;
     if (evidence.fable) fableOutputSessions++;
     if (evidence.fable && evidence.other) fableMixedFamilySession = true;
+    const totalInput = evidence.inputTokens + evidence.cacheCreationTokens + evidence.cacheReadTokens;
+    if (evidence.output && totalInput >= 50_000 && evidence.cacheReadTokens / totalInput >= 0.8) {
+      highCacheHitSessions++;
+    }
+    if (evidence.output && evidence.subagentIdsWithOutput.size >= 2) {
+      subagentWorkflowSessions++;
+    }
+    if (evidence.output && evidence.skillWorkflow) {
+      skillWorkflowSessions++;
+    }
+    if (evidence.output) {
+      for (const tier of evidence.effortsWithOutput) {
+        effortSessionCounts.set(tier, (effortSessionCounts.get(tier) ?? 0) + 1);
+      }
+    }
   }
-  return { outputSessions, fableOutputSessions, fableMixedFamilySession };
+  let claudeEffortQualifiedTiers = 0;
+  for (const count of effortSessionCounts.values()) {
+    if (count >= 5) claudeEffortQualifiedTiers++;
+  }
+  return {
+    outputSessions,
+    fableOutputSessions,
+    fableMixedFamilySession,
+    ...(highCacheHitSessions > 0 ? { highCacheHitSessions } : {}),
+    ...(subagentWorkflowSessions > 0 ? { subagentWorkflowSessions } : {}),
+    ...(claudeEffortQualifiedTiers > 0 ? { claudeEffortQualifiedTiers } : {}),
+    ...(skillWorkflowSessions > 0 ? { skillWorkflowSessions } : {}),
+  };
 }
 
 function positiveOutput(tokens: ClaudeModelTokens): boolean {
@@ -406,6 +503,18 @@ export const ACHIEVEMENT_DEFINITIONS = [
   { id: 'antigravity-subagents-bronze', group: 'antigravity', target: 25 },
   { id: 'antigravity-subagents-silver', group: 'antigravity', target: 250 },
   { id: 'antigravity-subagents-gold', group: 'antigravity', target: 2_500 },
+  { id: 'claude-cache-mastery-bronze', group: 'claude', target: 10 },
+  { id: 'claude-cache-mastery-silver', group: 'claude', target: 50 },
+  { id: 'claude-cache-mastery-gold', group: 'claude', target: 200 },
+  { id: 'claude-subagent-orchestrator-bronze', group: 'claude', target: 5 },
+  { id: 'claude-subagent-orchestrator-silver', group: 'claude', target: 25 },
+  { id: 'claude-subagent-orchestrator-gold', group: 'claude', target: 100 },
+  { id: 'claude-effort-spectrum-bronze', group: 'claude', target: 2 },
+  { id: 'claude-effort-spectrum-silver', group: 'claude', target: 3 },
+  { id: 'claude-effort-spectrum-gold', group: 'claude', target: 4 },
+  { id: 'claude-skill-craft-bronze', group: 'claude', target: 5 },
+  { id: 'claude-skill-craft-silver', group: 'claude', target: 25 },
+  { id: 'claude-skill-craft-gold', group: 'claude', target: 100 },
   ...LONG_TERM_ACHIEVEMENT_DEFINITIONS,
   ...API_ACHIEVEMENT_DEFINITIONS,
 ] as const;
@@ -464,6 +573,10 @@ export const ACHIEVEMENT_SERIES: Record<string, readonly AchievementId[]> = {
   'antigravity-cache-read': ['antigravity-cache-read-bronze', 'antigravity-cache-read-silver', 'antigravity-cache-read-gold'],
   'antigravity-sessions': ['antigravity-sessions-bronze', 'antigravity-sessions-silver', 'antigravity-sessions-gold'],
   'antigravity-subagents': ['antigravity-subagents-bronze', 'antigravity-subagents-silver', 'antigravity-subagents-gold'],
+  'claude-cache-mastery': ['claude-cache-mastery-bronze', 'claude-cache-mastery-silver', 'claude-cache-mastery-gold'],
+  'claude-subagent-orchestrator': ['claude-subagent-orchestrator-bronze', 'claude-subagent-orchestrator-silver', 'claude-subagent-orchestrator-gold'],
+  'claude-effort-spectrum': ['claude-effort-spectrum-bronze', 'claude-effort-spectrum-silver', 'claude-effort-spectrum-gold'],
+  'claude-skill-craft': ['claude-skill-craft-bronze', 'claude-skill-craft-silver', 'claude-skill-craft-gold'],
   ...API_ACHIEVEMENT_SERIES,
 };
 for (const rule of LONG_TERM_ACHIEVEMENT_DEFINITIONS) {
@@ -859,6 +972,18 @@ export function evaluateAchievements(facts: AchievementFacts): AchievementResult
     'antigravity-subagents-bronze': safeCount(facts.antigravitySubagentCalls),
     'antigravity-subagents-silver': safeCount(facts.antigravitySubagentCalls),
     'antigravity-subagents-gold': safeCount(facts.antigravitySubagentCalls),
+    'claude-cache-mastery-bronze': safeCount(facts.claudeHighCacheSessions),
+    'claude-cache-mastery-silver': safeCount(facts.claudeHighCacheSessions),
+    'claude-cache-mastery-gold': safeCount(facts.claudeHighCacheSessions),
+    'claude-subagent-orchestrator-bronze': safeCount(facts.claudeSubagentWorkflowSessions),
+    'claude-subagent-orchestrator-silver': safeCount(facts.claudeSubagentWorkflowSessions),
+    'claude-subagent-orchestrator-gold': safeCount(facts.claudeSubagentWorkflowSessions),
+    'claude-effort-spectrum-bronze': safeCount(facts.claudeEffortQualifiedTiers),
+    'claude-effort-spectrum-silver': safeCount(facts.claudeEffortQualifiedTiers),
+    'claude-effort-spectrum-gold': safeCount(facts.claudeEffortQualifiedTiers),
+    'claude-skill-craft-bronze': safeCount(facts.claudeSkillWorkflowSessions),
+    'claude-skill-craft-silver': safeCount(facts.claudeSkillWorkflowSessions),
+    'claude-skill-craft-gold': safeCount(facts.claudeSkillWorkflowSessions),
   };
   return ACHIEVEMENT_DEFINITIONS.map(rule => {
     const progress = safeCount(values['baseId' in rule ? rule.baseId : rule.id]);

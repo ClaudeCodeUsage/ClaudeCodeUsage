@@ -17,6 +17,11 @@ export interface ClaudeUsageRecord {
         ephemeral_1h_input_tokens?: number;
         ephemeral_5m_input_tokens?: number;
       };
+      output_tokens_details?: {
+        thinking_tokens?: number;
+      };
+      speed?: string;
+      inference_geo?: string;
     };
     model?: string;
     id?: string;
@@ -24,6 +29,11 @@ export interface ClaudeUsageRecord {
   costUSD?: number;
   requestId?: string;
   isApiErrorMessage?: boolean;
+  // --- Modern native Claude Code metadata (in-memory/sanitized) ---
+  _effort?: string;
+  _advisorModel?: string;
+  _thinkingDurationMs?: number;
+  _afterCompact?: boolean;
   // --- Fields populated by the loader from each record's source .jsonl file ---
   // (a single .jsonl file == a single Claude Code conversation/session)
   _sessionId?: string;
@@ -75,6 +85,63 @@ export interface ClaudeReferenceUsage {
   cacheCreation1hTokens: number;
 }
 
+export interface ClaudeEffortUsage {
+  inputTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  cost: number;
+  count: number;
+}
+
+export interface ClaudeCacheWriteSplit {
+  tokens5m: number;
+  tokens1h: number;
+  cost5m: number;
+  cost1h: number;
+}
+
+export interface ClaudeSessionCostState {
+  totalCostUSD?: number;
+  totalAPIDuration: number;
+  totalAPIDurationWithoutRetries?: number;
+  totalToolDuration: number;
+  totalLinesAdded: number;
+  totalLinesRemoved: number;
+  totalDuration?: number;
+}
+
+export interface ClaudeCompactEvent {
+  timestamp: string;
+  trigger?: string;
+  preTokens?: number;
+  postTokens?: number;
+  droppedTokens?: number;
+  durationMs?: number;
+}
+
+export interface ClaudeSessionSubagentSummary {
+  agentId: string;
+  agentType: string;
+  workflowId?: string;
+  workflowName?: string;
+  task?: string;
+  startTime: Date;
+  endTime: Date;
+  data: UsageData;
+}
+
+export type ClaudeCostlyMessageCause =
+  | 'cold-cache-idle'
+  | 'model-switch-flush'
+  | 'cache-1h-write'
+  | 'post-compact-rebuild'
+  | 'heavy-thinking'
+  | 'high-effort'
+  | 'fast-mode'
+  | 'large-output';
+
 export interface UsageData {
   totalInputTokens: number;
   totalOutputTokens: number;
@@ -100,6 +167,14 @@ export interface UsageData {
      * Pricing and exact-model coverage are the reference pricebook's concern. */
     referenceUsage?: ClaudeReferenceUsage;
   }>;
+  totalThinkingTokens?: number;
+  thinkingCost?: number;
+  exactThinkingRecords?: number;
+  cacheWriteSplit?: ClaudeCacheWriteSplit;
+  effortBreakdown?: Record<string, ClaudeEffortUsage>;
+  advisorInvocations?: Record<string, number>;
+  fastModeTurns?: number;
+  regionalGeoTurns?: number;
 }
 
 export interface SessionData extends UsageData {
@@ -120,6 +195,12 @@ export interface SessionUsage {
   // Largest context window observed in the session
   // (input + cache read + cache creation tokens of a single request).
   peakContextTokens: number;
+  mainData?: UsageData;
+  subagents?: ClaudeSessionSubagentSummary[];
+  costState?: ClaudeSessionCostState;
+  compactCount?: number;
+  compactDroppedTokens?: number;
+  hasSkillOrWorkflow?: boolean;
 }
 
 // One expensive assistant turn, for the Content tab's "costliest messages"
@@ -140,6 +221,18 @@ export interface CostlyMessage {
   costOutput: number;
   costCacheWrite: number;
   costCacheRead: number;
+  cacheCreation1hTokens?: number;
+  cacheCreation5mTokens?: number;
+  costCacheWrite1h?: number;
+  costCacheWrite5m?: number;
+  thinkingTokens?: number;
+  costThinking?: number;
+  effort?: string;
+  speed?: string;
+  inferenceGeo?: string;
+  advisorModel?: string;
+  afterCompact?: boolean;
+  causes?: ClaudeCostlyMessageCause[];
   model: string; // full model id (e.g. "claude-opus-4-8"), not a family
   skill?: string;
   plugin?: string;
@@ -164,6 +257,7 @@ export interface ProjectUsage {
   firstSeen: Date;
   lastSeen: Date;
   data: UsageData;
+  costState?: ClaudeSessionCostState;
 }
 
 // A group of projects. Projects are grouped by their enclosing git repository
@@ -178,6 +272,7 @@ export interface ProjectGroup {
   firstSeen: Date;
   lastSeen: Date;
   data: UsageData;
+  costState?: ClaudeSessionCostState;
   children: ProjectUsage[];
 }
 

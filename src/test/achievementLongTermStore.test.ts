@@ -170,9 +170,9 @@ test('an existing 144-rule v2 canonical envelope wins over stale legacy drafts w
   }));
 });
 
-test('the full 242-rule catalog and largest feasible archived/auxiliary envelope fit the unchanged 64 KiB limit', async t => {
+test('the full 254-rule catalog and largest feasible archived/auxiliary envelope fit the unchanged 64 KiB limit', async t => {
   await expanded(async api => fixture(async (legacy, current) => {
-    assert.equal(definitions.length, 242);
+    assert.equal(definitions.length, 254);
     assert.equal(frozenOldIds().length, 144);
     assert.equal(highIds.length, 48);
     assert.equal(new Set(LONG_TERM_ACHIEVEMENT_DEFINITIONS.map(row => row.series)).size, 24);
@@ -196,13 +196,13 @@ test('the full 242-rule catalog and largest feasible archived/auxiliary envelope
           timeZone: stamp.timeZone, providers: 3, peakFourWeekAverage: maximum } } };
     // Only the 21 changed legacy IDs can actually be archived: 48 is a cap, not 48 inventable records.
     assert.equal(archived.length, 21);
-    assert.equal(dense.records.length, 242);
+    assert.equal(dense.records.length, 254);
     assert.equal(dense.records.length, ACHIEVEMENT_DEFINITIONS.length);
     assert.equal(dense.records.filter(row => highIds.includes(row.id)).length, 48);
     assert.equal(dense.auxiliary.activity.settingKeys.length, 29);
     assert.equal(dense.auxiliary.activity.features.length, 4);
     const serialized = JSON.stringify(api.parseAchievementRecordStore(dense));
-    t.diagnostic(`242 current records + 21 archived records + maximal feasible auxiliary proof: ${Buffer.byteLength(serialized)} / 65,536 bytes`);
+    t.diagnostic(`254 current records + 21 archived records + maximal feasible auxiliary proof: ${Buffer.byteLength(serialized)} / 65,536 bytes`);
     assert.ok(Buffer.byteLength(serialized) <= api.ACHIEVEMENT_RECORD_BYTE_LIMIT);
     assert.equal(api.ACHIEVEMENT_RECORD_BYTE_LIMIT, 65_536);
     await writeFile(current, serialized);

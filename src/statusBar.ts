@@ -1,5 +1,8 @@
 import * as vscode from 'vscode';
 import { ClaudeApiUsageResponse, ContextWindowInfo, UsageData } from './types';
+import type { ClaudeCredentialStatus } from './claudeApiClient';
+import type { ClaudeFiveHourBurnEstimate } from './claudeQuotaBurn';
+import { claudeQuotaCopyFor } from './claudeUiCopy';
 import { I18n, weeklyQuotaPaceCopy } from './i18n';
 import {
   CONTEXT_FILL_THRESHOLDS,
@@ -81,6 +84,8 @@ export class StatusBarManager {
     monthData: UsageData | null;
   } | null = null;
   private lastClaudeQuota: ClaudeApiUsageResponse | null = null;
+  private lastClaudeFiveHourBurn: ClaudeFiveHourBurnEstimate | null = null;
+  private lastClaudeCredentialStatus: ClaudeCredentialStatus | null = null;
   private lastClaudeContext: ContextWindowInfo | null = null;
   private lastCodex: {
     scope: CodexUsageScopeView;
@@ -173,7 +178,13 @@ export class StatusBarManager {
         this.lastClaudeUsage.monthData,
       );
     }
-    this.updateQuota(this.lastClaudeQuota, this.lastClaudePace, this.previousClaudePace);
+    this.updateQuota(
+      this.lastClaudeQuota,
+      this.lastClaudePace,
+      this.previousClaudePace,
+      this.lastClaudeFiveHourBurn,
+      this.lastClaudeCredentialStatus,
+    );
     this.updateContext(this.lastClaudeContext);
   }
 
@@ -236,7 +247,13 @@ export class StatusBarManager {
         this.lastAntigravity.limit,
       );
     } else if (this.provider === 'claude' && this.lastClaudeQuota) {
-      this.updateQuota(this.lastClaudeQuota, this.lastClaudePace, this.previousClaudePace);
+      this.updateQuota(
+      this.lastClaudeQuota,
+      this.lastClaudePace,
+      this.previousClaudePace,
+      this.lastClaudeFiveHourBurn,
+      this.lastClaudeCredentialStatus,
+    );
     }
   }
 
@@ -393,6 +410,14 @@ export class StatusBarManager {
     this.contextItem.show();
   }
 
+  setClaudeQuotaMeta(
+    fiveHourBurn: ClaudeFiveHourBurnEstimate | null,
+    credentialStatus: ClaudeCredentialStatus | null,
+  ): void {
+    this.lastClaudeFiveHourBurn = fiveHourBurn;
+    this.lastClaudeCredentialStatus = credentialStatus;
+  }
+
   /**
    * Update the quota indicator with real 5-hour / weekly utilisation from the
    * OAuth usage API. Hidden when the data is unavailable (e.g. not signed in).
@@ -402,8 +427,14 @@ export class StatusBarManager {
     usageLimits: ClaudeApiUsageResponse | null,
     pace: QuotaPaceAdapterSnapshot | null = null,
     previousPace: QuotaPaceAdapterSnapshot | null = null,
+    fiveHourBurn?: ClaudeFiveHourBurnEstimate | null,
+    credentialStatus?: ClaudeCredentialStatus | null,
   ): void {
     this.lastClaudeQuota = usageLimits;
+    if (fiveHourBurn !== undefined) this.lastClaudeFiveHourBurn = fiveHourBurn;
+    if (credentialStatus !== undefined) this.lastClaudeCredentialStatus = credentialStatus;
+    const activeBurn = this.lastClaudeFiveHourBurn;
+    const activeCred = this.lastClaudeCredentialStatus;
     this.lastClaudePace = this.showWeeklyQuotaPace && this.usageLimitTracking ? pace : null;
     this.previousClaudePace = this.lastClaudePace ? previousPace : null;
     if (this.provider !== 'claude') {
@@ -446,7 +477,7 @@ export class StatusBarManager {
     // the official Claude app does — QUOTA_FILL_THRESHOLDS).
     this.quotaItem.backgroundColor = this.fillBackground(fillLevel(worstPct, QUOTA_FILL_THRESHOLDS));
 
-    const tooltip = this.createQuotaTooltip(live, creditsFromUsage(usageLimits));
+    const tooltip = this.createQuotaTooltip(live, creditsFromUsage(usageLimits), activeBurn, activeCred);
     if (this.showWeeklyQuotaPace && this.lastClaudePace) {
       const raw = normalizeQuotaWindows(usageLimits);
       const entries = adaptClaudeQuotaPace({ enabled: true, now: Date.now(), snapshot: this.lastClaudePace, previous: this.previousClaudePace });
@@ -766,8 +797,14 @@ export class StatusBarManager {
    * still leaves the figure one hover away — which matters, because a scoped cap
    * can be the binding one.
    */
-  private createQuotaTooltip(windows: QuotaWindow[], credits: QuotaCredits | null): vscode.MarkdownString {
+  private createQuotaTooltip(
+    windows: QuotaWindow[],
+    credits: QuotaCredits | null,
+    fiveHourBurn: ClaudeFiveHourBurnEstimate | null = null,
+    credentialStatus: ClaudeCredentialStatus | null = null,
+  ): vscode.MarkdownString {
     const t = I18n.t.popup;
+    const q = claudeQuotaCopyFor(I18n.getCurrentLanguage());
     const md = new vscode.MarkdownString();
     md.supportThemeIcons = true;
     md.supportHtml = true;
@@ -803,7 +840,51 @@ export class StatusBarManager {
         this.creditsRowHtml(t.quotaCredits, amount, formatMonthlyReset(credits.resetsAt))
       );
     }
-    md.appendMarkdown(`</table>\n\n*${t.quotaHint}*`);
+    md.appendMarkdown(`</table>`);
+    if (fiveHourBurn && fiveHourBurn.status !== 'idle' && fiveHourBurn.status !== 'insufficient-sample') {
+      const fmtSec = (sec: number): string => {
+        const m = Math.max(1, Math.round(sec / 60));
+        if (m < 60) return `${m}m`;
+        const h = Math.floor(m / 60);
+        const rem = m % 60;
+        return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
+      };
+      const resetText = fmtSec(Math.round(fiveHourBurn.remainingWindowMs / 1000));
+      let burnLine = '';
+      if (fiveHourBurn.status === 'exhausted') {
+        burnLine = q.paceExhausted.replace('{reset}', resetText);
+      } else if (fiveHourBurn.status === 'projected-hit' && fiveHourBurn.projectedSecondsToCap !== undefined) {
+        burnLine = q.estCapIn
+          .replace('{eta}', fmtSec(fiveHourBurn.projectedSecondsToCap))
+          .replace('{reset}', resetText);
+      } else if (fiveHourBurn.status === 'projected-safe' && fiveHourBurn.projectedEndPercent !== undefined) {
+        burnLine = q.paceSafeFinish
+          .replace('{projected}', String(Math.round(fiveHourBurn.projectedEndPercent)))
+          .replace('{reset}', resetText);
+      }
+      if (fiveHourBurn.burnRatePerHour !== undefined) {
+        const rateText = q.burnRateLabel.replace('{rate}', fiveHourBurn.burnRatePerHour.toFixed(1));
+        burnLine = burnLine ? `${burnLine} · ${rateText}` : rateText;
+      }
+      if (burnLine) {
+        md.appendMarkdown(`\n\n$(flame) ${burnLine}`);
+      }
+    }
+    if (credentialStatus) {
+      const sourceLabel = credentialStatus.source === 'keychain'
+        ? q.credSourceKeychain
+        : credentialStatus.source === 'file'
+          ? q.credSourceFile
+          : q.credSourceUnknown;
+      const updated = credentialStatus.lastFetchAt
+        ? ` · ${q.lastUpdated}: ${new Date(credentialStatus.lastFetchAt).toLocaleTimeString(I18n.getLocale(), { hour12: false })}`
+        : '';
+      md.appendMarkdown(`\n\n_${sourceLabel}${updated}_`);
+      if (credentialStatus.source === 'keychain') {
+        md.appendMarkdown(`  \n_${q.keychainHint}_`);
+      }
+    }
+    md.appendMarkdown(`\n\n*${t.quotaHint}*`);
     return md;
   }
 

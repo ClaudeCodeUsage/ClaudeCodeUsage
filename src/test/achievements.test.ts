@@ -130,7 +130,7 @@ test('every tiered family has unique known IDs, one evidence group, and rising t
     assert.ok(tiers.every((tier, index) => index === 0 || tiers[index - 1].target < tier.target), series);
   }
   assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 9);
-  assert.equal(Object.keys(ACHIEVEMENT_SERIES).filter(key => !Object.hasOwnProperty.call(API_ACHIEVEMENT_SERIES, key)).length, 49);
+  assert.equal(Object.keys(ACHIEVEMENT_SERIES).filter(key => !Object.hasOwnProperty.call(API_ACHIEVEMENT_SERIES, key)).length, 53);
   assert.deepEqual(Object.entries(ACHIEVEMENT_SERIES).filter(([, ids]) => ids.length === 4).map(([key]) => key).sort(),
     ['antigravity-api-total', 'claude-api-total', 'codex-api-total']);
 });

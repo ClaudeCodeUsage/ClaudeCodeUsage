@@ -15,6 +15,10 @@ export function achievementUnitFor(id:AchievementId,units:AchievementCopy['units
       id === 'three-family-day' ? units.threeFamilyDay :
       id === 'dual-provider-day' || id === 'tri-provider-day' ? units.sharedDays :
       id.startsWith('claude-output-') && !id.startsWith('claude-output-sessions-') ? units.outputTokens :
+      id.startsWith('claude-cache-mastery-') ? units.highCacheSessions :
+      id.startsWith('claude-subagent-orchestrator-') ? units.subagentWorkflows :
+      id.startsWith('claude-effort-spectrum-') ? units.claudeEffortTiers :
+      id.startsWith('claude-skill-craft-') ? units.skillSessions :
       id.startsWith('cache-wizard') ? units.cacheReadTokens :
       id.startsWith('claude-cache-creation-') ? units.cacheCreationTokens :
       id.startsWith('output-hours-') ? units.hours :
