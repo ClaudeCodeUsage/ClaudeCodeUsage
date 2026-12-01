@@ -60,13 +60,22 @@ function makeUsageData(overrides: Partial<UsageData> = {}): UsageData {
     cacheWriteSplit: { tokens5m: 2000, tokens1h: 3000, cost5m: 0.25, cost1h: 0.4 },
     effortBreakdown: {
       max: {
-        inputTokens: 1000,
-        outputTokens: 2000,
-        thinkingTokens: 900,
-        cacheCreationTokens: 5000,
-        cacheReadTokens: 20000,
-        cost: 1.25,
-        count: 4,
+        inputTokens: 800,
+        outputTokens: 1600,
+        thinkingTokens: 700,
+        cacheCreationTokens: 4000,
+        cacheReadTokens: 16000,
+        cost: 0.95,
+        count: 3,
+      },
+      high: {
+        inputTokens: 200,
+        outputTokens: 400,
+        thinkingTokens: 200,
+        cacheCreationTokens: 1000,
+        cacheReadTokens: 4000,
+        cost: 0.30,
+        count: 1,
       },
     },
     advisorInvocations: { 'claude-sonnet-4-6': 2 },
@@ -98,6 +107,9 @@ test('claudeDiagnosticsCopyFor localizes headlines across all 8 locales without 
     assert.notEqual(copy.cacheWarmthTitle, en.cacheWarmthTitle, locale);
     assert.notEqual(copy.topCostliestNumericTitle, en.topCostliestNumericTitle, locale);
     assert.notEqual(copy.subagentTreeTitle, en.subagentTreeTitle, locale);
+    assert.notEqual(copy.costPerMsgLabel, en.costPerMsgLabel, locale);
+    assert.notEqual(copy.cacheSavingsLabel, en.cacheSavingsLabel, locale);
+    assert.notEqual(copy.cacheWriteOnly1h, en.cacheWriteOnly1h, locale);
   }
 });
 
@@ -210,11 +222,21 @@ test('Claude webview diagnostics render native fields, localize in zh-CN, and ke
     const usageHtml = (providerDefault as unknown as { renderUsageData: (d: UsageData, p: 'claude') => string })
       .renderUsageData(usage, 'claude');
     assert.ok(usageHtml.includes('data-claude-native-telemetry'));
+    assert.ok(usageHtml.includes('class="claude-native-grid"'));
     assert.ok(usageHtml.includes(dc.cacheWriteSplitTitle));
     assert.ok(usageHtml.includes(dc.effortDistributionTitle));
+    assert.ok(usageHtml.includes('76%'));
+    assert.ok(usageHtml.includes('24%'));
+    assert.ok(!usageHtml.includes('class="cbm-fill claude-effort-fill" style="width:100%"'));
     assert.ok(usageHtml.includes(dc.advisorCallsLabel));
     assert.ok(usageHtml.includes(dc.fastModeTurnsLabel));
     assert.ok(usageHtml.includes(dc.regionalGeoTurnsLabel));
+    assert.ok(usageHtml.includes(dc.costPerMsgLabel));
+    assert.ok(usageHtml.includes(dc.tokensPerMsgLabel));
+    assert.ok(usageHtml.includes(dc.cacheSavingsLabel));
+    assert.ok(!usageHtml.includes('Cost / message'));
+    assert.ok(!usageHtml.includes('Tokens / message'));
+    assert.ok(!usageHtml.includes('Cache savings'));
 
     const costlyNumericHtml = (providerDefault as unknown as { renderCostliestMessages: () => string })
       .renderCostliestMessages();
@@ -236,6 +258,8 @@ test('Claude webview diagnostics render native fields, localize in zh-CN, and ke
       .renderProjectData('claude');
     assert.ok(projectsHtml.includes('class="project-telemetry"'));
     assert.ok(projectsHtml.includes('+42/-7'));
+    assert.ok(projectsHtml.includes(dc.costPerMsgShort));
+    assert.ok(!projectsHtml.includes('>Cost/msg<'));
 
     // Opt-in enabled reveals prompt text cleanly.
     const providerOptIn = new UsageWebviewProvider(
@@ -247,6 +271,48 @@ test('Claude webview diagnostics render native fields, localize in zh-CN, and ke
       .renderCostliestMessages();
     assert.ok(costlyPromptHtml.includes('data-costly-mode="prompt"'));
     assert.ok(costlyPromptHtml.includes(secretPrompt));
+  } finally {
+    I18n.setLanguage(prevLang);
+  }
+});
+
+test('Claude native telemetry collapses single-TTL cache write and single-tier effort into compact pills', () => {
+  const prevLang = I18n.getCurrentLanguage();
+  try {
+    I18n.setLanguage('zh-CN');
+    const dc = claudeDiagnosticsCopyFor('zh-CN');
+    const singleUsage = makeUsageData({
+      cacheWriteSplit: { tokens5m: 0, tokens1h: 35_800_000, cost5m: 0, cost1h: 322.86 },
+      effortBreakdown: {
+        max: {
+          inputTokens: 1000,
+          outputTokens: 2000,
+          thinkingTokens: 900,
+          cacheCreationTokens: 35_800_000,
+          cacheReadTokens: 20000,
+          cost: 322.86,
+          count: 120,
+        },
+      },
+    });
+    const provider = new UsageWebviewProvider(
+      { extensionUri: { fsPath: path.resolve(__dirname, '../..') } } as never,
+    );
+    provider.settings = makeSettingsStub({ showEfficiency: true }) as never;
+    const html = (provider as unknown as { renderUsageData: (d: UsageData, p: 'claude') => string })
+      .renderUsageData(singleUsage, 'claude');
+
+    assert.ok(html.includes('data-claude-native-telemetry'));
+    assert.ok(!html.includes('class="claude-native-grid"'));
+    assert.ok(!html.includes('class="claude-native-block"'));
+    assert.ok(!html.includes('class="claude-effort-list"'));
+    assert.ok(!html.includes('0 ($0.00, 0%)'));
+    assert.ok(!html.includes(dc.cacheWriteSplitTitle));
+    assert.ok(!html.includes(dc.effortDistributionTitle));
+    assert.ok(html.includes('data-claude-native-pill="cache-ttl"'));
+    assert.ok(html.includes(dc.cacheWriteOnly1h));
+    assert.ok(html.includes('data-claude-native-pill="effort"'));
+    assert.ok(html.includes(dc.effortOnlyTier.replace('{tier}', 'max')));
   } finally {
     I18n.setLanguage(prevLang);
   }

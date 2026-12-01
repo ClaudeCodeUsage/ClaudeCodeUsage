@@ -7969,6 +7969,7 @@ export class UsageWebviewProvider {
     if (!this.setting<boolean>('showEfficiency', true) || !data || data.messageCount <= 0) {
       return '';
     }
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
     const costPerMsg = data.totalCost / data.messageCount;
     const totalTokens =
       data.totalInputTokens + data.totalOutputTokens + data.totalCacheCreationTokens + data.totalCacheReadTokens;
@@ -7983,12 +7984,12 @@ export class UsageWebviewProvider {
       }
     }
     const chip = (label: string, value: string, title: string): string =>
-      '<span class="eff-chip" title="' + this.escapeHtml(title) + '"><span class="eff-label">' + label +
-      '</span><span class="eff-value">' + value + '</span></span>';
-    let chips = chip('Cost / message', I18n.formatCurrency(costPerMsg), 'Total cost ÷ messages you sent');
-    chips += chip('Tokens / message', I18n.formatNumber(Math.round(tokensPerMsg)), 'All tokens (in + out + cache) ÷ messages you sent');
+      '<span class="eff-chip" title="' + this.escapeHtml(title) + '"><span class="eff-label">' +
+      this.escapeHtml(label) + '</span><span class="eff-value">' + value + '</span></span>';
+    let chips = chip(dc.costPerMsgLabel, I18n.formatCurrency(costPerMsg), dc.costPerMsgTip);
+    chips += chip(dc.tokensPerMsgLabel, I18n.formatNumber(Math.round(tokensPerMsg)), dc.tokensPerMsgTip);
     if (savings > 0) {
-      chips += chip('Cache savings', I18n.formatCurrency(savings), 'What cache reads saved vs. paying full input price');
+      chips += chip(dc.cacheSavingsLabel, I18n.formatCurrency(savings), dc.cacheSavingsTip);
     }
     return '<div class="eff-chips">' + chips + '</div>';
   }
@@ -8009,51 +8010,77 @@ export class UsageWebviewProvider {
       return '';
     }
 
-    const parts: string[] = [];
+    const chartBlocks: string[] = [];
+    const pills: string[] = [];
 
     if (hasSplit && split) {
-      const totalWriteTokens = split.tokens5m + split.tokens1h;
-      const pct5m = totalWriteTokens > 0 ? Math.round((split.tokens5m / totalWriteTokens) * 100) : 0;
-      const pct1h = totalWriteTokens > 0 ? Math.max(0, 100 - pct5m) : 0;
-      parts.push(
-        '<div class="claude-native-block">' +
-        '<div class="claude-native-head"><span>' + this.escapeHtml(dc.cacheWriteSplitTitle) + '</span></div>' +
-        '<div class="cost-comp-bar">' +
-        '<div class="cost-comp-seg seg-cache-creation" style="width:' + pct5m + '%;"></div>' +
-        '<div class="cost-comp-seg seg-cache-1h" style="width:' + pct1h + '%;"></div>' +
-        '</div>' +
-        '<div class="cost-comp-legend">' +
-        '<span class="legend-item"><span class="legend-dot seg-cache-creation"></span>' +
-        this.escapeHtml(dc.cacheWrite5m) + ': ' + I18n.formatNumber(split.tokens5m) +
-        ' (' + I18n.formatCurrency(split.cost5m) + ', ' + pct5m + '%)</span>' +
-        '<span class="legend-item"><span class="legend-dot seg-cache-1h"></span>' +
-        this.escapeHtml(dc.cacheWrite1h) + ': ' + I18n.formatNumber(split.tokens1h) +
-        ' (' + I18n.formatCurrency(split.cost1h) + ', ' + pct1h + '%)</span>' +
-        '</div></div>'
-      );
+      if (split.tokens5m > 0 && split.tokens1h > 0) {
+        const totalWriteTokens = split.tokens5m + split.tokens1h;
+        const pct5m = totalWriteTokens > 0 ? Math.round((split.tokens5m / totalWriteTokens) * 100) : 0;
+        const pct1h = totalWriteTokens > 0 ? Math.max(0, 100 - pct5m) : 0;
+        chartBlocks.push(
+          '<div class="claude-native-block">' +
+          '<div class="claude-native-head"><span>' + this.escapeHtml(dc.cacheWriteSplitTitle) + '</span></div>' +
+          '<div class="cost-comp-bar claude-native-bar">' +
+          '<div class="cost-comp-seg seg-cache-creation" style="width:' + pct5m + '%;"></div>' +
+          '<div class="cost-comp-seg seg-cache-1h" style="width:' + pct1h + '%;"></div>' +
+          '</div>' +
+          '<div class="cost-comp-legend">' +
+          '<span class="legend-item"><span class="legend-dot seg-cache-creation"></span>' +
+          this.escapeHtml(dc.cacheWrite5m) + ': ' + I18n.formatNumber(split.tokens5m) +
+          ' (' + I18n.formatCurrency(split.cost5m) + ', ' + pct5m + '%)</span>' +
+          '<span class="legend-item"><span class="legend-dot seg-cache-1h"></span>' +
+          this.escapeHtml(dc.cacheWrite1h) + ': ' + I18n.formatNumber(split.tokens1h) +
+          ' (' + I18n.formatCurrency(split.cost1h) + ', ' + pct1h + '%)</span>' +
+          '</div></div>'
+        );
+      } else {
+        const is1h = split.tokens1h > 0;
+        const tok = is1h ? split.tokens1h : split.tokens5m;
+        const cost = is1h ? split.cost1h : split.cost5m;
+        const onlyLabel = is1h ? dc.cacheWriteOnly1h : dc.cacheWriteOnly5m;
+        pills.push(
+          '<span class="eff-chip" data-claude-native-pill="cache-ttl"><span class="eff-label">' +
+          this.escapeHtml(dc.cacheWriteSingleLabel) + '</span><span class="eff-value">' +
+          this.escapeHtml(onlyLabel) + ' · ' + I18n.formatNumber(tok) +
+          ' (' + I18n.formatCurrency(cost) + ')</span></span>'
+        );
+      }
     }
 
-    if (effortEntries.length > 0) {
-      const maxEffortCost = Math.max(...effortEntries.map(([, e]) => e.cost), 0.0001);
+    if (effortEntries.length >= 2) {
+      const totalEffortCost = effortEntries.reduce((sum, [, e]) => sum + e.cost, 0);
+      const totalEffortCount = effortEntries.reduce((sum, [, e]) => sum + e.count, 0);
       const effortRows = effortEntries.map(([tier, e]) => {
-        const w = Math.max(4, Math.round((e.cost / maxEffortCost) * 100));
+        const pct = totalEffortCost > 0
+          ? Math.round((e.cost / totalEffortCost) * 100)
+          : (totalEffortCount > 0 ? Math.round((e.count / totalEffortCount) * 100) : 0);
+        const w = pct > 0 ? Math.max(3, Math.min(100, pct)) : 0;
         return (
           '<div class="claude-effort-row">' +
           '<span class="claude-effort-tier">' + this.escapeHtml(tier) + '</span>' +
-          '<div class="cbm-mid"><div class="cbm-track"><div class="cbm-fill claude-effort-fill" style="width:' + w + '%"></div></div></div>' +
-          '<span class="claude-effort-val">' + I18n.formatCurrency(e.cost) + ' · ' +
+          '<div class="cbm-mid"><div class="cbm-track claude-effort-track"><div class="cbm-fill claude-effort-fill" style="width:' + w + '%"></div></div></div>' +
+          '<span class="claude-effort-val">' + pct + '% · ' + I18n.formatCurrency(e.cost) + ' · ' +
           I18n.formatNumber(e.count) + ' ' + this.escapeHtml(dc.effortTurns) + '</span>' +
           '</div>'
         );
       }).join('');
-      parts.push(
+      chartBlocks.push(
         '<div class="claude-native-block">' +
         '<div class="claude-native-head"><span>' + this.escapeHtml(dc.effortDistributionTitle) + '</span></div>' +
         '<div class="claude-effort-list">' + effortRows + '</div></div>'
       );
+    } else if (effortEntries.length === 1) {
+      const [tier, e] = effortEntries[0];
+      pills.push(
+        '<span class="eff-chip" data-claude-native-pill="effort"><span class="eff-label">' +
+        this.escapeHtml(dc.effortSingleLabel) + '</span><span class="eff-value">' +
+        this.escapeHtml(dc.effortOnlyTier.replace('{tier}', tier)) + ' · ' +
+        I18n.formatCurrency(e.cost) + ' · ' + I18n.formatNumber(e.count) + ' ' +
+        this.escapeHtml(dc.effortTurns) + '</span></span>'
+      );
     }
 
-    const pills: string[] = [];
     if (hasExactThinking) {
       const thinkCostPart = (data.thinkingCost ?? 0) > 0 ? ' · ' + I18n.formatCurrency(data.thinkingCost!) : '';
       pills.push(
@@ -8084,6 +8111,11 @@ export class UsageWebviewProvider {
         '<span class="eff-chip"><span class="eff-label">' + this.escapeHtml(dc.regionalGeoTurnsLabel) +
         '</span><span class="eff-value">' + I18n.formatNumber(geoTurns) + ' ' + this.escapeHtml(dc.effortTurns) + '</span></span>'
       );
+    }
+
+    const parts: string[] = [];
+    if (chartBlocks.length > 0) {
+      parts.push('<div class="claude-native-grid">' + chartBlocks.join('') + '</div>');
     }
     if (pills.length > 0) {
       parts.push('<div class="eff-chips claude-native-pills">' + pills.join('') + '</div>');
@@ -10329,6 +10361,7 @@ export class UsageWebviewProvider {
       }
     });
 
+    const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
     const th = (key: string, label: string): string =>
       '<th class="sortable" data-sortkey="' + key + '">' + label + '</th>';
 
@@ -10347,7 +10380,7 @@ export class UsageWebviewProvider {
       th('cachecreate', t.cacheCreation) +
       th('cacheread', t.cacheRead) +
       th('messages', t.messages) +
-      (showEff ? '<th title="Total cost ÷ messages">Cost/msg</th>' : '') +
+      (showEff ? '<th title="' + this.escapeHtml(dc.costPerMsgTip) + '">' + this.escapeHtml(dc.costPerMsgShort) + '</th>' : '') +
       th('lastactive', t.lastActive) +
       '</tr></thead>' +
       '<tbody>' + rows + '</tbody>' +
@@ -14622,18 +14655,41 @@ export class UsageWebviewProvider {
         background: var(--vscode-badge-background, transparent);
       }
       .claude-native-telemetry {
-        margin-top: 12px;
+        margin-top: 10px;
         padding-top: 10px;
         border-top: 1px solid var(--vscode-panel-border);
         display: flex;
         flex-direction: column;
+        gap: 8px;
+      }
+      .claude-native-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
         gap: 10px;
       }
+      .claude-native-block {
+        padding: 8px 10px;
+        border: 1px solid var(--vscode-panel-border);
+        border-radius: 6px;
+        background: var(--vscode-editorWidget-background, transparent);
+      }
       .claude-native-head {
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 600;
-        margin-bottom: 4px;
-        color: var(--vscode-foreground);
+        margin-bottom: 6px;
+        color: var(--vscode-descriptionForeground);
+      }
+      .claude-native-bar {
+        height: 6px;
+        border-radius: 999px;
+      }
+      .claude-native-block .cost-comp-legend {
+        gap: 8px 12px;
+        margin-top: 6px;
+        font-size: 11px;
+      }
+      .claude-native-pills {
+        margin: 0;
       }
       .seg-cache-1h {
         background: var(--vscode-charts-orange, #e67e22);
@@ -14653,6 +14709,13 @@ export class UsageWebviewProvider {
         flex: 0 0 64px;
         font-weight: 600;
         text-transform: lowercase;
+      }
+      .claude-effort-track {
+        height: 6px;
+        border-radius: 999px;
+      }
+      .claude-effort-fill {
+        background: var(--vscode-charts-blue, var(--vscode-progressBar-background));
       }
       .claude-effort-val {
         flex: 0 0 auto;
