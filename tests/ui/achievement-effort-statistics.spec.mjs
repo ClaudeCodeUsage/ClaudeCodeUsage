@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { createRequire } from 'node:module';
-import { test, expect } from './support/app.mjs';
+import { test, expect, readProductionCss } from './support/app.mjs';
 
 const require = createRequire(import.meta.url);
 const { EFFORT_PROCESSED, EFFORT_OUTPUT, EFFORT_ROOTS } = require('../../out/achievementCollaboration.js');
@@ -59,11 +59,11 @@ async function expand(page) {
 }
 
 async function themeGuard(page, theme) {
-  const tokens = await page.evaluate(() => {
-    const css = [...document.querySelectorAll('head style:not(#test-vscode-theme)')].map(el => el.textContent).join('\n');
+  const css = await readProductionCss(page);
+  const tokens = await page.evaluate((productionCss) => {
     const defined = new Map([...document.querySelector('#test-vscode-theme').textContent
       .matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g)].map(m => [m[1], m[2].trim()]));
-    const referenced = [...new Set([...css.matchAll(/var\(\s*(--vscode-[\w-]+)/g)].map(m => m[1]))];
+    const referenced = [...new Set([...productionCss.matchAll(/var\(\s*(--vscode-[\w-]+)/g)].map(m => m[1]))];
     // Registered nullable colors may compute empty only when explicitly initial.
     const nullable = new Set(['--vscode-input-border', '--vscode-textBlockQuote-background', '--vscode-toolbar-hoverBackground',
       '--vscode-button-secondaryBackground', '--vscode-button-secondaryHoverBackground', '--vscode-charts-orange',
@@ -72,7 +72,7 @@ async function themeGuard(page, theme) {
     return { count: referenced.length, missing: referenced.filter(name => !defined.has(name) ||
       (!computed.getPropertyValue(name).trim() && !(nullable.has(name) && defined.get(name) === 'initial'))),
       background: getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim() };
-  });
+  }, css);
   expect(tokens.count).toBeGreaterThan(0);
   expect(tokens.missing).toEqual([]);
   expect(tokens.background).toBe({ light: '#ffffff', dark: '#1e1e1e', highContrast: '#000000' }[theme]);

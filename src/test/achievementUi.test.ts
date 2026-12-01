@@ -2781,7 +2781,7 @@ test('unlock feedback stays inside the webview and the generated client script p
     const script = provider.getScript();
     assert.doesNotThrow(() => new Function(script));
     assert.match(script, /achievementUnlockNotice/);
-    assert.match(script, /setTimeout\(function\(\) \{ root\.remove\(\); \}, 6000\)/);
+    assert.match(script, /setTimeout\(function\(\)\s*\{\s*root\.remove\(\);\s*\},\s*(?:6000|6e3)\)/);
   });
 });
 

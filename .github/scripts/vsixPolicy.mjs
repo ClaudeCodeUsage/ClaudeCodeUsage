@@ -3,17 +3,42 @@ const ROOT_METADATA_ENTRIES = new Set([
   'extension.vsixmanifest',
 ]);
 
+const LOCALE_ENTRIES = [
+  'en',
+  'de-DE',
+  'zh-TW',
+  'zh-CN',
+  'ja',
+  'ko',
+  'pt-BR',
+  'id',
+].map((locale) => `extension/out/i18n/locales/${locale}.js`);
+
+const WORKER_ENTRIES = [
+  'extension/out/claudeIndexWorker.js',
+  'extension/out/providers/codex/codexIndexWorker.js',
+  'extension/out/providers/codex/codexFilePassWorker.js',
+  'extension/out/providers/antigravity/antigravityIndexWorker.js',
+];
+
+const WEBVIEW_ASSET_ENTRIES = [
+  'extension/out/webview-assets/dashboard.css',
+  'extension/out/webview-assets/dashboard.js',
+];
+
 const REQUIRED_ENTRIES = [
   ...ROOT_METADATA_ENTRIES,
   'extension/package.json',
   'extension/out/extension.js',
-  'extension/out/webview.js',
-  'extension/out/codexView.js',
+  ...WORKER_ENTRIES,
+  ...LOCALE_ENTRIES,
+  ...WEBVIEW_ASSET_ENTRIES,
 ];
 
 const FORBIDDEN_ENTRY_PATTERNS = [
-  /^extension\/(?:src|tests|docs|\.github|\.codex|\.claude|\.agents|\.superpowers)(?:\/|$)/i,
+  /^extension\/(?:src|tests|docs|scripts|\.github|\.codex|\.claude|\.agents|\.superpowers)(?:\/|$)/i,
   /^extension\/out\/test(?:\/|$)/i,
+  /^extension\/tsconfig[^/]*\.json$/i,
   /^extension\/AGENTS(?:\.zh-CN)?\.md$/i,
   /^extension\/node_modules(?:\/|$)/i,
   /^extension\/issue87-.*\.cjs$/i,
@@ -27,10 +52,10 @@ const FORBIDDEN_ENTRY_PATTERNS = [
 ];
 
 const REQUIRED_BUNDLE_MARKERS = [
-  { label: "provider === 'codex'", present: (bundle) => bundle.includes("provider === 'codex'") },
-  { label: 'renderTodayData(provider)', present: (bundle) => bundle.includes('renderTodayData(provider)') },
-  { label: 'renderSessionData(provider)', present: (bundle) => bundle.includes('renderSessionData(provider)') },
-  { label: 'renderSettingsPanel(provider)', present: (bundle) => bundle.includes('renderSettingsPanel(provider)') },
+  { label: "provider === 'codex'", present: (bundle) => /provider\s*===\s*['"]codex['"]/.test(bundle) },
+  { label: 'renderTodayData(provider)', present: (bundle) => /renderTodayData\(\s*provider\s*\)/.test(bundle) },
+  { label: 'renderSessionData(provider)', present: (bundle) => /renderSessionData\(\s*provider\s*\)/.test(bundle) },
+  { label: 'renderSettingsPanel(provider)', present: (bundle) => /renderSettingsPanel\(\s*provider\s*\)/.test(bundle) },
   { label: 'data-provider-target', present: (bundle) => bundle.includes('data-provider-target') },
 ];
 

@@ -305,7 +305,7 @@ test('one compact next target precedes detailed rules for every level', async ()
     const html = provider.renderAchievementData();
     assert.match(html, /class="achievement-next-target"/);
     assert.equal([...html.matchAll(/data-achievement-level="/g)].length, catalogLevelCount);
-    assert.match(html, /onclick="openAchievementSettings\(\)"/);
+    assert.match(html, /data-action="openAchievementSettings"/);
   });
 });
 

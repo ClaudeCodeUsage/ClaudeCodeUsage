@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './support/app.mjs';
+import { test, expect, readProductionCss } from './support/app.mjs';
 
 // fakeHost only: synthetic quota responses and production HTML. No extension
 // activation, normal credentials/cache/logs, quota fetch or host filesystem test.
@@ -95,8 +95,8 @@ async function deliver(page, message) {
 }
 
 async function expectThemeFidelity(page, theme) {
-  const evidence = await page.evaluate(() => {
-    const css = [...document.querySelectorAll('head style:not(#test-vscode-theme)')].map(el => el.textContent).join('\n');
+  const productionCss = await readProductionCss(page);
+  const evidence = await page.evaluate((css) => {
     const themeCss = document.querySelector('#test-vscode-theme').textContent;
     const defined = new Map([...themeCss.matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g)].map(m => [m[1], m[2].trim()]));
     const references = [...new Set([...css.matchAll(/var\(\s*(--vscode-[\w-]+)/g)].map(m => m[1]))];
@@ -110,7 +110,7 @@ async function expectThemeFidelity(page, theme) {
         !(nullable.has(name) && defined.get(name) === 'initial'))),
       background: getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim(),
       bodyClass: document.body.className };
-  });
+  }, productionCss);
   expect(evidence.count).toBeGreaterThan(0);
   expect(evidence.missing).toEqual([]);
   expect(evidence.background).toBe({ light: '#ffffff', dark: '#1e1e1e', highContrast: '#000000' }[theme]);

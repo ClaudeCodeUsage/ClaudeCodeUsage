@@ -12,8 +12,20 @@ const minimalEntries = [
   'extension.vsixmanifest',
   'extension/package.json',
   'extension/out/extension.js',
-  'extension/out/webview.js',
-  'extension/out/codexView.js',
+  'extension/out/claudeIndexWorker.js',
+  'extension/out/providers/codex/codexIndexWorker.js',
+  'extension/out/providers/codex/codexFilePassWorker.js',
+  'extension/out/providers/antigravity/antigravityIndexWorker.js',
+  'extension/out/i18n/locales/en.js',
+  'extension/out/i18n/locales/de-DE.js',
+  'extension/out/i18n/locales/zh-TW.js',
+  'extension/out/i18n/locales/zh-CN.js',
+  'extension/out/i18n/locales/ja.js',
+  'extension/out/i18n/locales/ko.js',
+  'extension/out/i18n/locales/pt-BR.js',
+  'extension/out/i18n/locales/id.js',
+  'extension/out/webview-assets/dashboard.css',
+  'extension/out/webview-assets/dashboard.js',
 ];
 
 const validBundle = [
@@ -23,6 +35,14 @@ const validBundle = [
   'renderSettingsPanel(provider)',
   'data-provider-target',
 ].join('\n');
+
+const minifiedBundle = [
+  'provider==="codex"',
+  'renderTodayData(provider)',
+  'renderSessionData(provider)',
+  'renderSettingsPanel(provider)',
+  'data-provider-target',
+].join(';');
 
 const sourceMain = './out/extension.js';
 
@@ -37,9 +57,11 @@ test('VSIX policy accepts runtime files and normal publication assets', () => {
   ]));
 });
 
-test('VSIX policy rejects development, dependency, and secret material', () => {
+test('VSIX policy rejects development, build-script, dependency, and secret material', () => {
   for (const entry of [
     'extension/src/webview.ts',
+    'extension/scripts/build.mjs',
+    'extension/tsconfig.client.json',
     'extension/out/test/codexView.test.js',
     'extension/tests/ui/codex-visual.spec.mjs',
     'extension/docs/private.md',
@@ -142,15 +164,8 @@ test('VSIX policy rejects duplicate archive entries', () => {
   );
 });
 
-test('VSIX policy requires the manifest and basic runtime bundles', () => {
-  for (const required of [
-    '[Content_Types].xml',
-    'extension.vsixmanifest',
-    'extension/package.json',
-    'extension/out/extension.js',
-    'extension/out/webview.js',
-    'extension/out/codexView.js',
-  ]) {
+test('VSIX policy requires the manifest, bundled main, 4 workers, 8 locales, and webview assets', () => {
+  for (const required of minimalEntries) {
     assert.throws(
       () => assertSafeVsixEntries(minimalEntries.filter((entry) => entry !== required)),
       new RegExp(`missing required VSIX entry: ${required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
@@ -159,8 +174,9 @@ test('VSIX policy requires the manifest and basic runtime bundles', () => {
   }
 });
 
-test('bundle policy requires current Codex product and host-state markers', () => {
+test('bundle policy requires current Codex product and host-state markers in dev and minified bundles', () => {
   assert.doesNotThrow(() => assertCodexBundleMarkers(validBundle));
+  assert.doesNotThrow(() => assertCodexBundleMarkers(minifiedBundle));
   for (const marker of [
     "provider === 'codex'",
     'renderTodayData(provider)',

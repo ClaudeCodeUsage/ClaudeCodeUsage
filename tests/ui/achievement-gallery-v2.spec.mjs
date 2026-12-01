@@ -1,4 +1,4 @@
-import { test, expect, openClaude } from './support/app.mjs';
+import { test, expect, openClaude, readProductionCss } from './support/app.mjs';
 
 async function confirmAchievementPatch(page, fixture) {
   const url = new URL(page.url());
@@ -114,9 +114,8 @@ test.describe('money v2 artwork narrow captures', () => {
 });
 
 async function expectThemeFidelity(page, theme) {
-  const tokens = await page.evaluate(() => {
-    const css = Array.from(document.querySelectorAll('head style:not(#test-vscode-theme)'))
-      .map(el => el.textContent).join('\n');
+  const productionCss = await readProductionCss(page);
+  const tokens = await page.evaluate((css) => {
     const harness = document.querySelector('#test-vscode-theme').textContent;
     const defined = new Map(Array.from(harness.matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g), m => [m[1],m[2].trim()]));
     const referenced = Array.from(new Set(Array.from(css.matchAll(/var\(\s*(--vscode-[\w-]+)/g), m => m[1])));
@@ -133,7 +132,7 @@ async function expectThemeFidelity(page, theme) {
       background: getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim(),
       bodyClass: document.body.className,
     };
-  });
+  }, productionCss);
   expect(tokens.referenced).toBeGreaterThan(0);
   expect(tokens.missingRequired).toEqual([]);
   expect(tokens.background).toBe({light:'#ffffff',dark:'#1e1e1e',highContrast:'#000000'}[theme]);

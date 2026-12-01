@@ -137,7 +137,7 @@ test('retired document ready and tab messages cannot revive a replacement docume
   const p = provider();
   await new Promise<void>(resolve => setImmediate(resolve));
   const retiredId = p.dashboardDocumentId;
-  p.renewDashboardDocument("<script>var __ccuDocumentId = '" + retiredId + "';</script>");
+  p.renewDashboardDocument('<script type="application/json" id="ccu-bootstrap">{"documentId":"' + retiredId + '"}</script>');
   p.currentTab = 'today'; p.webviewClientReady = false;
   let actions = 0, ready = 0;
   p.recordAchievementFeature = () => { actions++; };

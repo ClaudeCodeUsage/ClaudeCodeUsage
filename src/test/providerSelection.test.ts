@@ -14,10 +14,27 @@ import { ContentAnalysis, ProjectGroup, SessionUsage, SupportedLanguage, UsageDa
 import { CODEX_WEBVIEW_NOW, codexWebviewFixture } from './codexWebviewFixtures';
 
 function webviewSourceFixture(): string {
-  return readFileSync(
-    path.resolve(__dirname, '..', '..', 'src', 'webview.ts'),
-    'utf8',
-  );
+  const root = path.resolve(__dirname, '..', '..');
+  const files = [
+    path.join(root, 'src', 'webview.ts'),
+    path.join(root, 'src', 'webview', 'types.ts'),
+    path.join(root, 'src', 'webview', 'routing.ts'),
+    path.join(root, 'src', 'webview', 'htmlShell.ts'),
+    path.join(root, 'src', 'webview', 'sharingCopy.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'charts.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'antigravityPanels.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'settingsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'achievementsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'overviewPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'sessionsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'workspacesPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'insightsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'comparePanel.ts'),
+    path.join(root, 'src', 'webview', 'client', 'dashboardRuntime.js'),
+    path.join(root, 'src', 'webview', 'client', 'delegation.ts'),
+    path.join(root, 'scripts', 'build.mjs'),
+  ];
+  return files.map((file) => readFileSync(file, 'utf8')).join('\n');
 }
 
 function renderedClasses(html: string): Set<string> {
@@ -171,7 +188,7 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     assert.match(monthHtml, /data-codex-alltime-daily/);
     assert.match(monthHtml, new RegExp('id="codex-alltime-hourly-detail-' + drilldownDay + '"'));
     assert.match(monthHtml, /data-codex-materialized-hours="true"/);
-    assert.match(monthHtml, new RegExp('onclick="toggleCodexHourlyDetail\\(\\\'' + drilldownDay + '\\\', this\\)"'));
+    assert.match(monthHtml, new RegExp('data-action="toggleCodexHourlyDetail" data-action-arg="' + drilldownDay + '"'));
     const equivalentCostIndex = codexHtml.indexOf('API-equivalent cost');
     const processedIndex = codexHtml.indexOf('Processed');
     assert.ok(equivalentCostIndex >= 0, 'Codex summary shows API-equivalent cost');
@@ -459,10 +476,7 @@ test('an unchanged Compare refresh does not assign a new Webview document', () =
 });
 
 test('webview provider changes are allowlisted and kept outside time tabs', () => {
-  const source = readFileSync(
-    path.resolve(__dirname, '..', '..', 'src', 'webview.ts'),
-    'utf8',
-  );
+  const source = webviewSourceFixture();
 
   assert.match(source, /case 'providerChanged'/);
   assert.match(source, /requested === 'claude'/);
@@ -498,7 +512,7 @@ test('Codex settings and charts use the shared dashboard renderers', () => {
     /export function settingAppliesToProvider[\s\S]*?def\.providers\?\.includes\(provider\)/,
   );
   assert.match(webview, /createCodexLocalizedFormatters\(I18n\.getLocale\(\), I18n\.getTimezone\(\)\)/);
-  assert.match(webview, /getProviderNavClientScript\(\)/);
+  assert.match(webview, /getProviderNavClientScript/);
   assert.doesNotMatch(webview, /getCodexClientScript|getCodexViewStyles|renderCodexView/);
   assert.doesNotMatch(webview, /ccu\.codex/);
   assert.match(extension, /codexOptimizationEnabled:/);
@@ -543,8 +557,8 @@ test('Claude dashboard shell markers and provider switching behavior remain inta
   const source = webviewSourceFixture();
 
   assert.match(source, /id="refreshNowBtn" class="btn-secondary btn-refresh-now"/);
-  assert.match(source, /onclick="showTab\('content'\)" class="btn-secondary">✨/);
-  assert.match(source, /onclick="showTab\('settings'\)" class="btn-secondary">⚙/);
+  assert.match(source, /data-action="showTab" data-action-arg="content" class="btn-secondary">✨/);
+  assert.match(source, /data-action="showTab" data-action-arg="settings" class="btn-secondary">⚙/);
   const switching = source.match(/function showProvider\(provider, tab\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.match(switching, /vscode\.postMessage\(\{ command: 'providerChanged', provider: provider, tab: tab \|\| '' \}\);/);
   assert.equal((switching.match(/vscode\.postMessage/g) ?? []).length, 1);

@@ -14,7 +14,7 @@ import {
   monthKeyInZone,
   rollingDayKeysFromDayKey,
 } from './dateKeys';
-import { I18n } from './i18n';
+import { getTimezone } from './timeZoneState';
 import { DayUsage } from './heatmap';
 import { ShareInput, ShareRange, rangeLabel as shareRangeLabel } from './shareCard';
 import {
@@ -472,7 +472,7 @@ function localDayKey(timestamp: unknown): string {
   if (typeof timestamp !== 'string') {
     return '';
   }
-  return dayKeyInZone(new Date(timestamp), I18n.getTimezone());
+  return dayKeyInZone(new Date(timestamp), getTimezone());
 }
 
 // Collect an actual user prompt (capped + truncated) for the AI-advice feature.
@@ -1902,7 +1902,7 @@ export class ClaudeDataLoader {
   }
 
   static getTodayData(records: ClaudeUsageRecord[]): UsageData {
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
     const today = dayKeyInZone(new Date(), tz);
     const todayRecords = records.filter((record) =>
       dayKeyInZone(new Date(record.timestamp), tz) === today
@@ -1947,7 +1947,7 @@ export class ClaudeDataLoader {
   }
 
   static getThisMonthData(records: ClaudeUsageRecord[]): UsageData {
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
     const thisMonth = monthKeyInZone(new Date(), tz);
     const monthRecords = records.filter(
       (record) => monthKeyInZone(new Date(record.timestamp), tz) === thisMonth
@@ -1957,7 +1957,7 @@ export class ClaudeDataLoader {
   }
 
   static getDailyDataForMonth(records: ClaudeUsageRecord[]): { date: string; data: UsageData }[] {
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
     const thisMonth = monthKeyInZone(new Date(), tz);
 
     // Group records by their calendar day in the configured timezone, keeping
@@ -2661,7 +2661,7 @@ export class ClaudeDataLoader {
     scope: string = 'all',
     now: Date = new Date(),
   ): ShareInput {
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
 
     // Scope filter first (project path or session id).
     let scoped = records;
@@ -3099,7 +3099,7 @@ export class ClaudeDataLoader {
     scope: AttributionScope,
     now: Date = new Date(),
   ): UsageAttribution {
-    const timeZone = I18n.getTimezone();
+    const timeZone = getTimezone();
     const configuredToday = dayKeyInZone(now, timeZone);
     const scopeDayKeys =
       scope.kind === 'day' ? new Set([configuredToday])
@@ -3592,7 +3592,7 @@ export class ClaudeDataLoader {
     // monthDateString is a "YYYY-MM-..." key already produced in the configured
     // zone (see getDailyDataForAllTime), so take its month directly and bucket
     // by day in the same zone — no local/UTC boundary mismatch.
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
     const targetMonth = monthDateString.slice(0, 7);
 
     // Group records by date
@@ -3620,7 +3620,7 @@ export class ClaudeDataLoader {
 
   static getDailyDataForAllTime(records: ClaudeUsageRecord[]): { date: string; data: UsageData }[] {
     // Group all records by month (in the configured timezone) for all-time view
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
     const recordsByMonth: Record<string, ClaudeUsageRecord[]> = {};
 
     records.forEach((record) => {
@@ -3646,7 +3646,7 @@ export class ClaudeDataLoader {
   }
 
   static getHourlyDataForToday(records: ClaudeUsageRecord[]): { hour: string; data: UsageData }[] {
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
     const today = dayKeyInZone(new Date(), tz);
     const todayRecords = records.filter((record) =>
       dayKeyInZone(new Date(record.timestamp), tz) === today
@@ -3680,7 +3680,7 @@ export class ClaudeDataLoader {
   }
 
   static getHourlyDataForDate(records: ClaudeUsageRecord[], dateString: string): { hour: string; data: UsageData }[] {
-    const tz = I18n.getTimezone();
+    const tz = getTimezone();
     const dateRecords = records.filter((record) =>
       dayKeyInZone(new Date(record.timestamp), tz) === dateString
     );

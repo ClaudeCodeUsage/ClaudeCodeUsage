@@ -99,24 +99,24 @@ test('the provider consumes an acknowledged command across rerender, reset, and 
     provider.allRecords = [{ timestamp: '2026-09-01T00:00:00.000Z' }];
 
     provider.showSharingWorkspace('claudeHeatmap');
-    assert.match(panels[panels.length - 1].webview.html, /__sharingTemplateCommand = \{"revision":1,"template":"claudeHeatmap"\}/);
+    assert.match(panels[panels.length - 1].webview.html, /"sharingTemplateCommand":\{"revision":1,"template":"claudeHeatmap"\}/);
     assert.ok(messageHandler);
     await messageHandler!({ command: 'sharingTemplateCommandAck', revision: 1 });
 
     provider.updateWebview();
-    assert.match(panels[panels.length - 1].webview.html, /__sharingTemplateCommand = null/);
+    assert.match(panels[panels.length - 1].webview.html, /"sharingTemplateCommand":null/);
     provider.clearSharingRuntimeState();
     provider.updateWebview();
-    assert.match(panels[panels.length - 1].webview.html, /__sharingTemplateCommand = null/);
+    assert.match(panels[panels.length - 1].webview.html, /"sharingTemplateCommand":null/);
 
     assert.ok(disposeHandler);
     disposeHandler!();
     provider.show();
     assert.equal(panels.length, 2);
-    assert.match(panels[panels.length - 1].webview.html, /__sharingTemplateCommand = null/);
+    assert.match(panels[panels.length - 1].webview.html, /"sharingTemplateCommand":null/);
 
     provider.showSharingWorkspace('claudeShareCard');
-    assert.match(panels[panels.length - 1].webview.html, /__sharingTemplateCommand = \{"revision":2,"template":"claudeShareCard"\}/);
+    assert.match(panels[panels.length - 1].webview.html, /"sharingTemplateCommand":\{"revision":2,"template":"claudeShareCard"\}/);
   } finally {
     (Module as any)._load = originalLoad;
   }

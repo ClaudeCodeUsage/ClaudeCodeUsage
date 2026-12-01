@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { test, expect, openClaude, openCodex } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, readProductionCss } from './support/app.mjs';
 
 const require = createRequire(import.meta.url);
 const { I18n, achievementCopyFor } = require('../../out/i18n.js');
@@ -121,8 +121,8 @@ for (const theme of themes) {
   test(`${theme}: resolved browser rank colors are readable and normal themes distinguish five ranks`, async ({ page }, info) => {
     const card = await openHistory(page, { theme, width: 360 });
     // Keep the same registered nullable tokens as the existing fidelity guard.
-    const missing = await page.evaluate(() => {
-      const css = [...document.querySelectorAll('head style:not(#test-vscode-theme)')].map(el => el.textContent).join('\n');
+    const productionCss = await readProductionCss(page);
+    const missing = await page.evaluate((css) => {
       const definitions = new Map([...document.querySelector('#test-vscode-theme').textContent
         .matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g)].map(match => [match[1], match[2].trim()]));
       const nullable = new Set(['--vscode-input-border', '--vscode-textBlockQuote-background', '--vscode-toolbar-hoverBackground',
@@ -132,7 +132,7 @@ for (const theme of themes) {
       return [...new Set([...css.matchAll(/var\(\s*(--vscode-[\w-]+)/g)].map(match => match[1]))]
         .filter(name => !definitions.has(name) || (!computed.getPropertyValue(name).trim()
           && !(nullable.has(name) && definitions.get(name) === 'initial')));
-    });
+    }, productionCss);
     expect(missing).toEqual([]);
     const names = card.locator(rowSelector).locator(':scope > strong.achievement-level-name');
     await expect(names).toHaveCount(5);

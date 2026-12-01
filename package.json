@@ -200,8 +200,8 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
+    "vscode:prepublish": "node scripts/build.mjs --prod",
+    "compile": "tsc -p ./ && node scripts/build.mjs --assets",
     "watch": "tsc -watch -p ./",
     "test": "npm run test:node",
     "test:node": "npm run compile && node --test out/test/*.test.js .github/scripts/*.test.mjs",
@@ -214,6 +214,7 @@
     "@playwright/test": "1.64.1",
     "@types/node": "24.19.2",
     "@types/vscode": "1.74.0",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3"
   }
 }

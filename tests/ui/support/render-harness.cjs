@@ -10,14 +10,16 @@ let latestHarnessPanel;
 function createHarnessPanel(nativeResources = false) {
   const webview = {
     html: '',
-    ...(nativeResources ? {
-      cspSource: "'self'",
-      asWebviewUri: (uri) => {
-        const route = achievementResourceRoutes.get(uri.fsPath);
-        if (!route) throw new Error('Harness resource is not a packaged achievement icon');
-        return { toString: () => route };
-      },
-    } : {}),
+    cspSource: "'self'",
+    asWebviewUri: (uri) => {
+      const assetRoute = webviewAssetRoutes.get(uri.fsPath);
+      if (assetRoute) return { toString: () => assetRoute };
+      if (nativeResources) {
+        const iconRoute = achievementResourceRoutes.get(uri.fsPath);
+        if (iconRoute) return { toString: () => iconRoute };
+      }
+      throw new Error('Harness resource is not an authorized webview asset');
+    },
     onDidReceiveMessage: () => ({ dispose: () => undefined }),
     postMessage: async () => true,
   };
@@ -94,6 +96,12 @@ const achievementResourceRoutes = new Map([...new Set(Object.values(ACHIEVEMENT_
   .map(filename => [path.join(extensionPath, 'assets', 'achievements', filename),
     '/__achievement_icons__/' + filename]));
 exports.achievementResourceFiles = new Map([...achievementResourceRoutes]
+  .map(([filename, route]) => [route, filename]));
+const webviewAssetRoutes = new Map([
+  [path.join(extensionPath, 'out', 'webview-assets', 'dashboard.css'), '/__webview_assets__/dashboard.css'],
+  [path.join(extensionPath, 'out', 'webview-assets', 'dashboard.js'), '/__webview_assets__/dashboard.js'],
+]);
+exports.webviewAssetFiles = new Map([...webviewAssetRoutes]
   .map(([filename, route]) => [route, filename]));
 
 // Resolve Light+/Dark+ overrides against VS Code's registered color defaults.
@@ -786,8 +794,7 @@ exports.renderHarness = async function renderHarness({
           ? { ...row, usedPercent: 29, resetsAt: CODEX_WEBVIEW_NOW + 3 * QUOTA_PACE_WEEK_MS / 4 }
           : row) };
     }
-    const provider = new UsageWebviewProvider({ globalState: memoryGlobalState(),
-      ...(nativeResources ? { extensionPath } : {}) });
+    const provider = new UsageWebviewProvider({ globalState: memoryGlobalState(), extensionPath });
     // The real extension loads globalState asynchronously before enabling any
     // consent or feedback control. Let that same path settle in the harness.
     await new Promise((resolve) => setImmediate(resolve));
@@ -1189,7 +1196,7 @@ exports.renderHarness = async function renderHarness({
       return provider.renderAntigravityMonthDailyDetail(antigravityMonth, detail.days, detail.hourlyByDay);
     }
 
-    if (nativeResources && !commandTemplate) provider.panel = createHarnessPanel(true);
+    if (!commandTemplate) provider.panel = createHarnessPanel(nativeResources);
     latestHarnessPanel = undefined;
     if (commandTemplate) {
       provider.showSharingWorkspace(commandTemplate);

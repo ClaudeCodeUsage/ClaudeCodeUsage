@@ -1,5 +1,6 @@
-import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
+
+import { resolveWorkerScript } from './workerPath';
 
 import {
   ClaudeWorkerMessage,
@@ -35,7 +36,7 @@ export type ClaudeWorkerFactory = () => ClaudeWorkerLike;
 let requestSequence = 0;
 
 function defaultWorkerFactory(): ClaudeWorkerLike {
-  return new Worker(path.join(__dirname, 'claudeIndexWorker.js'));
+  return new Worker(resolveWorkerScript(__dirname, 'claudeIndexWorker.js'));
 }
 
 export class ClaudeIndexClient {

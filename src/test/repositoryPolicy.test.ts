@@ -1424,6 +1424,7 @@ test('Codex schema 3 persistence uses semantic AST gates across the complete DTO
     misleadingCopyViolations([
       project.files.find((file) => file.fileName === 'src/codexView.ts')!,
       project.files.find((file) => file.fileName === 'src/i18n.ts')!,
+      ...project.files.filter((file) => file.fileName.startsWith('src/i18n/locales/')),
     ]),
     [],
   );
@@ -1599,7 +1600,11 @@ test('all nine README files explain current Codex support without a Beta label',
 });
 
 test('all provider tabs and settings present Codex without a Beta badge', () => {
-  const i18n = repoFile('src/i18n.ts');
+  const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+  const i18n = [
+    repoFile('src/i18n.ts'),
+    ...locales.map((locale) => repoFile(`src/i18n/locales/${locale}.ts`)),
+  ].join('\n');
   const settings = repoFile('src/settings.ts');
 
   assert.equal((i18n.match(/codexBeta: 'Codex'/g) ?? []).length, 8);
@@ -1918,7 +1923,7 @@ test('release announcements are exact-version and user-disableable', () => {
 });
 test('Codex settings default to today processed tokens and preserve provider-aware controls', () => {
   const settings = repoFile('src/settings.ts');
-  const webview = repoFile('src/webview.ts');
+  const webview = repoFile('src/webview.ts') + '\n' + repoFile('src/webview/panels/settingsPanel.ts');
   const packageJson = repoFile('package.json');
 
   assert.match(settings, /key:\s*'codex\.enabled'[\s\S]*?default:\s*true/);

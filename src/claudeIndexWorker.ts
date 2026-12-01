@@ -18,7 +18,7 @@ import {
   ClaudeWorkerRuntimeHints,
 } from './claudeWorkerProtocol';
 import { ClaudeDataLoader } from './dataLoader';
-import { I18n } from './i18n';
+import { setTimezone } from './timeZoneState';
 import { setCustomModelPricing, setPricingBackend } from './pricing';
 
 const cancelled = new Set<string>();
@@ -88,7 +88,7 @@ export async function runClaudeWorkerRefresh(
 
     setPricingBackend(request.pricingBackend);
     setCustomModelPricing(request.customModelPricing ?? '');
-    I18n.setTimezone(request.timeZone);
+    setTimezone(request.timeZone);
 
     const manifest: UsageManifest = request.manifestEntries
       ? {

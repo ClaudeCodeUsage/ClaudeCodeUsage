@@ -1,4 +1,4 @@
-import { test, expect, openClaude, openCodex, openCompare } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openCompare, readProductionCss } from './support/app.mjs';
 
 // Runtime variables provided by VS Code's webview/theme bridge. Keeping this
 // independent from the harness prevents an invented variable from being added
@@ -373,10 +373,10 @@ test('Codex explains multi-sign-in usage and last-observed limits', async ({ pag
 
 test('Claude and Codex receive the exact same tokenized production stylesheet', async ({ page }) => {
   await openClaude(page);
-  const claudeStyles = await page.locator('head style').first().textContent();
+  const claudeStyles = await readProductionCss(page);
 
   await openCodex(page);
-  const codexStyles = await page.locator('head style').first().textContent();
+  const codexStyles = await readProductionCss(page);
 
   expect(codexStyles).toBe(claudeStyles);
   for (const token of SHARED_VISUAL_TOKENS) {
@@ -553,9 +553,8 @@ for (const theme of ['light', 'dark']) {
   test(`${theme} harness defines every VS Code variable used by the dashboard`, async ({ page }) => {
     await openClaude(page, { theme });
 
-    const { referenced, defined, missing } = await page.evaluate(() => {
-      const productionCss = [...document.querySelectorAll('head style:not(#test-vscode-theme)')]
-        .map(node => node.textContent).join('\n');
+    const css = await readProductionCss(page);
+    const { referenced, defined, missing } = await page.evaluate((productionCss) => {
       const harnessCss = document.querySelector('#test-vscode-theme')?.textContent ?? '';
       const references = [...new Set([...productionCss.matchAll(/var\(\s*(--vscode-[\w-]+)/g)]
         .map(match => match[1]))];
@@ -573,7 +572,7 @@ for (const theme of ['light', 'dark']) {
         missing: references.filter(name => !declarations.has(name) || (!style.getPropertyValue(name).trim() &&
           !(nullable.has(name) && declarations.get(name) === 'initial'))),
       };
-    });
+    }, css);
 
     expect(referenced.length).toBeGreaterThan(0);
     expect(referenced.filter(name => !REGISTERED_VSCODE_VARIABLES.has(name))).toEqual([]);

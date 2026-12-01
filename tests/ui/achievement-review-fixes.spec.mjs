@@ -42,7 +42,7 @@ for (const locale of locales) for (const theme of ['light', 'dark']) for (const 
         else await expect(status).not.toHaveAttribute('aria-busy');
         await expect(collection).not.toContainText(/\b0\s*\/\s*0\b/);
         await expect(collection.locator('.achievement-count, .achievement-card, .achievement-filter-toolbar')).toHaveCount(0);
-        await expect(collection.locator('[onclick="openAchievementShare()"]')).toHaveCount(0);
+        await expect(collection.locator('[data-action="openAchievementShare"]')).toHaveCount(0);
         await expect(collection.getByRole('button', { name: copy.shareTitle, exact: true })).toHaveCount(0);
         await expect(page.locator('.achievement-share-choice')).toHaveCount(0);
         await expect(settings).toBeVisible();

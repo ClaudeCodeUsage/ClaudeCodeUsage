@@ -35,7 +35,7 @@ import {
   resolveTimeZone,
   rollingDayKeys,
 } from './dateKeys';
-import { I18n } from './i18n';
+import { getTimezone } from './timeZoneState';
 import { claudeAchievementFamily, claudeSessionAchievementEvidence, ClaudeSessionAchievementEvidence } from './achievements';
 import { detachedPromptPrefix, isRetryDuplicatePrompt } from './promptDedup';
 import { ownRecordValue, setRecordValue } from './ownRecord';
@@ -529,7 +529,7 @@ function createConfiguredTimeKeyers(timeZone: string, now = Date.now()): Configu
 }
 
 export function createClaudeUsageIndex(): ClaudeUsageIndex {
-  const timeZone = resolveTimeZone(I18n.getTimezone());
+  const timeZone = resolveTimeZone(getTimezone());
   return {
     timeZone,
     files: new Map(),
@@ -2890,7 +2890,7 @@ export async function updateClaudeUsageIndex(
   const achievementUsageWindow = options.achievementUsageWindow ? {
     after: options.achievementUsageWindow.after, through: options.achievementUsageWindow.through,
   } : undefined;
-  const configuredTimeZone = resolveTimeZone(I18n.getTimezone());
+  const configuredTimeZone = resolveTimeZone(getTimezone());
   const timeKeyers = createConfiguredTimeKeyers(configuredTimeZone);
   const timeZoneChanged = previous.timeZone !== configuredTimeZone;
   const analyzeContent = options.analyzeContent !== false;

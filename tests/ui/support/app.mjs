@@ -29,6 +29,25 @@ export const test = base.extend({
 
 export { expect };
 
+export async function readProductionCss(page) {
+  const { inlineCss, linkHrefs, pageUrl } = await page.evaluate(() => ({
+    inlineCss: [...document.querySelectorAll('head style:not(#test-vscode-theme)')]
+      .map((el) => el.textContent ?? ''),
+    linkHrefs: [...document.querySelectorAll('head link[rel="stylesheet"]')]
+      .map((el) => el.getAttribute('href'))
+      .filter(Boolean),
+    pageUrl: window.location.href,
+  }));
+  const linkedCss = await Promise.all(
+    linkHrefs.map(async (href) => {
+      const res = await page.request.get(new URL(href, pageUrl).toString());
+      if (!res.ok()) throw new Error(`Failed to fetch stylesheet ${href}: ${res.status()}`);
+      return res.text();
+    }),
+  );
+  return [...linkedCss, ...inlineCss].join('\n');
+}
+
 export async function openCodex(
   page,
   { locale = 'en', theme = 'light', fixture = 'default', autoRefresh = false, weeklyValue = true, shareStudio = true, projectMatrix = true, codexOnly = false, width = 1280, height = 900 } = {},

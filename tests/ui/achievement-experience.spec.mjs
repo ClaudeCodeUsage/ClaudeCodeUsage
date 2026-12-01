@@ -263,7 +263,7 @@ for (const [provider, open] of [['claude', openClaude], ['codex', openCodex]]) {
   test(`sharing returns to the ${provider} gallery with keyboard focus`, async ({ page }) => {
     await open(page, { fixture: 'combined-heatmap' });
     await page.locator('#tab-achievements').click();
-    await page.locator('#achievements button[onclick="openAchievementShare()"] ').click();
+    await page.locator('#achievements button[data-action="openAchievementShare"]').click();
     await openCompare(page, { fixture: 'combined-heatmap', commandTemplate: 'achievements' });
     await page.locator('#achievementShareBack').click();
     await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.filter(message => message.command === 'providerChanged').at(-1)))

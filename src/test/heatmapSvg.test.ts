@@ -63,14 +63,13 @@ function assertNormalSvgLabelContrast(svg: string): void {
 }
 
 test('the in-dashboard heatmap anchors its end date in the configured timezone', () => {
-  const webviewSource = fs.readFileSync(
-    path.join(__dirname, '..', '..', 'src', 'webview.ts'),
+  const compareSource = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'src', 'webview', 'panels', 'comparePanel.ts'),
     'utf8',
   );
-  const start = webviewSource.indexOf('private renderClaudeHeatmapPresentation');
-  const end = webviewSource.indexOf('private buildShareCardSvgFor', start);
-  assert.ok(start >= 0 && end > start, 'the Claude heatmap presentation must remain discoverable');
-  const panel = webviewSource.slice(start, end);
+  const start = compareSource.indexOf('export function renderClaudeHeatmapPresentation');
+  assert.ok(start >= 0, 'the Claude heatmap presentation must remain discoverable');
+  const panel = compareSource.slice(start);
   assert.match(
     panel,
     /renderHeatmapSvg\(daily,\s*\{\s*endDateISO:\s*dayKeyInZone\(new Date\(\),\s*I18n\.getTimezone\(\)\),\s*locale:\s*I18n\.getLocale\(\),?\s*\}\)/,

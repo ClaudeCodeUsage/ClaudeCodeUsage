@@ -11,26 +11,30 @@ import { SupportedLanguage } from '../types';
 
 const LOCALES: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
 const NON_ENGLISH = LOCALES.filter((locale) => locale !== 'en');
-const WEBVIEW_SOURCE = fs.readFileSync(
-  path.join(__dirname, '..', '..', 'src', 'webview.ts'),
+const WEBVIEW_TYPES_SOURCE = fs.readFileSync(
+  path.join(__dirname, '..', '..', 'src', 'webview', 'types.ts'),
+  'utf8',
+);
+const SHARING_COPY_SOURCE = fs.readFileSync(
+  path.join(__dirname, '..', '..', 'src', 'webview', 'sharingCopy.ts'),
   'utf8',
 );
 
 function combinedCopyFields(): string[] {
-  const start = WEBVIEW_SOURCE.indexOf('interface CombinedHeatmapUiCopy {');
-  const end = WEBVIEW_SOURCE.indexOf('\n}', start);
+  const start = WEBVIEW_TYPES_SOURCE.indexOf('interface CombinedHeatmapUiCopy {');
+  const end = WEBVIEW_TYPES_SOURCE.indexOf('\n}', start);
   assert.ok(start >= 0 && end > start, 'CombinedHeatmapUiCopy interface must exist');
-  const fields = [...WEBVIEW_SOURCE.slice(start, end).matchAll(/^\s+(\w+): string;$/gm)]
+  const fields = [...WEBVIEW_TYPES_SOURCE.slice(start, end).matchAll(/^\s+(\w+): string;$/gm)]
     .map((match) => match[1]);
   assert.equal(fields.length, 38, 'the combined presentation copy contract changed; update locale coverage');
   return fields;
 }
 
 function combinedCopyFunction(): string {
-  const start = WEBVIEW_SOURCE.indexOf('function combinedHeatmapUiCopy(');
-  const end = WEBVIEW_SOURCE.indexOf('\nexport class UsageWebviewProvider', start);
+  const start = SHARING_COPY_SOURCE.indexOf('function combinedHeatmapUiCopy(');
+  const end = SHARING_COPY_SOURCE.indexOf('\nexport function projectMatrixUiCopy', start);
   assert.ok(start >= 0 && end > start, 'combinedHeatmapUiCopy must exist');
-  return WEBVIEW_SOURCE.slice(start, end);
+  return SHARING_COPY_SOURCE.slice(start, end);
 }
 
 function combinedLocaleBranch(locale: SupportedLanguage): string | undefined {
