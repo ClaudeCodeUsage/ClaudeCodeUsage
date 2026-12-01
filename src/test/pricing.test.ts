@@ -17,6 +17,7 @@ import * as assert from 'node:assert/strict';
 import {
   calculateCostFromTokens,
   calculateCostBreakdown,
+  classifyClaudeLogModel,
   getModelPricing,
   setPricingBackend,
 } from '../pricing';
@@ -281,4 +282,25 @@ test('Nov 2026 models (GPT-6.2, GPT-6.1 Terra, GPT-5.4 mini/nano, Fable 5.2, Hai
   } finally {
     setPricingBackend('anthropic');
   }
+});
+
+test('external proxy/gateway models suppress noisy unknown-model warnings and classify cleanly', () => {
+  const warnings: unknown[][] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args); };
+  try {
+    const glm = getModelPricing('glm-5.3-flash');
+    const ds = getModelPricing('deepseek-flash');
+    assert.ok(glm && ds);
+    assert.equal(glm.input_cost_per_token, 0.2 / 1_000_000);
+    assert.equal(ds.input_cost_per_token, 0.14 / 1_000_000);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.deepEqual(warnings, []);
+
+  assert.equal(classifyClaudeLogModel('claude-opus-4-6'), 'anthropic');
+  assert.equal(classifyClaudeLogModel('deepseek-chat'), 'external-exact');
+  assert.equal(classifyClaudeLogModel('glm-5.3-flash'), 'external-estimated');
+  assert.equal(classifyClaudeLogModel('mystery-custom-1'), 'fallback');
 });

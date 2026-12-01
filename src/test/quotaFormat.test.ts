@@ -560,3 +560,41 @@ test('the warning colour follows the windows the template actually shows', () =>
   // No template: unchanged, both windows are shown.
   assert.equal(worstShownUtilisation(loud, base), 95);
 });
+
+test('5h ETA template tokens ({5h_eta} / {5h.eta}) format projected hit-cap countdown and collapse when idle/safe', () => {
+  const hit2400 = { status: 'projected-hit' as const, projectedSecondsToCap: 2400 };
+  const hit5400 = { status: 'projected-hit' as const, projectedSecondsToCap: 5400 };
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{5h.label} {5h.pct} · cap {5h_eta}', fiveHourBurn: hit2400 }),
+    '5h 6% · cap 40m',
+  );
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{5h.label} {5h.pct} · cap {5h.eta}', fiveHourBurn: hit5400 }),
+    '5h 6% · cap 1.5h',
+  );
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{5h_eta:units}', fiveHourBurn: hit5400 }),
+    '1h 30m',
+  );
+  const expectedClock = formatTime(new Date(NOW + 2400 * 1000));
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{5h.eta:clock}', fiveHourBurn: hit2400 }),
+    expectedClock,
+  );
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{5h.pct} · {5h_eta}', fiveHourBurn: { status: 'exhausted' } }),
+    '6% · 0h',
+  );
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{5h.label} {5h.pct} · cap {5h_eta}', fiveHourBurn: { status: 'projected-safe' } }),
+    '5h 6%',
+  );
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{5h.label} {5h.pct} {5h_eta}', fiveHourBurn: { status: 'idle' } }),
+    '5h 6%',
+  );
+  assert.equal(
+    formatQuotaStatusText(live, { ...base, template: '{wk.eta}', fiveHourBurn: hit2400 }),
+    '{wk.eta}',
+  );
+});

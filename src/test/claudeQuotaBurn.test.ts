@@ -187,3 +187,81 @@ test('Today quota card renders layered 5h burn countdown, scoped caps, Extra Usa
     I18n.setLanguage(prevLang);
   }
 });
+
+test('Today quota card uses compact non-alert layout and deduplicates 7d layers when weekly pace is active', () => {
+  const prevLang = I18n.getCurrentLanguage();
+  try {
+    I18n.setLanguage('zh-CN');
+    const q = claudeQuotaCopyFor('zh-CN');
+    const weekStart = Date.parse('2026-10-01T00:00:00.000Z');
+    const weekMs = 7 * 24 * 60 * 60_000;
+    const now = weekStart + weekMs / 4;
+    const oldNow = Date.now;
+    Date.now = () => now;
+    try {
+      const provider = new UsageWebviewProvider({
+        extensionUri: { fsPath: path.resolve(__dirname, '../..') },
+      } as never);
+      (provider as unknown as {
+        settings: { get: (k: string, d?: unknown) => unknown };
+      }).settings = {
+        get: (k: string, d?: unknown) =>
+          k === 'showWeeklyQuotaPace' ? true : k === 'usageLimitTracking' ? true : d,
+      };
+      const limits: ClaudeApiUsageResponse = {
+        five_hour: { utilization: 18, resets_at: new Date(now + 4 * 3_600_000).toISOString() },
+        seven_day: { utilization: 29, resets_at: new Date(weekStart + weekMs).toISOString() },
+        limits: [
+          { kind: 'session', percent: 18, resets_at: new Date(now + 4 * 3_600_000).toISOString(), is_active: true },
+          { kind: 'weekly_all', percent: 29, resets_at: new Date(weekStart + weekMs).toISOString(), is_active: false },
+          {
+            kind: 'weekly_scoped',
+            percent: 40,
+            resets_at: new Date(weekStart + weekMs).toISOString(),
+            is_active: false,
+            scope: { model: { display_name: 'Opus' } },
+          },
+        ],
+        extra_usage: { is_enabled: false, monthly_limit: 0, used_credits: 0, currency: 'USD' },
+      };
+      provider.updateQuota(limits, null, {
+        source: 'file',
+        hasToken: true,
+        lastFetchAt: now,
+        rateLimitedUntil: 0,
+        lastError: 'none',
+      });
+      provider.updateQuotaPace({
+        observedAt: now,
+        source: 'observed',
+        accountWindowTrust: 'trusted',
+        windows: [
+          { slot: 1, kind: 'weekly_all', periodMs: weekMs, usedPercent: 29, resetAt: weekStart + weekMs },
+          { slot: 2, kind: 'weekly_scoped', periodMs: weekMs, usedPercent: 40, resetAt: weekStart + weekMs },
+        ],
+      } as never);
+      (provider as unknown as { todayData: UsageData }).todayData = {
+        totalInputTokens: 100,
+        totalOutputTokens: 200,
+        totalCacheCreationTokens: 0,
+        totalCacheReadTokens: 0,
+        totalCost: 0.5,
+        costBreakdown: { input: 0.1, output: 0.4, cacheWrite: 0, cacheRead: 0 },
+        messageCount: 1,
+        modelBreakdown: {},
+      };
+      const html = (provider as unknown as { renderTodayData: (p: 'claude') => string }).renderTodayData('claude');
+      assert.ok(html.includes('claude-quota-compact'));
+      assert.ok(html.includes('data-pace-dedup="true"'));
+      assert.ok(html.includes('data-claude-quota-layer="weekly_all" hidden'));
+      assert.ok(html.includes('data-claude-quota-layer="weekly_scoped" hidden'));
+      assert.ok(html.includes('claude-quota-extra-inline'));
+      assert.ok(html.includes(q.weeklyPaceMergedNote));
+      assert.ok(!html.includes('data-claude-quota-layer="extra"'));
+    } finally {
+      Date.now = oldNow;
+    }
+  } finally {
+    I18n.setLanguage(prevLang);
+  }
+});

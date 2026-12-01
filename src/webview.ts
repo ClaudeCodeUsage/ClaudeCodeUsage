@@ -47,7 +47,7 @@ import {
 import { achievementCalendarSignals, antigravityAchievementDayEvidence, claudeAchievementDayEvidence, AchievementDayEvidence,
   CalendarPeakEvidence, calendarPeakContext, parseCalendarPeakEvidence,
   readCalendarPeakEvidence, updateCalendarPeakEvidence } from './achievementCalendar';
-import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
+import { classifyClaudeLogModel, getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
 import {
   SETTINGS,
   SettingsStore,
@@ -7800,11 +7800,34 @@ export class UsageWebviewProvider {
       );
     };
 
+    const rawPaceWindows = !(Array.isArray(this.usageLimits?.limits) &&
+      this.usageLimits!.limits!.length > QUOTA_PACE_MAX_WINDOWS) ? normalizeQuotaWindows(this.usageLimits) : [];
+    const paceSnapshot = this.claudeQuotaPaceSnapshot;
+    const hasActiveWeeklyPace = this.setting<boolean>('showWeeklyQuotaPace', false) === true &&
+      !!paceSnapshot &&
+      adaptClaudeQuotaPace({ enabled: true, now, snapshot: paceSnapshot }).some((entry) => {
+        const w = rawPaceWindows[entry.slot];
+        const evidence = paceSnapshot.windows.find((row) => row.slot === entry.slot);
+        const matches = !!(w && evidence && w.kind === entry.kind &&
+          matchesClaudeQuotaPaceWindow(this.usageLimits, evidence) &&
+          w.utilization === evidence.usedPercent && Date.parse(w.resetsAt) === evidence.resetAt);
+        return matches && (entry.result.status === 'ready' || entry.result.status === 'insufficient-sample');
+      });
+
+    const extraActive = !!(credits && credits.used > 0);
+    const rateLimitedSec = cred && cred.rateLimitedUntil > now
+      ? Math.ceil((cred.rateLimitedUntil - now) / 1000)
+      : 0;
+    const isAlert = !!(burn && (burn.status === 'exhausted' || burn.status === 'projected-hit')) ||
+      windows.some((w) => w.utilization >= 75) ||
+      extraActive ||
+      rateLimitedSec > 0;
+
     const layers: string[] = [];
     if (sessionWin) {
       const resetCell = formatResetCell(sessionWin.resetsAt, { format: resetFmt, now });
       layers.push(
-        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer" data-claude-quota-layer="session">' +
         '<div class="claude-quota-layer-title">' + this.escapeHtml(q.fiveHourLayer) + '</div>' +
         renderBar(t.quota5h, sessionWin.utilization, sessionWin.decimals, resetCell, sessionWin.isActive ? q.activeBindingBadge : undefined) +
         burnNote +
@@ -7814,7 +7837,7 @@ export class UsageWebviewProvider {
     if (weeklyAllWin) {
       const resetCell = formatResetCell(weeklyAllWin.resetsAt, { format: resetFmt, now });
       layers.push(
-        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer" data-claude-quota-layer="weekly_all"' + (hasActiveWeeklyPace ? ' hidden' : '') + '>' +
         '<div class="claude-quota-layer-title">' + this.escapeHtml(q.sevenDayLayer) + '</div>' +
         renderBar(t.quotaAllModels, weeklyAllWin.utilization, weeklyAllWin.decimals, resetCell, weeklyAllWin.isActive ? q.activeBindingBadge : undefined) +
         '</div>'
@@ -7826,22 +7849,19 @@ export class UsageWebviewProvider {
         return renderBar(w.scopeLabel || t.quotaScoped, w.utilization, w.decimals, resetCell, w.isActive ? q.activeBindingBadge : undefined);
       }).join('');
       layers.push(
-        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer" data-claude-quota-layer="weekly_scoped"' + (hasActiveWeeklyPace ? ' hidden' : '') + '>' +
         '<div class="claude-quota-layer-title">' + this.escapeHtml(q.scopedLayer) + '</div>' +
         scopedBars +
         '</div>'
       );
     }
-    if (this.usageLimits) {
-      const extraText = credits && credits.used > 0
-        ? (credits.currency === 'USD' ? I18n.formatUsdBaseline(credits.used, 2) : `${credits.used.toFixed(2)} ${credits.currency}`) +
-          (credits.resetsAt ? ' · ' + formatMonthlyReset(credits.resetsAt) : '')
-        : q.extraUsageDisabled;
-      const extraBadge = credits && credits.used > 0 ? q.extraUsageActive : q.extraUsageDisabled;
+    if (this.usageLimits && extraActive && credits) {
+      const extraText = (credits.currency === 'USD' ? I18n.formatUsdBaseline(credits.used, 2) : `${credits.used.toFixed(2)} ${credits.currency}`) +
+        (credits.resetsAt ? ' · ' + formatMonthlyReset(credits.resetsAt) : '');
       layers.push(
-        '<div class="claude-quota-layer">' +
+        '<div class="claude-quota-layer" data-claude-quota-layer="extra">' +
         '<div class="claude-quota-layer-title">' + this.escapeHtml(q.extraUsageLayer) +
-        ' <span class="cause-badge">' + this.escapeHtml(extraBadge) + '</span></div>' +
+        ' <span class="cause-badge">' + this.escapeHtml(q.extraUsageActive) + '</span></div>' +
         '<div class="claude-quota-extra-val">' + this.escapeHtml(extraText) + '</div>' +
         '</div>'
       );
@@ -7852,22 +7872,28 @@ export class UsageWebviewProvider {
       : cred?.source === 'file'
         ? q.credSourceFile
         : q.credSourceUnknown;
+    const credMetaHtml = cred?.source === 'keychain' && !isAlert
+      ? '<span title="' + this.escapeHtml(q.keychainHint) + '">' + this.escapeHtml(credLabel) + ' ⓘ</span>'
+      : this.escapeHtml(credLabel);
     const updatedText = cred?.lastFetchAt
       ? ' · ' + q.lastUpdated + ': ' + new Date(cred.lastFetchAt).toLocaleTimeString(I18n.getLocale(), { hour12: false })
       : '';
-    const rateLimitedSec = cred && cred.rateLimitedUntil > now
-      ? Math.ceil((cred.rateLimitedUntil - now) / 1000)
-      : 0;
+    const extraInlineMeta = this.usageLimits && !extraActive
+      ? ' · <span class="claude-quota-extra-inline">' + this.escapeHtml(q.extraUsageLayer + ': ' + q.extraUsageDisabled) + '</span>'
+      : '';
     const hintHtml = [
-      cred?.source === 'keychain' ? '<div class="claude-quota-hint">' + this.escapeHtml(q.keychainHint) + '</div>' : '',
+      cred?.source === 'keychain' && isAlert ? '<div class="claude-quota-hint">' + this.escapeHtml(q.keychainHint) + '</div>' : '',
       rateLimitedSec > 0 ? '<div class="claude-quota-hint quota-burn-warn">' + this.escapeHtml(q.rateLimitedWait.replace('{sec}', String(rateLimitedSec))) + '</div>' : '',
+      '<div class="claude-quota-hint claude-quota-pace-dedup-note" data-claude-quota-pace-note' + (hasActiveWeeklyPace ? '' : ' hidden') + '>' +
+        this.escapeHtml(q.weeklyPaceMergedNote) + '</div>',
     ].filter((x) => x).join('');
 
     return (
-      '<section class="usage-summary claude-quota-card" data-claude-quota-card>' +
+      '<section class="usage-summary claude-quota-card' + (isAlert ? '' : ' claude-quota-compact') +
+      '" data-claude-quota-card' + (hasActiveWeeklyPace ? ' data-pace-dedup="true"' : '') + '>' +
       '<div class="claude-quota-header">' +
       '<div><h3>' + this.escapeHtml(q.cardTitle) + '</h3>' +
-      '<div class="claude-quota-meta">' + this.escapeHtml(credLabel + updatedText) + '</div></div>' +
+      '<div class="claude-quota-meta">' + credMetaHtml + this.escapeHtml(updatedText) + extraInlineMeta + '</div></div>' +
       '<button type="button" class="btn-secondary btn-small" data-refresh-claude-quota onclick="refreshClaudeQuota()" title="' +
       this.escapeHtml(q.refreshQuota) + '">↻ ' + this.escapeHtml(q.refreshQuota) + '</button>' +
       '</div>' +
@@ -7965,9 +7991,9 @@ export class UsageWebviewProvider {
    * cost per message (exact: cost ÷ messages) and realised cache savings
    * (cacheRead tokens × the input−cacheRead price gap, per model). Off by
    * default — not everyone wants cost-efficiency framing. */
-  private renderEfficiencyChips(data: UsageData): string {
+  private renderEfficiencyChipItems(data: UsageData): string[] {
     if (!this.setting<boolean>('showEfficiency', true) || !data || data.messageCount <= 0) {
-      return '';
+      return [];
     }
     const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
     const costPerMsg = data.totalCost / data.messageCount;
@@ -7986,15 +8012,22 @@ export class UsageWebviewProvider {
     const chip = (label: string, value: string, title: string): string =>
       '<span class="eff-chip" title="' + this.escapeHtml(title) + '"><span class="eff-label">' +
       this.escapeHtml(label) + '</span><span class="eff-value">' + value + '</span></span>';
-    let chips = chip(dc.costPerMsgLabel, I18n.formatCurrency(costPerMsg), dc.costPerMsgTip);
-    chips += chip(dc.tokensPerMsgLabel, I18n.formatNumber(Math.round(tokensPerMsg)), dc.tokensPerMsgTip);
+    const items = [
+      chip(dc.costPerMsgLabel, I18n.formatCurrency(costPerMsg), dc.costPerMsgTip),
+      chip(dc.tokensPerMsgLabel, I18n.formatNumber(Math.round(tokensPerMsg)), dc.tokensPerMsgTip),
+    ];
     if (savings > 0) {
-      chips += chip(dc.cacheSavingsLabel, I18n.formatCurrency(savings), dc.cacheSavingsTip);
+      items.push(chip(dc.cacheSavingsLabel, I18n.formatCurrency(savings), dc.cacheSavingsTip));
     }
-    return '<div class="eff-chips">' + chips + '</div>';
+    return items;
   }
 
-  private renderClaudeNativeTelemetry(data: UsageData): string {
+  private renderEfficiencyChips(data: UsageData): string {
+    const items = this.renderEfficiencyChipItems(data);
+    return items.length > 0 ? '<div class="eff-chips">' + items.join('') + '</div>' : '';
+  }
+
+  private renderClaudeNativeTelemetry(data: UsageData, leadingPills: string[] = []): string {
     const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
     const split = data.cacheWriteSplit;
     const hasSplit = !!(split && (split.tokens5m > 0 || split.tokens1h > 0));
@@ -8006,12 +8039,20 @@ export class UsageWebviewProvider {
     const fastTurns = data.fastModeTurns ?? 0;
     const geoTurns = data.regionalGeoTurns ?? 0;
 
-    if (!hasSplit && !hasExactThinking && effortEntries.length === 0 && advisorTotal === 0 && fastTurns === 0 && geoTurns === 0) {
+    if (
+      leadingPills.length === 0 &&
+      !hasSplit &&
+      !hasExactThinking &&
+      effortEntries.length === 0 &&
+      advisorTotal === 0 &&
+      fastTurns === 0 &&
+      geoTurns === 0
+    ) {
       return '';
     }
 
     const chartBlocks: string[] = [];
-    const pills: string[] = [];
+    const pills: string[] = [...leadingPills];
 
     if (hasSplit && split) {
       if (split.tokens5m > 0 && split.tokens1h > 0) {
@@ -8447,7 +8488,7 @@ export class UsageWebviewProvider {
       '</div>' +
       '</div>' +
       costComposition +
-      (provider === 'claude' ? this.renderClaudeNativeTelemetry(data) : '') +
+      (provider === 'claude' ? this.renderClaudeNativeTelemetry(data, this.renderEfficiencyChipItems(data)) : '') +
       '</div>';
 
     if (Object.keys(data.modelBreakdown).length > 0) {
@@ -8457,6 +8498,30 @@ export class UsageWebviewProvider {
       const sortedModels = Object.entries(data.modelBreakdown).sort(
         ([, a], [, b]) => b.cost - a.cost
       );
+      const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
+      let anthropicCost = 0;
+      let externalCost = 0;
+      if (provider === 'claude') {
+        for (const [modelName, mb] of sortedModels) {
+          if (classifyClaudeLogModel(modelName) === 'anthropic') {
+            anthropicCost += mb.cost;
+          } else {
+            externalCost += mb.cost;
+          }
+        }
+      }
+      const totalModelCost = anthropicCost + externalCost;
+      const extSummaryHtml =
+        provider === 'claude' && anthropicCost > 0 && externalCost > 0 && totalModelCost > 0
+          ? '<p class="table-hint model-ext-summary">' +
+            this.escapeHtml(
+              dc.externalCostSummary
+                .replace('{extCost}', I18n.formatCurrency(externalCost))
+                .replace('{extPct}', String(Math.round((externalCost / totalModelCost) * 100)))
+                .replace('{claudeCost}', I18n.formatCurrency(anthropicCost))
+                .replace('{claudePct}', String(Math.round((anthropicCost / totalModelCost) * 100))),
+            ) + '</p>'
+          : '';
 
       html +=
         '<div class="model-breakdown">' +
@@ -8470,6 +8535,7 @@ export class UsageWebviewProvider {
         refreshPricing +
         '</button>' +
         '</div>' +
+        extSummaryHtml +
         '<div class="model-list">';
 
       sortedModels.forEach(([model, modelData], index) => {
@@ -8502,6 +8568,16 @@ export class UsageWebviewProvider {
         const modelHitRate =
           modelInputSide > 0 ? (modelData.cacheReadTokens / modelInputSide) * 100 : 0;
 
+        const origin = provider === 'claude' ? classifyClaudeLogModel(model) : 'anthropic';
+        const originBadge =
+          origin === 'external-exact'
+            ? ' <span class="cause-badge model-ext-badge" data-model-origin="external">' +
+              this.escapeHtml(dc.externalProxyBadge) + '</span>'
+            : origin === 'external-estimated' || origin === 'fallback'
+              ? ' <span class="cause-badge model-ext-badge" data-model-origin="external-estimated">' +
+                this.escapeHtml(dc.externalEstimatedBadge) + '</span>'
+              : '';
+
         // <details open> on index 0 only; subsequent models collapse so the
         // user only sees N model rows by default.
         const openAttr = index === 0 ? ' open' : '';
@@ -8512,6 +8588,7 @@ export class UsageWebviewProvider {
           '<summary class="model-header">' +
           '<span class="model-name">' +
           this.escapeHtml(model) +
+          originBadge +
           '</span>' +
           '<span class="model-metric model-cost">' +
           I18n.formatCurrency(modelData.cost) +
@@ -8538,7 +8615,9 @@ export class UsageWebviewProvider {
       html += '</div></div>';
     }
 
-    html += this.renderEfficiencyChips(data);
+    if (provider !== 'claude') {
+      html += this.renderEfficiencyChips(data);
+    }
     return html;
   }
 
@@ -9506,6 +9585,8 @@ export class UsageWebviewProvider {
     let rows = '';
     // Distinct short model names across all sessions → the model filter dropdown.
     const modelSet = new Set<string>();
+    let subagentSessionCount = 0;
+    let compactSessionCount = 0;
     this.sessionBreakdown.forEach((s) => {
       const d = s.data;
       const foreign = workspacePath
@@ -9561,6 +9642,8 @@ export class UsageWebviewProvider {
       rowModels.forEach((m) => modelSet.add(m));
       const subagents = s.subagents ?? [];
       const compactCount = s.compactCount ?? 0;
+      if (subagents.length > 0) subagentSessionCount += 1;
+      if (compactCount > 0) compactSessionCount += 1;
       const hasTelemetry =
         subagents.length > 0 ||
         !!s.costState ||
@@ -9580,11 +9663,21 @@ export class UsageWebviewProvider {
           : '',
       ].filter((x) => x).join('');
       const detailHtml = hasTelemetry ? this.renderClaudeSessionTelemetryDetail(s, dc) : '';
+      const activeTipParts = [t.activeDurationHelp];
+      if (s.costState) {
+        if (s.costState.totalAPIDuration > 0) activeTipParts.push(dc.apiDurationLabel + ' ' + this.formatDurationMs(s.costState.totalAPIDuration));
+        if (s.costState.totalToolDuration > 0) activeTipParts.push(dc.toolDurationLabel + ' ' + this.formatDurationMs(s.costState.totalToolDuration));
+        if (s.costState.totalLinesAdded > 0 || s.costState.totalLinesRemoved > 0) {
+          activeTipParts.push('+' + I18n.formatNumber(s.costState.totalLinesAdded) + '/-' + I18n.formatNumber(s.costState.totalLinesRemoved));
+        }
+      }
       rows +=
         '<tr class="sort-row' + (foreign ? ' session-foreign' : '') + '"' +
         ' data-sort-time="' + s.startTime.getTime() + '"' +
         ' data-day-key="' + this.escapeHtml(this.configuredDateTimeParts(s.startTime).dayKey) + '"' +
         ' data-models="' + this.escapeHtml(rowModels.join('|').toLowerCase()) + '"' +
+        ' data-has-subagent="' + (subagents.length > 0 ? '1' : '0') + '"' +
+        ' data-has-compact="' + (compactCount > 0 ? '1' : '0') + '"' +
         ' data-sort-session="' + this.escapeHtml(fullName.toLowerCase()) + '"' +
         ' data-sort-project="' + this.escapeHtml((s.projectName || '').toLowerCase()) + '"' +
         ' data-sort-context="' + s.peakContextTokens + '"' +
@@ -9607,19 +9700,19 @@ export class UsageWebviewProvider {
         '</td>' +
         this.renderProjectCell(s.projectName, s.projectPath) +
         '<td class="cost-cell">' + I18n.formatCurrency(d.totalCost) + '</td>' +
-        '<td class="number-cell">' + I18n.formatNumber(d.totalInputTokens) + '</td>' +
-        '<td class="number-cell">' + I18n.formatNumber(d.totalOutputTokens) + '</td>' +
-        '<td class="number-cell">' + I18n.formatNumber(d.totalCacheCreationTokens) + '</td>' +
-        '<td class="number-cell">' + I18n.formatNumber(d.totalCacheReadTokens) + '</td>' +
+        '<td class="number-cell col-secondary">' + I18n.formatNumber(d.totalInputTokens) + '</td>' +
+        '<td class="number-cell col-secondary">' + I18n.formatNumber(d.totalOutputTokens) + '</td>' +
+        '<td class="number-cell col-secondary">' + I18n.formatNumber(d.totalCacheCreationTokens) + '</td>' +
+        '<td class="number-cell col-secondary">' + I18n.formatNumber(d.totalCacheReadTokens) + '</td>' +
         '<td class="number-cell">' + I18n.formatNumber(s.peakContextTokens) + '</td>' +
         '<td class="number-cell"' + (thinkingTitle ? ' title="' + this.escapeHtml(thinkingTitle) + '"' : '') + '>' +
         this.escapeHtml(thinkingCell) +
         '</td>' +
         '<td class="number-cell">' + I18n.formatNumber(d.messageCount) + '</td>' +
-        '<td class="number-cell" title="' + this.escapeHtml(t.activeDurationHelp) + '">' +
+        '<td class="number-cell" title="' + this.escapeHtml(activeTipParts.join(' · ')) + '">' +
         this.escapeHtml(this.formatDurationMs(activeMap[s.sessionId] || 0)) +
         '</td>' +
-        '<td class="number-cell">' + this.escapeHtml(this.formatDuration(s.startTime, s.endTime)) + '</td>' +
+        '<td class="number-cell col-secondary">' + this.escapeHtml(this.formatDuration(s.startTime, s.endTime)) + '</td>' +
         // Copy id / resume / delete actions; id re-validated host-side.
         '<td class="actions-cell">' +
         '<button class="session-action" title="' + this.escapeHtml(t.copySessionId) +
@@ -9647,14 +9740,14 @@ export class UsageWebviewProvider {
           : '');
     });
 
-    const th = (key: string, label: string): string =>
-      '<th class="sortable" data-sortkey="' + key + '">' + label + '</th>';
+    const th = (key: string, label: string, extraCls: string = ''): string =>
+      '<th class="sortable' + (extraCls ? ' ' + extraCls : '') + '" data-sortkey="' + key + '">' + label + '</th>';
 
-    // Filter bar above the table: time range · project · model. All three narrow the
-    // list client-side; the list now defaults to ALL sessions and ALL projects.
+    // Filter bar above the table: time range · project · signal · model · compact columns.
     const total = this.sessionBreakdown.length;
     const foreignCount = total - currentCount;
     const showToggle = !!workspacePath && currentCount > 0 && foreignCount > 0;
+    const showSignalFilter = subagentSessionCount > 0 || compactSessionCount > 0;
     const modelOptions = [...modelSet]
       .sort()
       .map((m) => '<option value="' + this.escapeHtml(m.toLowerCase()) + '">' + this.escapeHtml(m) + '</option>')
@@ -9673,12 +9766,27 @@ export class UsageWebviewProvider {
           '<button class="sess-filter-btn active" data-mode="all" onclick="sessionFilter(this)">' + this.escapeHtml(t.sessionFilterAll) + ' (' + total + ')</button>' +
           '</div>'
         : '') +
+      (showSignalFilter
+        ? '<div class="sess-filter" data-group="signal">' +
+          '<button class="sess-filter-btn active" data-signal="all" onclick="sessionSignal(this)">' + this.escapeHtml(dc.sessionSignalAll) + '</button>' +
+          (subagentSessionCount > 0
+            ? '<button class="sess-filter-btn" data-signal="subagent" onclick="sessionSignal(this)">' + this.escapeHtml(dc.sessionSignalSubagent) + ' (' + subagentSessionCount + ')</button>'
+            : '') +
+          (compactSessionCount > 0
+            ? '<button class="sess-filter-btn" data-signal="compact" onclick="sessionSignal(this)">' + this.escapeHtml(dc.sessionSignalCompact) + ' (' + compactSessionCount + ')</button>'
+            : '') +
+          '</div>'
+        : '') +
       (modelOptions
         ? '<select class="sess-model-select" title="' + this.escapeHtml(t.sessionModelAll) + '" onchange="sessionModel(this)">' +
           '<option value="all">' + this.escapeHtml(t.sessionModelAll) + '</option>' +
           modelOptions +
           '</select>'
         : '') +
+      '<button type="button" class="sess-filter-btn sess-cols-toggle" data-session-cols-toggle aria-pressed="false"' +
+      ' data-label-compact="' + this.escapeHtml(dc.sessionColsCompact) + '"' +
+      ' data-label-all="' + this.escapeHtml(dc.sessionColsAll) + '" onclick="toggleSessionColumns(this)">' +
+      this.escapeHtml(dc.sessionColsCompact) + '</button>' +
       '</div>';
 
     return (
@@ -9694,15 +9802,15 @@ export class UsageWebviewProvider {
       th('session', t.sessionTitle) +
       th('project', t.project) +
       th('cost', t.cost) +
-      th('input', t.inputTokens) +
-      th('output', t.outputTokens) +
-      th('cachecreate', t.cacheCreation) +
-      th('cacheread', t.cacheRead) +
+      th('input', t.inputTokens, 'col-secondary') +
+      th('output', t.outputTokens, 'col-secondary') +
+      th('cachecreate', t.cacheCreation, 'col-secondary') +
+      th('cacheread', t.cacheRead, 'col-secondary') +
       th('context', t.peakContext) +
       th('thinking', t.thinkingShare) +
       th('messages', t.messages) +
       '<th class="sortable" data-sortkey="active" title="' + this.escapeHtml(t.activeDurationHelp) + '">' + t.activeDuration + '</th>' +
-      th('duration', t.duration) +
+      th('duration', t.duration, 'col-secondary') +
       '<th>' + t.sessionActions + '</th>' +
       '</tr></thead>' +
       '<tbody>' + rows + '</tbody>' +
@@ -9783,6 +9891,27 @@ export class UsageWebviewProvider {
       );
     }
 
+    let durationSplitHtml = '';
+    if (session.costState && session.costState.totalAPIDuration > 0 && session.costState.totalToolDuration > 0) {
+      const apiMs = session.costState.totalAPIDuration;
+      const toolMs = session.costState.totalToolDuration;
+      const totalDur = apiMs + toolMs;
+      const apiPct = Math.round((apiMs / totalDur) * 100);
+      const toolPct = Math.max(0, 100 - apiPct);
+      durationSplitHtml =
+        '<div class="session-duration-split">' +
+        '<div class="cost-comp-bar session-duration-bar">' +
+        '<div class="cost-comp-seg seg-api-wait" style="width:' + apiPct + '%;"></div>' +
+        '<div class="cost-comp-seg seg-tool-time" style="width:' + toolPct + '%;"></div>' +
+        '</div>' +
+        '<div class="cost-comp-legend">' +
+        '<span class="legend-item"><span class="legend-dot seg-api-wait"></span>' +
+        this.escapeHtml(dc.apiDurationLabel) + ': ' + this.escapeHtml(this.formatDurationMs(apiMs)) + ' (' + apiPct + '%)</span>' +
+        '<span class="legend-item"><span class="legend-dot seg-tool-time"></span>' +
+        this.escapeHtml(dc.toolDurationLabel) + ': ' + this.escapeHtml(this.formatDurationMs(toolMs)) + ' (' + toolPct + '%)</span>' +
+        '</div></div>';
+    }
+
     const telemetryGrid = items.length > 0
       ? '<div class="session-telemetry-grid">' + items.join('') + '</div>'
       : '';
@@ -9842,7 +9971,7 @@ export class UsageWebviewProvider {
         '</tbody></table></div>';
     }
 
-    return '<div class="session-detail-panel">' + telemetryGrid + treeHtml + '</div>';
+    return '<div class="session-detail-panel">' + durationSplitHtml + telemetryGrid + treeHtml + '</div>';
   }
 
   private formatAdviceSnoozeDate(value: number): string {
@@ -11802,11 +11931,21 @@ export class UsageWebviewProvider {
       );
     }
 
-    // Cache TTL by model / provider.
+    // Cache TTL by model / provider (optionally embedding global cache-warmth summary so Content shows one unified card).
     const byModel = analysis.byModel;
     const withTtl = byModel.filter((s) => s.ttlMin != null);
     if (byModel.length >= 2 && withTtl.length >= 1) {
       const maxTtl = Math.max(...withTtl.map((s) => s.ttlMin as number), 60);
+      const ttlEst = this.setting<boolean>('showEfficiency', true) ? analysis.ttl : null;
+      const mergedWarmthHtml = ttlEst
+        ? '<div class="cache-warmth cache-warmth-inline" data-cache-warmth-merged="true">' +
+          '<div>' + dc.cacheWarmthBody
+            .replace('{est}', this.escapeHtml(String(ttlEst.estimateMin)))
+            .replace('{cold}', this.escapeHtml(String(ttlEst.coldFromMin))) +
+          '</div><div class="cache-warmth-inline-meta">' +
+          this.escapeHtml(dc.cacheWarmthIntro.replace('{samples}', I18n.formatNumber(ttlEst.sampleN))) +
+          '</div></div>'
+        : '';
       const rows = byModel
         .map((s) => {
           const ttl = s.ttlMin;
@@ -11830,6 +11969,7 @@ export class UsageWebviewProvider {
           '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.cacheWarmthByModelTitle) + '</span>' +
           '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
           '<div class="insight-sub">' + this.escapeHtml(dc.cacheWarmthByModelSub) + '</div>' +
+          mergedWarmthHtml +
           '<div class="cbm-list">' + rows + '</div>' +
           '<div class="insight-tip">💡 ' + this.escapeHtml(dc.cacheWarmthByModelTip) + '</div>' +
           '<div class="insight-note">' + this.escapeHtml(dc.cacheWarmthByModelNote) + '</div>' +
@@ -11933,10 +12073,22 @@ export class UsageWebviewProvider {
     );
   }
 
+  private canMergeCacheWarmthIntoInsights(): boolean {
+    if (!this.setting<boolean>('showInsights', true) || !this.allRecords || this.allRecords.length === 0) {
+      return false;
+    }
+    const analysis = this.getAnalysis();
+    const byModel = analysis.byModel;
+    return byModel.length >= 2 && byModel.some((s) => s.ttlMin != null);
+  }
+
   /** "cache warmth" insight: an estimate of how long the prompt cache stays
    * warm while idle, measured from the user's own turns. Aggregate only. */
   private renderCacheWarmth(): string {
     if (!this.setting<boolean>('showEfficiency', true) || !this.allRecords || this.allRecords.length === 0) {
+      return '';
+    }
+    if (this.canMergeCacheWarmthIntoInsights()) {
       return '';
     }
     const est = this.getAnalysis().ttl; // recomputed at most weekly
@@ -14534,6 +14686,23 @@ export class UsageWebviewProvider {
         border-left: 3px solid var(--vscode-textBlockQuote-border);
         color: var(--vscode-foreground);
       }
+      .cache-warmth-inline {
+        margin: 8px 0 10px;
+        font-size: 12px;
+        padding: 8px 10px;
+      }
+      .cache-warmth-inline-meta {
+        font-size: 11px;
+        color: var(--vscode-descriptionForeground);
+        margin-top: 2px;
+      }
+      .model-ext-summary {
+        margin: 0 0 8px;
+      }
+      .model-ext-badge {
+        margin-left: 6px;
+        vertical-align: middle;
+      }
       /* Experimental insights section — cards in the plugin's existing language. */
       .insights-panel { margin: 18px 0 8px; }
       .insight-card {
@@ -14741,6 +14910,25 @@ export class UsageWebviewProvider {
         flex-direction: column;
         gap: 10px;
       }
+      .session-cols-compact .col-secondary {
+        display: none;
+      }
+      .session-duration-split {
+        padding: 6px 8px;
+        border: 1px solid var(--vscode-panel-border);
+        border-radius: 6px;
+        background: var(--vscode-editorWidget-background, transparent);
+      }
+      .session-duration-bar {
+        height: 6px;
+        border-radius: 999px;
+      }
+      .seg-api-wait {
+        background: var(--vscode-charts-blue, var(--vscode-progressBar-background));
+      }
+      .seg-tool-time {
+        background: var(--vscode-charts-green, #4caf50);
+      }
       .session-telemetry-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -14785,6 +14973,29 @@ export class UsageWebviewProvider {
       }
       .claude-quota-card {
         margin-bottom: 14px;
+      }
+      .claude-quota-compact {
+        padding: 10px 14px;
+        margin-bottom: 10px;
+      }
+      .claude-quota-compact .claude-quota-header {
+        margin-bottom: 6px;
+      }
+      .claude-quota-compact .claude-quota-layers {
+        gap: 8px;
+      }
+      .claude-quota-compact .claude-quota-layer {
+        padding: 6px 9px;
+      }
+      .claude-quota-layer[hidden],
+      .claude-quota-pace-dedup-note[hidden] {
+        display: none;
+      }
+      .claude-quota-extra-inline {
+        color: var(--vscode-descriptionForeground);
+      }
+      .claude-quota-pace-dedup-note {
+        margin-top: 6px;
       }
       .claude-quota-header {
         display: flex;
@@ -17030,6 +17241,7 @@ var __ccuUiReady = false;
 function restoreUi() {
   restoreActiveTab();
   restoreSessionFilter();
+  syncClaudeQuotaPaceDedup();
   restorePersistedDetails();
   restoreAchievementFilter();
   restoreClaudeDrilldownDetails();
@@ -18454,13 +18666,39 @@ function ccuSessState() {
   var pb = document.querySelector('.sess-filter[data-group="project"] .sess-filter-btn.active');
   var rb = document.querySelector('.sess-filter[data-group="range"] .sess-filter-btn.active');
   var roleBtn = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn.active');
+  var sigBtn = document.querySelector('.sess-filter[data-group="signal"] .sess-filter-btn.active');
   var ms = document.querySelector('.sess-model-select');
   return {
     project: pb ? pb.getAttribute('data-mode') : 'all',
     range: rb ? rb.getAttribute('data-range') : 'all',
     role: roleBtn ? roleBtn.getAttribute('data-role') : 'all',
+    signal: sigBtn ? sigBtn.getAttribute('data-signal') : 'all',
     model: ms ? ms.value : 'all'
   };
+}
+function toggleSessionColumns(btn) {
+  var list = document.getElementById('sessionList');
+  if (!list || !btn) { return; }
+  var compact = !list.classList.contains('session-cols-compact');
+  list.classList.toggle('session-cols-compact', compact);
+  btn.classList.toggle('active', compact);
+  btn.setAttribute('aria-pressed', compact ? 'true' : 'false');
+  var nextLabel = compact ? btn.getAttribute('data-label-all') : btn.getAttribute('data-label-compact');
+  if (nextLabel) { btn.textContent = nextLabel; }
+  try { localStorage.setItem('ccu.sessionColsCompact', compact ? '1' : '0'); } catch (e) {}
+}
+function syncClaudeQuotaPaceDedup() {
+  var pace = document.getElementById('weeklyQuotaPace');
+  var card = document.querySelector('[data-claude-quota-card]');
+  if (!card) { return; }
+  var hasActive = !!(pace && !pace.hidden &&
+    pace.querySelector('[data-quota-pace-status="ready"], [data-quota-pace-status="insufficient-sample"]'));
+  card.querySelectorAll('[data-claude-quota-layer="weekly_all"], [data-claude-quota-layer="weekly_scoped"]').forEach(function(el) {
+    el.hidden = hasActive;
+  });
+  var note = card.querySelector('[data-claude-quota-pace-note]');
+  if (note) { note.hidden = !hasActive; }
+  if (hasActive) { card.setAttribute('data-pace-dedup', 'true'); } else { card.removeAttribute('data-pace-dedup'); }
 }
 function toggleSessionDetails(btn) {
   if (!btn) { return; }
@@ -18505,8 +18743,11 @@ function applySessionFilters() {
     var rowDay = tr.getAttribute('data-day-key') || ccuDayKey(Number(tr.getAttribute('data-sort-time')));
     var okTime = !allowedDays || allowedDays.has(rowDay);
     var okRole = !st.role || st.role === 'all' || (tr.getAttribute('data-sort-role') || '') === st.role;
+    var okSignal = !st.signal || st.signal === 'all' ||
+      (st.signal === 'subagent' && tr.getAttribute('data-has-subagent') === '1') ||
+      (st.signal === 'compact' && tr.getAttribute('data-has-compact') === '1');
     var okModel = st.model === 'all' || (tr.getAttribute('data-models') || '').split('|').indexOf(st.model) !== -1;
-    var visible = okProject && okTime && okRole && okModel;
+    var visible = okProject && okTime && okRole && okSignal && okModel;
     tr.style.display = visible ? '' : 'none';
     var detail = tr.nextElementSibling;
     if (detail && detail.hasAttribute('data-session-detail')) {
@@ -18539,6 +18780,12 @@ function sessionRole(btn) {
   try { localStorage.setItem('ccu.sessionRole', btn.getAttribute('data-role')); } catch (e) {}
   applySessionFilters();
 }
+function sessionSignal(btn) {
+  if (!btn) { return; }
+  ccuSetActive(btn);
+  try { localStorage.setItem('ccu.sessionSignal', btn.getAttribute('data-signal')); } catch (e) {}
+  applySessionFilters();
+}
 function sessionModel(sel) {
   if (!sel) { return; }
   try { localStorage.setItem('ccu.sessionModel', sel.value); } catch (e) {}
@@ -18562,6 +18809,22 @@ function restoreSessionFilter() {
     if (roleVal) {
       var roleEl = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn[data-role="' + roleVal + '"]');
       if (roleEl) { ccuSetActive(roleEl); }
+    }
+    var sigVal = localStorage.getItem('ccu.sessionSignal');
+    if (sigVal) {
+      var sigEl = document.querySelector('.sess-filter[data-group="signal"] .sess-filter-btn[data-signal="' + sigVal + '"]');
+      if (sigEl) { ccuSetActive(sigEl); }
+    }
+    var colsPref = localStorage.getItem('ccu.sessionColsCompact');
+    var list = document.getElementById('sessionList');
+    var colBtn = document.querySelector('[data-session-cols-toggle]');
+    if (list && colBtn) {
+      var wantCompact = colsPref === '1' || (colsPref === null && typeof window !== 'undefined' && window.innerWidth <= 1100);
+      list.classList.toggle('session-cols-compact', wantCompact);
+      colBtn.classList.toggle('active', wantCompact);
+      colBtn.setAttribute('aria-pressed', wantCompact ? 'true' : 'false');
+      var lbl = wantCompact ? colBtn.getAttribute('data-label-all') : colBtn.getAttribute('data-label-compact');
+      if (lbl) { colBtn.textContent = lbl; }
     }
     var model = localStorage.getItem('ccu.sessionModel');
     if (model) {
@@ -19445,6 +19708,7 @@ window.addEventListener('message', async function(event) {
         message.provider === pace.dataset.quotaPaceProvider && typeof message.html === 'string') {
       pace.innerHTML = message.html;
       pace.hidden = message.html.length === 0;
+      syncClaudeQuotaPaceDedup();
     }
     return;
   }

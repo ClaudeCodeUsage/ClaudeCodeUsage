@@ -462,7 +462,10 @@ export class StatusBarManager {
       showScopedWeekly: this.showScopedWeekly,
       resetFormat: this.resetCountdownFormat,
       // When set this names the windows itself, so the toggles above no longer apply.
-      template: this.quotaFormat
+      template: this.quotaFormat,
+      fiveHourBurn: activeBurn
+        ? { status: activeBurn.status, projectedSecondsToCap: activeBurn.projectedSecondsToCap }
+        : null,
     };
     const text = formatQuotaStatusText(live, opts);
     if (!text) {

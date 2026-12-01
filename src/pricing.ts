@@ -800,97 +800,139 @@ export function getCustomModelPricingCount(): number {
  *
  * @returns pricing + a human-readable family label, or null if no family matched
  */
-function inferPricingByFamily(modelName: string): { pricing: ModelPricing; family: string } | null {
+function inferPricingByFamily(modelName: string): { pricing: ModelPricing; family: string; external?: boolean } | null {
   const name = modelName.toLowerCase();
 
   // --- Anthropic / Claude ---
   if (name.includes('fable') || name.includes('mythos')) {
     if (/\b(?:fable|mythos)[._ -]+5[._ -]+2(?:\b|[._ -])/.test(name)) {
-      return { pricing: FABLE_5_2, family: 'Fable 5.2 (frontier tier)' };
+      return { pricing: FABLE_5_2, family: 'Fable 5.2 (frontier tier)', external: false };
     }
     if (/\b(?:fable|mythos)[._ -]+5[._ -]+1(?:\b|[._ -])/.test(name)) {
-      return { pricing: FABLE_5_1, family: 'Fable 5.1 (frontier tier)' };
+      return { pricing: FABLE_5_1, family: 'Fable 5.1 (frontier tier)', external: false };
     }
-    return { pricing: FABLE_5, family: 'Fable 5 (frontier tier)' };
+    return { pricing: FABLE_5, family: 'Fable 5 (frontier tier)', external: false };
   }
   if (name.includes('haiku')) {
     if (/\bhaiku[._ -]+5[._ -]+5(?:\b|[._ -])/.test(name)) {
-      return { pricing: HAIKU_55, family: 'Haiku 5.5' };
+      return { pricing: HAIKU_55, family: 'Haiku 5.5', external: false };
     }
     if (name.includes('haiku-3') || name.includes('-3-5-haiku') || name.includes('-3-haiku')) {
-      return { pricing: HAIKU_35, family: 'Haiku 3.5' };
+      return { pricing: HAIKU_35, family: 'Haiku 3.5', external: false };
     }
-    return { pricing: HAIKU_45, family: 'Haiku 4.5' };
+    return { pricing: HAIKU_45, family: 'Haiku 4.5', external: false };
   }
   if (name.includes('opus')) {
     if (/\bopus[._ -]+5[._ -]+5(?:\b|[._ -])/.test(name)) {
-      return { pricing: OPUS_55, family: 'Opus 5.5' };
+      return { pricing: OPUS_55, family: 'Opus 5.5', external: false };
     }
     // Legacy Opus (4 / 4.1) is always in the exact map, so an unknown opus is
     // almost certainly a new-tier model.
-    return { pricing: OPUS_CURRENT, family: 'Opus (current tier)' };
+    return { pricing: OPUS_CURRENT, family: 'Opus (current tier)', external: false };
   }
   if (name.includes('sonnet')) {
     if (/\bsonnet[._ -]+5[._ -]+5(?:\b|[._ -])/.test(name)) {
-      return { pricing: SONNET_55, family: 'Sonnet 5.5' };
+      return { pricing: SONNET_55, family: 'Sonnet 5.5', external: false };
     }
-    return { pricing: SONNET, family: 'Sonnet' };
+    return { pricing: SONNET, family: 'Sonnet', external: false };
   }
 
   // --- Other providers ---
   if (/\bgpt-6\.2-astra(?:\b|-)/.test(name)) {
-    return { pricing: GPT_62_ASTRA, family: 'OpenAI GPT-6.2 Astra' };
+    return { pricing: GPT_62_ASTRA, family: 'OpenAI GPT-6.2 Astra', external: true };
   }
   if (/\bgpt-6\.2-sol(?:\b|-)/.test(name)) {
-    return { pricing: GPT_62_SOL, family: 'OpenAI GPT-6.2 Sol' };
+    return { pricing: GPT_62_SOL, family: 'OpenAI GPT-6.2 Sol', external: true };
   }
   if (/\bgpt-6\.1-terra(?:\b|-)/.test(name)) {
-    return { pricing: GPT_61_TERRA, family: 'OpenAI GPT-6.1 Terra' };
+    return { pricing: GPT_61_TERRA, family: 'OpenAI GPT-6.1 Terra', external: true };
   }
   if (name.includes('gpt-6-astra')) {
-    return { pricing: GPT_6_ASTRA, family: 'OpenAI GPT-6 Astra' };
+    return { pricing: GPT_6_ASTRA, family: 'OpenAI GPT-6 Astra', external: true };
   }
   if (/\bgpt-6\.1-sol(?:\b|-)/.test(name)) {
-    return { pricing: GPT_61_SOL, family: 'OpenAI GPT-6.1 Sol' };
+    return { pricing: GPT_61_SOL, family: 'OpenAI GPT-6.1 Sol', external: true };
   }
   if (/\bgpt-6-sol(?:\b|-)/.test(name)) {
-    return { pricing: GPT_6_SOL, family: 'OpenAI GPT-6 Sol' };
+    return { pricing: GPT_6_SOL, family: 'OpenAI GPT-6 Sol', external: true };
   }
   if (/\bgpt-6-luna(?:\b|-)/.test(name)) {
-    return { pricing: GPT_6_LUNA, family: 'OpenAI GPT-6 Luna' };
+    return { pricing: GPT_6_LUNA, family: 'OpenAI GPT-6 Luna', external: true };
   }
   if (name.includes('gpt') || /(^|[^a-z])o[1-9]([^a-z]|$)/.test(name)) {
-    return { pricing: NON_CLAUDE_PRICING['gpt-5'], family: 'OpenAI GPT' };
+    return { pricing: NON_CLAUDE_PRICING['gpt-5'], family: 'OpenAI GPT', external: true };
   }
   if (name.includes('gemini')) {
-    return { pricing: NON_CLAUDE_PRICING['gemini-2.5-flash'], family: 'Google Gemini' };
+    return { pricing: NON_CLAUDE_PRICING['gemini-2.5-flash'], family: 'Google Gemini', external: true };
   }
   if (name.includes('deepseek')) {
-    return { pricing: NON_CLAUDE_PRICING['deepseek-chat'], family: 'DeepSeek' };
+    if (name.includes('flash')) {
+      return { pricing: NON_CLAUDE_PRICING['deepseek-v4-flash'], family: 'DeepSeek Flash', external: true };
+    }
+    return { pricing: NON_CLAUDE_PRICING['deepseek-chat'], family: 'DeepSeek', external: true };
   }
   if (name.includes('minimax')) {
-    return { pricing: NON_CLAUDE_PRICING['minimax-m3'], family: 'MiniMax' };
+    return { pricing: NON_CLAUDE_PRICING['minimax-m3'], family: 'MiniMax', external: true };
   }
   if (name.includes('mimo')) {
-    return { pricing: NON_CLAUDE_PRICING['mimo-v2.5-pro'], family: 'Xiaomi MiMo' };
+    return { pricing: NON_CLAUDE_PRICING['mimo-v2.5-pro'], family: 'Xiaomi MiMo', external: true };
   }
   if (name.includes('kimi') || name.includes('moonshot')) {
-    return { pricing: NON_CLAUDE_PRICING['kimi-k2-6'], family: 'Moonshot Kimi' };
+    return { pricing: NON_CLAUDE_PRICING['kimi-k2-6'], family: 'Moonshot Kimi', external: true };
   }
   if (name.includes('glm')) {
-    return { pricing: NON_CLAUDE_PRICING['glm-4.6'], family: 'Zhipu GLM' };
+    if (name.includes('flash') || name.includes('air')) {
+      return { pricing: NON_CLAUDE_PRICING['glm-4.5-air'], family: 'Zhipu GLM Air/Flash', external: true };
+    }
+    if (name.includes('glm-5') || name.includes('5.')) {
+      return { pricing: NON_CLAUDE_PRICING['glm-5.2'], family: 'Zhipu GLM-5', external: true };
+    }
+    return { pricing: NON_CLAUDE_PRICING['glm-4.6'], family: 'Zhipu GLM', external: true };
   }
   if (name.includes('qwen') || name.includes('tongyi')) {
-    return { pricing: NON_CLAUDE_PRICING['qwen-plus'], family: 'Alibaba Qwen' };
+    return { pricing: NON_CLAUDE_PRICING['qwen-plus'], family: 'Alibaba Qwen', external: true };
   }
   if (name.includes('hy3')) {
-    return { pricing: NON_CLAUDE_PRICING['hy3-preview'], family: 'Tencent Hy3' };
+    return { pricing: NON_CLAUDE_PRICING['hy3-preview'], family: 'Tencent Hy3', external: true };
   }
   if (name.startsWith('step-') || name.includes('/step-')) {
-    return { pricing: NON_CLAUDE_PRICING['step-3.7-flash'], family: 'StepFun' };
+    return { pricing: NON_CLAUDE_PRICING['step-3.7-flash'], family: 'StepFun', external: true };
   }
 
   return null;
+}
+
+/**
+ * Classify a model ID recorded in Claude Code logs so the UI can distinguish
+ * native Anthropic models from external/gateway/proxy models and fallbacks.
+ */
+export function classifyClaudeLogModel(
+  modelName: string | undefined,
+): 'anthropic' | 'external-exact' | 'external-estimated' | 'fallback' {
+  if (typeof modelName !== 'string' || !modelName.trim() || modelName === '<unknown>') {
+    return 'fallback';
+  }
+  const base = modelName.replace(/\[[^\]]*\]\s*$/, '').trim();
+  if (!base) return 'fallback';
+  if (/claude|sonnet|opus|haiku|fable|mythos/i.test(base)) {
+    return 'anthropic';
+  }
+  const variations = [base, `anthropic/${base}`, `claude-3-5-${base}`, `claude-3-${base}`, `claude-${base}`];
+  if (resolveCustomModelPricing(variations)) {
+    return 'external-exact';
+  }
+  for (const v of variations) {
+    if (
+      Object.prototype.hasOwnProperty.call(runtimePricingOverrides, v) ||
+      Object.prototype.hasOwnProperty.call(NON_CLAUDE_PRICING, v)
+    ) {
+      return 'external-exact';
+    }
+  }
+  if (inferPricingByFamily(base)?.external) {
+    return 'external-estimated';
+  }
+  return 'fallback';
 }
 
 /**
@@ -959,7 +1001,7 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   // Family-aware fallback for unrecognised (typically newer) snapshots.
   const inferred = inferPricingByFamily(modelName);
   if (inferred) {
-    if (diagnostics) warnUnknownModelOnce(modelName, inferred.family);
+    if (diagnostics && !inferred.external) warnUnknownModelOnce(modelName, inferred.family);
     return inferred.pricing;
   }
 

@@ -104,6 +104,14 @@ export interface ClaudeDiagnosticsCopy {
   agentTypeLabel: string;
   sessionShareLabel: string;
   subagentTaskLabel: string;
+  sessionSignalAll: string;
+  sessionSignalSubagent: string;
+  sessionSignalCompact: string;
+  sessionColsCompact: string;
+  sessionColsAll: string;
+  externalProxyBadge: string;
+  externalEstimatedBadge: string;
+  externalCostSummary: string;
 }
 
 export interface ClaudeQuotaCopy {
@@ -129,6 +137,7 @@ export interface ClaudeQuotaCopy {
   paceIdle: string;
   burnRateLabel: string;
   rateLimitedWait: string;
+  weeklyPaceMergedNote: string;
 }
 
 const EN_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -235,6 +244,14 @@ const EN_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   agentTypeLabel: 'Agent type',
   sessionShareLabel: 'Share',
   subagentTaskLabel: 'Task',
+  sessionSignalAll: 'All',
+  sessionSignalSubagent: 'With subagents',
+  sessionSignalCompact: 'With compactions',
+  sessionColsCompact: 'Compact columns',
+  sessionColsAll: 'All columns',
+  externalProxyBadge: 'External / proxy',
+  externalEstimatedBadge: 'External (est.)',
+  externalCostSummary: 'Includes external/proxy estimates: {extCost} ({extPct}%) · Anthropic models: {claudeCost} ({claudePct}%)',
 };
 
 const ZH_CN_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -341,6 +358,14 @@ const ZH_CN_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   agentTypeLabel: '类型',
   sessionShareLabel: '占会话费用',
   subagentTaskLabel: '任务',
+  sessionSignalAll: '全部',
+  sessionSignalSubagent: '含子智能体',
+  sessionSignalCompact: '含压缩',
+  sessionColsCompact: '精简列',
+  sessionColsAll: '全部列',
+  externalProxyBadge: '外部 / 代理',
+  externalEstimatedBadge: '外部估算',
+  externalCostSummary: '含外部/代理模型估算：{extCost}（{extPct}%）· Anthropic 主力模型：{claudeCost}（{claudePct}%）',
 };
 
 const ZH_TW_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -446,6 +471,14 @@ const ZH_TW_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   agentTypeLabel: '類型',
   sessionShareLabel: '佔比',
   subagentTaskLabel: '任務',
+  sessionSignalAll: '全部',
+  sessionSignalSubagent: '含子代理',
+  sessionSignalCompact: '含壓縮',
+  sessionColsCompact: '精簡欄',
+  sessionColsAll: '全部欄',
+  externalProxyBadge: '外部 / 代理',
+  externalEstimatedBadge: '外部估算',
+  externalCostSummary: '含外部/代理模型估算：{extCost}（{extPct}%）· Anthropic 主力模型：{claudeCost}（{claudePct}%）',
 };
 
 const JA_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -503,6 +536,14 @@ const JA_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: '親セッション / サブエージェント',
   mainThreadLabel: 'メイン',
   subagentCountBadge: 'サブエージェント',
+  sessionSignalAll: 'すべて',
+  sessionSignalSubagent: 'サブエージェントあり',
+  sessionSignalCompact: '圧縮あり',
+  sessionColsCompact: 'コンパクト列',
+  sessionColsAll: 'すべての列',
+  externalProxyBadge: '外部 / プロキシ',
+  externalEstimatedBadge: '外部推定',
+  externalCostSummary: '外部/プロキシモデル推定を含む：{extCost}（{extPct}%）· Anthropic モデル：{claudeCost}（{claudePct}%）',
 };
 
 const KO_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -560,6 +601,14 @@ const KO_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: '상위 / 하위 에이전트 트리',
   mainThreadLabel: '메인',
   subagentCountBadge: '하위 에이전트',
+  sessionSignalAll: '전체',
+  sessionSignalSubagent: '하위 에이전트 포함',
+  sessionSignalCompact: '압축 포함',
+  sessionColsCompact: '간략한 열',
+  sessionColsAll: '모든 열',
+  externalProxyBadge: '외부 / 프록시',
+  externalEstimatedBadge: '외부 추정',
+  externalCostSummary: '외부/프록시 모델 추정 포함: {extCost} ({extPct}%) · Anthropic 모델: {claudeCost} ({claudePct}%)',
 };
 
 const DE_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -603,6 +652,14 @@ const DE_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: 'Hauptthread / Unteragenten',
   mainThreadLabel: 'Hauptthread',
   subagentCountBadge: 'Unteragenten',
+  sessionSignalAll: 'Alle',
+  sessionSignalSubagent: 'Mit Unteragenten',
+  sessionSignalCompact: 'Mit Komprimierung',
+  sessionColsCompact: 'Kompakte Spalten',
+  sessionColsAll: 'Alle Spalten',
+  externalProxyBadge: 'Extern / Proxy',
+  externalEstimatedBadge: 'Extern (gesch.)',
+  externalCostSummary: 'Inkl. externer/Proxy-Schätzungen: {extCost} ({extPct}%) · Anthropic-Modelle: {claudeCost} ({claudePct}%)',
 };
 
 const PT_BR_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -646,6 +703,14 @@ const PT_BR_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: 'Thread principal / Subagentes',
   mainThreadLabel: 'Principal',
   subagentCountBadge: 'subagentes',
+  sessionSignalAll: 'Todos',
+  sessionSignalSubagent: 'Com subagentes',
+  sessionSignalCompact: 'Com compactação',
+  sessionColsCompact: 'Colunas compactas',
+  sessionColsAll: 'Todas as colunas',
+  externalProxyBadge: 'Externo / proxy',
+  externalEstimatedBadge: 'Externo (est.)',
+  externalCostSummary: 'Inclui estimativas externas/proxy: {extCost} ({extPct}%) · Modelos Anthropic: {claudeCost} ({claudePct}%)',
 };
 
 const ID_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
@@ -689,6 +754,14 @@ const ID_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: 'Utas utama / Subagen',
   mainThreadLabel: 'Utas utama',
   subagentCountBadge: 'subagen',
+  sessionSignalAll: 'Semua',
+  sessionSignalSubagent: 'Dengan subagen',
+  sessionSignalCompact: 'Dengan kompaksi',
+  sessionColsCompact: 'Kolom ringkas',
+  sessionColsAll: 'Semua kolom',
+  externalProxyBadge: 'Eksternal / proksi',
+  externalEstimatedBadge: 'Eksternal (est.)',
+  externalCostSummary: 'Termasuk perkiraan eksternal/proksi: {extCost} ({extPct}%) · Model Anthropic: {claudeCost} ({claudePct}%)',
 };
 
 export const CLAUDE_DIAGNOSTICS_COPY: Record<SupportedLanguage, ClaudeDiagnosticsCopy> = {
@@ -725,6 +798,7 @@ const EN_QUOTA: ClaudeQuotaCopy = {
   paceIdle: 'Quiet window — resets in {reset}',
   burnRateLabel: 'Recent burn: ~{rate}%/h',
   rateLimitedWait: 'Rate-limited by API; retry in {sec}s',
+  weeklyPaceMergedNote: 'Weekly quota & pace shown in Weekly quota pace above.',
 };
 
 const ZH_CN_QUOTA: ClaudeQuotaCopy = {
@@ -750,6 +824,7 @@ const ZH_CN_QUOTA: ClaudeQuotaCopy = {
   paceIdle: '近期较平稳 — 距重置 {reset}',
   burnRateLabel: '近期速率：~{rate}%/小时',
   rateLimitedWait: '接口限流冷却中，请在 {sec} 秒后重试',
+  weeklyPaceMergedNote: '7 天周限额与节奏预测已在上方「周额度使用节奏」中合并展示。',
 };
 
 const ZH_TW_QUOTA: ClaudeQuotaCopy = {
@@ -776,6 +851,7 @@ const ZH_TW_QUOTA: ClaudeQuotaCopy = {
   paceIdle: '目前較平緩 — 距重置 {reset}',
   burnRateLabel: '近期速率：~{rate}%/小時',
   rateLimitedWait: 'API 冷卻中，請於 {sec} 秒後重試',
+  weeklyPaceMergedNote: '7 天週額度與節奏預測已於上方「週額度使用節奏」合併顯示。',
 };
 
 const DE_QUOTA: ClaudeQuotaCopy = {
@@ -793,6 +869,7 @@ const DE_QUOTA: ClaudeQuotaCopy = {
   estCapIn: 'Bei aktuellem Tempo: 100% in ~{eta} (Reset in {reset})',
   resetsInShort: 'Reset in {reset}',
   paceSafeFinish: 'Prognose bis Reset: ~{projected}% ({reset} übrig)',
+  weeklyPaceMergedNote: 'Wöchentliches Kontingent & Tempo oben im Bereich „Wöchentliches Kontingenttempo“ zusammengeführt.',
 };
 
 const JA_QUOTA: ClaudeQuotaCopy = {
@@ -813,6 +890,7 @@ const JA_QUOTA: ClaudeQuotaCopy = {
   resetsInShort: 'リセットまで {reset}',
   paceSafeFinish: '現在のペースでリセット前到達見込み ~{projected}%（残り {reset}）',
   paceExhausted: '5h 上限に到達 — リセットまで {reset}',
+  weeklyPaceMergedNote: '7日間枠と使用ペース予測は上の「週間クォータの使用ペース」に統合表示しています。',
 };
 
 const KO_QUOTA: ClaudeQuotaCopy = {
@@ -831,6 +909,7 @@ const KO_QUOTA: ClaudeQuotaCopy = {
   estCapIn: '현재 속도 기준 약 {eta} 후 100% 도달 (초기화까지 {reset})',
   resetsInShort: '초기화까지 {reset}',
   paceSafeFinish: '현재 속도 기준 초기화 전 예상 ~{projected}% ({reset} 남음)',
+  weeklyPaceMergedNote: '7일 주간 한도와 사용 속도는 위 「주간 할당량 사용 속도」에 통합 표시됩니다.',
 };
 
 const PT_BR_QUOTA: ClaudeQuotaCopy = {
@@ -847,6 +926,7 @@ const PT_BR_QUOTA: ClaudeQuotaCopy = {
   activeBindingBadge: 'limite ativo',
   estCapIn: 'No ritmo atual: atinge 100% em ~{eta} (reinicia em {reset})',
   resetsInShort: 'reinicia em {reset}',
+  weeklyPaceMergedNote: 'Cota semanal e projeção consolidadas em „Ritmo da cota semanal” acima.',
 };
 
 const ID_QUOTA: ClaudeQuotaCopy = {
@@ -863,6 +943,7 @@ const ID_QUOTA: ClaudeQuotaCopy = {
   activeBindingBadge: 'batas aktif',
   estCapIn: 'Pada laju saat ini: penuh dalam ~{eta} (reset {reset} lagi)',
   resetsInShort: 'reset {reset} lagi',
+  weeklyPaceMergedNote: 'Kuota mingguan & proyeksi digabung di bagian Laju kuota mingguan di atas.',
 };
 
 export const CLAUDE_QUOTA_COPY: Record<SupportedLanguage, ClaudeQuotaCopy> = {

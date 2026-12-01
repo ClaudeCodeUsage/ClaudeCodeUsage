@@ -19,6 +19,10 @@ export interface QuotaStatusOptions {
   resetFormat?: ResetCountdownFormat; // resetCountdownFormat (default 'decimal')
   template?: string; // statusBarQuotaFormat (default ''); grammar below
   now?: number; // for the countdown; defaults to Date.now()
+  fiveHourBurn?: {
+    status: 'exhausted' | 'projected-hit' | 'projected-safe' | 'idle' | 'insufficient-sample';
+    projectedSecondsToCap?: number;
+  } | null;
 }
 
 /** Zero-padded "HH:MM" in local time. */
@@ -246,7 +250,7 @@ export const CUSTOM_QUOTA_STATUS_TEMPLATE =
  *  as it was typed. */
 const SEPARATOR = /(\s*[|·/,-]+\s*)/;
 
-type TemplateField = 'pct' | 'reset' | 'label';
+type TemplateField = 'pct' | 'reset' | 'label' | 'eta';
 
 /** 'at' is the wall clock; the rest are the resetCountdownFormat values. */
 type ResetStyle = ResetCountdownFormat | 'at';
@@ -254,7 +258,7 @@ type ResetStyle = ResetCountdownFormat | 'at';
 interface TemplateToken {
   name: string;
   field: TemplateField;
-  style?: ResetStyle; // reset only; absent means "follow the global format"
+  style?: ResetStyle; // reset / eta only; absent means "follow the global format"
 }
 
 type TemplatePart =
@@ -268,9 +272,19 @@ const GAP = '\u0000';
 const GAP_RUN = /(\s*)\u0000(\s*)/g;
 
 /** Splits "model:Fable 5.1.pct" into its window name and field. Uses the LAST
- *  dot, because a model name can contain one. Returns null when the token is
- *  not a window.field pair this formatter knows. */
+ *  dot, because a model name can contain one. Also supports shorthand
+ *  `{5h_eta}` (and `{5h_eta:units|decimal|clock|at}`). Returns null when the
+ *  token is not a window.field pair this formatter knows. */
 function parseToken(body: string): TemplateToken | null {
+  const trimmed = body.trim().toLowerCase();
+  if (trimmed === '5h_eta' || trimmed.startsWith('5h_eta:')) {
+    const style = trimmed.includes(':') ? trimmed.slice('5h_eta:'.length).trim() : undefined;
+    if (style === undefined) {
+      return { name: '5h', field: 'eta' };
+    }
+    const valid = style === 'decimal' || style === 'units' || style === 'clock' || style === 'at';
+    return valid ? { name: '5h', field: 'eta', style } : null;
+  }
   const dot = body.lastIndexOf('.');
   if (dot <= 0) {
     return null;
@@ -281,14 +295,15 @@ function parseToken(body: string): TemplateToken | null {
     .split(':')
     .map((p) => p.trim().toLowerCase());
   const known = name === '5h' || name === 'wk' || name === '7d' || /^model:./.test(name);
-  if (!known || rest.length > 0 || (field !== 'pct' && field !== 'reset' && field !== 'label')) {
+  const validField = field === 'pct' || field === 'reset' || field === 'label' || (field === 'eta' && name === '5h');
+  if (!known || rest.length > 0 || !validField) {
     return null;
   }
   if (style === undefined) {
     return { name, field };
   }
   const styled = style === 'decimal' || style === 'units' || style === 'clock' || style === 'at';
-  return field === 'reset' && styled ? { name, field, style } : null;
+  return (field === 'reset' || field === 'eta') && styled ? { name, field, style } : null;
 }
 
 function parseTemplate(template: string): TemplatePart[] {
@@ -354,13 +369,53 @@ function templateReset(resetsAt: string, now: number, style?: ResetStyle): strin
   return isNaN(t) ? '' : wallClockReset(new Date(t), now);
 }
 
+function formatEtaSeconds(
+  burn: QuotaStatusOptions['fiveHourBurn'],
+  now: number,
+  style?: ResetStyle,
+): string {
+  if (!burn) {
+    return '';
+  }
+  if (burn.status === 'exhausted') {
+    if (style === 'units') return '0m';
+    if (style === 'clock' || style === 'at') return localTime(new Date(now));
+    return '0h';
+  }
+  if (
+    burn.status !== 'projected-hit' ||
+    typeof burn.projectedSecondsToCap !== 'number' ||
+    !Number.isFinite(burn.projectedSecondsToCap) ||
+    burn.projectedSecondsToCap <= 0
+  ) {
+    return '';
+  }
+  const ms = burn.projectedSecondsToCap * 1000;
+  if (style === 'clock') {
+    const target = new Date(now + ms);
+    return ms / 3_600_000 >= 24 ? localDate(target) : localTime(target);
+  }
+  if (style === 'at') {
+    return wallClockReset(new Date(now + ms), now);
+  }
+  if (style === 'units') {
+    return unitsReset(ms);
+  }
+  if (ms < 3_600_000) {
+    return `${Math.max(1, Math.round(ms / 60_000))}m`;
+  }
+  const hours = ms / 3_600_000;
+  return hours < 24 ? `${hours.toFixed(1)}h` : `${(hours / 24).toFixed(1)}d`;
+}
+
 /** Renders a template against the live windows. '' when nothing survives, which
  *  is what hides the status-bar item. */
 function formatQuotaTemplate(
   windows: QuotaWindow[],
   template: string,
   now: number,
-  resetFormat?: ResetCountdownFormat
+  resetFormat?: ResetCountdownFormat,
+  fiveHourBurn?: QuotaStatusOptions['fiveHourBurn'],
 ): string {
   let out = '';
   let sep = ''; // the separator in front of the segment being built
@@ -408,6 +463,16 @@ function formatQuotaTemplate(
       segment += GAP;
       continue;
     }
+    if (part.field === 'eta') {
+      const eta = formatEtaSeconds(fiveHourBurn, now, part.style ?? resetFormat);
+      if (!eta) {
+        segment += GAP;
+        continue;
+      }
+      reported++;
+      segment += eta;
+      continue;
+    }
     reported++;
     if (part.field === 'pct') {
       segment += `${Math.round(w.utilization)}%`;
@@ -439,7 +504,7 @@ export function formatQuotaStatusText(windows: QuotaWindow[] | null, opts: Quota
   const now = opts.now ?? Date.now();
   const template = (opts.template ?? '').trim();
   if (template) {
-    return formatQuotaTemplate(windows ?? [], template, now, opts.resetFormat);
+    return formatQuotaTemplate(windows ?? [], template, now, opts.resetFormat, opts.fiveHourBurn);
   }
   const share = (w: QuotaWindow): string => `${segmentLabel(w)} ${Math.round(w.utilization)}%`;
   const parts = groupQuotaRows(shownWindows(windows, opts)).map((row) => {

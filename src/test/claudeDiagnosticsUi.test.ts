@@ -231,7 +231,11 @@ test('Claude webview diagnostics render native fields, localize in zh-CN, and ke
     assert.ok(usageHtml.includes(dc.advisorCallsLabel));
     assert.ok(usageHtml.includes(dc.fastModeTurnsLabel));
     assert.ok(usageHtml.includes(dc.regionalGeoTurnsLabel));
-    assert.ok(usageHtml.includes(dc.costPerMsgLabel));
+    const summaryStart = usageHtml.indexOf('<div class="usage-summary">');
+    const modelBreakdownStart = usageHtml.indexOf('<div class="model-breakdown">');
+    const costChipIdx = usageHtml.indexOf(dc.costPerMsgLabel);
+    assert.ok(summaryStart >= 0 && modelBreakdownStart > summaryStart);
+    assert.ok(costChipIdx > summaryStart && costChipIdx < modelBreakdownStart, 'efficiency chips unify inside .usage-summary');
     assert.ok(usageHtml.includes(dc.tokensPerMsgLabel));
     assert.ok(usageHtml.includes(dc.cacheSavingsLabel));
     assert.ok(!usageHtml.includes('Cost / message'));
@@ -250,6 +254,12 @@ test('Claude webview diagnostics render native fields, localize in zh-CN, and ke
       .renderSessionData('claude');
     assert.ok(sessionsHtml.includes(dc.thinkingExactTag));
     assert.ok(sessionsHtml.includes('data-session-detail-toggle'));
+    assert.ok(sessionsHtml.includes('data-group="signal"'));
+    assert.ok(sessionsHtml.includes('data-signal="subagent"'));
+    assert.ok(sessionsHtml.includes('data-signal="compact"'));
+    assert.ok(sessionsHtml.includes('data-session-cols-toggle'));
+    assert.ok(sessionsHtml.includes('col-secondary'));
+    assert.ok(sessionsHtml.includes('session-duration-split'));
     assert.ok(sessionsHtml.includes('subagent-tree-table'));
     assert.ok(sessionsHtml.includes('agent-a1'));
     assert.ok(sessionsHtml.includes('+42 / -7'));
@@ -313,6 +323,70 @@ test('Claude native telemetry collapses single-TTL cache write and single-tier e
     assert.ok(html.includes(dc.cacheWriteOnly1h));
     assert.ok(html.includes('data-claude-native-pill="effort"'));
     assert.ok(html.includes(dc.effortOnlyTier.replace('{tier}', 'max')));
+  } finally {
+    I18n.setLanguage(prevLang);
+  }
+});
+
+test('External proxy models badge cleanly and Content merges global Cache Warmth into per-model card when >= 2 models', () => {
+  const prevLang = I18n.getCurrentLanguage();
+  try {
+    I18n.setLanguage('zh-CN');
+    const dc = claudeDiagnosticsCopyFor('zh-CN');
+    const mixedUsage = makeUsageData({
+      totalCost: 2.5,
+      modelBreakdown: {
+        'claude-opus-4-6': {
+          inputTokens: 1000,
+          outputTokens: 2000,
+          cacheCreationTokens: 5000,
+          cacheReadTokens: 20000,
+          cost: 2.0,
+          count: 4,
+        },
+        'glm-5.3-flash': {
+          inputTokens: 5000,
+          outputTokens: 1000,
+          cacheCreationTokens: 0,
+          cacheReadTokens: 0,
+          cost: 0.5,
+          count: 2,
+        },
+      },
+    });
+    const provider = new UsageWebviewProvider(
+      { extensionUri: { fsPath: path.resolve(__dirname, '../..') } } as never,
+    );
+    provider.settings = makeSettingsStub({ showEfficiency: true, showInsights: true }) as never;
+    const usageHtml = (provider as unknown as { renderUsageData: (d: UsageData, p: 'claude') => string })
+      .renderUsageData(mixedUsage, 'claude');
+    assert.ok(usageHtml.includes('data-model-origin="external-estimated"'));
+    assert.ok(usageHtml.includes(dc.externalEstimatedBadge));
+    assert.ok(usageHtml.includes('class="table-hint model-ext-summary"'));
+
+    (provider as unknown as { allRecords: unknown[] }).allRecords = [{}];
+    (provider as unknown as { analysisCache: unknown }).analysisCache = {
+      at: Date.now(),
+      ttl: { sampleN: 42, estimateMin: 18, coldFromMin: 30 },
+      churn: null,
+      byModel: [
+        { model: 'claude-opus-4-6', provider: 'Anthropic', ttlMin: 22, hitRate: 0.85, tokens: 12000, turns: 12 },
+        { model: 'claude-sonnet-4-6', provider: 'Anthropic', ttlMin: 12, hitRate: 0.71, tokens: 6000, turns: 8 },
+      ],
+      rightsizing: null,
+      health: null,
+      hours: null,
+      skillRoi: [],
+    };
+    const insightsHtml = (provider as unknown as { renderInsights: () => string }).renderInsights();
+    const standaloneWarmthHtml = (provider as unknown as { renderCacheWarmth: () => string }).renderCacheWarmth();
+    assert.ok(insightsHtml.includes('data-cache-warmth-merged="true"'));
+    assert.ok(insightsHtml.includes(dc.cacheWarmthByModelTitle));
+    assert.equal(standaloneWarmthHtml, '');
+
+    provider.settings = makeSettingsStub({ showEfficiency: true, showInsights: false }) as never;
+    const fallbackWarmthHtml = (provider as unknown as { renderCacheWarmth: () => string }).renderCacheWarmth();
+    assert.ok(fallbackWarmthHtml.includes(dc.cacheWarmthTitle));
   } finally {
     I18n.setLanguage(prevLang);
   }
