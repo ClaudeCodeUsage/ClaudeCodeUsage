@@ -85,11 +85,13 @@ function renderDocumentAssets(
   }
   const extraImgSource = host.panel?.webview?.cspSource ? ` ${host.panel.webview.cspSource}` : '';
   const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:${extraImgSource};`;
+  const safeInlineCss = assets.cssText.replace(/<\/style/gi, '<\\/style');
+  const safeInlineJs = assets.jsText.replace(/<\/script/gi, '<\\/script');
   return {
     cspMeta: `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
-    styleTag: `<style>${assets.cssText}</style>`,
+    styleTag: `<style>${safeInlineCss}</style>`,
     scriptTags: includeScript
-      ? `${bootstrapTag}\n        <script>${assets.jsText}</script>`
+      ? `${bootstrapTag}\n        <script>${safeInlineJs}</script>`
       : '',
   };
 }
@@ -132,7 +134,7 @@ export function getErrorContent(this: WebviewHost): string {
         <div class="container">
           <div class="error" role="alert">
             <h2>${I18n.t.statusBar.error}</h2>
-            <p>${this.error}</p>
+            <p>${this.escapeHtml(this.error ?? '')}</p>
             <button data-action="refresh">${I18n.t.popup.refresh}</button>
           </div>
         </div>

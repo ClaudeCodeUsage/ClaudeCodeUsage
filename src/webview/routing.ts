@@ -94,7 +94,7 @@ export type ResolvedWebviewAssets =
       jsText: string;
     };
 
-let cachedInlineAssets: { cssText: string; jsText: string } | undefined;
+const cachedInlineAssetsByDir = new Map<string, { cssText: string; jsText: string }>();
 
 function locateWebviewAssetsDir(extensionPath?: string): string | undefined {
   const candidates: string[] = [];
@@ -113,25 +113,28 @@ function locateWebviewAssetsDir(extensionPath?: string): string | undefined {
 }
 
 export function readInlineFallbackAssets(extensionPath?: string): { cssText: string; jsText: string } {
-  if (cachedInlineAssets) {
-    return cachedInlineAssets;
-  }
   const assetsDir = locateWebviewAssetsDir(extensionPath);
   if (!assetsDir) {
     return { cssText: '', jsText: '' };
   }
-  cachedInlineAssets = {
+  const cached = cachedInlineAssetsByDir.get(assetsDir);
+  if (cached) {
+    return cached;
+  }
+  const loaded = {
     cssText: readFileSync(path.join(assetsDir, 'dashboard.css'), 'utf8'),
     jsText: readFileSync(path.join(assetsDir, 'dashboard.js'), 'utf8'),
   };
-  return cachedInlineAssets;
+  cachedInlineAssetsByDir.set(assetsDir, loaded);
+  return loaded;
 }
 
 export function resolveWebviewAssets(
   webview: vscode.Webview | undefined,
   extensionPath: string | undefined,
 ): ResolvedWebviewAssets {
-  if (webview?.asWebviewUri && extensionPath) {
+  const cspSource = typeof webview?.cspSource === 'string' ? webview.cspSource.trim() : '';
+  if (webview?.asWebviewUri && extensionPath && cspSource) {
     const cssPath = path.join(extensionPath, 'out', 'webview-assets', 'dashboard.css');
     const jsPath = path.join(extensionPath, 'out', 'webview-assets', 'dashboard.js');
     try {
@@ -140,7 +143,7 @@ export function resolveWebviewAssets(
       if (cssUri && jsUri) {
         return {
           mode: 'external',
-          cspSource: webview.cspSource ?? '',
+          cspSource,
           cssUri,
           jsUri,
         };
@@ -158,12 +161,18 @@ export function resolveWebviewAssets(
 }
 
 export function renewBootstrapDocumentId(html: string, nextDocumentId: string): string {
-  const updatedJson = html.replace(
-    /"documentId":"[0-9a-f]{48}"/,
-    `"documentId":"${nextDocumentId}"`,
-  );
-  if (updatedJson !== html) {
-    return updatedJson;
+  const bootstrapJson = markedContent(html, BOOTSTRAP_SCRIPT_START, BOOTSTRAP_SCRIPT_END);
+  if (bootstrapJson !== undefined) {
+    const updatedBootstrap = bootstrapJson.replace(
+      /"documentId":"[0-9a-f]{48}"/,
+      `"documentId":"${nextDocumentId}"`,
+    );
+    if (updatedBootstrap !== bootstrapJson) {
+      return (
+        replaceMarkedContent(html, BOOTSTRAP_SCRIPT_START, BOOTSTRAP_SCRIPT_END, updatedBootstrap) ??
+        html
+      );
+    }
   }
   return html.replace(
     /var __ccuDocumentId = '[0-9a-f]{48}';/,

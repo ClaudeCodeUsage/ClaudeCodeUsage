@@ -1449,8 +1449,8 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
                   <td class="number-cell">${this.formatPercent(this.cacheHitRate(data))}</td>
                   <td class="number-cell">${I18n.formatNumber(data.messageCount)}</td>
                   <td class="detail-cell">
-                    ${expandableDays.has(date) ? `<button class="detail-button" data-action="toggleHourlyDetail" data-action-arg="${date}"
-                      aria-expanded="false" aria-controls="hourly-detail-${date}"
+                    ${expandableDays.has(date) ? `<button class="detail-button" data-action="toggleHourlyDetail" data-action-arg="${this.escapeHtml(date)}"
+                      aria-expanded="false" aria-controls="hourly-detail-${this.escapeHtml(date)}"
                       title="${this.escapeHtml(I18n.t.popup.hourlyBreakdown)}">
                       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
                         <path class="expand-icon" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
@@ -1690,8 +1690,8 @@ export function renderAllTimeData(this: WebviewHost, provider: SettingProvider =
                   <td class="number-cell">${this.formatPercent(this.cacheHitRate(data))}</td>
                   <td class="number-cell">${I18n.formatNumber(data.messageCount)}</td>
                   <td class="detail-cell">
-                    <button class="detail-button" data-action="toggleMonthlyDetail" data-action-arg="${date}"
-                      aria-expanded="false" aria-controls="monthly-detail-${date}"
+                    <button class="detail-button" data-action="toggleMonthlyDetail" data-action-arg="${this.escapeHtml(date)}"
+                      aria-expanded="false" aria-controls="monthly-detail-${this.escapeHtml(date)}"
                       title="${this.escapeHtml(I18n.t.popup.dailyBreakdown)}">
                       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
                         <path class="expand-icon" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>

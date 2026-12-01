@@ -74,10 +74,17 @@ export interface DashboardDelegationHandlers {
   filterAchievementPinChoices(value: string): void;
 }
 
+function closestTarget(target: EventTarget | null, selector: string): HTMLElement | null {
+  if (!target) return null;
+  const origin = target instanceof Element
+    ? target
+    : (target as Node).parentElement;
+  return (origin?.closest(selector) as HTMLElement | null) ?? null;
+}
+
 export function attachDashboardDelegation(handlers: DashboardDelegationHandlers): void {
   document.addEventListener('click', (event) => {
-    const target = event.target as HTMLElement | null;
-    const el = target?.closest?.('[data-action]') as HTMLElement | null;
+    const el = closestTarget(event.target, '[data-action]');
     if (!el) return;
     if ((el as HTMLButtonElement).disabled) return;
     const action = el.dataset.action;
@@ -260,8 +267,7 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
   });
 
   document.addEventListener('change', (event) => {
-    const target = event.target as HTMLElement | null;
-    const el = target?.closest?.('[data-change]') as HTMLElement | null;
+    const el = closestTarget(event.target, '[data-change]');
     if (!el) return;
     const action = el.dataset.change;
     switch (action) {
@@ -327,8 +333,7 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
   });
 
   document.addEventListener('input', (event) => {
-    const target = event.target as HTMLElement | null;
-    const el = target?.closest?.('[data-input]') as HTMLElement | null;
+    const el = closestTarget(event.target, 'input[data-input], textarea[data-input], select[data-input]');
     if (!el) return;
     const action = el.dataset.input;
     switch (action) {

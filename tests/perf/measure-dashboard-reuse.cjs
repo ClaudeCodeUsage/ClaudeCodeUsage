@@ -42,6 +42,7 @@ function measured(fn) {
     // A real extension uses asWebviewUri instead; measure that installed path.
     provider.context.extensionPath = process.cwd();
     provider.panel = { webview: {
+      cspSource: 'vscode-resource://synthetic',
       asWebviewUri: uri => ({ toString: () => 'vscode-resource://synthetic/' + require('node:path').basename(uri.fsPath) }),
     } };
     Date.now = () => CODEX_WEBVIEW_NOW;

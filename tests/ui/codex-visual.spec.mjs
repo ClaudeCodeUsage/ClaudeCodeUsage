@@ -382,8 +382,8 @@ test('Claude and Codex receive the exact same tokenized production stylesheet', 
   for (const token of SHARED_VISUAL_TOKENS) {
     expect(codexStyles).toContain(`${token}:`);
   }
-  expect(codexStyles).toContain('@media (max-width: 480px)');
-  expect(codexStyles).toContain('@media (prefers-reduced-motion: reduce)');
+  expect(codexStyles).toMatch(/@media\s*\(max-width:\s*480px\)/);
+  expect(codexStyles).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
 });
 
 test('Claude and Codex summary cards share geometry and use the VS Code UI font', async ({ page }) => {

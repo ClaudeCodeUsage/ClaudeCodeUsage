@@ -7,13 +7,13 @@ import * as path from 'node:path';
  * `esbuild` production builds (where `__dirname` is `out/`).
  */
 export function resolveWorkerScript(callerDir: string, relativeFromOut: string): string {
-  const sibling = path.join(callerDir, path.basename(relativeFromOut));
-  if (existsSync(sibling)) {
-    return sibling;
-  }
   const fromOut = path.join(callerDir, relativeFromOut);
   if (existsSync(fromOut)) {
     return fromOut;
+  }
+  const sibling = path.join(callerDir, path.basename(relativeFromOut));
+  if (existsSync(sibling)) {
+    return sibling;
   }
   return fromOut;
 }

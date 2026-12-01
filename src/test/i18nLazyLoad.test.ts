@@ -194,3 +194,45 @@ test('timeZoneState stays synchronized with I18n timezone helpers', () => {
     I18n.setTimezone(prev);
   }
 });
+
+test('i18n supports dynamic runtime language switching and unknown-locale fallback cleanly', () => {
+  const probe = runFreshNode(`
+    const i18n = require('./i18n.js');
+    const sequence = ['en', 'zh-CN', 'ja', 'unknown-locale', 'de-DE', 'en'];
+    const snapshots = [];
+    for (const lang of sequence) {
+      i18n.I18n.setLanguage(lang);
+      const active = i18n.I18n.getCurrentLanguage();
+      snapshots.push({
+        requested: lang,
+        active,
+        title: i18n.I18n.t.popup.title,
+        badgeTitle: i18n.SHARE_BADGE_TRANSLATIONS['cache-saver'][active].title,
+        loaded: i18n.getLoadedLocales(),
+      });
+    }
+    console.log(JSON.stringify({ snapshots }));
+  `);
+
+  const snapshots = probe.snapshots as Array<{
+    requested: string;
+    active: string;
+    title: string;
+    badgeTitle: string;
+    loaded: string[];
+  }>;
+  assert.equal(snapshots[0].active, 'en');
+  assert.deepEqual(snapshots[0].loaded, ['en']);
+  assert.equal(snapshots[1].active, 'zh-CN');
+  assert.deepEqual(snapshots[1].loaded, ['en', 'zh-CN']);
+  assert.notEqual(snapshots[1].title, snapshots[0].title);
+  assert.equal(snapshots[2].active, 'ja');
+  assert.deepEqual(snapshots[2].loaded, ['en', 'zh-CN', 'ja']);
+  assert.equal(snapshots[3].active, 'en');
+  assert.equal(snapshots[3].title, snapshots[0].title);
+  assert.deepEqual(snapshots[3].loaded, ['en', 'zh-CN', 'ja']);
+  assert.equal(snapshots[4].active, 'de-DE');
+  assert.deepEqual(snapshots[4].loaded, ['en', 'zh-CN', 'ja', 'de-DE']);
+  assert.equal(snapshots[5].active, 'en');
+  assert.equal(snapshots[5].badgeTitle, snapshots[0].badgeTitle);
+});

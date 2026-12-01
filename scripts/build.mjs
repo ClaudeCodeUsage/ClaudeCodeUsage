@@ -76,8 +76,8 @@ function createClientHelperInjectionPlugin() {
 }
 
 function runTscCheck(tsconfigRelPath) {
-  const tscBin = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsc');
-  execFileSync(tscBin, ['--noEmit', '-p', path.join(REPO_ROOT, tsconfigRelPath)], {
+  const tscEntry = require.resolve('typescript/bin/tsc');
+  execFileSync(process.execPath, [tscEntry, '--noEmit', '-p', path.join(REPO_ROOT, tsconfigRelPath)], {
     cwd: REPO_ROOT,
     stdio: 'inherit',
   });
@@ -120,7 +120,7 @@ async function buildProd() {
     bundle: true,
     platform: 'node',
     format: 'cjs',
-    target: ['node20'],
+    target: ['es2020'],
     minifySyntax: true,
     minifyWhitespace: true,
     minifyIdentifiers: false,

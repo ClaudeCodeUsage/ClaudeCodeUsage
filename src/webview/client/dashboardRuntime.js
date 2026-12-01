@@ -4150,9 +4150,10 @@ function renderDailyData(dailyData, monthDate) {
     html += '<td class="number-cell">' + item.data.messageCount.toLocaleString(__locale) + '</td>';
     html += '<td class="detail-cell">';
     if (canExpand) {
-      html += '<button class="detail-button" data-claude-alltime-hourly-toggle data-date="' + item.date + '" ' +
-        'data-action="toggleClaudeAllTimeHourlyDetail" data-action-arg="' + item.date + '" aria-expanded="false" ' +
-        'aria-controls="claude-alltime-hourly-detail-' + item.date + '" ' +
+      var safeItemDate = __escHtml(item.date);
+      html += '<button class="detail-button" data-claude-alltime-hourly-toggle data-date="' + safeItemDate + '" ' +
+        'data-action="toggleClaudeAllTimeHourlyDetail" data-action-arg="' + safeItemDate + '" aria-expanded="false" ' +
+        'aria-controls="claude-alltime-hourly-detail-' + safeItemDate + '" ' +
         'title="' + __escHtml(__chartLabels.hourlyBreakdown) + '">' +
         '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">' +
         '<path class="expand-icon" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>' +

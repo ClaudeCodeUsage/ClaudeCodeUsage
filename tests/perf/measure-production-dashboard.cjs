@@ -15,6 +15,7 @@ let documentWrites = 0;
 const webview = {
   get html() { return ''; },
   set html(_value) { documentWrites++; },
+  cspSource: 'vscode-resource://synthetic',
   onDidReceiveMessage: () => ({ dispose() {} }),
   postMessage: async message => { posted.push(message); return true; },
   asWebviewUri: uri => ({ toString: () => 'vscode-resource://synthetic/' + path.basename(uri.fsPath) }),
