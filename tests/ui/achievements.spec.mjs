@@ -339,15 +339,28 @@ test('unlock notice is literal text, has no animation, and dismisses after six s
 });
 
 test('unlock notice reuses a bundled gallery icon even when its PNG exceeds the old data URL cap', async ({ page }) => {
-  await openCodex(page);
+  await openCodex(page, { nativeResources: true });
   await expect(page.locator('#tab-achievements')).not.toHaveAttribute('aria-selected', 'true');
   const artwork = 'codex-astra-regular.png';
   const galleryIcon = page.locator('.achievement-card').locator(`${PRIMARY_GALLERY_ARTWORK}[data-achievement-artwork="${artwork}"]`);
-  await expect(galleryIcon).toHaveCount(1);
+  await expect(galleryIcon).toHaveCount(0);
   await page.evaluate((iconFile) => window.dispatchEvent(new MessageEvent('message', {
     data: { command: 'achievementUnlockNotice', text: 'Astra unlocked', iconFile },
   })), artwork);
   const noticeIcon = page.locator('#ccuAchievementUnlockNotice img');
+  await expect(noticeIcon).toBeVisible();
+  await expect(noticeIcon).toHaveAttribute('src', `/__achievement_icons__/${artwork}`);
+
+  // Once Achievements has been hydrated (even in inline data-URL mode) and the user returns to Today,
+  // the unlock notice reuses the exact bundled gallery icon src without re-inlining.
+  await openCodex(page);
+  await page.locator('#tab-achievements').click();
+  await expect(galleryIcon).toHaveCount(1);
+  await page.locator('#tab-today').click();
+  await expect(page.locator('#tab-achievements')).not.toHaveAttribute('aria-selected', 'true');
+  await page.evaluate((iconFile) => window.dispatchEvent(new MessageEvent('message', {
+    data: { command: 'achievementUnlockNotice', text: 'Astra unlocked', iconFile },
+  })), artwork);
   await expect(noticeIcon).toBeVisible();
   await expect(noticeIcon).toHaveAttribute('src', await galleryIcon.getAttribute('src'));
 });

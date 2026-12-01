@@ -62,6 +62,7 @@ test('statistics patch keeps target focus, saved disclosure and return without r
   await page.locator('#tab-achievements').click();
   await page.locator('[data-achievement-key="sol-regular"] summary').click();
   await page.locator('#achievement-statistics-sol-regular').click();
+  await expect(page.locator('#achievement-statistics-target')).toBeFocused();
   const response = await page.context().request.get(page.url()); expect(response.ok()).toBe(true);
   await page.evaluate(html => {
     window.__ccuPostedMessages = [];
@@ -90,6 +91,7 @@ test('switching badge destinations retires the old target identity and revoked l
   await expect(page.locator('#all .summary-grid')).toHaveAttribute('id', 'achievement-statistics-target');
   await page.locator('#achievement-statistics-back').click();
   await page.locator('#achievement-statistics-sol-regular').click();
+  await expect(page.locator('#achievement-statistics-target')).toBeFocused();
   const changed = new URL(page.url()); changed.searchParams.set('fixture', 'unknown-models');
   const response = await page.context().request.get(changed.href); expect(response.ok()).toBe(true);
   expect(await response.text()).not.toContain('id="achievement-statistics-sol-regular"');

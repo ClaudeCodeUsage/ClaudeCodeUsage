@@ -1119,6 +1119,10 @@ export class QuotaObservationRepository {
     private readonly now: () => number = Date.now,
   ) {}
 
+  get storagePath(): string {
+    return this.filePath;
+  }
+
   private serialized<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.pending.then(operation, operation);
     this.pending = result.then(() => undefined, () => undefined);
@@ -1491,18 +1495,22 @@ export function antigravityQuotaCapturesFromLimits(
     const groupText = (snapshot.limitName ?? snapshot.limitId ?? '').toLowerCase();
     const pool = groupText.includes('gemini') ? 'gemini' : 'claude-gpt';
     for (const win of snapshot.windows) {
-      if (win.windowMinutes !== 10_080 || !win.resetsAt || win.resetsAt <= 0) {
-        continue;
-      }
+      const isWeekly = win.windowMinutes === 10_080;
+      const isFiveHour = win.windowMinutes === 300;
+      if (!isWeekly && !isFiveHour) continue;
+      const rawReset = win.resetsAt;
+      const resetAt = typeof rawReset === 'number' && Number.isFinite(rawReset) && rawReset > 0 ? rawReset : null;
       captures.push({
         provider: 'antigravity',
-        unattributedEpochSignal: `antigravity|${pool}|${win.resetsAt}`,
+        unattributedEpochSignal: isWeekly
+          ? `antigravity|${pool}|${resetAt ?? 'unknown'}`
+          : `antigravity|${pool}|5h|${resetAt ?? 'unknown'}`,
         accountAttribution: 'unattributed',
         observedAt: snapshot.observedAt,
-        periodType: 'provider-scoped-seven-day',
+        periodType: isWeekly ? 'provider-scoped-seven-day' : 'five-hour',
         sourceWindowId: `pool:${pool}`,
         usedFraction: Math.max(0, Math.min(1, win.usedPercent / 100)),
-        resetAt: win.resetsAt,
+        resetAt,
         source: 'antigravity-cli-usage',
         confidence: 'medium',
         captureReason,
@@ -1510,6 +1518,79 @@ export function antigravityQuotaCapturesFromLimits(
     }
   }
   return captures;
+}
+
+/**
+ * Reconstruct the freshest shared Antigravity quota snapshot stored in
+ * `quota-observations-v2.json` so peer windows avoid spawning redundant `agy`
+ * CLI processes within the freshness window.
+ */
+export function latestAntigravityQuotaLimits(
+  store: QuotaObservationStoreV2,
+  salt: string,
+): {
+  observedAt: number;
+  limits: ProviderLimitSnapshot[];
+  primary: ProviderLimitSnapshot | null;
+} | null {
+  const pools = [
+    { id: 'gemini', limitId: 'gemini-models', limitName: 'Gemini Models' },
+    { id: 'claude-gpt', limitId: 'claude-and-gpt-models', limitName: 'Claude and GPT models' },
+  ];
+  const periods = [
+    { type: 'five-hour', label: '5h', minutes: 300 },
+    { type: 'provider-scoped-seven-day', label: 'weekly', minutes: 10_080 },
+  ] as const;
+  const latest = new Map<string, QuotaObservationV2>();
+  let observedAt = 0;
+  for (const item of store.observations) {
+    if (item.provider !== 'antigravity' || item.source !== 'antigravity-cli-usage' ||
+        !item.providerWindowFingerprint) continue;
+    const previous = latest.get(item.providerWindowFingerprint);
+    if (!previous || previous.observedAt < item.observedAt) {
+      latest.set(item.providerWindowFingerprint, item);
+    }
+    observedAt = Math.max(observedAt, item.observedAt);
+  }
+
+  const limits: ProviderLimitSnapshot[] = [];
+  let primary: ProviderLimitSnapshot | null = null;
+  let highestUsage = -1;
+  for (const pool of pools) {
+    const windows: ProviderLimitSnapshot['windows'] = [];
+    for (const period of periods) {
+      const fingerprint = providerWindowFingerprint(salt, {
+        provider: 'antigravity',
+        periodType: period.type,
+        sourceWindowId: `pool:${pool.id}`,
+      });
+      const item = fingerprint ? latest.get(fingerprint) : undefined;
+      if (!item || item.observedAt !== observedAt) continue;
+      windows.push({
+        label: period.label,
+        usedPercent: Math.round(item.usedFraction * 1000) / 10,
+        windowMinutes: period.minutes,
+        ...(item.resetAt === null ? {} : { resetsAt: item.resetAt }),
+      });
+    }
+    if (windows.length === 0) continue;
+    const snapshot: ProviderLimitSnapshot = {
+      provider: 'antigravity',
+      limitId: pool.limitId,
+      limitName: pool.limitName,
+      observedAt,
+      source: 'cli-usage',
+      windows,
+      confidence: 'last-observed',
+    };
+    limits.push(snapshot);
+    const worst = Math.max(...windows.map((window) => window.usedPercent));
+    if (worst > highestUsage) {
+      highestUsage = worst;
+      primary = snapshot;
+    }
+  }
+  return primary ? { observedAt, limits, primary } : null;
 }
 
 export function antigravityWeeklyObservations(

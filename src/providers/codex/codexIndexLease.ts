@@ -272,6 +272,7 @@ export async function acquireCodexIndexLease(
   const startedAt = now();
   await mkdir(path.dirname(indexPath), { recursive: true });
   void sweepOrphanedStorageArtifacts(path.dirname(indexPath)).catch(() => undefined);
+  let transientEnoentRetries = 0;
 
   while (true) {
     if (shouldCancel()) {
@@ -346,6 +347,13 @@ export async function acquireCodexIndexLease(
         // The owner that made rename() fail can release before our follow-up
         // inspection. That is a normal retry, not an acquisition failure.
         if (isPublishConflict(error)) {
+          continue;
+        }
+        // Under heavy cross-window contention or concurrent directory cleanup,
+        // rename() can transiently report ENOENT even though no lease exists.
+        if (isErrorCode(error, 'ENOENT') && transientEnoentRetries < 3) {
+          transientEnoentRetries += 1;
+          await mkdir(path.dirname(indexPath), { recursive: true });
           continue;
         }
         throw error;

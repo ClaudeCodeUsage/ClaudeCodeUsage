@@ -201,7 +201,11 @@ export function computeDashboardLivePatch(
   if (bootstrapJson !== undefined) {
     try {
       const parsed = JSON.parse(bootstrapJson) as Record<string, unknown>;
-      const normalized = JSON.stringify({ ...parsed, claudeLast30HoursByDay: null });
+      const normalized = JSON.stringify({
+        ...parsed,
+        claudeLast30HoursByDay: null,
+        uiStateMirror: null,
+      });
       structureHtml =
         replaceMarkedContent(panelNeutral, BOOTSTRAP_SCRIPT_START, BOOTSTRAP_SCRIPT_END, normalized) ??
         panelNeutral;

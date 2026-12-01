@@ -31,16 +31,65 @@ const __achievementDismissLabel = __boot.achievementDismissLabel;
 const __achievementCopy = __boot.achievementCopy;
 const __achievementAppearanceCopy = __boot.achievementAppearanceCopy;
 const __achievementNoticesEnabled = __boot.achievementNoticesEnabled;
+const __achievementArtworkBaseUri = typeof __boot.achievementArtworkBaseUri === 'string' ? __boot.achievementArtworkBaseUri : '';
+let __uiStateMirror = __boot.uiStateMirror;
+const __requestedActiveTab = __boot.requestedActiveTab;
 let __claudeLast30HoursByDay = __boot.claudeLast30HoursByDay;
 
 function ccuReadUiState() {
-  try { return vscode.getState() || {}; } catch (e) { return {}; }
+  try {
+    var state = vscode.getState();
+    if (state && typeof state === 'object') { return state; }
+  } catch (e) {}
+  return __uiStateMirror ? Object.assign({}, __uiStateMirror) : {};
+}
+function ccuSaveUiState(state) {
+  try { vscode.setState(state); } catch (e) {}
 }
 function ccuWriteUiState(key, value) {
+  var state = ccuReadUiState();
+  state[key] = value;
+  ccuSaveUiState(state);
+}
+function ccuCurrentDashboardTab() {
+  if (ccuProviderName() === 'compare') { return 'all'; }
+  var active = document.querySelector('.tabs .tab.active[data-dashboard-tab]');
+  return active ? active.dataset.dashboardTab : null;
+}
+function ccuCollectPrivacySafeMirror() {
+  var state = ccuReadUiState();
+  var mirror = {
+    provider: ccuProviderName(),
+    activeTab: ccuCurrentDashboardTab()
+  };
+  if (typeof state.timeRange === 'string') { mirror.timeRange = state.timeRange; }
+  if (state.sessionFilters && typeof state.sessionFilters === 'object') {
+    var filters = state.sessionFilters;
+    var model = filters.model;
+    mirror.sessionFilters = {
+      mode: filters.mode, range: filters.range, role: filters.role, signal: filters.signal,
+      compact: filters.compact,
+      model: typeof model === 'string' && /^(?:all|sonnet|opus|haiku|(?:(?:anthropic|openai|google)\/)?(?:claude|gpt|gemini|agy|o[134])[-.][a-z0-9._:+-]{1,120})$/.test(model)
+        ? model : undefined
+    };
+  }
+  if (Array.isArray(state.openDetails)) { mirror.openDetails = state.openDetails.slice(0, 64); }
+  if (state.scrollPositions && typeof state.scrollPositions === 'object') {
+    mirror.scrollPositions = state.scrollPositions;
+  }
+  if (typeof state.selectedMetric === 'string') { mirror.selectedMetric = state.selectedMetric; }
+  if (typeof state.selectedMetricChart === 'string') { mirror.selectedMetricChart = state.selectedMetricChart; }
+  return mirror;
+}
+var __ccuLastUiStateMirror = '';
+function ccuSyncUiStateToHost() {
+  if (!ccuCurrentDashboardTab()) { return; }
   try {
-    var st = ccuReadUiState();
-    st[key] = value;
-    vscode.setState(st);
+    var state = ccuCollectPrivacySafeMirror();
+    var serialized = JSON.stringify(state);
+    if (serialized === __ccuLastUiStateMirror) { return; }
+    __ccuLastUiStateMirror = serialized;
+    vscode.postMessage({ command: 'syncUiState', documentId: __ccuDocumentId, state: state });
   } catch (e) {}
 }
 async function ccuVerifyCanonicalPreview(body, sha256, utf8Bytes) {
@@ -394,7 +443,7 @@ function savePersistedDetails() {
     });
     var st = ccuReadUiState();
     st.openDetails = open;
-    vscode.setState(st);
+    ccuSaveUiState(st);
   } catch (e) {}
 }
 function restorePersistedDetails() {
@@ -416,7 +465,7 @@ function clearPersistedDetails() {
     st.claudeDrilldownDetails = {};
     st.codexHourlyDetails = {};
     st.hourlyChartSelections = {};
-    vscode.setState(st);
+    ccuSaveUiState(st);
     document.querySelectorAll('[data-hourly-overview]').forEach(function(container) {
       clearHourlyOverviewSelection(container, false);
     });
@@ -432,26 +481,27 @@ document.addEventListener('toggle', function(e){
   }
 }, true);
 
-// Restore the active tab from localStorage before first paint, so a reload can't change it.
 function ccuSharingCommandPending() {
   return !!__sharingTemplateCommand;
 }
 function restoreActiveTab() {
-  try {
-    if (
-      ccuSharingCommandPending() &&
-      document.getElementById('tab-all') &&
-      document.getElementById('all')
-    ) {
-      showTab('all', true);
-      try { localStorage.setItem('ccu.activeTab', 'all'); } catch (e) {}
-      return;
-    }
-    var t = localStorage.getItem('ccu.activeTab');
-    if (t && document.getElementById('tab-' + t) && document.getElementById(t)) {
-      showTab(t, true);
-    }
-  } catch (e) {}
+  var provider = ccuProviderName();
+  var state = ccuReadUiState();
+  var tab = ccuSharingCommandPending() ? 'all' : __requestedActiveTab;
+  if (!tab && state.provider === provider) { tab = state.activeTab; }
+  if (!tab && !state.provider) {
+    try { tab = state.activeTab || localStorage.getItem('ccu.activeTab'); } catch (e) {}
+  }
+  if (typeof tab === 'string' && document.getElementById('tab-' + tab) && document.getElementById(tab)) {
+    showTab(tab, true);
+  }
+  var activeTab = ccuCurrentDashboardTab();
+  if (activeTab && (state.provider !== provider || state.activeTab !== activeTab)) {
+    state.provider = provider;
+    state.activeTab = activeTab;
+    ccuSaveUiState(state);
+    try { localStorage.setItem('ccu.activeTab', activeTab); } catch (e) {}
+  }
 }
 var __ccuUiReady = false;
 function restoreUi() {
@@ -479,16 +529,18 @@ function restoreUi() {
   restoreScrollPosition();
   restoreAchievementReturnFocus();
   var readyProvider = ccuProviderName();
-  var readyTab = document.querySelector('.tabs .tab.active[data-dashboard-tab]');
-  vscode.postMessage({ command: 'localDataClientReady', provider: readyProvider,
-    activeTab: readyProvider === 'compare' ? 'all' : readyTab ? readyTab.dataset.dashboardTab : 'today', documentId: __ccuDocumentId });
+  var activeTab = ccuCurrentDashboardTab() || 'today';
+  var activePanel = document.getElementById(activeTab);
+  var ready = { command: 'localDataClientReady', provider: readyProvider, activeTab: activeTab, documentId: __ccuDocumentId };
+  if (activePanel && activePanel.getAttribute('data-panel-hydrated') === 'false') { ready.needsHydration = true; }
+  __ccuLastUiStateMirror = JSON.stringify(ccuCollectPrivacySafeMirror());
+  vscode.postMessage(ready);
 }
 
 /* __INJECT_DASHBOARD_REFRESH_CLIENT__ */
 /* __INJECT_CHART_ACCESSIBILITY_CLIENT__ */
 function ccuScrollStateKey() {
-  var active = document.querySelector('.tab.active');
-  return ccuProviderName() + ':' + (active ? active.id.replace('tab-', '') : 'today');
+  return ccuProviderName() + ':' + (ccuCurrentDashboardTab() || 'today');
 }
 function saveScrollPosition() {
   if (!__ccuUiReady) { return; }
@@ -504,11 +556,16 @@ function saveScrollPosition() {
   ccuWriteUiState('scrollPositions', positions);
 }
 function restoreScrollPosition() {
+  var panel = document.getElementById(ccuCurrentDashboardTab());
+  if (panel && panel.getAttribute('data-panel-hydrated') === 'false') { return; }
+  var key = ccuScrollStateKey();
   var positions = ccuReadUiState().scrollPositions || {};
-  var y = positions[ccuScrollStateKey()];
+  var y = positions[key];
+  if (y === undefined && key === 'compare:all') { y = positions['compare:today']; }
   if (typeof y !== 'number') { __ccuUiReady = true; return; }
   requestAnimationFrame(function() {
     requestAnimationFrame(function() {
+      if (key !== ccuScrollStateKey()) { return; }
       window.scrollTo(0, y);
       __ccuUiReady = true;
     });
@@ -532,9 +589,13 @@ function scheduleScrollPositionSave() {
   __ccuScrollSaveTimer = setTimeout(flushScrollPosition, 180);
 }
 window.addEventListener('scroll', scheduleScrollPositionSave, { passive: true });
-window.addEventListener('pagehide', flushScrollPosition);
+function ccuFlushRestoreState() {
+  flushScrollPosition();
+  ccuSyncUiStateToHost();
+}
+window.addEventListener('pagehide', ccuFlushRestoreState);
 document.addEventListener('visibilitychange', function() {
-  if (document.visibilityState === 'hidden') { flushScrollPosition(); }
+  if (document.visibilityState === 'hidden') { ccuFlushRestoreState(); }
 });
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', restoreUi);
@@ -736,16 +797,45 @@ function filterAchievementPinChoices(query, save) {
   });
   if (save !== false) { ccuWriteUiState('achievementPinSearch', value); }
 }
+var __ccuPendingStatisticsFocus = null;
+var __ccuPendingStatisticsReturnKey = '';
+var __ccuPendingFocusId = '';
+var __ccuPendingShareTemplate = '';
+
+function ccuAchievementStatisticsSectionFromAllTab(key) {
+  var back = document.getElementById('achievement-statistics-back');
+  if (!back) { return null; }
+  var raw = back.getAttribute('data-statistics-sections');
+  if (!raw) { return null; }
+  try {
+    var map = JSON.parse(raw);
+    if (map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, key)) {
+      var value = map[key];
+      return value === 'models' || value === 'tokens' ? value : null;
+    }
+  } catch (e) {}
+  return null;
+}
+
 function achievementStatisticsEntry(intent) {
   if (!intent || (intent.provider !== 'claude' && intent.provider !== 'codex') ||
       intent.provider !== ccuProviderName() || typeof intent.key !== 'string' ||
       !/^[a-z][a-z0-9-]{0,63}$/.test(intent.key)) { return null; }
   var button = document.getElementById('achievement-statistics-' + intent.key);
-  if (!button || button.dataset.achievementStatistics !== intent.key || !button.closest('#achievements')) { return null; }
-  var section = button.dataset.statisticsSection;
+  var section = null;
+  if (button && button.dataset.achievementStatistics === intent.key && button.closest('#achievements')) {
+    section = button.dataset.statisticsSection;
+  } else {
+    var achPanel = document.getElementById('achievements');
+    if (achPanel && achPanel.getAttribute('data-panel-hydrated') === 'false') {
+      section = ccuAchievementStatisticsSectionFromAllTab(intent.key);
+    } else {
+      return null;
+    }
+  }
   var target = section === 'models' ? document.querySelector('#all .model-breakdown h3')
     : section === 'tokens' ? document.querySelector('#all .usage-summary .summary-grid') : null;
-  return target ? { button: button, target: target } : null;
+  return target ? { button: button, target: target, section: section } : null;
 }
 function restoreAchievementStatisticsReturn() {
   var back = document.getElementById('achievement-statistics-back');
@@ -764,23 +854,98 @@ function restoreAchievementStatisticsReturn() {
   }
 }
 function openAchievementStatistics(button) {
-  var intent = { key: button && button.dataset.achievementStatistics, provider: ccuProviderName() };
-  var entry = achievementStatisticsEntry(intent);
-  if (!entry || entry.button !== button) { return; }
+  var key = button && button.dataset.achievementStatistics;
+  var section = button && button.dataset.statisticsSection;
+  if (!button || typeof key !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(key) ||
+      !button.closest('#achievements') || (section !== 'models' && section !== 'tokens')) { return; }
+  var provider = ccuProviderName();
+  if (provider !== 'claude' && provider !== 'codex') { return; }
+  var intent = { key: key, provider: provider };
+  var allPanel = document.getElementById('all');
+  var allHydrated = allPanel && allPanel.getAttribute('data-panel-hydrated') !== 'false';
+  if (allHydrated) {
+    var entry = achievementStatisticsEntry(intent);
+    if (!entry || entry.button !== button) { return; }
+    flushScrollPosition(); saveScrollPosition(); savePersistedDetails();
+    ccuWriteUiState('achievementStatisticsReturn', intent);
+    showTab('all', false, true);
+    restoreAchievementStatisticsReturn();
+    entry.target.focus({ preventScroll: true }); entry.target.scrollIntoView({ block: 'center' });
+    return;
+  }
   flushScrollPosition(); saveScrollPosition(); savePersistedDetails();
   ccuWriteUiState('achievementStatisticsReturn', intent);
+  __ccuPendingStatisticsFocus = intent;
   showTab('all', false, true);
-  restoreAchievementStatisticsReturn();
-  entry.target.focus({ preventScroll: true }); entry.target.scrollIntoView({ block: 'center' });
+  // If hydration ran synchronously (e.g., harness XHR), apply immediately if not already applied.
+  if (__ccuPendingStatisticsFocus) {
+    ccuApplyPostHydrationActions('all');
+  }
 }
 function backFromAchievementStatistics() {
-  var entry = achievementStatisticsEntry(ccuReadUiState().achievementStatisticsReturn);
+  var intent = ccuReadUiState().achievementStatisticsReturn;
+  var entry = achievementStatisticsEntry(intent);
   if (!entry) { restoreAchievementStatisticsReturn(); return; }
   flushScrollPosition(); saveScrollPosition();
-  showTab('achievements', false, true);
+  var achPanel = document.getElementById('achievements');
+  var achHydrated = achPanel && achPanel.getAttribute('data-panel-hydrated') !== 'false';
+  if (achHydrated && entry.button) {
+    showTab('achievements', false, true);
+    ccuWriteUiState('achievementStatisticsReturn', undefined);
+    restoreAchievementStatisticsReturn(); restorePersistedDetails();
+    entry.button.focus({ preventScroll: true }); restoreScrollPosition();
+    return;
+  }
+  __ccuPendingStatisticsReturnKey = intent.key;
   ccuWriteUiState('achievementStatisticsReturn', undefined);
-  restoreAchievementStatisticsReturn(); restorePersistedDetails();
-  entry.button.focus({ preventScroll: true }); restoreScrollPosition();
+  showTab('achievements', false, true);
+  if (__ccuPendingStatisticsReturnKey) {
+    ccuApplyPostHydrationActions('achievements');
+  }
+}
+function ccuApplyPostHydrationActions(tab) {
+  var panelEl = document.getElementById(tab);
+  if (!panelEl || panelEl.getAttribute('data-panel-hydrated') === 'false') {
+    return false;
+  }
+  var handled = false;
+  if (tab === 'all' && __ccuPendingStatisticsFocus) {
+    var intent = __ccuPendingStatisticsFocus;
+    __ccuPendingStatisticsFocus = null;
+    restoreAchievementStatisticsReturn();
+    var target = document.getElementById('achievement-statistics-target');
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+      handled = true;
+    }
+  }
+  if (tab === 'achievements' && __ccuPendingStatisticsReturnKey) {
+    var key = __ccuPendingStatisticsReturnKey;
+    __ccuPendingStatisticsReturnKey = '';
+    restorePersistedDetails();
+    var returnBtn = document.getElementById('achievement-statistics-' + key);
+    if (returnBtn) {
+      returnBtn.focus({ preventScroll: true });
+      restoreScrollPosition();
+      handled = true;
+    }
+  }
+  if (tab === 'settings' && __ccuPendingFocusId) {
+    var focusEl = document.getElementById(__ccuPendingFocusId);
+    __ccuPendingFocusId = '';
+    if (focusEl) {
+      focusEl.focus();
+      focusEl.scrollIntoView({ block: 'center' });
+      handled = true;
+    }
+  }
+  if (tab === 'all' && __ccuPendingShareTemplate) {
+    var tpl = __ccuPendingShareTemplate;
+    __ccuPendingShareTemplate = '';
+    selectSharingTemplate(tpl, true);
+  }
+  return handled;
 }
 function openAchievementReference(button) {
   var root = button && button.closest('.achievement-collection');
@@ -878,9 +1043,17 @@ function requestAchievementSummaryRead(button) {
     documentId: __ccuDocumentId });
 }
 function openAchievementSettings() {
+  var settingsPanel = document.getElementById('settings');
+  if (settingsPanel && settingsPanel.getAttribute('data-panel-hydrated') === 'false') {
+    __ccuPendingFocusId = 'set_enableAchievements';
+  }
   showTab('settings');
   var setting = document.getElementById('set_enableAchievements');
-  if (setting) { setting.focus(); setting.scrollIntoView({ block: 'center' }); }
+  if (setting) {
+    __ccuPendingFocusId = '';
+    setting.focus();
+    setting.scrollIntoView({ block: 'center' });
+  }
 }
 function setAchievementDisclosures(button, open) {
   var root = button && button.closest('.achievement-collection');
@@ -927,8 +1100,15 @@ function openAchievementShare() {
   if (document.getElementById('provider-tab-compare')) {
     showProvider('compare', 'all');
   } else {
+    var allPanel = document.getElementById('all');
+    if (allPanel && allPanel.getAttribute('data-panel-hydrated') === 'false') {
+      __ccuPendingShareTemplate = 'achievements';
+    }
     showTab('all');
-    selectSharingTemplate('achievements', true);
+    if (document.querySelector('[data-sharing-workspace]')) {
+      __ccuPendingShareTemplate = '';
+      selectSharingTemplate('achievements', true);
+    }
   }
 }
 function restoreAchievementShareSelection() {
@@ -1433,6 +1613,9 @@ var __ccuUiPreferenceKeys = [
   'ccu.activeTab',
   'ccu.sessionFilter',
   'ccu.sessionRange',
+  'ccu.sessionRole',
+  'ccu.sessionSignal',
+  'ccu.sessionColsCompact',
   'ccu.sessionModel'
 ];
 var __ccuSharingPreferenceKeys = [
@@ -1548,7 +1731,9 @@ function ccuApplyLocalDataClientAction(action) {
   if (action === 'reset-ui-state' || action === 'clear-all-client-state') {
     ok = ccuResetLocalStorageKeys(__ccuUiPreferenceKeys) && ok;
     try {
+      __uiStateMirror = null;
       vscode.setState({});
+      __ccuLastUiStateMirror = JSON.stringify(ccuCollectPrivacySafeMirror());
       var state = vscode.getState();
       ok = (state === undefined || state === null || Object.keys(state).length === 0) && ok;
     } catch (e) {
@@ -1889,6 +2074,14 @@ function ccuSessState() {
     model: ms ? ms.value : 'all'
   };
 }
+function ccuUpdateSessionFilterState(patch) {
+  var state = ccuReadUiState();
+  state.sessionFilters = Object.assign({}, state.sessionFilters, patch);
+  if (patch.range) {
+    state.timeRange = { today: 'today', 7: '7d', 30: '30d', all: 'all' }[patch.range];
+  }
+  ccuSaveUiState(state);
+}
 function toggleSessionColumns(btn) {
   var list = document.getElementById('sessionList');
   if (!list || !btn) { return; }
@@ -1899,6 +2092,7 @@ function toggleSessionColumns(btn) {
   var nextLabel = compact ? btn.getAttribute('data-label-all') : btn.getAttribute('data-label-compact');
   if (nextLabel) { btn.textContent = nextLabel; }
   try { localStorage.setItem('ccu.sessionColsCompact', compact ? '1' : '0'); } catch (e) {}
+  ccuUpdateSessionFilterState({ compact: compact });
 }
 function syncClaudeQuotaPaceDedup() {
   var pace = document.getElementById('weeklyQuotaPace');
@@ -1978,57 +2172,61 @@ function ccuSetActive(btn) {
 function sessionFilter(btn) {
   if (!btn) { return; }
   ccuSetActive(btn);
-  try { localStorage.setItem('ccu.sessionFilter', btn.getAttribute('data-mode')); } catch (e) {}
+  var val = btn.getAttribute('data-mode');
+  try { localStorage.setItem('ccu.sessionFilter', val); } catch (e) {}
+  ccuUpdateSessionFilterState({ mode: val });
   applySessionFilters();
 }
 function sessionRange(btn) {
   if (!btn) { return; }
   ccuSetActive(btn);
-  try { localStorage.setItem('ccu.sessionRange', btn.getAttribute('data-range')); } catch (e) {}
+  var val = btn.getAttribute('data-range');
+  try { localStorage.setItem('ccu.sessionRange', val); } catch (e) {}
+  ccuUpdateSessionFilterState({ range: val });
   applySessionFilters();
 }
 function sessionRole(btn) {
   if (!btn) { return; }
   ccuSetActive(btn);
-  try { localStorage.setItem('ccu.sessionRole', btn.getAttribute('data-role')); } catch (e) {}
+  var val = btn.getAttribute('data-role');
+  try { localStorage.setItem('ccu.sessionRole', val); } catch (e) {}
+  ccuUpdateSessionFilterState({ role: val });
   applySessionFilters();
 }
 function sessionSignal(btn) {
   if (!btn) { return; }
   ccuSetActive(btn);
-  try { localStorage.setItem('ccu.sessionSignal', btn.getAttribute('data-signal')); } catch (e) {}
+  var val = btn.getAttribute('data-signal');
+  try { localStorage.setItem('ccu.sessionSignal', val); } catch (e) {}
+  ccuUpdateSessionFilterState({ signal: val });
   applySessionFilters();
 }
 function sessionModel(sel) {
   if (!sel) { return; }
   try { localStorage.setItem('ccu.sessionModel', sel.value); } catch (e) {}
+  ccuUpdateSessionFilterState({ model: sel.value });
   applySessionFilters();
 }
+function ccuGetLocalUiPreference(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+function restoreSessionFilterButton(attribute, value) {
+  if (typeof value !== 'string') { return; }
+  var button = Array.from(document.querySelectorAll('.sess-filter-btn[' + attribute + ']'))
+    .find(function(item) { return item.getAttribute(attribute) === value; });
+  if (button) { ccuSetActive(button); }
+}
 function restoreSessionFilter() {
-  // Restore each dimension from localStorage (survives the post-delete reload),
-  // then apply once. Defaults (nothing stored) = All range, All projects, All models.
   try {
-    var mode = localStorage.getItem('ccu.sessionFilter');
-    if (mode) {
-      var pb = document.querySelector('.sess-filter[data-group="project"] .sess-filter-btn[data-mode="' + mode + '"]');
-      if (pb) { ccuSetActive(pb); }
-    }
-    var range = localStorage.getItem('ccu.sessionRange');
-    if (range) {
-      var rb = document.querySelector('.sess-filter[data-group="range"] .sess-filter-btn[data-range="' + range + '"]');
-      if (rb) { ccuSetActive(rb); }
-    }
-    var roleVal = localStorage.getItem('ccu.sessionRole');
-    if (roleVal) {
-      var roleEl = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn[data-role="' + roleVal + '"]');
-      if (roleEl) { ccuSetActive(roleEl); }
-    }
-    var sigVal = localStorage.getItem('ccu.sessionSignal');
-    if (sigVal) {
-      var sigEl = document.querySelector('.sess-filter[data-group="signal"] .sess-filter-btn[data-signal="' + sigVal + '"]');
-      if (sigEl) { ccuSetActive(sigEl); }
-    }
-    var colsPref = localStorage.getItem('ccu.sessionColsCompact');
+    var state = ccuReadUiState();
+    var savedFilters = state.sessionFilters || {};
+    var savedRange = { today: 'today', '7d': '7', '30d': '30', all: 'all' }[state.timeRange];
+    restoreSessionFilterButton('data-mode', savedFilters.mode || ccuGetLocalUiPreference('ccu.sessionFilter'));
+    restoreSessionFilterButton('data-range', savedFilters.range || savedRange || ccuGetLocalUiPreference('ccu.sessionRange'));
+    restoreSessionFilterButton('data-role', savedFilters.role || ccuGetLocalUiPreference('ccu.sessionRole'));
+    restoreSessionFilterButton('data-signal', savedFilters.signal || ccuGetLocalUiPreference('ccu.sessionSignal'));
+    var colsPref = typeof savedFilters.compact === 'boolean'
+      ? (savedFilters.compact ? '1' : '0') : ccuGetLocalUiPreference('ccu.sessionColsCompact');
     var list = document.getElementById('sessionList');
     var colBtn = document.querySelector('[data-session-cols-toggle]');
     if (list && colBtn) {
@@ -2039,7 +2237,7 @@ function restoreSessionFilter() {
       var lbl = wantCompact ? colBtn.getAttribute('data-label-all') : colBtn.getAttribute('data-label-compact');
       if (lbl) { colBtn.textContent = lbl; }
     }
-    var model = localStorage.getItem('ccu.sessionModel');
+    var model = savedFilters.model || ccuGetLocalUiPreference('ccu.sessionModel') || null;
     if (model) {
       var ms = document.querySelector('.sess-model-select');
       if (ms) {
@@ -2220,16 +2418,25 @@ function showTab(tabName, restoring, preserveAchievementDetails) {
       if(tabName==='projects') selectedContent.querySelectorAll('[data-project-matrix]').forEach(function(root){ccuApplyProjectMatrixState(root,ccuProjectMatrixState(root));});
 
       if (!restoring) {
-        vscode.postMessage({ command: 'tabChanged', tab: tabName, documentId: __ccuDocumentId });
         // Switching tabs resets expanded rows to their default (Carl's rule).
         if (!preserveAchievementDetails) {
           clearPersistedDetails();
           ccuWriteUiState('achievementStatisticsReturn', undefined);
           restoreAchievementStatisticsReturn();
         }
-        // Persist in localStorage too — survives the reload, restored before paint.
+        // Persist in localStorage and vscode state — survives both reload and zero-retention reveal.
         try { localStorage.setItem('ccu.activeTab', tabName); } catch (e) {}
-        if (tabName === 'settings') { requestLocalDataInventory(); }
+        try {
+          var tabSt = ccuReadUiState();
+          tabSt.activeTab = tabName;
+          tabSt.provider = ccuProviderName();
+          ccuSaveUiState(tabSt);
+        } catch (e) {}
+        var needsHydration = selectedContent.getAttribute('data-panel-hydrated') === 'false';
+        vscode.postMessage({ command: 'tabChanged', tab: tabName, needsHydration: needsHydration, documentId: __ccuDocumentId });
+        if (tabName === 'settings' && !needsHydration) {
+          requestLocalDataInventory();
+        }
       }
     } else {
       console.error("Tab or content not found:", tabName);
@@ -2856,11 +3063,23 @@ function ccuShowAchievementNotice(message) {
   root.setAttribute('role', 'status');
   root.setAttribute('aria-live', 'polite');
   if (typeof message.iconFile === 'string' &&
-      /^[a-z0-9-]+.png$/.test(message.iconFile)) {
+      /^[a-z0-9-]+\.png$/.test(message.iconFile)) {
     var galleryIcon = document.querySelector('img[data-achievement-artwork="' + message.iconFile + '"]');
-    if (galleryIcon) {
+    var resolvedSrc = '';
+    if (galleryIcon && galleryIcon.src) {
+      resolvedSrc = galleryIcon.src;
+    } else if (
+      typeof message.iconSrc === 'string' &&
+      (message.iconSrc.indexOf('data:image/png;base64,') === 0 ||
+        (__achievementArtworkBaseUri && message.iconSrc.indexOf(__achievementArtworkBaseUri) === 0))
+    ) {
+      resolvedSrc = message.iconSrc;
+    } else if (__achievementArtworkBaseUri) {
+      resolvedSrc = __achievementArtworkBaseUri + message.iconFile;
+    }
+    if (resolvedSrc) {
       var icon = document.createElement('img');
-      icon.src = galleryIcon.src;
+      icon.src = resolvedSrc;
       icon.alt = '';
       root.appendChild(icon);
     }
@@ -3457,9 +3676,15 @@ function ccuChartStateKey(container) {
   return ccuProviderName() + ':chart:' + (content ? content.id : ccuElementStateKey(container, 'chart'));
 }
 function saveChartMetric(container, metric) {
-  var metrics = ccuReadUiState().chartMetrics || {};
-  metrics[ccuChartStateKey(container)] = metric;
-  ccuWriteUiState('chartMetrics', metrics);
+  try {
+    var st = ccuReadUiState();
+    var metrics = st.chartMetrics || {};
+    metrics[ccuChartStateKey(container)] = metric;
+    st.chartMetrics = metrics;
+    st.selectedMetric = metric;
+    st.selectedMetricChart = ccuChartStateKey(container);
+    ccuSaveUiState(st);
+  } catch (e) {}
 }
 function syncChartMetricState(container) {
   var heading = container.querySelector(':scope > h3, :scope > h4, :scope > .section-header h3');
@@ -3496,9 +3721,11 @@ function restoreChartMetrics(root) {
   var containers = [];
   if (scope.matches && scope.matches('.daily-breakdown, .hourly-breakdown')) { containers.push(scope); }
   scope.querySelectorAll('.daily-breakdown, .hourly-breakdown').forEach(function(item) { containers.push(item); });
-  var metrics = ccuReadUiState().chartMetrics || {};
+  var state = ccuReadUiState();
+  var metrics = state.chartMetrics || {};
   containers.forEach(function(container) {
-    var metric = metrics[ccuChartStateKey(container)];
+    var key = ccuChartStateKey(container);
+    var metric = metrics[key] || (state.selectedMetricChart === key && state.selectedMetric);
     if (metric) { applyChartMetric(container, metric, false); }
     else { syncChartMetricState(container); }
   });

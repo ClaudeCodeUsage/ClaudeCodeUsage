@@ -529,6 +529,20 @@ function sameSavedFingerprint(entry: UsageFileFingerprint, saved: ClaudePersiste
   return !identityComparable || (entry.dev === saved.dev && entry.ino === saved.ino);
 }
 
+/** Compare persisted identities without opening a usage log. */
+export function claudeIndexMatchesManifest(
+  persisted: ClaudePersistedIndexV1,
+  entries: Iterable<UsageFileFingerprint>,
+): boolean {
+  let count = 0;
+  for (const entry of entries) {
+    const saved = persisted.files[claudeFileStorageKey(entry.path, persisted.salt)];
+    if (!saved || !sameSavedFingerprint(entry, saved)) return false;
+    count++;
+  }
+  return count === Object.keys(persisted.files).length;
+}
+
 /** Rehydrate a runtime ClaudeUsageIndex from a validated disk snapshot and live manifest. */
 export async function restoreClaudeIndexFromDisk(
   persisted: ClaudePersistedIndexV1,

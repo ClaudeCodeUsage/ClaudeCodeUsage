@@ -7,6 +7,7 @@ async function dispatchDashboardDataPatch(
   const url = new URL(page.url());
   url.searchParams.set('provider', provider);
   url.searchParams.set('fixture', fixture);
+  if (tab) url.searchParams.set('tab', tab);
   const response = await page.context().request.get(url.toString());
   const documentText = await response.text();
   await page.evaluate(({ provider: nextProvider, fixture: nextFixture, revision: nextRevision, nextTab, documentText }) => {
@@ -532,6 +533,7 @@ test('page scroll position survives a full reload', async ({ page }) => {
   await page.addInitScript(() => { history.scrollRestoration = 'manual'; });
   await openCodex(page);
   await page.locator('#tab-sessions').click();
+  await expect(page.locator('#sessions')).toHaveAttribute('data-panel-hydrated', 'true');
   const target = await page.evaluate(() => {
     history.scrollRestoration = 'manual';
     const y = Math.min(520, document.documentElement.scrollHeight - innerHeight);
@@ -549,6 +551,7 @@ test('page scroll position survives a full reload', async ({ page }) => {
 test('continuous scrolling persists state once after the gesture instead of every frame', async ({ page }) => {
   await openCodex(page, { height: 560 });
   await page.locator('#tab-sessions').click();
+  await expect(page.locator('#sessions')).toHaveAttribute('data-panel-hydrated', 'true');
 
   const result = await page.evaluate(() => {
     window.__ccuSetStateCalls = 0;
@@ -571,6 +574,7 @@ test('continuous scrolling persists state once after the gesture instead of ever
 test('live Codex indexing progress patches text without replacing the page or moving it', async ({ page }) => {
   await openCodex(page, { height: 560 });
   await page.locator('#tab-sessions').click();
+  await expect(page.locator('#sessions')).toHaveAttribute('data-panel-hydrated', 'true');
   const target = await page.evaluate(() => {
     const y = Math.min(320, document.documentElement.scrollHeight - innerHeight);
     scrollTo(0, y);

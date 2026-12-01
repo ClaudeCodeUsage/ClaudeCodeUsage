@@ -13,6 +13,12 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - **Claude official quota 5h burn countdown & manual refresh** — adds an in-memory 5-hour burn-rate / cap-hit ETA estimator, layered quota card (5h, 7d, per-model caps, Extra Usage), credential-source indicator (including macOS Keychain hint), and `claudeCodeUsage.refreshQuota` command/button.
 - **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
 
+### Changed
+- Dashboard refreshes render only the selected tab and reuse cached panels. Returning to a hidden dashboard restores the tab, filters, disclosures, metric, and scroll position.
+  中文：仪表盘仅渲染当前标签页并复用面板缓存。返回隐藏的仪表盘时恢复标签页、筛选、展开项、指标和滚动位置。
+- VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.
+  中文：多个 VS Code 窗口可复用其他窗口刚写入的本地用量索引和配额观测。手动刷新与重新校准仍以当前数据源为准。
+
 ### Fixed
 - **Codex paginated rollout reconciliation** — recognizes `history_mode: "paginated"` + `history_base` continuation segments in deduplication and achievement proofs so full Codex history reconciles without being held as ambiguous duplicates or forcing a full disk rescan.
 

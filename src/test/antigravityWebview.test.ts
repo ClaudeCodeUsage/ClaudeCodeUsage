@@ -185,13 +185,46 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
     provider.updateProviderData(null, {} as any, { claude: true, codex: false });
     provider.updateAntigravityData(agView, { antigravity: true, antigravityData: true }, snapshot);
 
-    provider.currentProvider = 'claude';
-    const claudeHtml = provider.getMainContent();
-    const claudeClasses = renderedClasses(claudeHtml);
+    const collectAllTabClasses = (
+      targetProvider: 'claude' | 'antigravity',
+      tabs: readonly string[],
+    ): Set<string> => {
+      const classes = new Set<string>();
+      provider.currentProvider = targetProvider;
+      for (const tab of tabs) {
+        provider.currentTab = tab;
+        for (const cls of renderedClasses(provider.getMainContent())) {
+          classes.add(cls);
+        }
+      }
+      return classes;
+    };
+
+    const claudeClasses = collectAllTabClasses('claude', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'content',
+      'achievements',
+      'branches',
+      'workflows',
+      'settings',
+    ]);
+    const agClasses = collectAllTabClasses('antigravity', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'achievements',
+      'settings',
+    ]);
 
     provider.currentProvider = 'antigravity';
+    provider.currentTab = 'today';
     const agHtml = provider.getMainContent();
-    const agClasses = renderedClasses(agHtml);
 
     const conditionalShared = new Set(['weekly-value-details']);
     const antigravityOnly = [...agClasses]
@@ -214,14 +247,20 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
 
     // Unpriced models show Unpriced hint + zero-IPC Last 30 Days hourly drilldown
     assert.match(agHtml, /Unpriced/);
-    assert.match(agHtml, /data-codex-hourly-toggle/);
-    assert.match(agHtml, /id="codex-hourly-detail-2026-11-29"/);
+    provider.currentTab = 'month';
+    const agMonthHtml = provider.getMainContent();
+    assert.match(agMonthHtml, /data-codex-hourly-toggle/);
+    assert.match(agMonthHtml, /id="codex-hourly-detail-2026-11-29"/);
     // Sessions role filter buttons
-    assert.match(agHtml, /data-role="root"/);
-    assert.match(agHtml, /data-role="subagent"/);
+    provider.currentTab = 'sessions';
+    const agSessionsHtml = provider.getMainContent();
+    assert.match(agSessionsHtml, /data-role="root"/);
+    assert.match(agSessionsHtml, /data-role="subagent"/);
     // Projects Unattributed row
-    assert.match(agHtml, /Unattributed/);
-    assert.match(agHtml, /Antigravity transcripts do not record workspace paths/);
+    provider.currentTab = 'projects';
+    const agProjectsHtml = provider.getMainContent();
+    assert.match(agProjectsHtml, /Unattributed/);
+    assert.match(agProjectsHtml, /Antigravity transcripts do not record workspace paths/);
 
     // Month -> Day host drilldown HTML for All Time
     const monthHtml = provider.renderAntigravityMonthDailyDetail(

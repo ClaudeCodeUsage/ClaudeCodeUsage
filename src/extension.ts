@@ -17,11 +17,18 @@ import {
 import { ClaudeIndexClient, ClaudeWorkerError } from './claudeIndexClient';
 import {
   claudeIndexCanonicalName,
+  claudeIndexMatchesManifest,
   claudeIndexStoragePath,
+  loadClaudeIndex,
   restoreClaudeIndexFromDisk,
   saveClaudeIndexAtomic,
   serializeClaudeIndexV1,
 } from './claudeIndexStorage';
+import {
+  isAuthoritativeRefreshTrigger,
+  MultiWindowCoordinator,
+  readFileFingerprint,
+} from './multiWindowCoordinator';
 import { StatusBarManager } from './statusBar';
 import { UsageWebviewProvider } from './webview';
 import { AchievementCalibrationSingleFlight, AchievementCalibrationResult, AchievementCalibrationCommitResult, shouldFetchQuotaForRefresh } from './achievementCalibration';
@@ -46,7 +53,7 @@ import {
   setPricingBackend,
 } from './pricing';
 import type { UsageProvider } from './providers/providerTypes';
-import { AntigravityProvider } from './providers/antigravity/antigravityProvider';
+import { AntigravityProvider, type AntigravityQuotaSharingHooks } from './providers/antigravity/antigravityProvider';
 import { AntigravityQuotaFetcherService } from './providers/antigravity/antigravityQuota';
 import { AntigravityIndexProgress } from './providers/antigravity/antigravityIndex';
 import {
@@ -93,6 +100,7 @@ import {
   codexQuotaCapturesFromWeeklyObservations,
   createEmptyQuotaObservationStore,
   fingerprintForStableIdentity,
+  latestAntigravityQuotaLimits,
   latestClaudeQuotaUsage,
   loadQuotaObservationStore,
   mergeQuotaCaptures,
@@ -142,7 +150,11 @@ import {
   createEmptyCodexIndex,
   saveCodexIndexAtomic,
 } from './providers/codex/codexIndex';
-import { acquireCodexIndexLease } from './providers/codex/codexIndexLease';
+import {
+  acquireCodexIndexLease,
+  CodexIndexLeaseBusyError,
+  CodexIndexLeaseCancelledError,
+} from './providers/codex/codexIndexLease';
 import { weeklyQuotaObservationsFromCodexHistory } from './providers/codex/codexQuotaHistory';
 import { resolveCodexHome, scanCodexManifest } from './providers/codex/codexManifest';
 import { codexIndexStoragePath, codexIndexCanonicalName, readOwnedLegacyCodexIndex } from './providers/codex/codexIndexStorage';
@@ -628,6 +640,7 @@ export class ClaudeCodeUsageExtension {
   private codexSkipPersistedHydration = false;
   private claudeSalt?: string;
   private claudeIndexClient?: ClaudeIndexClient;
+  private multiWindowCoordinator?: MultiWindowCoordinator;
   private claudeIndexSaveChain: Promise<void> = Promise.resolve();
   private claudeForceNextReload = false;
   private claudeDashboardHydrated = false;
@@ -3669,6 +3682,13 @@ export class ClaudeCodeUsageExtension {
     provider.cancel();
   }
 
+  private getMultiWindowCoordinator(): MultiWindowCoordinator {
+    if (!this.multiWindowCoordinator) {
+      this.multiWindowCoordinator = new MultiWindowCoordinator();
+    }
+    return this.multiWindowCoordinator;
+  }
+
   private async runCodexRefresh(
     trigger: RefreshTrigger,
     diagnosticContext = this.takeCodexRefreshDiagnosticContext(),
@@ -3874,12 +3894,52 @@ export class ClaudeCodeUsageExtension {
         }
         if (!ownsCurrentSource()) return;
         workerStoppedSafely = false;
-        const result = await provider.refresh(
-          workerMode,
-          (progress) => { if (ownsCurrentSource()) this.onCodexIndexProgress(progress, trigger); },
-          historicalAttempt,
-          achievementObservation?.window,
-        );
+        const canCoordinateCodex =
+          Boolean(provider.indexPath) &&
+          typeof provider.adoptPersistedSnapshot === 'function' &&
+          !this.codexSkipPersistedHydration &&
+          !calibration;
+        const runCodexLeader = async () => {
+          const leaderResult = await provider.refresh(
+            workerMode,
+            (progress) => { if (ownsCurrentSource()) this.onCodexIndexProgress(progress, trigger); },
+            historicalAttempt,
+            achievementObservation?.window,
+          );
+          const verified =
+            (leaderResult.outcome === 'success' || leaderResult.outcome === 'partial') &&
+            (leaderResult.diagnostic?.failedFiles ?? 0) === 0;
+          return {
+            result: leaderResult,
+            verified,
+            savedToDisk: (leaderResult.diagnostic?.bodyReads ?? 0) > 0,
+          };
+        };
+        let result: Awaited<ReturnType<CodexProvider['refresh']>>;
+        if (canCoordinateCodex) {
+          try {
+            const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh({
+              indexPath: provider.indexPath,
+              authoritative: isAuthoritativeRefreshTrigger(trigger) || Boolean(calibration),
+              shouldCancel: () => !ownsCurrentSource(),
+              tryAdopt: async () => {
+                if (!ownsCurrentSource()) return null;
+                return provider.adoptPersistedSnapshot();
+              },
+              runLeader: runCodexLeader,
+            });
+            result = coordinated.result;
+          } catch (error) {
+            if (error instanceof CodexIndexLeaseCancelledError ||
+                (error instanceof CodexIndexLeaseBusyError && !isAuthoritativeRefreshTrigger(trigger))) {
+              workerStoppedSafely = true;
+              return;
+            }
+            throw error;
+          }
+        } else {
+          result = (await runCodexLeader()).result;
+        }
         workerStoppedSafely = true;
         producerResultCommitted = (result.outcome === 'success' || result.outcome === 'partial') &&
           (result.diagnostic?.failedFiles ?? 0) === 0;
@@ -4977,20 +5037,104 @@ export class ClaudeCodeUsageExtension {
       this.antigravityProgress = null;
       this.syncProviderUiSafely(trigger);
       try {
-        const result = await provider.refresh({
-          profile: trigger === 'manual' || trigger === 'settings' || trigger === 'pricing'
+        const profile: 'background' | 'foreground' =
+          trigger === 'manual' || trigger === 'settings' || trigger === 'pricing'
             ? 'foreground'
-            : 'background',
+            : 'background';
+        const authoritative =
+          isAuthoritativeRefreshTrigger(trigger) || trigger === 'settings' || trigger === 'pricing';
+        const stillCurrent = (): boolean =>
+          !this.disposed &&
+          generation === this.configurationGeneration &&
+          provider === this.antigravityProvider;
+        const quotaGeneration = this.quotaObservationGeneration ?? 0;
+        const quotaCurrent = (): boolean => stillCurrent() && !this.clearingQuotaHistory &&
+          !this.localDataClearedRequiresReload &&
+          quotaGeneration === (this.quotaObservationGeneration ?? 0);
+        const quotaRepository = this.quotaObservationRepository;
+        const quotaSalt = this.quotaFingerprintSalt;
+        const antigravityQuotaFreshnessMs = 5 * 60_000;
+        const adoptSharedAntigravityQuota = async () => {
+          if (
+            config.antigravityQuotaEnabled !== true ||
+            !quotaRepository ||
+            !quotaSalt ||
+            !quotaCurrent()
+          ) {
+            return null;
+          }
+          try {
+            const store = await quotaRepository.loadIfChanged();
+            if (!quotaCurrent()) return null;
+            const shared = latestAntigravityQuotaLimits(store, quotaSalt);
+            if (!shared || shared.limits.length === 0) return null;
+            const nowMs = Date.now();
+            if (nowMs - shared.observedAt >= antigravityQuotaFreshnessMs || shared.observedAt > nowMs + 5_000) {
+              return null;
+            }
+            const expired = shared.limits.some((limit) =>
+              limit.windows.some((win) => typeof win.resetsAt === 'number' && win.resetsAt <= nowMs),
+            );
+            if (expired) return null;
+            this.setQuotaObservationStore(store);
+            return { limits: shared.limits, primary: shared.primary };
+          } catch {
+            return null;
+          }
+        };
+        const quotaSharing: AntigravityQuotaSharingHooks | undefined =
+          config.antigravityQuotaEnabled === true &&
+          quotaRepository?.storagePath &&
+          quotaSalt
+            ? {
+                adoptSharedQuota: adoptSharedAntigravityQuota,
+                onQuotaFetched: (limits) => this.recordAntigravityQuotaObservations(limits, quotaCurrent),
+                coordinateQuotaFetch: (runLeader) =>
+                  this.getMultiWindowCoordinator().coordinateQuotaFetch({
+                    leaseTargetPath: `${quotaRepository.storagePath}.agy.coord`,
+                    authoritative,
+                    shouldCancel: () => !quotaCurrent(),
+                    tryAdoptShared: adoptSharedAntigravityQuota,
+                    runLeader,
+                  }),
+              }
+            : undefined;
+        const refreshOptions = {
+          profile,
           quotaEnabled: config.antigravityQuotaEnabled === true,
           quotaCliPath: config.antigravityQuotaCliPath ?? '',
-          onProgress: (progress) => {
-            if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
+          quotaSharing,
+          onProgress: (progress: AntigravityIndexProgress) => {
+            if (!stillCurrent()) {
               return;
             }
             this.antigravityProgress = progress;
           },
-        });
-        if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
+        };
+        let result: Awaited<ReturnType<AntigravityProvider['refresh']>>;
+        if (provider.indexPath && typeof provider.adoptPersistedSnapshot === 'function') {
+          const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh({
+            indexPath: provider.indexPath,
+            authoritative,
+            shouldCancel: () => !stillCurrent(),
+            tryAdopt: async () => {
+              if (!stillCurrent()) return null;
+              return provider.adoptPersistedSnapshot(refreshOptions);
+            },
+            runLeader: async () => {
+              const leaderResult = await provider.refresh(refreshOptions);
+              return {
+                result: leaderResult,
+                verified: leaderResult.snapshot.index.coverage.complete && leaderResult.outcome !== 'error',
+                savedToDisk: leaderResult.indexChanged,
+              };
+            },
+          });
+          result = coordinated.result;
+        } else {
+          result = await provider.refresh(refreshOptions);
+        }
+        if (!stillCurrent()) {
           return;
         }
         this.antigravityRefreshing = false;
@@ -5004,16 +5148,19 @@ export class ClaudeCodeUsageExtension {
           });
           this.antigravityHasData = result.snapshot.index.coverage.totalFiles > 0;
           this.antigravityAvailable = this.antigravityHasData || available;
-          if (config.antigravityQuotaEnabled === true && result.snapshot.limits.length > 0) {
-            await this.recordAntigravityQuotaObservations(
-              result.snapshot.limits,
-              () => !this.disposed && generation === this.configurationGeneration && provider === this.antigravityProvider,
-            );
-          }
           this.refreshQuotaObservationViews();
           this.recordRefreshState('antigravity', false, trigger);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof CodexIndexLeaseCancelledError ||
+            (error instanceof CodexIndexLeaseBusyError && trigger !== 'manual')) {
+          if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
+            return;
+          }
+          this.antigravityRefreshing = false;
+          this.antigravityProgress = null;
+          return;
+        }
         if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
           return;
         }
@@ -5679,37 +5826,23 @@ export class ClaudeCodeUsageExtension {
       lease: quotaNetworkLease,
       settled,
     });
-    let shared: ClaudeApiUsageResponse | null = null;
-    let fetched: ClaudeApiUsageResponse | null = null;
-    try {
-      // Another window of this profile may already hold a fresher success for
-      // the same account. The lookup shares this request's ownership, so a
-      // blur, settings change or disposal cancels both.
-      shared = force ? null : await this.adoptSharedQuota(ttl, controller.signal);
-      // While backing off after a 429, keep the cached value without refetching.
-      if (!shared && current() &&
-          now >= this.cache.usageLimitsBackoffUntil.getTime()) {
-        fetched = await apiClient.fetchUsageLimits(controller.signal);
+    const settleQuotaNetworkLease = async (): Promise<void> => {
+      if (this.activeQuotaNetworks.has(controller)) {
+        this.activeQuotaNetworks.delete(controller);
+        markSettled();
       }
-    } finally {
-      this.activeQuotaNetworks.delete(controller);
-      markSettled();
       if (quotaNetworkLease.active) {
         await quotaNetworkLease.stop(
           controller.signal.aborted ? 'cancelled' : 'settled',
           () => undefined,
         );
       }
-    }
-    if (shared) {
-      return current() ? shared : this.cache.usageLimits;
-    }
-    if (!current() || now < this.cache.usageLimitsBackoffUntil.getTime()) {
-      return this.cache.usageLimits;
-    }
-    if (fetched) {
+    };
+    const commitFetchedQuota = async (
+      usage: ClaudeApiUsageResponse,
+    ): Promise<ClaudeApiUsageResponse | null> => {
       const observedAt = Date.now();
-      this.cache.usageLimits = fetched;
+      this.cache.usageLimits = usage;
       this.cache.usageLimitsShared = false;
       this.cache.usageLimitsLastUpdate = new Date(observedAt);
       this.cache.usageLimitsFailStreak = 0;
@@ -5717,9 +5850,73 @@ export class ClaudeCodeUsageExtension {
       // expired-window bypass so a just-rolled window can't trigger an immediate
       // refetch.
       this.cache.usageLimitsBackoffUntil = new Date(Date.now() + 30000);
-      this.recordFiveHourBurnSample(fetched, observedAt);
-      await this.recordClaudeQuotaObservation(fetched, observedAt, current);
-      return current() ? fetched : this.cache.usageLimits;
+      this.recordFiveHourBurnSample(usage, observedAt);
+      await this.recordClaudeQuotaObservation(usage, observedAt, current);
+      return current() ? usage : this.cache.usageLimits;
+    };
+    let shared: ClaudeApiUsageResponse | null = null;
+    let fetched: ClaudeApiUsageResponse | null = null;
+    let leaderCommitted = false;
+    let leaderCommittedResult: ClaudeApiUsageResponse | null = null;
+    let deferredToPeer = false;
+    const quotaStoragePath = this.quotaObservationRepository?.storagePath;
+    try {
+      // Another window of this profile may already hold a fresher success for
+      // the same account. The lookup shares this request's ownership, so a
+      // blur, settings change or disposal cancels both.
+      const inspectedFingerprint = !force && quotaStoragePath
+        ? (await readFileFingerprint(quotaStoragePath))?.fingerprint
+        : undefined;
+      shared = force ? null : await this.adoptSharedQuota(ttl, controller.signal);
+      // While backing off after a 429, keep the cached value without refetching.
+      if (!shared && current() &&
+          now >= this.cache.usageLimitsBackoffUntil.getTime()) {
+        if (typeof quotaStoragePath === 'string' && quotaStoragePath.length > 0) {
+          const coordinated = await this.getMultiWindowCoordinator().coordinateQuotaFetch({
+            leaseTargetPath: `${quotaStoragePath}.coord`,
+            authoritative: force,
+            shouldCancel: () => !current(),
+            tryAdoptShared: async () => {
+              const fingerprint = (await readFileFingerprint(quotaStoragePath))?.fingerprint;
+              return fingerprint === inspectedFingerprint ? null : this.adoptSharedQuota(ttl, controller.signal);
+            },
+            runLeader: async () => {
+              let leaderUsage: ClaudeApiUsageResponse | null = null;
+              try {
+                leaderUsage = await apiClient.fetchUsageLimits(controller.signal);
+              } finally {
+                // Settle network ownership before persisting to disk so a
+                // concurrent Clear All awaiting network cancellation never deadlocks.
+                await settleQuotaNetworkLease();
+              }
+              fetched = leaderUsage;
+              if (leaderUsage && current()) {
+                leaderCommittedResult = await commitFetchedQuota(leaderUsage);
+                leaderCommitted = true;
+              }
+              return leaderUsage;
+            },
+          });
+          shared = coordinated.adopted ? coordinated.result : null;
+          deferredToPeer = coordinated.role === 'follower';
+        } else {
+          fetched = await apiClient.fetchUsageLimits(controller.signal);
+        }
+      }
+    } finally {
+      await settleQuotaNetworkLease();
+    }
+    if (shared) {
+      return current() ? shared : this.cache.usageLimits;
+    }
+    if (leaderCommitted) {
+      return leaderCommittedResult;
+    }
+    if (deferredToPeer || !current() || now < this.cache.usageLimitsBackoffUntil.getTime()) {
+      return this.cache.usageLimits;
+    }
+    if (fetched) {
+      return commitFetchedQuota(fetched);
     }
     // Failed (usually a 429 or invalid/expired credentials). Exponentially back
     // off to one hour; a credentials-file change or another window's fresh
@@ -6110,17 +6307,35 @@ export class ClaudeCodeUsageExtension {
       failureStage = 'planning';
       const storageDir = this.context?.globalStorageUri?.fsPath;
       const claudeSalt = this.claudeSalt;
-      const canUseWorker =
-        Boolean(this.claudeIndexClient) &&
-        Boolean(storageDir) &&
-        Boolean(claudeSalt) &&
+      const workerIndexPath = storageDir && claudeSalt
+        ? claudeIndexStoragePath(storageDir, dataDirectory, claudeSalt)
+        : undefined;
+      const client = this.claudeIndexClient;
+      const canUseWorker = Boolean(client) &&
         (this.cache.manifest === null || baseIndex.files.size === 0 || this.claudeForceNextReload) &&
         !request.calibration;
-      let loaded: ClaudeUsageIndexUpdateResult | undefined;
-      if (canUseWorker && this.claudeIndexClient && storageDir && claudeSalt) {
-        const forceReload = Boolean(request.forceReload || this.claudeForceNextReload);
-        this.claudeForceNextReload = false;
-        const workerIndexPath = claudeIndexStoragePath(storageDir, dataDirectory, claudeSalt);
+      const forceReload = Boolean(request.forceReload || this.claudeForceNextReload);
+      const loadInProcess = (): Promise<ClaudeUsageIndexUpdateResult> =>
+        updateClaudeUsageIndex(baseIndex, dataDirectory, {
+          analyzeContent: config.enableContentAnalysis,
+          windowDays: config.advicePromptWindowDays,
+          manifest,
+          beforeBodyReads: async () => {
+            if (!indexCurrent()) throw new Error('achievement-calibration:source-retired');
+          },
+          // Explicit rebuilds remain quiet even if their underlying index happens
+          // to reuse an append plan. Only an ordinary accepted observation proves live origin.
+          achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
+          onStage: (stage, counters) => {
+            failureStage = stage;
+            if (counters) Object.assign(observed, counters);
+          },
+          log: (line) => this.outputChannel.appendLine(
+            `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] ${line}`
+          ),
+        });
+
+      const runWorker = async (indexPath: string, salt: string) => {
         const workerLease = this.resourceOwnership.register({
           kind: 'worker',
           capability: 'claude-index',
@@ -6139,16 +6354,17 @@ export class ClaudeCodeUsageExtension {
         });
         try {
           failureStage = 'read-parse';
-          const workerResult = await this.claudeIndexClient.refresh({
+          const workerResult = await client!.refresh({
             dataDirectory,
-            indexPath: workerIndexPath,
-            salt: claudeSalt,
+            indexPath,
+            salt,
             analyzeContent: config.enableContentAnalysis,
             windowDays: config.advicePromptWindowDays,
             timeZone,
             pricingBackend: config.pricingBackend,
             customModelPricing: config.customModelPricing,
             forceReload,
+            skipMultiWindowCoordination: true,
             manifestEntries: [...manifest.entries.entries()],
             achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
           });
@@ -6156,7 +6372,7 @@ export class ClaudeCodeUsageExtension {
           const hydrated = await restoreClaudeIndexFromDisk(
             workerResult.persistedIndex,
             manifest,
-            claudeSalt,
+            salt,
             { probeMetadata: false, runtimeHints: workerResult.runtimeHints },
           );
           const hydratedRecords = [...hydrated.index.visibleRecords.values()];
@@ -6164,7 +6380,7 @@ export class ClaudeCodeUsageExtension {
             hydratedRecords,
             collectClaudeIndexTelemetry(hydrated.index),
           );
-          loaded = {
+          const result: ClaudeUsageIndexUpdateResult = {
             index: hydrated.index,
             records: hydratedRecords,
             contentAnalysis: hydrated.index.contentAnalysis,
@@ -6176,55 +6392,118 @@ export class ClaudeCodeUsageExtension {
           this.outputChannel.appendLine(
             `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] claude worker: disk=${workerResult.matchedFromDisk}/${manifest.entries.size}, bodies=${workerResult.diagnostics.bodyReads}, saved=${workerResult.savedToDisk}`,
           );
-        } catch (err) {
-          if (err instanceof ClaudeWorkerError && (err.code === 'cancelled' || err.code === 'disposed')) {
-            return;
-          }
-          // Fall back to in-process incremental indexing if worker script is unavailable.
-          loaded = undefined;
+          return {
+            result,
+            verified: workerResult.diagnostics.filesFailed === 0,
+            savedToDisk: workerResult.savedToDisk,
+          };
         } finally {
           if (workerLease.active) {
             await workerLease.stop('settled', () => undefined);
           }
         }
-      }
-      if (!loaded) {
-        loaded = await updateClaudeUsageIndex(baseIndex, dataDirectory, {
-          analyzeContent: config.enableContentAnalysis,
-          windowDays: config.advicePromptWindowDays,
-          manifest,
-          beforeBodyReads: async () => {
-            if (!indexCurrent()) throw new Error('achievement-calibration:source-retired');
-          },
-          // Explicit rebuilds remain quiet even if their underlying index happens
-          // to reuse an append plan. Only an ordinary accepted observation proves live origin.
-          achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
-          onStage: (stage, counters) => {
-            failureStage = stage;
-            if (counters) Object.assign(observed, counters);
-          },
-          log: (line) => this.outputChannel.appendLine(
-            `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] ${line}`
-          ),
-        });
-        if (
-          storageDir &&
-          claudeSalt &&
-          loaded.diagnostics.filesFailed === 0 &&
-          !this.clearingAllLocalData &&
-          !this.localDataClearedRequiresReload &&
-          !request.calibration &&
-          (loaded.diagnostics.bodyReads > 0 ||
-            loaded.diagnostics.changed.delete > 0 ||
-            loaded.diagnostics.changed.move > 0)
-        ) {
-          const indexToPersist = loaded.index;
-          const targetPath = claudeIndexStoragePath(storageDir, dataDirectory, claudeSalt);
-          this.claudeIndexSaveChain = this.claudeIndexSaveChain
-            .catch(() => undefined)
-            .then(() => saveClaudeIndexAtomic(targetPath, serializeClaudeIndexV1(indexToPersist, claudeSalt)))
-            .catch(() => undefined);
+      };
+
+      let loaded: ClaudeUsageIndexUpdateResult;
+      try {
+        if (workerIndexPath && claudeSalt && !request.calibration) {
+          this.claudeForceNextReload = false;
+          const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh<ClaudeUsageIndexUpdateResult>({
+            indexPath: workerIndexPath,
+            authoritative: forceReload || isAuthoritativeRefreshTrigger(request.trigger),
+            shouldCancel: () => !indexCurrent(),
+            tryAdopt: async () => {
+              if (!indexCurrent()) return null;
+              const diskIndex = await loadClaudeIndex(workerIndexPath);
+              if (
+                !diskIndex ||
+                diskIndex.salt !== claudeSalt ||
+                diskIndex.timeZone !== timeZone ||
+                diskIndex.analyzeContent !== config.enableContentAnalysis ||
+                diskIndex.windowDays !== config.advicePromptWindowDays ||
+                !claudeIndexMatchesManifest(diskIndex, manifest.entries.values())
+              ) {
+                return null;
+              }
+              const restored = await restoreClaudeIndexFromDisk(diskIndex, manifest, claudeSalt, {
+                probeMetadata: true,
+              });
+              if (!indexCurrent() || restored.matchedFiles !== manifest.entries.size) {
+                return null;
+              }
+              const hydratedRecords = [...restored.index.visibleRecords.values()];
+              registerClaudeRecordTelemetry(
+                hydratedRecords,
+                collectClaudeIndexTelemetry(restored.index),
+              );
+              this.outputChannel.appendLine(
+                `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] claude worker: adopted shared disk index (${restored.matchedFiles}/${manifest.entries.size})`,
+              );
+              return {
+                index: restored.index,
+                records: hydratedRecords,
+                contentAnalysis: restored.index.contentAnalysis,
+                diagnostics: {
+                  filesDiscovered: manifest.entries.size,
+                  filesChanged: 0,
+                  filesReused: restored.matchedFiles,
+                  filesRemoved: 0,
+                  filesFailed: 0,
+                  bytesRead: 0,
+                  linesParsed: 0,
+                  bodyReads: 0,
+                  aggregateMutations: 0,
+                  readParseMs: 0,
+                  changed: { append: 0, rebuild: 0, move: 0, delete: 0 },
+                },
+              };
+            },
+            runLeader: async () => {
+              if (canUseWorker) {
+                try {
+                  return await runWorker(workerIndexPath, claudeSalt);
+                } catch (error) {
+                  if (error instanceof ClaudeWorkerError &&
+                    (error.code === 'cancelled' || error.code === 'disposed')) throw error;
+                  // Missing or failed worker uses the same elected leader.
+                }
+              }
+              const result = await loadInProcess();
+              const verified = result.diagnostics.filesFailed === 0 && indexCurrent() &&
+                !this.clearingAllLocalData && !this.localDataClearedRequiresReload;
+              let savedToDisk = false;
+              if (verified && (
+                result.diagnostics.bodyReads > 0 ||
+                result.diagnostics.changed.delete > 0 ||
+                result.diagnostics.changed.move > 0
+              )) {
+                const save = this.claudeIndexSaveChain
+                  .catch(() => undefined)
+                  .then(async () => {
+                    if (!indexCurrent()) return;
+                    await saveClaudeIndexAtomic(workerIndexPath, serializeClaudeIndexV1(result.index, claudeSalt));
+                    savedToDisk = true;
+                  })
+                  .catch(() => undefined);
+                this.claudeIndexSaveChain = save;
+                await save;
+              }
+              return { result, verified: verified && savedToDisk, savedToDisk };
+            },
+          });
+          loaded = coordinated.result;
+        } else {
+          loaded = await loadInProcess();
         }
+      } catch (error) {
+        if (
+          (error instanceof ClaudeWorkerError && (error.code === 'cancelled' || error.code === 'disposed')) ||
+          error instanceof CodexIndexLeaseCancelledError ||
+          (error instanceof CodexIndexLeaseBusyError && !isAuthoritativeRefreshTrigger(request.trigger))
+        ) {
+          return;
+        }
+        throw error;
       }
       Object.assign(observed, loaded.diagnostics);
       // The completed in-memory producer result is not another scan. Preserve

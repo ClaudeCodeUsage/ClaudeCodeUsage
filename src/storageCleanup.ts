@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, rm, unlink } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm, rmdir, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
 
 const DEFAULT_MIN_AGE_MS = 5 * 60_000;
@@ -12,6 +12,8 @@ const PID_TEMP_PATTERNS: readonly RegExp[] = [
   /^\.(?:quota-observations-v2|quota-scope-labels-v1)\.json\.(\d+)\.[a-f0-9]{12}\.tmp$/,
 ];
 const LOCK_PENDING_PATTERN = /^.*\.lock\.pending-[a-f0-9-]+$/;
+const COORDINATION_LOCK_PATTERN =
+  /^(?:(?:claude|codex|antigravity)-index-v1(?:-[a-f0-9]+)?|quota-observations-v2)\.json(?:\.agy)?\.coord\.lock$/;
 
 const lastSweepByDirectory = new Map<string, number>();
 
@@ -78,9 +80,29 @@ async function isPendingLockDirReapable(
   return true;
 }
 
+/** Only unlink the observed dead owner's unique token, never a replacement. */
+async function reapDeadCoordinationLock(
+  lockPath: string,
+  isProcessAlive: (pid: number) => boolean,
+): Promise<boolean> {
+  try {
+    const [owner, ...others] = await readdir(lockPath, { withFileTypes: true });
+    if (!owner?.isFile() || others.length !== 0 || !/^[a-f0-9-]{36}$/.test(owner.name)) return false;
+    const ownerPath = path.join(lockPath, owner.name);
+    const record = JSON.parse(await readFile(ownerPath, 'utf8')) as { pid: number; token: string };
+    if (record.token !== owner.name || !Number.isInteger(record.pid) ||
+        record.pid <= 0 || isProcessAlive(record.pid)) return false;
+    await unlink(ownerPath);
+    await rmdir(lockPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Best-effort throttled sweep of extension-owned orphaned temp files and aborted
- * `.lock.pending-*` directories left behind by crashed processes. Never touches
+ * `.lock.pending-*` directories and dead coordination leases. Never touches
  * symlinks, live-PID temp files, recent (< minAgeMs) artifacts, or unknown files.
  */
 export async function sweepOrphanedStorageArtifacts(
@@ -114,7 +136,8 @@ export async function sweepOrphanedStorageArtifacts(
   for (const name of names) {
     const pid = matchedTempPid(name);
     const isPendingLock = pid === undefined && LOCK_PENDING_PATTERN.test(name);
-    if (pid === undefined && !isPendingLock) continue;
+    const isCoordinationLock = COORDINATION_LOCK_PATTERN.test(name);
+    if (pid === undefined && !isPendingLock && !isCoordinationLock) continue;
 
     const fullPath = path.join(resolved, name);
     let info;
@@ -134,6 +157,13 @@ export async function sweepOrphanedStorageArtifacts(
         removedFiles += 1;
       } catch {
         // Best-effort cleanup only.
+      }
+      continue;
+    }
+
+    if (isCoordinationLock) {
+      if (info.isDirectory() && await reapDeadCoordinationLock(fullPath, isProcessAlive)) {
+        removedDirs += 1;
       }
       continue;
     }

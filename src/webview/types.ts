@@ -194,6 +194,11 @@ export function inlineScriptJson(value: unknown): string {
 }
 
 export interface DashboardLivePatch {
+  mode?: 'full' | 'active-panel';
+  panelId?: string;
+  quotaBannerHtml?: string;
+  invalidateOtherTabs?: boolean;
+  hydration?: boolean;
   provider: 'claude' | 'codex' | 'antigravity' | 'compare';
   tab: string;
   panelHtml: string;
@@ -203,8 +208,27 @@ export interface DashboardLivePatch {
 }
 
 export interface PendingDashboardLivePatch extends DashboardLivePatch {
-  documentHtml: string;
+  signature?: string;
   revision: number;
+}
+
+/** Privacy-safe UI state mirrored by the host for zero-retention reveal restore. */
+export interface WebviewUiStateMirror {
+  provider?: 'claude' | 'codex' | 'antigravity' | 'compare';
+  activeTab?: string;
+  timeRange?: string;
+  sessionFilters?: {
+    mode?: string;
+    range?: string;
+    role?: string;
+    signal?: string;
+    model?: string;
+    compact?: boolean;
+  };
+  openDetails?: string[];
+  scrollPositions?: Record<string, number>;
+  selectedMetric?: string;
+  selectedMetricChart?: string;
 }
 
 export function markedContent(
@@ -495,11 +519,16 @@ export interface WebviewHost {
     configuredTimeZone: string;
     formatter: Intl.DateTimeFormat;
   };
+  uiStateMirror?: WebviewUiStateMirror;
+  requestedActiveTab?: string;
   setting<T>(key: string, fallback: T): T;
   escapeHtml(text: string): string;
   canShowCompare(): boolean;
   isDashboardTabAllowed(tab: unknown): tab is string;
   cachedDataPanel(name: string, provider: SettingProvider, render: () => string): string;
+  renderDashboardTabContent(provider: SettingProvider, tab: string): string;
+  computeShellStructureKey(): string | undefined;
+  achievementStatisticsSectionsMap(): Record<string, 'models' | 'tokens'>;
   renderProviderTabs(): string;
   renderRefreshState(): string;
   refreshStateText(provider: SettingProvider): string;

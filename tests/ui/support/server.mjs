@@ -3,7 +3,12 @@ import { createRequire } from 'node:module';
 import { lstatSync, readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-const { renderHarness, achievementResourceFiles, webviewAssetFiles } = require('./render-harness.cjs');
+const {
+  renderHarness,
+  renderHarnessPanel,
+  achievementResourceFiles,
+  webviewAssetFiles,
+} = require('./render-harness.cjs');
 // Read only the packaged catalog at startup; requests select cached bytes by
 // exact route, never a path, URL parameter, directory listing or user source.
 const achievementResources = new Map([...achievementResourceFiles].map(([route, filename]) => {
@@ -20,6 +25,31 @@ const webviewAssets = new Map([...webviewAssetFiles].map(([route, filename]) => 
 const locales = new Set(['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id']);
 const uiTestPort = Number(process.env.CCU_UI_TEST_PORT ?? 4173);
 
+const allowedTabs = new Set([
+  'today',
+  'month',
+  'all',
+  'sessions',
+  'projects',
+  'content',
+  'branches',
+  'workflows',
+  'achievements',
+  'settings',
+]);
+
+function readHarnessTabCookie(cookieHeader) {
+  if (typeof cookieHeader !== 'string' || !cookieHeader) return '';
+  for (const part of cookieHeader.split(';')) {
+    const [rawName, ...rest] = part.split('=');
+    if (rawName?.trim() === 'ccu_harness_tab') {
+      const val = rest.join('=').trim();
+      return allowedTabs.has(val) ? val : '';
+    }
+  }
+  return '';
+}
+
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? '/', `http://127.0.0.1:${uiTestPort}`);
@@ -28,7 +58,7 @@ const server = createServer(async (request, response) => {
       response.end('ok');
       return;
     }
-    if (url.pathname !== '/') {
+    if (url.pathname !== '/' && url.pathname !== '/__harness_panel__') {
       const asset = webviewAssets.get(url.pathname);
       if (asset) {
         response.writeHead(200, {
@@ -155,7 +185,11 @@ const server = createServer(async (request, response) => {
     const requestedPaceState = url.searchParams.get('quotaPaceState') ?? 'fresh';
     const quotaPaceState = ['fresh', 'stale', 'reset', 'null', 'raw-mismatch'].includes(requestedPaceState)
       ? requestedPaceState : 'fresh';
-    const html = await renderHarness({
+    const requestedTab = url.searchParams.get('tab') ?? '';
+    const tab = allowedTabs.has(requestedTab)
+      ? requestedTab
+      : readHarnessTabCookie(request.headers.cookie);
+    const harnessOptions = {
       provider,
       locale,
       theme,
@@ -177,7 +211,27 @@ const server = createServer(async (request, response) => {
       quotaPace,
       quotaPaceState,
       nativeResources: url.searchParams.get('nativeResources') === 'true',
-    });
+      tab,
+    };
+    if (url.pathname === '/__harness_panel__') {
+      const payload = allowedTabs.has(requestedTab) && await renderHarnessPanel({
+        ...harnessOptions,
+        codexMonth: '',
+        antigravityMonth: '',
+      });
+      if (!payload) {
+        response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end('panel not found');
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      response.end(JSON.stringify(payload));
+      return;
+    }
+    const html = await renderHarness(harnessOptions);
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',

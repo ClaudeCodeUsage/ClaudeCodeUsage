@@ -19,7 +19,8 @@ async function confirmAchievementPatch(page, fixture) {
 }
 
 async function rememberShareAndDocument(page) {
-  return page.evaluate(() => {
+  await page.locator('#tab-all').click();
+  const remembered = await page.evaluate(() => {
     // Seed a deliberate, nonempty choice so preservation cannot pass vacuously.
     const choices = Array.from(document.querySelectorAll('.achievement-share-choice'));
     if (!choices.length) throw new Error('Production fixture must contain earned share choices');
@@ -32,9 +33,26 @@ async function rememberShareAndDocument(page) {
       selected: Array.from(document.querySelectorAll('.achievement-share-choice:checked')).map(el => el.value),
     };
   });
+  await page.locator('#tab-achievements').click();
+  await page.locator('#achievementShowcaseEditor > summary').click();
+  await page.evaluate(() => { window.__ccuPostedMessages = []; });
+  return remembered;
 }
 
 async function expectShareAndDocumentUnchanged(page, before) {
+  const onAchievements = await page.evaluate(() => ({
+    sameDocument: window.__galleryDocument === document.documentElement,
+    share: localStorage.getItem('ccu.sharing.achievementBadges'),
+    messages: window.__ccuPostedMessages,
+  }));
+  expect(onAchievements.sameDocument).toBe(true);
+  expect(onAchievements.share).toBe(before.share);
+  expect(onAchievements.messages.map(m => m.command)).toEqual(['dashboardDataPatchAck']);
+
+  // Switching to All Time hydrates the sharing workspace and reapplies saved
+  // choices without requesting a deliberate preview/export or full reload.
+  await page.evaluate(() => { window.__ccuPostedMessages = []; });
+  await page.locator('#tab-all').click();
   const after = await page.evaluate(() => ({
     sameDocument: window.__galleryDocument === document.documentElement,
     share: localStorage.getItem('ccu.sharing.achievementBadges'),
@@ -43,10 +61,12 @@ async function expectShareAndDocumentUnchanged(page, before) {
   }));
   const {messages,...state} = after;
   expect(state).toEqual({...before,sameDocument:true});
-  // Existing Claude patch hydration reapplies saved choices to the real share
-  // presentation. It must not request a deliberate preview/export or host work.
-  expect(messages.map(m => m.command)).toEqual(['restoreAchievementShare','dashboardDataPatchAck']);
-  expect(messages[0].ids).toEqual(before.selected);
+  const restore = messages.filter(m => m.command === 'restoreAchievementShare');
+  expect(restore).toHaveLength(1);
+  expect(restore[0].ids).toEqual(before.selected);
+  for (const forbidden of ['previewAchievementShare', 'exportAchievementShare', 'refresh', 'updateSetting']) {
+    expect(messages.map(m => m.command)).not.toContain(forbidden);
+  }
 }
 
 test('gallery size changes emblem and card geometry, keeps text and survives reload without host work', async ({page}) => {
@@ -269,8 +289,6 @@ test('six explicit pins stay manual; keyboard reorder includes the complete save
 
 test('confirmed reorder recovers focus on the same pin down button when its up button becomes disabled', async ({page}) => {
   await openClaude(page,{fixture:'achievement-six-pins',claudeOnly:true,width:360});
-  await page.locator('#tab-achievements').click();
-  await page.locator('#achievementShowcaseEditor > summary').click();
   const before = await rememberShareAndDocument(page);
   const keys = await page.locator('#achievementSelectedPins > li').evaluateAll(rows => rows.map(row => row.dataset.pinKey));
   const up = page.locator(`#achievement-move-up-${keys[1]}`);
@@ -289,8 +307,6 @@ test('confirmed reorder recovers focus on the same pin down button when its up b
 
 test('confirmed final pin removal recovers focus on the stable editor summary', async ({page}) => {
   await openClaude(page,{fixture:'achievement-last-pin',claudeOnly:true,width:320});
-  await page.locator('#tab-achievements').click();
-  await page.locator('#achievementShowcaseEditor > summary').click();
   const before = await rememberShareAndDocument(page);
   const unpin = page.locator('#achievement-edit-unpin-local-share-export');
   await unpin.focus(); await unpin.press('Enter');

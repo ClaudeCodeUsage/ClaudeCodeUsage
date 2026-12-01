@@ -23,6 +23,9 @@ export interface DashboardBootstrapData {
   achievementCopy: Record<string, unknown>;
   achievementAppearanceCopy: Record<string, string>;
   achievementNoticesEnabled: boolean;
+  achievementArtworkBaseUri: string;
+  uiStateMirror: Record<string, unknown> | null;
+  requestedActiveTab: string | null;
   claudeLast30HoursByDay: Record<string, unknown>;
   combinedHeatmapCopy: Record<string, string>;
   apiHeatmapCopy: Record<string, string>;
@@ -73,6 +76,9 @@ const FALLBACK_BOOTSTRAP: DashboardBootstrapData = {
   achievementCopy: {},
   achievementAppearanceCopy: {},
   achievementNoticesEnabled: false,
+  achievementArtworkBaseUri: '',
+  uiStateMirror: null,
+  requestedActiveTab: null,
   claudeLast30HoursByDay: {},
   combinedHeatmapCopy: {},
   apiHeatmapCopy: {},

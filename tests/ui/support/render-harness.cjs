@@ -5,8 +5,6 @@ const path = require('node:path');
 const { freezeClock } = require('./frozen-clock.cjs');
 const originalLoad = Module._load;
 
-let latestHarnessPanel;
-
 function createHarnessPanel(nativeResources = false) {
   const webview = {
     html: '',
@@ -28,7 +26,6 @@ function createHarnessPanel(nativeResources = false) {
     reveal: () => undefined,
     onDidDispose: () => ({ dispose: () => undefined }),
   };
-  latestHarnessPanel = panel;
   return panel;
 }
 
@@ -721,7 +718,7 @@ function buildAntigravityHarnessSnapshot(withQuota, nowMs) {
   };
 }
 
-exports.renderHarness = async function renderHarness({
+async function renderHarness({
   provider: selectedProvider = 'codex',
   locale = 'en',
   theme = 'light',
@@ -743,8 +740,9 @@ exports.renderHarness = async function renderHarness({
   quotaPace = false,
   quotaPaceState = 'fresh',
   nativeResources = false,
+  tab = '',
+  panelOnly = false,
 } = {}) {
-  vscodeHost.window.createWebviewPanel = () => createHarnessPanel(nativeResources);
   I18n.setLanguage(locale);
   I18n.setTimezone(timeZone);
   I18n.setDecimalPlaces(2);
@@ -1196,18 +1194,42 @@ exports.renderHarness = async function renderHarness({
       return provider.renderAntigravityMonthDailyDetail(antigravityMonth, detail.days, detail.hourlyByDay);
     }
 
-    if (!commandTemplate) provider.panel = createHarnessPanel(nativeResources);
-    latestHarnessPanel = undefined;
-    if (commandTemplate) {
-      provider.showSharingWorkspace(commandTemplate);
-      if (commandAfterReset) {
-        provider.clearSharingRuntimeState();
-        provider.showSharingWorkspace(commandTemplate);
-      }
+    if (panelOnly) {
+      if (selectedProvider === 'compare' || !provider.isDashboardTabAllowed(tab)) return null;
+      provider.currentTab = tab;
+      if (provider.normalizeActiveTabForProvider(selectedProvider) !== tab) return null;
+      provider.panel = createHarnessPanel(nativeResources);
+      const rawPanelHtml = provider.renderDashboardTabContent(selectedProvider, tab);
+      const panelHtml = persistedDetailsFixture
+        ? rawPanelHtml.replace('<details class="model-item"', '<details class="model-item" data-persist="test-model"')
+        : rawPanelHtml;
+      return {
+        provider: selectedProvider,
+        tab,
+        panelId: tab,
+        html: panelHtml,
+        quotaBannerHtml: provider.renderQuotaBanner(selectedProvider),
+        claudeLast30HoursByDay: provider.claudeHoursForTab(selectedProvider, tab),
+      };
     }
-    const html = latestHarnessPanel
-      ? latestHarnessPanel.webview.html
-      : provider.getWebviewContent();
+
+    if (commandTemplate) {
+      const createPanel = vscodeHost.window.createWebviewPanel;
+      vscodeHost.window.createWebviewPanel = () => createHarnessPanel(nativeResources);
+      try {
+        provider.showSharingWorkspace(commandTemplate);
+        if (commandAfterReset) {
+          provider.clearSharingRuntimeState();
+          provider.showSharingWorkspace(commandTemplate);
+        }
+      } finally {
+        vscodeHost.window.createWebviewPanel = createPanel;
+      }
+    } else {
+      provider.panel = createHarnessPanel(nativeResources);
+      if (tab && provider.isDashboardTabAllowed(tab)) provider.currentTab = tab;
+    }
+    const html = provider.panel?.webview.html || provider.getWebviewContent();
     const fixtureHtml = persistedDetailsFixture
       ? html.replace('<details class="model-item"', '<details class="model-item" data-persist="test-model"')
       : html;
@@ -1218,4 +1240,18 @@ exports.renderHarness = async function renderHarness({
   } finally {
     restoreClock();
   }
+}
+
+// Fixture setup awaits the provider's in-memory state. Serialize renders
+// across those waits so simultaneous panel requests cannot mix locales,
+// themes, or timestamps that the extension keeps at host scope.
+let pendingRender = Promise.resolve();
+exports.renderHarness = function queueHarnessRender(options = {}) {
+  const render = pendingRender.then(() => renderHarness(options));
+  pendingRender = render.then(() => undefined, () => undefined);
+  return render;
+};
+
+exports.renderHarnessPanel = function renderHarnessPanel(options = {}) {
+  return exports.renderHarness({ ...options, panelOnly: true });
 };

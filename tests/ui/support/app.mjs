@@ -4,9 +4,79 @@ const uiBaseUrl = `http://127.0.0.1:${process.env.CCU_UI_TEST_PORT ?? 4173}`;
 
 export const test = base.extend({
   page: async ({ page }, use) => {
+    await page.exposeFunction('__ccuHarnessFetchPanel', async (search, provider, targetTab) => {
+      if (!['claude', 'codex', 'antigravity'].includes(provider) ||
+        typeof targetTab !== 'string' || !/^[a-z]+$/.test(targetTab)) return null;
+      const url = new URL(
+        '/__harness_panel__' + (typeof search === 'string' ? search : ''),
+        uiBaseUrl,
+      );
+      url.searchParams.set('provider', provider);
+      url.searchParams.set('tab', targetTab);
+      const res = await page.request.get(url.toString());
+      if (!res.ok()) throw new Error('Harness panel response: ' + res.status());
+      return res.json();
+    });
     await page.addInitScript(() => {
       window.__ccuPostedMessages = [];
       window.__ccuSetStateCalls = 0;
+      window.__ccuHarnessPendingHydrations = 0;
+      window.__ccuHarnessHydrationError = null;
+      let harnessHydrationSeq = 900000;
+      const harnessHydrationRevisions = new Set();
+      const pendingHydrations = new Set();
+      const syncHarnessTabCookie = (tab) => {
+        if (typeof tab === 'string' && /^[a-z]+$/.test(tab)) {
+          document.cookie = 'ccu_harness_tab=' + tab + '; path=/';
+        }
+      };
+      const hydrateHarnessTabIfNeeded = (targetTab, documentId) => {
+        if (typeof targetTab !== 'string' || !/^[a-z]+$/.test(targetTab)) return;
+        const el = document.getElementById(targetTab);
+        if (!el || el.getAttribute('data-panel-hydrated') !== 'false') return;
+        if (pendingHydrations.has(targetTab)) return;
+        const providerPanel = document.getElementById('provider-panel');
+        const provider = providerPanel?.getAttribute('aria-labelledby')?.replace(/^provider-tab-/, '');
+        pendingHydrations.add(targetTab);
+        window.__ccuHarnessPendingHydrations += 1;
+        window.__ccuHarnessFetchPanel(window.location.search, provider, targetTab)
+          .then((payload) => {
+            if (payload?.panelId !== targetTab || typeof payload.html !== 'string') {
+              throw new Error('Harness panel did not match the requested tab: ' + targetTab);
+            }
+            const rev = ++harnessHydrationSeq;
+            harnessHydrationRevisions.add(rev);
+            window.dispatchEvent(new MessageEvent('message', {
+              data: {
+                command: 'dashboardDataPatch',
+                mode: 'active-panel',
+                hydration: true,
+                documentId,
+                provider: payload.provider,
+                tab: payload.tab,
+                panelId: payload.panelId,
+                revision: rev,
+                html: payload.html,
+                quotaBannerHtml: payload.quotaBannerHtml,
+                claudeLast30HoursByDay: payload.claudeLast30HoursByDay || {},
+                adviceSnapshotIds: {},
+              },
+            }));
+          })
+          .catch((error) => {
+            window.__ccuHarnessHydrationError = String(error);
+          })
+          .finally(() => {
+            pendingHydrations.delete(targetTab);
+            window.__ccuHarnessPendingHydrations -= 1;
+          });
+      };
+      window.addEventListener('beforeunload', () => {
+        try {
+          const stored = localStorage.getItem('ccu.activeTab');
+          syncHarnessTabCookie(stored && /^[a-z]+$/.test(stored) ? stored : 'today');
+        } catch {}
+      });
       window.acquireVsCodeApi = () => ({
         getState: () => {
           const raw = localStorage.getItem('__ccu-vscode-state');
@@ -17,11 +87,51 @@ export const test = base.extend({
           localStorage.setItem('__ccu-vscode-state', JSON.stringify(value));
         },
         postMessage: (value) => {
+          if (
+            value &&
+            value.command === 'dashboardDataPatchAck' &&
+            harnessHydrationRevisions.has(value.revision)
+          ) {
+            harnessHydrationRevisions.delete(value.revision);
+            return Promise.resolve(true);
+          }
           window.__ccuPostedMessages.push(structuredClone(value));
+          if (
+            value &&
+            (value.command === 'tabChanged' || value.command === 'hydrateTabPanel') &&
+            typeof value.tab === 'string'
+          ) {
+            syncHarnessTabCookie(value.tab);
+            hydrateHarnessTabIfNeeded(value.tab, value.documentId);
+          } else if (value && value.command === 'localDataClientReady' && typeof value.activeTab === 'string') {
+            syncHarnessTabCookie(value.provider === 'compare' ? 'today' : value.activeTab);
+            if (value.provider !== 'compare') {
+              hydrateHarnessTabIfNeeded(value.activeTab, value.documentId);
+            }
+          }
           return Promise.resolve(true);
         },
       });
     });
+    // Existing specs read chart values and layout immediately after tab clicks.
+    // Wait for the fixture response with runner time, including during a paused
+    // browser clock. Keyboard and programmatic clicks can observe the transition.
+    const originalLocator = page.locator.bind(page);
+    page.locator = (selector, options) => {
+      const loc = originalLocator(selector, options);
+      if (typeof selector === 'string' && /#tab-|data-dashboard-tab/.test(selector)) {
+        const origClick = loc.click.bind(loc);
+        loc.click = async (...args) => {
+          const result = await origClick(...args);
+          await expect.poll(() => page.evaluate(() => window.__ccuHarnessPendingHydrations), {
+            intervals: [20, 50, 100],
+          }).toBe(0);
+          expect(await page.evaluate(() => window.__ccuHarnessHydrationError)).toBeNull();
+          return result;
+        };
+      }
+      return loc;
+    };
     await page.clock.install({ time: new Date('2026-07-20T12:00:00.000Z') });
     await use(page);
   },
@@ -50,27 +160,27 @@ export async function readProductionCss(page) {
 
 export async function openCodex(
   page,
-  { locale = 'en', theme = 'light', fixture = 'default', autoRefresh = false, weeklyValue = true, shareStudio = true, projectMatrix = true, codexOnly = false, width = 1280, height = 900 } = {},
+  { locale = 'en', theme = 'light', fixture = 'default', autoRefresh = false, weeklyValue = true, shareStudio = true, projectMatrix = true, codexOnly = false, nativeResources = false, width = 1280, height = 900 } = {},
 ) {
   await page.setViewportSize({ width, height });
   await page.goto(
-    `${uiBaseUrl}/?provider=codex&locale=${encodeURIComponent(locale)}&theme=${theme}&fixture=${encodeURIComponent(fixture)}&autoRefresh=${autoRefresh}&weeklyValue=${weeklyValue}&shareStudio=${shareStudio}&projectMatrix=${projectMatrix}&codexOnly=${codexOnly}`,
+    `${uiBaseUrl}/?provider=codex&locale=${encodeURIComponent(locale)}&theme=${theme}&fixture=${encodeURIComponent(fixture)}&autoRefresh=${autoRefresh}&weeklyValue=${weeklyValue}&shareStudio=${shareStudio}&projectMatrix=${projectMatrix}&codexOnly=${codexOnly}&nativeResources=${nativeResources}`,
     { waitUntil: 'load' },
   );
-  await page.locator('.tab-content.active').waitFor();
+  await expect(page.locator('.tab-content.active')).toHaveAttribute('data-panel-hydrated', 'true');
   await expect(page.locator('#provider-tab-codex')).toHaveAttribute('aria-selected', 'true');
 }
 
 export async function openClaude(
   page,
-  { locale = 'en', theme = 'light', fixture = 'default', autoRefresh = false, weeklyValue = true, shareStudio = true, projectMatrix = true, timeZone = 'Asia/Hong_Kong', claudeOnly = false, commandTemplate = '', commandAfterReset = false, width = 1280, height = 900 } = {},
+  { locale = 'en', theme = 'light', fixture = 'default', autoRefresh = false, weeklyValue = true, shareStudio = true, projectMatrix = true, timeZone = 'Asia/Hong_Kong', claudeOnly = false, nativeResources = false, commandTemplate = '', commandAfterReset = false, width = 1280, height = 900 } = {},
 ) {
   await page.setViewportSize({ width, height });
   await page.goto(
-    `${uiBaseUrl}/?provider=claude&locale=${encodeURIComponent(locale)}&theme=${theme}&fixture=${encodeURIComponent(fixture)}&autoRefresh=${autoRefresh}&weeklyValue=${weeklyValue}&shareStudio=${shareStudio}&projectMatrix=${projectMatrix}&timeZone=${encodeURIComponent(timeZone)}&claudeOnly=${claudeOnly}&commandTemplate=${encodeURIComponent(commandTemplate)}&commandAfterReset=${commandAfterReset}`,
+    `${uiBaseUrl}/?provider=claude&locale=${encodeURIComponent(locale)}&theme=${theme}&fixture=${encodeURIComponent(fixture)}&autoRefresh=${autoRefresh}&weeklyValue=${weeklyValue}&shareStudio=${shareStudio}&projectMatrix=${projectMatrix}&timeZone=${encodeURIComponent(timeZone)}&claudeOnly=${claudeOnly}&nativeResources=${nativeResources}&commandTemplate=${encodeURIComponent(commandTemplate)}&commandAfterReset=${commandAfterReset}`,
     { waitUntil: 'load' },
   );
-  await page.locator('.tab-content.active').waitFor();
+  await expect(page.locator('.tab-content.active')).toHaveAttribute('data-panel-hydrated', 'true');
 }
 
 export async function openCompare(
@@ -95,6 +205,6 @@ export async function openAntigravity(
     `${uiBaseUrl}/?provider=antigravity&locale=${encodeURIComponent(locale)}&theme=${theme}&fixture=${encodeURIComponent(fixture)}&autoRefresh=${autoRefresh}&weeklyValue=${weeklyValue}&shareStudio=${shareStudio}&projectMatrix=${projectMatrix}&timeZone=${encodeURIComponent(timeZone)}`,
     { waitUntil: 'load' },
   );
-  await page.locator('.tab-content.active').waitFor();
+  await expect(page.locator('.tab-content.active')).toHaveAttribute('data-panel-hydrated', 'true');
   await expect(page.locator('#provider-tab-antigravity')).toHaveAttribute('aria-selected', 'true');
 }

@@ -369,13 +369,18 @@ test('Codex directory recovery remains visible to both providers after unavailab
   assert.match(p.renderSettingsPanel('claude'), /codex\.dataDirectory/);
 });
 
-test('unchanged dashboard renders reuse hidden data panels, but record and display changes invalidate them', () => {
+test('unchanged dashboard renders skip hidden data panels and reuse active cached panels until inputs change', () => {
   const p = provider();
   p.todayData = { totalInputTokens: 1 };
   p.panel = undefined;
   for (const name of ['renderTodayData', 'renderMonthData', 'renderSessionData', 'renderProjectData', 'renderBranchData', 'renderWorkflowData']) p[name] = () => '';
   let allTimeRenders = 0;
   p.renderAllTimeData = () => '<p>history-' + (++allTimeRenders) + '</p>';
+  p.currentTab = 'today';
+  p.getMainContent();
+  p.getMainContent();
+  assert.equal(allTimeRenders, 0, 'hidden All Time panel must not render while Today is active');
+  p.currentTab = 'all';
   p.getMainContent();
   p.getMainContent();
   assert.equal(allTimeRenders, 1);
@@ -534,7 +539,8 @@ test('production coordinator minute-spaced polls preserve accepted previews with
   const preview = posted.find((m) => m.command === 'shareCardResult')!;
   assert.ok(preview.previewId);
   const methods = ['renderTodayData', 'renderMonthData', 'renderAllTimeData',
-    'renderSessionData', 'renderProjectData', 'renderBranchData', 'renderWorkflowData', 'buildShareCardSvgFor'];
+    'renderSessionData', 'renderProjectData', 'renderBranchData', 'renderWorkflowData',
+    'renderContentData', 'renderAchievementData', 'renderSettingsPanel', 'buildShareCardSvgFor'];
   let renders = 0, todayRenders = 0;
   for (const name of methods) {
     const original = p[name];
@@ -570,9 +576,9 @@ test('production coordinator minute-spaced polls preserve accepted previews with
   for (let minute = 0; minute < 2; minute++) {
     restoreClock(); now += 60_000; restoreClock = freezeClock(now);
     await e.refreshData(false, 'poll');
-    assert.equal(attributionCalculations, 1, 'hourly Content expiration runs once, not on every minute');
-    assert.deepEqual(attributionScopes, ['week'], 'Today attribution survives the hour boundary');
-    assert.equal(renders, 6, 'only the first poll after the hour rebuilds hidden history');
+    assert.equal(attributionCalculations, 0, 'hidden Content tab must not scan records at the hour boundary');
+    assert.deepEqual(attributionScopes, [], 'Today attribution survives the hour boundary without hidden-tab scans');
+    assert.equal(renders, 0, 'hour rollover while viewing Today must trigger 0 hidden-panel renders');
     assert.equal(p.shareCardPreviewCache.previewId, preview.previewId);
   }
   assert.equal(posted.filter((m) => m.command === 'dashboardDataPatch').length, 0);

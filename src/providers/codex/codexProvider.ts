@@ -452,6 +452,64 @@ export class CodexProvider {
   get indexPath(): string { return this.options.indexPath; }
 
   /**
+   * Adopt a freshly persisted Codex index produced by a peer VS Code window
+   * without spawning a Worker or rescanning source JSONL logs. Keeps
+   * `currentManifestVerified = false` so achievement proof invariants stay intact.
+   */
+  async adoptPersistedSnapshot(): Promise<CodexProviderResult | null> {
+    if (this.disposed || !(await this.isAvailable())) {
+      return null;
+    }
+    try {
+      const [index, sessionTitles] = await Promise.all([
+        loadCodexIndex(this.options.indexPath, this.options.timeZone),
+        this.sessionTitleCache.load(this.options.codexHome, this.options.salt),
+      ]);
+      if (this.disposed) {
+        this.sessionTitleCache.clear();
+        return null;
+      }
+      if (index.coverage.period.timeZone !== this.options.timeZone) {
+        return null;
+      }
+      if (
+        index.coverage.totalFiles === 0 &&
+        Object.keys(index.files).length === 0 &&
+        !index.coverage.complete
+      ) {
+        return null;
+      }
+      // Do not adopt a mid-backfill partial index over a verified complete scan;
+      // let the normal continuation/worker lifecycle finish backfill.
+      if (
+        !index.coverage.complete ||
+        !index.coverage.identity.complete ||
+        !index.coverage.period.last7Days.complete ||
+        !index.coverage.period.last30Days.complete ||
+        !index.coverage.period.allTime.complete
+      ) {
+        return null;
+      }
+      this.snapshotGeneration += 1;
+      const snapshot = snapshotFromIndex(index, sessionTitles, false);
+      this.currentSnapshot = snapshot;
+      return {
+        outcome: 'success',
+        snapshot,
+        diagnostic: {
+          bodyReads: 0,
+          failedFiles: 0,
+          metadataMs: 0,
+          parseMs: 0,
+          migrationPending: false,
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Hydrate the last atomically checkpointed subtotal without starting the
    * worker. This keeps the dashboard useful while a long cold backfill or
    * lineage reconciliation continues in the background.

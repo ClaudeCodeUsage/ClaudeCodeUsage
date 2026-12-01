@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+
+import { ACHIEVEMENT_IMAGE_FILES } from '../achievementIcons';
 import { resolveTimeZone } from '../dateKeys';
 import {
   I18n,
@@ -18,10 +23,46 @@ import {
   inlineScriptJson,
 } from './types';
 
+export function isContentTabEnabled(host: WebviewHost, provider: SettingProvider): boolean {
+  return provider === 'antigravity'
+    ? false
+    : provider === 'codex'
+      ? Boolean(
+          host.codexView &&
+            (host.setting('codex.optimization.enabled', true) ||
+              host.setting('showUsageThroughput', false) ||
+              host.setting('showUsageChange', false)),
+        )
+      : host.contentAnalysis !== null ||
+        host.setting('showUsageThroughput', false) ||
+        host.setting('showUsageChange', false);
+}
+
+function resolveAchievementArtworkBaseUri(host: WebviewHost): string {
+  const webview = host.panel?.webview;
+  if (webview?.asWebviewUri && host.context?.extensionPath) {
+    const sampleFile = ACHIEVEMENT_IMAGE_FILES['astra-regular'];
+    const samplePath = path.join(host.context.extensionPath, 'assets', 'achievements', sampleFile);
+    try {
+      const sampleUri = webview.asWebviewUri(vscode.Uri.file(samplePath))?.toString();
+      if (sampleUri && sampleUri.endsWith(sampleFile)) {
+        return sampleUri.slice(0, sampleUri.length - sampleFile.length);
+      }
+    } catch {
+      // Fall back to empty when achievement resource URIs are unavailable.
+    }
+  }
+  return '';
+}
+
 function buildDashboardBootstrap(host: WebviewHost): Record<string, unknown> {
   const locale = I18n.getLocale();
   const { titles: _titles, ...achievementChrome } = achievementCopyFor(locale);
   const popup = I18n.t.popup;
+  const includeClaudeHours =
+    host.currentProvider === 'claude' &&
+    (host.currentTab === 'month' || host.currentTab === 'all');
+  const artworkBaseUri = resolveAchievementArtworkBaseUri(host);
   return {
     documentId: host.dashboardDocumentId,
     locale,
@@ -39,7 +80,12 @@ function buildDashboardBootstrap(host: WebviewHost): Record<string, unknown> {
     achievementNoticesEnabled:
       host.setting('enableAchievements', true) &&
       host.setting('showAchievementNotices', true),
-    claudeLast30HoursByDay: claudeHourlyDisplayDto(host.hourlyDataForRolling30DaysByDay),
+    achievementArtworkBaseUri: artworkBaseUri,
+    uiStateMirror: host.uiStateMirror ?? null,
+    requestedActiveTab: host.requestedActiveTab ? host.currentTab : null,
+    claudeLast30HoursByDay: includeClaudeHours
+      ? claudeHourlyDisplayDto(host.hourlyDataForRolling30DaysByDay)
+      : {},
     combinedHeatmapCopy: combinedHeatmapUiCopy(locale),
     apiHeatmapCopy: I18n.apiHeatmap,
     sharingWorkspaceCopy: I18n.sharingWorkspace,
@@ -63,6 +109,119 @@ function buildDashboardBootstrap(host: WebviewHost): Record<string, unknown> {
       loading: I18n.t.statusBar.loading,
     },
   };
+}
+
+export function computeShellStructureKey(this: WebviewHost): string | undefined {
+  let kind: 'main' | 'compare' | undefined;
+  if (this.currentTab === 'settings' && this.currentProvider !== 'compare') {
+    kind = 'main';
+  } else if (this.isLoading) {
+    return undefined;
+  } else if (
+    this.error &&
+    !this.providerAvailability.codex &&
+    !this.providerAvailability.antigravity
+  ) {
+    return undefined;
+  } else if (
+    !this.currentSessionData &&
+    !this.todayData &&
+    !this.rolling30DayData &&
+    !this.providerAvailability.codex &&
+    !this.providerAvailability.antigravity
+  ) {
+    return undefined;
+  } else {
+    kind = this.currentProvider === 'compare' ? 'compare' : 'main';
+  }
+
+  const contentEnabled =
+    kind === 'main' ? isContentTabEnabled(this, this.currentProvider as SettingProvider) : false;
+  const payload = JSON.stringify([
+    kind,
+    this.currentProvider,
+    I18n.getLocale(),
+    resolveTimeZone(I18n.getTimezone()),
+    I18n.getCurrencyDisplay(),
+    I18n.getDecimalPlaces(),
+    this.setting('dashboardAutoRefresh', true),
+    this.setting('enableAchievements', true),
+    this.setting('showAchievementNotices', true),
+    this.providerAvailability.claude,
+    this.providerAvailability.codex,
+    this.providerAvailability.codexData,
+    this.providerAvailability.antigravity,
+    this.providerAvailability.antigravityData,
+    this.canShowCompare(),
+    contentEnabled,
+    this.sharingCommandIntents.pending() ?? null,
+    resolveAchievementArtworkBaseUri(this),
+    Boolean(this.panel?.webview?.asWebviewUri && this.context?.extensionPath),
+    typeof this.panel?.webview?.cspSource === 'string' ? this.panel.webview.cspSource.trim() : '',
+  ]);
+  return createHash('sha256').update(payload, 'utf8').digest('hex');
+}
+
+export function renderDashboardTabContent(
+  this: WebviewHost,
+  provider: SettingProvider,
+  tab: string,
+): string {
+  const cached = (name: string, render: () => string): string =>
+    this.cachedDataPanel(name, provider, render);
+  switch (tab) {
+    case 'today':
+      return (
+        '<div id="weeklyQuotaPace" data-quota-pace-provider="' +
+        provider +
+        '">' +
+        this.renderWeeklyQuotaPace(provider) +
+        '</div>' +
+        cached('today', () => this.renderTodayData(provider))
+      );
+    case 'month':
+      return cached('month', () => this.renderMonthData(provider));
+    case 'all': {
+      const achievementsEnabled = this.setting('enableAchievements', true);
+      const statsMap = achievementsEnabled ? this.achievementStatisticsSectionsMap() : {};
+      const backButton = achievementsEnabled
+        ? '<button id="achievement-statistics-back" class="btn-secondary btn-small achievement-statistics-return" hidden ' +
+          'data-refresh-focus-fallback="tab-all" data-action="backFromAchievementStatistics" ' +
+          'data-statistics-sections="' +
+          this.escapeHtml(JSON.stringify(statsMap)) +
+          '">' +
+          this.escapeHtml(achievementCopyFor(I18n.getLocale()).backToBadge) +
+          '</button>'
+        : '';
+      return backButton + cached('all', () => this.renderAllTimeData(provider));
+    }
+    case 'sessions':
+      return cached('sessions', () => this.renderSessionData(provider));
+    case 'projects':
+      return cached('projects', () => this.renderProjectData(provider));
+    case 'content':
+      if (!isContentTabEnabled(this, provider)) {
+        return '';
+      }
+      return cached('content', () =>
+        this.renderContentData(provider) +
+        (provider === 'claude'
+          ? this.renderCacheWarmth() + this.renderInsights() + this.renderCostliestMessages()
+          : ''),
+      );
+    case 'achievements':
+      return this.setting('enableAchievements', true)
+        ? cached('achievements', () => this.renderAchievementData())
+        : '';
+    case 'branches':
+      return provider === 'claude' ? cached('branches', () => this.renderBranchData()) : '';
+    case 'workflows':
+      return provider === 'claude' ? cached('workflows', () => this.renderWorkflowData()) : '';
+    case 'settings':
+      return cached('settings', () => this.renderSettingsPanel(provider));
+    default:
+      return '';
+  }
 }
 
 function renderDocumentAssets(
@@ -228,11 +387,15 @@ export function getMainContent(this: WebviewHost): string {
     return this.getAlternateProviderContent();
   }
   const provider: SettingProvider = this.currentProvider;
-  const cached = (name: string, render: () => string): string => this.cachedDataPanel(name, provider, render);
-  if (!this.setting('enableAchievements', true) && this.currentTab === 'achievements') {
-    this.currentTab = 'today';
+  if (!this.setting('showUsageThroughput', false) && !this.setting('showUsageChange', false)) {
+    this.usageDiagnosticsRenderCache = undefined;
   }
-  if (provider === 'antigravity' && !this.isDashboardTabAllowed(this.currentTab)) {
+  const contentEnabled = isContentTabEnabled(this, provider);
+  if (
+    (!this.setting('enableAchievements', true) && this.currentTab === 'achievements') ||
+    !this.isDashboardTabAllowed(this.currentTab) ||
+    (this.currentTab === 'content' && !contentEnabled)
+  ) {
     this.currentTab = 'today';
   }
   const codexCopy = I18n.t.providers.codex;
@@ -287,38 +450,20 @@ export function getMainContent(this: WebviewHost): string {
       '" aria-selected="' + selected + '" tabindex="' + (selected ? '0' : '-1') +
       '" data-action="showTab" data-action-arg="' + name + '">' + this.escapeHtml(label) + '</button>';
   };
-  const dashboardPanel = (name: string, active: string, content: string): string =>
-    '<div id="' + name + '" class="tab-content ' + active + '" role="tabpanel" ' +
-    'aria-labelledby="tab-' + name + '"' + (active === 'active' ? '' : ' hidden') + '>' +
-    content + '</div>';
+  const dashboardPanel = (name: string, active: string): string => {
+    const isActive = active === 'active';
+    return '<div id="' + name + '" class="tab-content' + (isActive ? ' active' : '') + '" role="tabpanel" ' +
+      'aria-labelledby="tab-' + name + '" data-panel-hydrated="' + (isActive ? 'true' : 'false') + '"' +
+      (isActive ? '' : ' hidden') + '>' +
+      (isActive ? this.renderDashboardTabContent(provider, name) : '') +
+      '</div>';
+  };
 
-  if (!this.setting('showUsageThroughput', false) && !this.setting('showUsageChange', false)) {
-    this.usageDiagnosticsRenderCache = undefined;
-  }
-  const contentEnabled = provider === 'antigravity'
-    ? false
-    : provider === 'codex'
-      ? Boolean(
-          this.codexView &&
-            (this.setting('codex.optimization.enabled', true) ||
-              this.setting('showUsageThroughput', false) ||
-              this.setting('showUsageChange', false)),
-        )
-      : this.contentAnalysis !== null ||
-        this.setting('showUsageThroughput', false) ||
-        this.setting('showUsageChange', false);
   const contentTabButton = contentEnabled
     ? dashboardTab('content', contentTab, contentActive)
     : '';
   const contentTabContent = contentEnabled
-    ? dashboardPanel(
-        'content',
-        contentActive,
-        this.renderContentData(provider) +
-          (provider === 'claude'
-            ? this.renderCacheWarmth() + this.renderInsights() + this.renderCostliestMessages()
-            : ''),
-      )
+    ? dashboardPanel('content', contentActive)
     : '';
 
   const { cspMeta, styleTag, scriptTags } = renderDocumentAssets(this, true);
@@ -361,7 +506,9 @@ export function getMainContent(this: WebviewHost): string {
     this.renderRefreshState() +
     `<div id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-${this.currentProvider}">` +
     LIVE_PATCH_PANEL_START +
+    '<div id="ccu-quota-banner" data-quota-banner-provider="' + provider + '">' +
     this.renderQuotaBanner(provider) +
+    '</div>' +
     `
           <div class="tabs" role="tablist" aria-label="${this.escapeHtml(documentTitle)}">
             ` + dashboardTab('today', today, todayActive) +
@@ -378,24 +525,18 @@ export function getMainContent(this: WebviewHost): string {
     dashboardTab('settings', settingsTab, settingsActive) + `
           </div>
 
-          ` + dashboardPanel('today', todayActive,
-      '<div id="weeklyQuotaPace" data-quota-pace-provider="' + provider + '">' + this.renderWeeklyQuotaPace(provider) + '</div>' +
-      cached('today', () => this.renderTodayData(provider))) +
-    dashboardPanel('month', rolling30Active, cached('month', () => this.renderMonthData(provider))) +
-    dashboardPanel('all', allActive,
-      (achievementsEnabled ? '<button id="achievement-statistics-back" class="btn-secondary btn-small achievement-statistics-return" hidden ' +
-        'data-refresh-focus-fallback="tab-all" data-action="backFromAchievementStatistics">' +
-        this.escapeHtml(achievementCopyFor(I18n.getLocale()).backToBadge) + '</button>' : '') +
-      cached('all', () => this.renderAllTimeData(provider))) +
-    dashboardPanel('sessions', sessionsActive, cached('sessions', () => this.renderSessionData(provider))) +
-    dashboardPanel('projects', projectsActive, cached('projects', () => this.renderProjectData(provider))) +
+          ` + dashboardPanel('today', todayActive) +
+    dashboardPanel('month', rolling30Active) +
+    dashboardPanel('all', allActive) +
+    dashboardPanel('sessions', sessionsActive) +
+    dashboardPanel('projects', projectsActive) +
     contentTabContent +
-    (achievementsEnabled ? dashboardPanel('achievements', achievementsActive, this.renderAchievementData()) : '') +
+    (achievementsEnabled ? dashboardPanel('achievements', achievementsActive) : '') +
     (provider === 'claude'
-      ? dashboardPanel('branches', branchesActive, cached('branches', () => this.renderBranchData())) +
-        dashboardPanel('workflows', workflowsActive, cached('workflows', () => this.renderWorkflowData()))
+      ? dashboardPanel('branches', branchesActive) +
+        dashboardPanel('workflows', workflowsActive)
       : '') +
-    dashboardPanel('settings', settingsActive, this.renderSettingsPanel(provider)) +
+    dashboardPanel('settings', settingsActive) +
     LIVE_PATCH_PANEL_END + `
         </div>
         </div>

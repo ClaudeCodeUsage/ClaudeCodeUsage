@@ -158,11 +158,48 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     provider.codexView = codexView;
     provider.codexInsights = buildScopedCodexInsights(codexView);
 
-    provider.currentProvider = 'claude';
-    const claudeClasses = renderedClasses(provider.getMainContent());
+    const collectTabClasses = (
+      targetProvider: 'claude' | 'codex',
+      tabs: readonly string[],
+    ): Set<string> => {
+      const classes = new Set<string>();
+      provider.currentProvider = targetProvider;
+      for (const tab of tabs) {
+        provider.currentTab = tab;
+        for (const cls of renderedClasses(provider.getMainContent())) {
+          classes.add(cls);
+        }
+      }
+      return classes;
+    };
+    const claudeClasses = collectTabClasses('claude', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'content',
+      'achievements',
+      'branches',
+      'workflows',
+      'settings',
+    ]);
+    const codexClasses = collectTabClasses('codex', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'content',
+      'achievements',
+      'settings',
+    ]);
     provider.currentProvider = 'codex';
+    provider.currentTab = 'today';
     const codexHtml = provider.getMainContent();
-    const codexClasses = renderedClasses(codexHtml);
+    provider.currentTab = 'all';
+    const codexAllHtml = provider.getMainContent();
+    provider.currentTab = 'today';
     // The weekly allowance disclosure is shared by both providers, but this
     // compact Claude fixture has no quota observations and therefore does not
     // render that optional surface. Keep the parity gate strict for every
@@ -177,10 +214,10 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     assert.ok(drilldownDay, 'fixture exposes one materialized hourly day');
     const drilldownMonth = drilldownDay.slice(0, 7);
     assert.match(
-      codexHtml,
+      codexAllHtml,
       new RegExp('class="chart-bar cost-bar cost-stacked clickable"[^>]+data-cost[^>]+title="' + drilldownMonth),
     );
-    assert.match(codexHtml, new RegExp('aria-controls="monthly-detail-' + drilldownMonth + '"'));
+    assert.match(codexAllHtml, new RegExp('aria-controls="monthly-detail-' + drilldownMonth + '"'));
     const monthRows = codexView.allTimeDaily
       .filter((row) => row.day.startsWith(drilldownMonth + '-'))
       .sort((left, right) => left.day.localeCompare(right.day));

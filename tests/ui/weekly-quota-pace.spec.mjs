@@ -55,6 +55,7 @@ test.afterEach(async ({ page }) => {
 // execute the replacement document or change the browser's current identity.
 async function fakeHost(page, changes = {}) {
   const url = new URL(page.url());
+  url.searchParams.set('tab', 'today');
   for (const [key, value] of Object.entries(changes)) url.searchParams.set(key, String(value));
   const response = await page.context().request.get(url.href);
   expect(response.status()).toBe(200);

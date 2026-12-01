@@ -280,6 +280,7 @@ import {
   ShareCardConfig,
   SharingTemplate,
   WebviewHost,
+  WebviewUiStateMirror,
   claudeHourlyDisplayDto,
   shareCardConfig,
 } from './webview/types';
@@ -306,7 +307,13 @@ export class UsageWebviewProvider {
   private pendingDashboardLivePatch: PendingDashboardLivePatch | undefined;
   private scheduledDashboardLivePatch: PendingDashboardLivePatch | undefined;
   private dashboardLivePatchSendScheduled = false;
-  private lastLivePatchStructureKey: string | undefined;
+  private lastShellStructureKey: string | undefined;
+  private lastComparePatchKey: string | undefined;
+  private readonly deliveredPanelPatchKeys = new Map<string, string>();
+  private hydratedTabs = new Set<string>();
+  private pendingUpdateWhileHidden = false;
+  private uiStateMirror: WebviewUiStateMirror | undefined;
+  private requestedActiveTab: string | undefined;
   private compareSnapshotRenderKey: string | undefined;
   private compareSnapshotUpdatedAt = 0;
   private currentSessionData: SessionData | null = null;
@@ -544,7 +551,7 @@ export class UsageWebviewProvider {
   };
   private readonly localDataClientActionRequests = new Map<
     string,
-    { resolve: (ok: boolean) => void; timeout: NodeJS.Timeout }
+    { resolve: (ok: boolean) => void; timeout: NodeJS.Timeout; resetsUiState: boolean }
   >();
   // Real quota utilisation (pushed asynchronously) for the workflow quota
   // guard banner; dismissal lasts for the lifetime of this window.
@@ -1329,7 +1336,9 @@ export class UsageWebviewProvider {
   }
 
   public requestLocalDataInventoryRefresh(): void {
-    this.panel?.webview.postMessage({ command: 'requestLocalDataInventoryClient' });
+    if (this.panel && this.panel.visible !== false) {
+      void this.panel.webview.postMessage({ command: 'requestLocalDataInventoryClient' });
+    }
   }
 
   private settleLocalDataClientAction(requestId: string, ok: boolean): void {
@@ -1345,16 +1354,20 @@ export class UsageWebviewProvider {
    * not reported until the live panel confirms its exact allowlists ran.
    */
   public requestClientLocalDataAction(action: LocalDataClientAction): Promise<boolean> {
-    if (action === 'reset-ui-state' || action === 'clear-all-client-state') this.clearProjectChartRuntime(true);
+    const resetsUiState = action === 'reset-ui-state' || action === 'clear-all-client-state';
+    if (resetsUiState) {
+      this.clearProjectChartRuntime(true);
+      this.uiStateMirror = undefined;
+    }
     const panel = this.panel;
-    if (!panel) return Promise.resolve(false);
+    if (!panel || panel.visible === false) return Promise.resolve(false);
     const requestId = randomBytes(12).toString('hex');
     return new Promise<boolean>((resolve) => {
       const timeout = setTimeout(
         () => this.settleLocalDataClientAction(requestId, false),
         2_000,
       );
-      this.localDataClientActionRequests.set(requestId, { resolve, timeout });
+      this.localDataClientActionRequests.set(requestId, { resolve, timeout, resetsUiState });
       void Promise.resolve(panel.webview.postMessage({
         command: 'localDataClientAction',
         action,
@@ -1741,9 +1754,77 @@ export class UsageWebviewProvider {
     }
   }
 
+  private sanitizeUiStateMirror(raw: unknown): WebviewUiStateMirror | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const input = raw as Record<string, unknown>;
+    if (input.provider !== undefined && input.provider !== this.currentProvider) return undefined;
+    const state: WebviewUiStateMirror = {};
+    if (input.provider === this.currentProvider) state.provider = this.currentProvider;
+    if (this.isDashboardTabAllowed(input.activeTab)) state.activeTab = input.activeTab;
+    if (
+      typeof input.timeRange === 'string' &&
+      /^(today|7d|30d|all|\d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2})$/.test(input.timeRange)
+    ) {
+      state.timeRange = input.timeRange;
+    }
+    if (input.sessionFilters && typeof input.sessionFilters === 'object' && !Array.isArray(input.sessionFilters)) {
+      const filters = input.sessionFilters as Record<string, unknown>;
+      const selected: NonNullable<WebviewUiStateMirror['sessionFilters']> = {};
+      if (filters.mode === 'all' || filters.mode === 'current') selected.mode = filters.mode;
+      if (filters.range === 'all' || filters.range === 'today' || filters.range === '7' || filters.range === '30') selected.range = filters.range;
+      if (filters.role === 'all' || filters.role === 'root' || filters.role === 'subagent') selected.role = filters.role;
+      if (filters.signal === 'all' || filters.signal === 'subagent' || filters.signal === 'compact') selected.signal = filters.signal;
+      if (
+        typeof filters.model === 'string' &&
+        /^(?:all|sonnet|opus|haiku|(?:(?:anthropic|openai|google)\/)?(?:claude|gpt|gemini|agy|o[134])[-.][a-z0-9._:+-]{1,120})$/.test(filters.model)
+      ) {
+        selected.model = filters.model;
+      }
+      if (typeof filters.compact === 'boolean') selected.compact = filters.compact;
+      if (Object.keys(selected).length) state.sessionFilters = selected;
+    }
+    if (Array.isArray(input.openDetails)) {
+      state.openDetails = input.openDetails.slice(0, 64).filter(
+        (item): item is string =>
+          typeof item === 'string' &&
+          /^(?:combined-notes|costly-\d{1,6}|project-(?:filter|basis)-(?:claude|codex|antigravity)|(?:achievement|codex-insight):[a-z][a-z0-9-]{0,63}|analysis:(?:claude:tools|codex:behavior)|diagnostics:(?:claude|codex|antigravity):(?:models|roles|method:[a-z-]{1,24}))$/.test(item),
+      );
+    }
+    if (input.scrollPositions && typeof input.scrollPositions === 'object' && !Array.isArray(input.scrollPositions)) {
+      const positions: Record<string, number> = {};
+      for (const [key, value] of Object.entries(input.scrollPositions)) {
+        const match = /^(claude|codex|antigravity|compare):([a-z]{1,24})$/.exec(key);
+        if (
+          match && isDashboardTabAllowedForProvider(match[1] as typeof this.currentProvider, match[2], true) &&
+          typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1_000_000
+        ) {
+          positions[key] = value;
+        }
+      }
+      state.scrollPositions = positions;
+    }
+    if (
+      typeof input.selectedMetric === 'string' &&
+      /^(?:cost|inputTokens|outputTokens|cacheCreation|cacheRead|messages)$/.test(input.selectedMetric)
+    ) {
+      state.selectedMetric = input.selectedMetric;
+      if (
+        typeof input.selectedMetricChart === 'string' &&
+        /^(?:claude|codex|antigravity):(?:chart:(?:dailyChart|allTimeChart|codexTodayHourlyChart|antigravityTodayHourlyChart|(?:(?:codex|antigravity)-)?(?:daily|hourly)-chart-\d{4}-\d{2}(?:-\d{2})?)|(?:claude|codex|antigravity):(?:today|month|all|page):chart:\d{1,3})$/.test(input.selectedMetricChart)
+      ) {
+        state.selectedMetricChart = input.selectedMetricChart;
+      }
+    }
+    return Object.keys(state).length ? state : undefined;
+  }
+
   show(tab?: string): void {
     this.achievementOverviewSelection = undefined;
     if (tab) {
+      if (tab !== this.currentTab || !this.webviewClientReady) {
+        this.requestedActiveTab = tab;
+        this.lastShellStructureKey = undefined;
+      }
       this.currentTab = tab;
       if (tab === 'settings' && this.currentProvider === 'compare') {
         this.currentProvider = defaultDashboardProvider(
@@ -1754,15 +1835,33 @@ export class UsageWebviewProvider {
       }
     }
     if (this.panel) {
+      if (this.panel.visible === false && tab) this.pendingUpdateWhileHidden = true;
       this.panel.reveal();
-      this.updateWebview();
+      if (this.panel.visible !== false) {
+        this.updateWebview();
+      }
       return;
     }
 
     this.panel = vscode.window.createWebviewPanel('claudeCodeUsage', I18n.t.popup.title, vscode.ViewColumn.One, {
       enableScripts: true,
-      retainContextWhenHidden: true,
+      retainContextWhenHidden: false,
       ...(this.context?.extensionPath ? { localResourceRoots: buildWebviewLocalResourceRoots(this.context.extensionPath) } : {}),
+    });
+
+    this.panel.onDidChangeViewState?.((event) => {
+      if (!this.panel || event.webviewPanel !== this.panel) return;
+      if (event.webviewPanel.visible === false) {
+        this.webviewClientReady = false;
+        this.pendingDashboardLivePatch = undefined;
+        this.scheduledDashboardLivePatch = undefined;
+        this.achievementNoticeInFlight = undefined;
+        this.hydratedTabs.clear();
+        return;
+      }
+      if (event.webviewPanel.visible === true && (this.pendingUpdateWhileHidden || this.lastHtml === '')) {
+        this.updateWebview();
+      }
     });
 
     this.panel.onDidDispose(() => {
@@ -1773,7 +1872,13 @@ export class UsageWebviewProvider {
       this.webviewClientReady = false;
       this.pendingDashboardLivePatch = undefined;
       this.scheduledDashboardLivePatch = undefined;
-      this.lastLivePatchStructureKey = undefined;
+      this.lastShellStructureKey = undefined;
+      this.lastComparePatchKey = undefined;
+      this.deliveredPanelPatchKeys.clear();
+      this.hydratedTabs.clear();
+      this.pendingUpdateWhileHidden = false;
+      this.uiStateMirror = undefined;
+      this.requestedActiveTab = undefined;
       this.dataPanelCache.clear();
       this.weeklyUsageCache = undefined;
       this.invalidateSharingCaches();
@@ -1842,16 +1947,43 @@ export class UsageWebviewProvider {
         case 'clearAdviceLocalData':
           await this.handleClearAdviceLocalDataMessage();
           break;
-        case 'localDataClientReady':
+        case 'localDataClientReady': {
           // Restoring a tab does not send tabChanged or count a new feature use.
           // Accept only the current provider's actual panels, never a provider switch.
-          if (message.documentId !== this.dashboardDocumentId || message.provider !== this.currentProvider ||
-              !this.isDashboardTabAllowed(message.activeTab)) break;
+          if (this.panel?.visible === false || message.documentId !== this.dashboardDocumentId ||
+              message.provider !== this.currentProvider || !this.isDashboardTabAllowed(message.activeTab)) break;
+          const needsHydration = this.currentProvider !== 'compare' && message.needsHydration === true;
+          if (needsHydration) this.hydratedTabs.delete(message.activeTab);
+          else this.hydratedTabs.add(message.activeTab);
+          this.requestedActiveTab = undefined;
           this.currentTab = message.activeTab;
           this.webviewClientReady = true;
           this.onLocalDataClientReady?.();
           this.dispatchAchievementNotice();
+          if (needsHydration) {
+            this.hydrateActiveTabPatch();
+          }
           break;
+        }
+        case 'hydrateTabPanel': {
+          if (
+            message.documentId !== this.dashboardDocumentId ||
+            this.currentProvider === 'compare' ||
+            !this.isDashboardTabAllowed(message.tab)
+          ) break;
+          this.currentTab = message.tab;
+          this.hydrateActiveTabPatch();
+          break;
+        }
+        case 'syncUiState': {
+          if (message.documentId !== this.dashboardDocumentId ||
+              [...this.localDataClientActionRequests.values()].some(pending => pending.resetsUiState)) break;
+          const sanitized = this.sanitizeUiStateMirror(message.state);
+          if (sanitized) {
+            this.uiStateMirror = sanitized;
+          }
+          break;
+        }
         case 'achievementNoticeAck':
           await this.acknowledgeAchievementNotice(message.noticeId);
           break;
@@ -1873,6 +2005,16 @@ export class UsageWebviewProvider {
           ) {
             if (message.ok === true) {
               this.pendingDashboardLivePatch = undefined;
+              if (pending.panelId) {
+                if (pending.invalidateOtherTabs) {
+                  this.hydratedTabs.clear();
+                  this.deliveredPanelPatchKeys.clear();
+                }
+                this.hydratedTabs.add(pending.panelId);
+                if (pending.signature !== undefined) {
+                  this.deliveredPanelPatchKeys.set(pending.panelId, pending.signature);
+                }
+              }
               this.dispatchAchievementNotice();
             } else {
               this.replaceDocumentAfterPatchFailure(pending);
@@ -2215,10 +2357,22 @@ export class UsageWebviewProvider {
             this.achievementOverviewSelection = undefined;
           }
           this.currentTab = message.tab;
-          if (message.tab === 'achievements' && this.setting<boolean>('enableAchievements', true)) {
+          if (enteringAchievements && this.setting<boolean>('enableAchievements', true)) {
             this.recordAchievementFeature('achievementGalleryViewed');
           }
-          if (enteringAchievements) this.updateWebview();
+          const needsHydration = this.currentProvider !== 'compare' && (
+            message.needsHydration === true ||
+            !this.hydratedTabs.has(message.tab) ||
+            this.scheduledDashboardLivePatch?.invalidateOtherTabs ||
+            this.pendingDashboardLivePatch?.invalidateOtherTabs
+          );
+          if (enteringAchievements) {
+            this.updateWebview({ forceHydrateTab: true, hydration: false });
+          } else if (this.currentProvider !== 'compare') {
+            // Even hydrated tabs may have stale data when a refresh changed
+            // only fields that were absent from the then-active panel.
+            this.updateWebview({ forceHydrateTab: needsHydration === true, hydration: true });
+          }
           break;
         }
         case 'providerChanged': {
@@ -2710,6 +2864,10 @@ export class UsageWebviewProvider {
   updateAntigravityProgress(progress: AntigravityIndexProgress): void {
     this.antigravityProgress = progress;
     if (this.panel && this.currentProvider === 'antigravity') {
+      if (this.panel.visible === false) {
+        this.pendingUpdateWhileHidden = true;
+        return;
+      }
       void this.panel.webview.postMessage({
         command: 'antigravityIndexProgress',
         text: this.antigravityProgressText(progress),
@@ -2729,6 +2887,10 @@ export class UsageWebviewProvider {
   updateCodexProgress(progress: CodexRenderProgress): void {
     this.codexProgress = progress;
     if (this.panel && this.currentProvider === 'codex') {
+      if (this.panel.visible === false) {
+        this.pendingUpdateWhileHidden = true;
+        return;
+      }
       void this.panel.webview.postMessage({
         command: 'codexIndexProgress',
         text: this.codexProgressText(progress),
@@ -2780,6 +2942,10 @@ export class UsageWebviewProvider {
     const previous = this.refreshStates[provider];
     if (previous?.failed === state.failed && previous?.lastSuccessfulAt === state.lastSuccessfulAt) return;
     this.refreshStates[provider] = { ...state };
+    if (this.panel?.visible === false) {
+      this.pendingUpdateWhileHidden = true;
+      return;
+    }
     if (this.panel) void this.panel.webview.postMessage({
       command: 'dashboardRefreshState', provider, text: this.refreshStateText(provider),
     });
@@ -2879,6 +3045,10 @@ export class UsageWebviewProvider {
     this.claudeQuotaPaceSnapshot = enabled ? snapshot : null;
     if (!enabled && this.lastWeeklyQuotaPaceHtml === undefined) return;
     if (enabled && usage !== undefined) this.usageLimits = usage;
+    if (this.panel?.visible === false) {
+      this.pendingUpdateWhileHidden = true;
+      return;
+    }
     const html = this.currentProvider === 'compare' ? '' : this.renderWeeklyQuotaPace(this.currentProvider);
     if (html === this.lastWeeklyQuotaPaceHtml) return;
     this.lastWeeklyQuotaPaceHtml = html;
@@ -2903,11 +3073,16 @@ export class UsageWebviewProvider {
     }
   }
 
+  private lastRenderedQuotaBanner?: { provider: SettingProvider; html: string };
+  private lastRenderedTabPanel?: { provider: SettingProvider; tab: string; html: string };
+
   /** Quota-guard banner: warns before starting a workflow run on a nearly
    * exhausted 5-hour window. Threshold via workflowQuotaWarnPercent (0 = off);
    * dismissible per window-session. Status bar stays untouched. */
   private renderQuotaBanner(provider: SettingProvider = 'claude'): string {
-    return overviewPanel.renderQuotaBanner.call(this.host(), provider);
+    const html = overviewPanel.renderQuotaBanner.call(this.host(), provider);
+    this.lastRenderedQuotaBanner = { provider, html };
+    return html;
   }
 
   // Last HTML pushed to the webview. Assigning panel.webview.html triggers a
@@ -2926,17 +3101,46 @@ export class UsageWebviewProvider {
     );
   }
 
+  private computeShellStructureKey(): string | undefined {
+    return htmlShell.computeShellStructureKey.call(this.host());
+  }
+
+  private renderDashboardTabContent(provider: SettingProvider, tab: string): string {
+    const html = htmlShell.renderDashboardTabContent.call(this.host(), provider, tab);
+    this.lastRenderedTabPanel = { provider, tab, html };
+    return html;
+  }
+
+  private claudeHoursForTab(
+    provider: 'claude' | 'codex' | 'antigravity' | 'compare',
+    tab: string,
+  ): ReturnType<typeof claudeHourlyDisplayDto> {
+    if (provider === 'claude' && (tab === 'month' || tab === 'all')) {
+      return claudeHourlyDisplayDto(this.hourlyDataForRolling30DaysByDay);
+    }
+    return {};
+  }
+
+  private normalizeActiveTabForProvider(provider: SettingProvider): string {
+    const contentEnabled = htmlShell.isContentTabEnabled(this.host(), provider);
+    if (
+      (!this.setting<boolean>('enableAchievements', true) && this.currentTab === 'achievements') ||
+      !this.isDashboardTabAllowed(this.currentTab) ||
+      (this.currentTab === 'content' && !contentEnabled)
+    ) {
+      this.currentTab = 'today';
+    }
+    return this.currentTab;
+  }
+
   private replaceDocumentAfterPatchFailure(pending: PendingDashboardLivePatch): void {
     if (!this.panel || this.pendingDashboardLivePatch?.revision !== pending.revision) return;
-    const fallback = this.scheduledDashboardLivePatch ?? pending;
     this.pendingDashboardLivePatch = undefined;
     this.scheduledDashboardLivePatch = undefined;
     this.webviewClientReady = false;
     this.achievementNoticeInFlight = undefined;
-    const html = this.renewDashboardDocument(fallback.documentHtml);
-    this.lastHtml = html;
-    this.lastLivePatchStructureKey = this.dashboardLivePatchFor(html)?.structureKey;
-    this.panel.webview.html = html;
+    this.lastHtml = '';
+    this.updateWebview();
   }
 
   private scheduleDashboardLivePatch(pending: PendingDashboardLivePatch): void {
@@ -2950,51 +3154,155 @@ export class UsageWebviewProvider {
       if (
         !latest ||
         !this.panel ||
+        this.panel.visible === false ||
         !this.webviewClientReady ||
-        this.lastHtml !== latest.documentHtml
+        latest.revision !== this.dashboardLivePatchRevision
       ) {
         return;
       }
       const panel = this.panel;
       this.pendingDashboardLivePatch = latest;
-      void Promise.resolve(panel.webview.postMessage({
+      const payload: Record<string, unknown> = {
         command: 'dashboardDataPatch',
+        documentId: this.dashboardDocumentId,
         provider: latest.provider,
         tab: latest.tab,
         revision: latest.revision,
         html: latest.panelHtml,
         claudeLast30HoursByDay: latest.claudeLast30HoursByDay,
         adviceSnapshotIds: latest.adviceSnapshotIds,
-      })).then((delivered) => {
-        if (delivered === false) {
-          this.replaceDocumentAfterPatchFailure(latest);
-        }
-      }, () => {
+      };
+      if (latest.mode) {
+        payload.mode = latest.mode;
+      }
+      if (latest.panelId) {
+        payload.panelId = latest.panelId;
+      }
+      if (latest.quotaBannerHtml !== undefined) {
+        payload.quotaBannerHtml = latest.quotaBannerHtml;
+      }
+      if (latest.invalidateOtherTabs !== undefined) {
+        payload.invalidateOtherTabs = latest.invalidateOtherTabs;
+      }
+      if (latest.hydration !== undefined) {
+        payload.hydration = latest.hydration;
+      }
+      try {
+        void Promise.resolve(panel.webview.postMessage(payload)).then((delivered) => {
+          if (delivered === false) this.replaceDocumentAfterPatchFailure(latest);
+        }, () => this.replaceDocumentAfterPatchFailure(latest));
+      } catch {
         this.replaceDocumentAfterPatchFailure(latest);
-      });
+      }
     });
   }
 
-  private updateWebview(): void {
-    if (!this.panel) return;
-    let html = this.getWebviewContent();
-    if (html === this.lastHtml) {
+  private hydrateActiveTabPatch(): void {
+    if (
+      !this.panel ||
+      this.panel.visible === false ||
+      !this.webviewClientReady ||
+      this.currentProvider === 'compare'
+    ) {
       return;
     }
-    const nextPatch = this.dashboardLivePatchFor(html);
+    this.updateWebview({ forceHydrateTab: true, hydration: true });
+  }
+
+  private activePanelPatchSignature(
+    provider: SettingProvider,
+    tab: string,
+    panelHtml: string,
+    quotaBannerHtml: string,
+    adviceSnapshotIds: ReturnType<UsageWebviewProvider['activeAdviceSnapshotIds']>,
+    hours: ReturnType<typeof claudeHourlyDisplayDto>,
+  ): string {
+    return createHash('sha256')
+      .update(JSON.stringify([provider, tab, quotaBannerHtml, adviceSnapshotIds, hours]))
+      .update(panelHtml)
+      .digest('hex');
+  }
+
+  private updateWebview(options?: { forceHydrateTab?: boolean; hydration?: boolean }): void {
+    if (!this.panel) return;
+    if (this.panel.visible === false) {
+      this.pendingUpdateWhileHidden = true;
+      return;
+    }
+    this.pendingUpdateWhileHidden = false;
+
+    const shellKey = this.computeShellStructureKey();
     if (
       this.webviewClientReady &&
-      nextPatch &&
-      nextPatch.structureKey === this.lastLivePatchStructureKey
+      shellKey !== undefined &&
+      shellKey === this.lastShellStructureKey
     ) {
+      if (this.currentProvider === 'compare') {
+        const panelHtml = this.renderCodexCompare();
+        const adviceSnapshotIds = this.activeAdviceSnapshotIds();
+        const patchKey = `compare|all|${panelHtml}|${JSON.stringify(adviceSnapshotIds)}`;
+        if (!options?.forceHydrateTab && patchKey === this.lastComparePatchKey) {
+          return;
+        }
+        this.lastComparePatchKey = patchKey;
+        this.lastHtml = '';
+        const pending: PendingDashboardLivePatch = {
+          mode: 'full',
+          provider: 'compare',
+          tab: 'all',
+          panelHtml,
+          structureKey: shellKey,
+          claudeLast30HoursByDay: {},
+          adviceSnapshotIds,
+          revision: ++this.dashboardLivePatchRevision,
+        };
+        this.scheduleDashboardLivePatch(pending);
+        return;
+      }
+
+      const provider: SettingProvider = this.currentProvider;
+      const activeTab = this.normalizeActiveTabForProvider(provider);
+      const panelHtml = this.renderDashboardTabContent(provider, activeTab);
+      const quotaBannerHtml = this.renderQuotaBanner(provider);
+      const adviceSnapshotIds = this.activeAdviceSnapshotIds();
+      const claudeLast30HoursByDay = this.claudeHoursForTab(provider, activeTab);
+      const patchKey = this.activePanelPatchSignature(provider, activeTab, panelHtml, quotaBannerHtml,
+        adviceSnapshotIds, claudeLast30HoursByDay);
+      const queued = this.scheduledDashboardLivePatch ?? this.pendingDashboardLivePatch;
+      const previousKey = queued?.panelId === activeTab
+        ? queued.signature
+        : this.deliveredPanelPatchKeys.get(activeTab);
+      if (!options?.forceHydrateTab && patchKey === previousKey) return;
+      const isHydration = options?.hydration === true;
+      this.lastHtml = '';
+      // Hydration can overtake a pending live refresh while scrolling. The
+      // newer payload must still invalidate panels rendered before that refresh.
+      const invalidateOtherTabs = !isHydration ||
+        this.scheduledDashboardLivePatch?.invalidateOtherTabs === true ||
+        this.pendingDashboardLivePatch?.invalidateOtherTabs === true;
       const pending: PendingDashboardLivePatch = {
-        ...nextPatch,
-        documentHtml: html,
+        mode: 'active-panel',
+        signature: patchKey,
+        panelId: activeTab,
+        quotaBannerHtml,
+        invalidateOtherTabs,
+        hydration: isHydration,
+        provider,
+        tab: activeTab,
+        panelHtml,
+        structureKey: shellKey,
+        claudeLast30HoursByDay,
+        adviceSnapshotIds,
         revision: ++this.dashboardLivePatchRevision,
       };
-      this.lastHtml = html;
-      this.lastLivePatchStructureKey = nextPatch.structureKey;
       this.scheduleDashboardLivePatch(pending);
+      return;
+    }
+
+    this.lastRenderedTabPanel = undefined;
+    this.lastRenderedQuotaBanner = undefined;
+    let html = this.getWebviewContent();
+    if (html === this.lastHtml) {
       return;
     }
     this.pendingDashboardLivePatch = undefined;
@@ -3003,7 +3311,40 @@ export class UsageWebviewProvider {
     this.achievementNoticeInFlight = undefined;
     html = this.renewDashboardDocument(html);
     this.lastHtml = html;
-    this.lastLivePatchStructureKey = this.dashboardLivePatchFor(html)?.structureKey;
+    const nextShellKey = this.computeShellStructureKey();
+    this.lastShellStructureKey = nextShellKey;
+    const adviceSnapshotIds = this.activeAdviceSnapshotIds();
+    this.lastComparePatchKey = undefined;
+    this.deliveredPanelPatchKeys.clear();
+    if (nextShellKey === undefined) {
+      this.hydratedTabs.clear();
+    } else if (this.currentProvider === 'compare') {
+      this.hydratedTabs = new Set(['all']);
+      const patch = this.dashboardLivePatchFor(html);
+      this.lastComparePatchKey = patch
+        ? `compare|all|${patch.panelHtml}|${JSON.stringify(adviceSnapshotIds)}`
+        : undefined;
+    } else {
+      const provider: SettingProvider = this.currentProvider;
+      const activeTab = this.currentTab;
+      this.hydratedTabs = new Set([activeTab]);
+      const renderedTab = this.lastRenderedTabPanel as
+        | { provider: SettingProvider; tab: string; html: string }
+        | undefined;
+      const renderedBanner = this.lastRenderedQuotaBanner as
+        | { provider: SettingProvider; html: string }
+        | undefined;
+      const panelHtml =
+        renderedTab?.provider === provider && renderedTab?.tab === activeTab
+          ? renderedTab.html
+          : '';
+      const quotaBannerHtml =
+        renderedBanner?.provider === provider ? renderedBanner.html : '';
+      this.deliveredPanelPatchKeys.set(activeTab, this.activePanelPatchSignature(
+        provider, activeTab, panelHtml, quotaBannerHtml, adviceSnapshotIds,
+        this.claudeHoursForTab(provider, activeTab),
+      ));
+    }
     this.panel.webview.html = html;
   }
 
@@ -3186,7 +3527,98 @@ export class UsageWebviewProvider {
   }
 
   private cachedDataPanel(name: string, provider: SettingProvider, render: () => string): string {
+    if (name === 'settings') {
+      const refs: unknown[] = [this.settings, getPricingRevision()];
+      const displayKey = JSON.stringify([
+        'settings',
+        provider,
+        I18n.getLocale(),
+        I18n.getTimezone(),
+        I18n.getCurrencyDisplay(),
+        vscode.window.activeColorTheme?.kind,
+        this.settings?.snapshot?.().map((s) => [s.key, s.value, s.visible !== false, Boolean(s.configured)]),
+      ]);
+      const key = provider + ':' + name;
+      const previous = this.dataPanelCache.get(key);
+      if (
+        previous?.displayKey === displayKey &&
+        refs.length === previous.refs.length &&
+        refs.every((ref, index) => ref === previous.refs[index])
+      ) {
+        return previous.html;
+      }
+      const html = render();
+      this.dataPanelCache.set(key, { refs, displayKey, html });
+      return html;
+    }
+
     const now = new Date(Date.now());
+    if (name === 'achievements') {
+      const refs: unknown[] = [
+        this.allTimeData,
+        this.dailyDataForEveryDay,
+        this.sessionBreakdown,
+        this.allRecords,
+        this.codexView,
+        this.codexAchievementSignals,
+        this.acceptedCodexAchievement,
+        this.antigravityView,
+        this.antigravitySnapshot,
+        this.achievementRecordState,
+        this.achievementActivity,
+        this.achievementHourEvidence,
+        this.acceptedClaudeAchievement,
+        this.claudeAchievementMoney,
+        this.calibratedSessionHistory,
+        this.refreshStates.claude,
+        this.refreshStates.codex,
+        this.refreshStates.antigravity,
+        getPricingLastFetched(),
+        getPricingRevision(),
+      ];
+      const displayKey = JSON.stringify([
+        'achievements',
+        provider,
+        I18n.getLocale(),
+        I18n.getTimezone(),
+        I18n.getCurrencyDisplay(),
+        I18n.formatNumber(1234567.89),
+        getPricingBackend(),
+        getPricingRevision(),
+        vscode.window.activeColorTheme?.kind,
+        dayKeyInZone(now, I18n.getTimezone()),
+        Math.floor(now.getTime() / 3_600_000),
+        this.providerAvailability,
+        this.settings?.snapshot?.().map((s) => [s.key, s.value]),
+        [...this.achievementGrants].sort(),
+        this.achievementLegacyRuleGrants,
+        this.achievementRecordLoading,
+        this.achievementRecordLoadFailed,
+        this.clearingAchievements,
+        Boolean(this.achievementRecordRepository),
+        this.achievementCalibrationPending,
+        this.achievementCalibrationFailed,
+        this.achievementCalibrationCompleted,
+        this.achievementCalibrationPartial,
+        this.achievementUnreadPacket?.id ?? null,
+        [...this.revokedAchievementEvidence].sort(),
+        Boolean(this.panel?.webview?.asWebviewUri && this.context?.extensionPath),
+        this.dashboardDocumentId,
+      ]);
+      const key = provider + ':' + name;
+      const previous = this.dataPanelCache.get(key);
+      if (
+        previous?.displayKey === displayKey &&
+        refs.length === previous.refs.length &&
+        refs.every((ref, index) => ref === previous.refs[index])
+      ) {
+        return previous.html;
+      }
+      const html = render();
+      this.dataPanelCache.set(key, { refs, displayKey, html });
+      return html;
+    }
+
     const refs: unknown[] = provider === 'codex'
       ? [this.codexView, this.codexInsights,
           this.codexView ? this.codexLoading && Boolean(this.codexProgress) : this.codexLoading]
@@ -3200,7 +3632,14 @@ export class UsageWebviewProvider {
             this.sessionBreakdown, this.projectBreakdown, this.claudeProjectUsageMatrix,
             this.contentAnalysis, this.branchBreakdown, this.workflowBreakdown, this.costliestMessages,
             this.usageLimits, this.claudeWeeklyQuotaHistory];
+    if (provider === 'claude' && name === 'today') {
+      refs.push(this.claudeFiveHourBurn, this.claudeCredentialStatus, this.claudeQuotaPaceSnapshot);
+    }
     refs.push(getPricingLastFetched(), getPricingRevision());
+    if (name === 'content') {
+      refs.push(this.optimizerState, this.adviceEffectivenessStates.claude,
+        this.adviceEffectivenessStates.codex, this.adviceLocalState, this.adviceLocalStateStatus);
+    }
     const displayKey = JSON.stringify([
       I18n.getLocale(), I18n.getTimezone(), I18n.getCurrencyDisplay(),
       I18n.formatNumber(1234567.89), I18n.getDecimalPlaces(), getPricingBackend(), getPricingRevision(),
@@ -3219,6 +3658,12 @@ export class UsageWebviewProvider {
       this.settings?.snapshot?.().map((s) => [s.key, s.value]),
       this.providerAvailability, this.sharingTemplate, this.sharingWorkspaceRequested,
       this.lastShareCardConfig,
+      name === 'content' ? [
+        this.adviceExperimentEnabled(),
+        this.achievementCalendarTimeZone,
+        this.revokedAchievementEvidence.has('claude'),
+        this.adviceLocalState.suppression.map((item) => item.snoozedUntilEpochMs > now.getTime()),
+      ] : null,
       name === 'projects' ? [this.projectChartSelection?.[provider] ?? null, this.projectChartEpochs?.[provider] ?? ''] : null,
     ]);
     const key = provider + ':' + name;
@@ -4122,7 +4567,8 @@ export class UsageWebviewProvider {
     return { command: 'achievementUnlockNotice', noticeId,
       text: ids.length === 1 ? copy.unlockedNotice.replace('{name}', copy.titles[ids[0]])
         : copy.unlockedBatch.replace('{count}', I18n.formatNumber(ids.length)),
-      iconFile: ids.length === 1 ? ACHIEVEMENT_IMAGE_FILES[ids[0]] : undefined };
+      iconFile: ids.length === 1 ? ACHIEVEMENT_IMAGE_FILES[ids[0]] : undefined,
+      iconSrc: ids.length === 1 ? this.achievementWebviewIconSrc(ids[0]) : undefined };
   }
 
   /** Withdraw delivery only; awards, unread receipts and producer proof survive. */
@@ -4536,6 +4982,17 @@ export class UsageWebviewProvider {
     if (this.deferAchievementRecordAction('feature:' + feature, () => this.recordAchievementFeature(feature))) return;
     this.persistAchievementActivity(recordAchievementFeature(
       this.pendingAchievementActivity ?? this.achievementActivity, feature));
+  }
+
+  private achievementStatisticsSectionsMap(): Record<string, 'models' | 'tokens'> {
+    const map: Record<string, 'models' | 'tokens'> = {};
+    for (const entry of ACHIEVEMENT_GALLERY) {
+      const section = this.achievementStatisticsSection(entry.key);
+      if (section) {
+        map[entry.key] = section;
+      }
+    }
+    return map;
   }
 
   private achievementStatisticsSection(key: string): 'models' | 'tokens' | undefined {

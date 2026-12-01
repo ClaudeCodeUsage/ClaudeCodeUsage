@@ -471,7 +471,9 @@ test('replaced and patch-fallback documents retire the old summary tuple without
         const renewed = provider.renewDashboardDocument(html);
         assert.ok(renewed.includes(provider.dashboardDocumentId));
       } else {
-        const pending = { revision: 7, documentHtml: html };
+        const pending = { revision: 7 };
+        delete provider.updateWebview;
+        provider.getWebviewContent = () => html;
         provider.pendingDashboardLivePatch = pending;
         provider.replaceDocumentAfterPatchFailure(pending);
         assert.equal(provider.webviewClientReady, false);

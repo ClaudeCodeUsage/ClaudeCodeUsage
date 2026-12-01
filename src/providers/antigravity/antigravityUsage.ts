@@ -149,6 +149,7 @@ export interface AntigravityProviderSnapshot {
 
 export interface AntigravityProviderResult {
   outcome: ProviderSourceOutcome;
+  indexChanged?: boolean;
   failureCode?: string;
   snapshot: AntigravityProviderSnapshot;
   progress?: AntigravityIndexProgress;

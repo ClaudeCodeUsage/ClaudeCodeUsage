@@ -209,7 +209,10 @@ the token denominator but remain unpriced, so pricing coverage stays visible.
 Claude and Codex time-series layouts share aligned responsive widths and keep
 dense chart/table content inside local keyboard-focusable scrollers.
 
-Provider-panel live patches preserve the page anchor plus non-zero horizontal
+The dashboard shell renders only the active panel and provides empty ARIA tabpanels
+for inactive tabs. On an unchanged shell, the host sends the active panel and
+quota banner directly. Activating an empty panel requests its cached or newly
+rendered content. Live patches preserve the page anchor plus non-zero horizontal
 positions for the dashboard tab strip and bounded chart, table, project-matrix,
 heatmap, sharing, and preview scrollers. Those positions are matched with
 privacy-safe structural keys held only for the in-flight patch; they are not
@@ -220,6 +223,9 @@ While the user is actively scrolling, the Webview coalesces provider-panel
 patches until a 120 ms quiet interval, with a 500 ms upper bound. The newest
 revision alone is applied and acknowledged; the live data queue stays in
 memory and never reads source logs or persists scroll state per frame.
+VS Code can tear down the hidden dashboard. The host defers render work until
+reveal, and the recreated document restores configured presentation choices
+from Webview state and an in-memory host mirror.
 
 `dashboardAutoRefresh` controls dashboard delivery, not background collection or
 status items, for both providers. Startup may hydrate one verified snapshot;
@@ -230,16 +236,15 @@ message rather than a replacement panel. Persistent Codex work state and actual
 main/period/hourly counters distinguish coverage from backfill and retry waits.
 Data-panel HTML caches hold at most one entry per provider/tab; a separate
 single-entry Claude weekly-input cache avoids rescanning unchanged records.
-Content attribution uses a separate single-entry data-section cache rather than
-caching the whole Content panel; advice/Optimizer controls remain live. It uses
-the same calendar, settings and source-revocation boundaries as data panels.
+The Content panel cache depends on advice and Optimizer state, including
+consent and snooze expiry. Content attribution also keeps its own data-section cache.
 Today's numeric attribution has its own single-entry cache keyed by records,
 analysis, configured day/timezone and pricing identity. Minute-spaced polls may
 refresh countdown HTML without walking the whole corpus; midnight, changed
 inputs, prices and source revocation still recompute, and disposal releases it.
 Data references, settings, prices, locale, currency, calendar boundaries and
-quota expiry invalidate these caches. Today expires by minute; hidden history
-by hour, when Content week attribution recomputes once. Disposal and source
+quota expiry invalidate these caches. Today expires by minute and history by
+hour. An expired inactive panel is rendered on activation. Disposal and source
 replacement release retained references.
 Claude materialization retains one structurally compared, time-aware render
 contract, so unchanged poll/focus delivery reuses its aggregate references.
