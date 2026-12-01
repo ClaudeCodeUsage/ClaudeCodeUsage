@@ -4,7 +4,7 @@
 > provider 行为变化时必须同步更新。英文版见
 > [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 > 双语 [`v2.3.1 本地数据契约`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.zh-CN.md)
-> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.5.0
+> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.6.0
 > 数据清单与后续字段、保留、迁移、清除、导出的版本化补充。其明确的后续章节只覆盖
 > 对应事项；未变化的基线隐私规则继续适用。
 
@@ -30,6 +30,8 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 - Codex：本地 processed/fresh/cache/output/reasoning 指标、模型与 effort 拆分、
   thread 结构、索引 coverage、quality flag 与结构化优化建议。已知模型还会显示明确限定的
   API 等效成本估算；它绝不是账单或订阅扣费，未知模型保持未定价。
+- Antigravity（Beta）：使用 Gemini／Antigravity 本地用量，在已知单价时估算 API 等效成本，
+  并可选择启用额度查询。有数据时参与对比与成就。
 - 分享与对比（内部 provider 键仍为 `compare`）：分享与可比指标并列展示的导航／页标题，
   绝不把不同 provider 的成本、配额或 token 求和为误导性总量。
 
@@ -100,6 +102,38 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 `webview.ts` 整合已接收结果、既有收据与展示。不为小功能另建数据生产者、renderer 或
 全语料扫描器。这些边界指导新增代码，不代表混合的旧方法已经拆出，也不要求顺带
 进行无关的大规模重构。
+
+## 构建与仪表盘生命周期（2.6.0）
+
+`npm run compile` 用 TypeScript 生成开发用 CommonJS 模块，并用 esbuild 构建浏览器资源。
+`npm run vscode:prepublish` 检查两套目标的类型，用 esbuild 生成生产 CommonJS 包
+`out/extension.js`，并将 VS Code API 保留为外部依赖。八个语言文件独立打包，
+由 `i18n.ts` 按当前语言按需加载。四个 CommonJS 工作线程入口保留在 `out/` 下的
+既定路径。`workerPath.ts` 从打包输出根目录或未打包调用方旁解析工作线程路径。
+
+仪表盘和侧栏伴侣分别加载 `out/webview-assets/` 中独立的浏览器 IIFE 脚本和 CSS。
+仪表盘使用经过转义的引导 JSON 初始化，通过事件委托处理操作。`webview.ts` 管理路由、
+供应商快照和当前面板缓存。页面外壳为非当前面板保留空容器。
+`dashboardRefreshClient.ts` 应用当前面板补丁并恢复滚动锚点和焦点。
+`retainContextWhenHidden: false` 允许 VS Code 释放隐藏文档。面板隐藏时推迟渲染与消息
+发送。新文档从 Webview 状态以及宿主内存中经校验的 `uiStateMirror` 恢复界面选择。
+
+`globalTimeRange.ts` 按配置时区校验预设和自定义范围，`timeRangeProjection.ts` 截取
+所选范围的供应商数据，`webview/routing.ts` 将旧标签页标识映射到对应功能视图。
+`webview/panels/` 包含概览、会话、工作区、洞察、对比与设置的渲染器。
+`sessionDrilldown.ts` 定义不透明选择键和可组合筛选，`webview/client/sessionDrawer.ts`
+负责内嵌会话抽屉。仅 Claude 支持按需打开本地对话，回复限定于当前文档。设置面板和
+`webview/client/settingsUx.ts` 使用 `customModelPricing.ts` 校验价格规则，并双向同步
+可视化编辑器和 JSON 字段。
+
+`CompanionViewProvider`（`companionView.ts`）注册可选择启用的侧栏伴侣，仅在视图启用
+且可见时显示已接收的用量和额度数据。`statusBar.ts` 独立控制状态栏悬停快捷操作与
+多供应商概要。快捷操作仅信任明确列入允许列表的命令，动态 Markdown 内容经过转义。
+两个悬停选项和侧栏伴侣均默认关闭。
+
+`multiWindowCoordinator.ts` 以租约协调本地索引和额度任务，自动刷新可以复用其他窗口
+已验证的结果。手动刷新与重新校准仍以当前来源的核验结果为准。保留字段与作用域见
+[本地数据与隐私](LOCAL-DATA.zh-CN.md)。
 
 ## Provider 数据流
 
@@ -1138,11 +1172,10 @@ v2.3.0 不推断 20、100 或 200 美元的订阅档位。本地 Codex 日志没
   publish workflow 再从 tag 写入包版本。
 - 通过合并贡献者原 PR，或经授权先修改该 PR 分支再合并，保留贡献归属。
 
-## 尚未发布的可视化集成
+## 可视化集成
 
-本节描述当前集成，不代表已发布版本或原生验收。变更在原供应商面板与分享流程内完成，
-不新增应用外壳、来源扫描器、认证通路、后台采集或发布动作。既有另行启用的额度采集及
-明确分享／网络同意边界不变。
+供应商面板与分享工作台沿用现有本地来源读取逻辑、额度查询选项，以及要求用户明确
+同意的分享边界。
 
 `achievementAdornment.ts` 为原成就插画提供统一的有界方框几何；`achievementIcons.ts`
 与 `achievementShare.ts` 在图鉴、展示柜、下一目标、历史／分享缩略图及实际 SVG 导出

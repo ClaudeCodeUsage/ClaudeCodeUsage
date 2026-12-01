@@ -102,6 +102,12 @@ export const bundle: LocaleBundle = {
       v231: 'Neu: korrekte 30-Tage-Codex-Werte, reset-bewusste Wochenschätzungen und eine private kombinierte Aktivitäts-Heatmap mit lokalem SVG- und Markdown-Export.',
       v232: 'Neu in 2.3.2: eine 30-/90-Tage-Projektaktivitätsmatrix für Claude und Codex, vollständige Diagramm-Drilldowns, zustandserhaltende Aktualisierung und eine kompakte Währungsauswahl mit festen Referenzkursen.',
       v252: 'Neu in 2.5.2: schreibgeschütztes Antigravity-(Beta)-Transkript-Tracking, optionale agy-Quotenabfrage (standardmäßig aus), customModelPricing-Überschreibung sowie 3-Anbieter-Vergleich und -Heatmap.',
+      v260: 'Claude erstellt den lokalen Index im Hintergrund, lädt ihn von der Festplatte und zeigt native Telemetrie und Diagnosen. ' +
+        'Erfolge umfassen drei Anbieter. {5h.eta} schätzt die Zeit bis zum Fünf-Stunden-Limit. ' +
+        'Statusleistenaktionen beim Überfahren und die Seitenleiste lassen sich optional aktivieren. ' +
+        'Die zweistufige Navigation, ein gemeinsamer benutzerdefinierter Zeitraum und der Vergleich von drei Anbietern erleichtern die Auswertung. ' +
+        'Ansichten führen direkt zu Sitzungen. Sitzungsdetails, Einstellungssuche und eine Tabelle für Modellpreise sind integriert. ' +
+        'Modulare esbuild-Bundles und das Rendern der aktiven Ansicht entlasten Start und Aktualisierung.',
     },
     providers: {
       claude: 'Claude',

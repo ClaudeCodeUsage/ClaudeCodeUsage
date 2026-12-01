@@ -7,7 +7,7 @@
 > The bilingual
 > [`v2.3.1 local data contract`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md)
 > is the historical field-level baseline. [`LOCAL-DATA.md`](LOCAL-DATA.md) is
-> the current 2.5.0 inventory and versioned supplement for later fields,
+> the current 2.6.0 inventory and versioned supplement for later fields,
 > retention, migration, clearing and exports. Its explicitly later sections
 > supersede only those subjects; unchanged baseline privacy rules still apply.
 
@@ -45,6 +45,9 @@ part of version 2.5.0.
   structural optimization guidance. Known models also receive a clearly
   qualified API-equivalent cost estimate; it is never a bill or subscription
   charge, and unknown models remain unpriced.
+- Antigravity (Beta): local Gemini/Antigravity usage and API-equivalent
+  estimates where pricing is known, plus an opt-in quota client. The provider
+  participates in Compare and achievements when its data is available.
 - Share & compare (internal provider key `compare`): the navigation/page label for
   sharing and side-by-side compatible metrics. It never sums provider cost,
   quota, or tokens into a misleading combined total.
@@ -126,11 +129,56 @@ second producer, renderer or corpus scan to implement a small feature. These
 boundaries guide additions; they do not imply that mixed legacy methods have
 already been extracted or require an unrelated large refactor.
 
+## Build and dashboard lifecycle (2.6.0)
+
+`npm run compile` emits development CommonJS modules with TypeScript and builds
+the browser assets with esbuild. `npm run vscode:prepublish` type-checks both
+targets and uses esbuild to emit `out/extension.js` as a production CommonJS
+bundle with the VS Code API external. The eight locale chunks stay external to
+that bundle, and `i18n.ts` loads the selected locale on demand. Four separate
+CommonJS Worker entry points retain their paths under `out/`.
+`workerPath.ts` resolves Workers from the bundled output root or beside the
+unbundled caller.
+
+The dashboard and Companion each load an external browser IIFE and CSS bundle
+from `out/webview-assets/`. Dashboard code is initialized from escaped bootstrap
+JSON and uses delegated actions. `webview.ts` owns dashboard routing, provider
+snapshots, and the active-panel cache. The shell emits empty inactive panels,
+and `dashboardRefreshClient.ts` applies active-panel patches and restores
+anchors and focus. `retainContextWhenHidden: false` allows VS Code to discard
+the hidden document. Hidden updates defer rendering and message delivery.
+A recreated document restores presentation state from Webview state and the
+host's sanitized, in-memory `uiStateMirror`.
+
+`globalTimeRange.ts` validates preset and custom ranges in the configured
+timezone, `timeRangeProjection.ts` slices the selected provider data, and
+`webview/routing.ts` maps legacy tab identifiers to the new domain views.
+`webview/panels/` owns the renderers for Overview, Sessions, Workspaces,
+Insights, Compare, and Settings. `sessionDrilldown.ts` defines opaque selection
+keys and composable filters, while `webview/client/sessionDrawer.ts` owns
+the embedded drawer. Only Claude opens a local transcript, with on-demand,
+document-scoped replies. The Settings panel and `webview/client/settingsUx.ts`
+use `customModelPricing.ts` for validation and synchronize the visual editor
+with its JSON field.
+
+`CompanionViewProvider` (`companionView.ts`) registers the opt-in Usage Companion
+and projects accepted usage and quota only while the view is enabled and visible.
+`statusBar.ts` independently gates hover quick actions and the hover
+multi-provider summary. Quick actions trust only an explicit command allowlist
+and escape dynamic Markdown content. Both hover settings and the Companion
+default to off.
+
+`multiWindowCoordinator.ts` schedules local index and quota work behind a
+lease. Verified results from another window are eligible for reuse on automatic
+refresh. Manual refresh and recalibration preserve their authoritative checks.
+See [local data and privacy](LOCAL-DATA.md) for the retained fields and scope.
+
 ## Provider data flow
 
 ```text
 Claude JSONL
   ──> manifest metadata
+  ──> Worker and rebuildable per-file disk checkpoint
   ──> in-memory per-file incremental index
   ──> exact global response identity + affected aggregate groups
   ──> materialized Claude status/dashboard inputs
@@ -1692,13 +1740,10 @@ use an explicit opt-in account mapping rather than attaching prices by guess.
 - Contributor PR attribution is preserved by merging the contributor's original
   PR or, with authorization, adjusting that PR branch before merge.
 
-## Unreleased visualization integration
+## Visualization integration
 
-This section describes the current integration, not a released version or native
-acceptance. It changes the existing provider panels and sharing workflow; it does
-not add a new application shell, source scanner, authentication path, background
-collector or publication action. Existing separately enabled quota collection
-and explicit sharing/network consent boundaries remain unchanged.
+The provider panels and Sharing Workspace reuse the existing source readers,
+quota opt-ins, and explicit sharing consent boundaries.
 
 `achievementAdornment.ts` supplies one bounded square-frame geometry for the
 existing achievement artwork. `achievementIcons.ts` and `achievementShare.ts`

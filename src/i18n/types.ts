@@ -441,6 +441,7 @@ export interface Translations {
     v231: string;
     v232: string;
     v252: string;
+    v260: string;
   };
   providers: ProviderTranslations;
   weeklyValue: WeeklyValueCopy;

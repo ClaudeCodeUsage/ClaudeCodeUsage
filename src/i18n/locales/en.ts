@@ -102,6 +102,12 @@ export const bundle: LocaleBundle = {
       v231: 'Accurate 30-day Codex totals, reset-aware weekly allowance estimates, and a private combined activity heatmap with local SVG and Markdown sharing.',
       v232: 'New in 2.3.2: a 30/90-day project activity matrix for Claude and Codex, complete chart drill-downs, state-preserving refresh, and a compact fixed-rate currency selector.',
       v252: 'New in 2.5.2: Antigravity (Beta) read-only transcript tracking, optional agy CLI quota tracking (off by default), customModelPricing overrides, and 3-provider Compare & Heatmap sharing.',
+      v260: 'A background worker builds and reuses the Claude index on disk. The dashboard shows native telemetry and diagnostics. ' +
+        'Achievements span three providers, and {5h.eta} estimates time to the five-hour quota cap. ' +
+        'Status bar hover actions and the sidebar companion are opt-in. ' +
+        'Two-level navigation, a shared custom date range, and three-provider Compare make usage easier to explore. ' +
+        'Drill into sessions across views, open the session drawer, search settings, and edit model prices in a table. ' +
+        'Modular esbuild bundles and active-view rendering reduce startup and refresh work.',
     },
     providers: {
       claude: 'Claude',

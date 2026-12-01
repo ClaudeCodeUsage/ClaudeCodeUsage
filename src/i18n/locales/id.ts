@@ -102,6 +102,12 @@ export const bundle: LocaleBundle = {
       v231: 'Yang baru: statistik 30 hari Codex yang akurat, estimasi batas mingguan yang mengenali reset, dan heatmap aktivitas gabungan privat dengan ekspor SVG serta Markdown lokal.',
       v232: 'Baru di 2.3.2: matriks aktivitas proyek 30/90 hari untuk Claude dan Codex, drill-down grafik lengkap, refresh yang mempertahankan state, serta pemilih mata uang ringkas dengan kurs referensi tetap.',
       v252: 'Baru di 2.5.2: pelacakan log lokal Antigravity (Beta) baca-saja, kuota agy opsional (nonaktif secara default), tarif kustom customModelPricing, serta perbandingan dan heatmap 3 penyedia.',
+      v260: 'Log Claude diindeks di latar belakang dan indeksnya digunakan kembali dari disk. Dasbor menampilkan telemetri serta diagnostik bawaan. ' +
+        'Pencapaian mencakup tiga penyedia, dan {5h.eta} memperkirakan waktu hingga batas kuota lima jam. ' +
+        'Aksi saat mengarahkan kursor ke bilah status dan panel samping dapat diaktifkan sesuai kebutuhan. ' +
+        'Navigasi dua tingkat, rentang tanggal kustom bersama, dan perbandingan tiga penyedia memudahkan penelusuran penggunaan. ' +
+        'Telusuri sesi dari berbagai tampilan, buka panel sesi, cari pengaturan, dan edit harga model dalam tabel. ' +
+        'Bundel esbuild modular dan perenderan tampilan aktif mengurangi beban saat memulai dan menyegarkan dasbor.',
     },
     providers: {
       claude: 'Claude',

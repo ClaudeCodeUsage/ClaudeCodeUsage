@@ -5,9 +5,8 @@ only bounded derived state needed for fast refresh and reset-aware estimates,
 and never treats API-equivalent cost as a bill.
 
 This page is the current inventory and versioned data-contract supplement for
-version 2.5.0, combining achievements and compressed-log
-compatibility. The
-historical v2.3.1 field-level baseline is in
+version 2.6.0. It covers persisted usage indexes, dashboard state, sharing,
+quota history, and achievements. The historical v2.3.1 field-level baseline is in
 [`docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md).
 The later compression, sharing, quota-pace and achievement sections here govern their added
 runtime/persistent fields and exact clearing rules, including the canonical v2
@@ -29,6 +28,43 @@ credential, account-separation or explicit-network-consent restrictions.
 | Advice evidence | Derived local aggregates and explicit feedback | Coarse observations, recommendations, ratings, snoozes, comparable-task metrics, coverage, and versions | Bounded local ledger; clear independently | Nothing by default; only the exact previewed request is sent after a separate action |
 | Local achievements (2.5.0) | Verified numeric usage and deliberate allowlisted local actions | A ≤64 KiB award envelope with public IDs, sequence/reason/unread state and optional first-record day/zone; safe setting-key/feature enums (never values), hour-streak maximum and qualified four-week peak | Default on; off stops new grants and extra proof work. Clear all removes exact achievement state and retains only an empty clear fence | None; sharing requires explicit local preview/export, not GitHub authentication |
 | Advice API key | User-provided secret | Secret value in VS Code SecretStorage only | Until the key or all derived data is cleared | Used only as the authorization credential for the explicitly configured endpoint |
+
+## Claude index, dashboard restore, and session drawer (2.6.0)
+
+Claude stores a rebuildable schema-1 checkpoint in VS Code extension global
+storage as `claude-index-v1-<hmac>.json`. The filename binds the resolved source
+directory to a machine-local salt. Within the checkpoint, per-file HMAC keys
+identify source contributions. The serializer retains filesystem fingerprints,
+byte offsets, numeric usage and timing, structural analysis, and selected
+sanitized labels such as model and branch names. Prompt markers retain offsets,
+timestamps, and optional branch labels. Raw file paths, working directories,
+conversation titles, and prompt and response bodies stay out of this file.
+The Worker checks the checkpoint against the live source manifest and analysis
+configuration before reuse. Rebuild and Clear All operate on extension-owned
+derived data and leave the provider logs in place.
+
+The host's in-memory `uiStateMirror` accepts the current provider and tab,
+a validated global date range, the Workspaces subview, constrained session
+filter and sort values, selected chart metrics, bounded scroll positions,
+and known disclosure identifiers. Session drill-down restores a civil date
+and opaque keys for model, project, and branch. The mirror does not accept
+raw project paths, display labels, keyword searches, or conversation text.
+VS Code Webview state also stores the validated drill-down selections for
+restoration. The host releases its mirror when the dashboard is disposed.
+
+Opening a Claude session drawer reads the selected local conversation on
+demand. The host returns bounded turns to the active dashboard document and
+request. Transcript text, search text, and matches are held in memory. Closing
+the drawer clears the displayed turns and search, and no transcript body is
+written to Webview state or extension storage. Codex and Antigravity drawers
+show local usage and structural telemetry.
+
+Windows coordinate automatic refreshes through local index and quota leases.
+A peer can adopt a recent verified index checkpoint from the same source or
+an eligible quota observation from the matched account and window. Index
+checkpoint writes use atomic replacement. Manual refresh and recalibration
+retain their authoritative source checks. This coordination is per local
+storage and source or account scope and adds no remote synchronization.
 
 ## Compressed Codex sources (2.5.0)
 
@@ -662,7 +698,7 @@ and accept a local preview before export; no automatic export, sign-in or upload
 
 ## Clear and migration behavior
 
-Separate Command Palette actions rebuild the Codex derived index, clear quota
+Separate Command Palette actions rebuild the Claude or Codex derived index, clear quota
 history, clear advice data, reset UI or sharing preferences, and remove the BYOK
 secret. “Clear all extension-derived data” first lists its targets. These
 maintenance actions stay out of the dashboard Settings tab so it remains

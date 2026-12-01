@@ -504,6 +504,10 @@ const WHATS_NEW: ReleaseAnnouncementCatalog<LocalizedReleaseAnnouncement> = {
     version: '2.5.2',
     body: () => I18n.t.releaseAnnouncement.v252,
   },
+  '2.6.0': {
+    version: '2.6.0',
+    body: () => I18n.t.releaseAnnouncement.v260,
+  },
 };
 
 const EMPTY_CODEX_ACHIEVEMENT_SIGNALS: CodexAchievementSignals = Object.freeze({

@@ -6,22 +6,25 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-02
+
 ### Added
 - **Global dashboard time range** — Today, 7 days, 30 days, All Time, and custom dates apply across the dashboard. Compare aligns the available providers on the same calendar dates and keeps local API cost estimates separate from subscription quotas.
+- **Session drill-down and conversation drawer** — open Sessions from a heatmap day, model, project, or branch. Combine removable filters with search and sorting, then open session telemetry in place. The Claude drawer reads local turns on demand and highlights slow turns and cache breaks.
+- **Settings tools** — search by setting label, key, or description, filter to modified values, and reset settings individually. Preview quota and usage templates with clickable placeholders, and edit custom model prices in a visual table synchronized with JSON.
 - **Status bar hover actions and provider summary** — two independent opt-in settings add refresh and navigation links, or show today's estimated costs, core tokens, and available quota side by side.
 - **Usage Companion** — an opt-in VS Code sidebar view shows quota, today's usage, and available session telemetry for the selected provider.
 - **Antigravity & tri-provider + Claude work-style achievements (68 display themes / 254 award conditions)** — adds 15 Antigravity & tri-provider badge emblems, 12 Google API reference spend conditions across 3 series (`antigravity-api-{total,week,session}` under `api-reference-2026-11-google-v1`, 36 monetary conditions total across 9 series), 10 Gemini/Antigravity progression series (with Platinum & Legendary tiers), `tri-provider-days` / `tri-provider-day`, the `Achievements` tab in the Antigravity dashboard, plus 4 Claude work-style achievement series (`claude-cache-mastery`, `claude-subagent-orchestrator`, `claude-effort-spectrum`, `claude-skill-craft`) with 4 bespoke terracotta sticker emblems.
 - **Claude persistent disk index (`P1c`) & off-main-thread Worker** — persists deduplicated Claude incremental aggregates to `claude-index-v1-<hmac>.json` (using pseudonymous HMAC keys under `ccu.claude.machineSalt`, never writing raw paths, titles, or prompts) for warm zero-body-read startup and adds a `Rebuild Claude Derived Index` action/command.
 - **Claude native telemetry, localized diagnostics & subagent tree** — parses native `thinking_tokens`, `effort`, 5m vs 1h cache creation splits, `cost-state` (API/tool durations, line diffs), `compact_boundary`, `advisorModel`, `speed: "fast"` (2×), and `inference_geo` (`us`/`eu` 1.1×); localizes Content diagnostics (`renderInsights`, `renderCacheWarmth`, spend-attribution causes) across all 8 UI locales, enables `showEfficiency` and `showInsights` by default while keeping `showCostliestMessages` prompt text strictly opt-in, and surfaces expandable session telemetry + parent/subagent trees.
-- **Claude official quota 5h burn countdown & manual refresh** — adds an in-memory 5-hour burn-rate / cap-hit ETA estimator, layered quota card (5h, 7d, per-model caps, Extra Usage), credential-source indicator (including macOS Keychain hint), and `claudeCodeUsage.refreshQuota` command/button.
+- **Claude official quota 5h burn countdown & manual refresh** — adds an in-memory 5-hour burn-rate / cap-hit ETA estimator, layered quota card (5h, 7d, per-model caps, Extra Usage), credential-source indicator (including macOS Keychain hint), a `{5h.eta}` status bar placeholder, and a manual quota refresh action.
 - **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
 
 ### Changed
 - The dashboard uses provider tabs and up to five domain tabs. Settings opens from the top bar, and Projects, Branches, and Workflows are grouped under Workspaces. Existing tab routes continue to open their corresponding views.
-- Dashboard refreshes render only the selected tab and reuse cached panels. Returning to a hidden dashboard restores the tab, filters, disclosures, metric, and scroll position.
-  中文：仪表盘仅渲染当前标签页并复用面板缓存。返回隐藏的仪表盘时恢复标签页、筛选、展开项、指标和滚动位置。
+- The production esbuild build bundles the extension and its Workers, loads translation chunks on demand, and ships reusable dashboard and Companion JavaScript and CSS separately from the HTML. The development build keeps TypeScript modules available for tests.
+- Dashboard refreshes render only the selected tab and reuse cached panels. Hidden panels defer rendering and patch delivery. On reveal the dashboard restores the tab, date range, filters, disclosures, metric, and scroll position.
 - VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.
-  中文：多个 VS Code 窗口可复用其他窗口刚写入的本地用量索引和配额观测。手动刷新与重新校准仍以当前数据源为准。
 
 ### Fixed
 - **Codex paginated rollout reconciliation** — recognizes `history_mode: "paginated"` + `history_base` continuation segments in deduplication and achievement proofs so full Codex history reconciles without being held as ambiguous duplicates or forcing a full disk rescan.

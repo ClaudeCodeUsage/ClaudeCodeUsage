@@ -777,6 +777,7 @@ async function renderHarness({
   timeRange,
   workspaceTab,
   panelOnly = false,
+  createProvider = context => new UsageWebviewProvider(context),
 } = {}) {
   I18n.setLanguage(locale);
   I18n.setTimezone(timeZone);
@@ -827,7 +828,7 @@ async function renderHarness({
           ? { ...row, usedPercent: 29, resetsAt: CODEX_WEBVIEW_NOW + 3 * QUOTA_PACE_WEEK_MS / 4 }
           : row) };
     }
-    const provider = new UsageWebviewProvider({ globalState: memoryGlobalState(), extensionPath });
+    const provider = createProvider({ globalState: memoryGlobalState(), extensionPath });
     // The real extension loads globalState asynchronously before enabling any
     // consent or feedback control. Let that same path settle in the harness.
     await new Promise((resolve) => setImmediate(resolve));

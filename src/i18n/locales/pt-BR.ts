@@ -102,6 +102,12 @@ export const bundle: LocaleBundle = {
       v231: 'Novidades: totais corretos dos últimos 30 dias do Codex, estimativas semanais cientes de redefinições e um mapa de calor combinado e privado com exportação local em SVG e Markdown.',
       v232: 'Novidades da 2.3.2: matriz de atividade por projeto em 30/90 dias para Claude e Codex, detalhamento completo dos gráficos, atualização que preserva o estado e seletor compacto de moeda com taxas de referência fixas.',
       v252: 'Novidades da 2.5.2: suporte Antigravity (Beta) somente leitura, consulta opcional de cota via agy (desativada por padrão), preços customModelPricing e mapa de calor para 3 provedores.',
+      v260: 'Os logs do Claude são indexados em segundo plano e o índice é reutilizado do disco. O painel exibe telemetria e diagnósticos nativos. ' +
+        'As conquistas abrangem três provedores, e {5h.eta} estima o tempo até o limite da cota de cinco horas. ' +
+        'As ações ao passar sobre a barra de status e o painel lateral são opcionais. ' +
+        'A navegação em dois níveis, o período personalizado comum e a comparação de três provedores facilitam a análise. ' +
+        'Abra sessões a partir das visualizações em um painel integrado, pesquise configurações e edite preços de modelos em uma tabela. ' +
+        'Os pacotes modulares do esbuild e a renderização da visualização ativa reduzem o trabalho de iniciar e atualizar.',
     },
     providers: {
       claude: 'Claude',
