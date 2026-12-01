@@ -1,3 +1,4 @@
+import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
 import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
 import {adaptClaudeQuotaPace,adaptCodexQuotaPace,QUOTA_PACE_MAX_WINDOWS,type QuotaPaceAdapterSnapshot} from '../../quotaPaceAdapters';
 import {matchesClaudeQuotaPaceWindow,projectCodexQuotaPaceSource} from '../../quotaPaceSource';
@@ -1043,7 +1044,8 @@ export function renderUsageData(this: WebviewHost,
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.output) + '</span><strong>' +
             I18n.formatNumber(row.totals.output) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.reasoning) + '</span><strong>' +
-            I18n.formatNumber(row.totals.reasoning) + '</strong></span></div></details>';
+            I18n.formatNumber(row.totals.reasoning) + '</strong></span></div>' +
+            renderSessionDrilldownButton(this, 'model', row.key, row.key) + '</details>';
         }).join('') + '</div></div>';
       };
       return '<div class="usage-summary">' +
@@ -1291,6 +1293,7 @@ export function renderUsageData(this: WebviewHost,
           ' ' + I18n.formatNumber(modelData.count) + '</span>' +
           '</div>' +
           pricingLine +
+          renderSessionDrilldownButton(this, 'model', model, model) +
           '</details>';
       });
 

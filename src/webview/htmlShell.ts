@@ -73,6 +73,8 @@ function buildDashboardBootstrap(host: WebviewHost): Record<string, unknown> {
       decimalPlaces: I18n.getDecimalPlaces(),
     },
     adviceCopy: popup.adviceEffectiveness,
+    sessionUxCopy: { ...I18n.t.sessionUx, date: popup.date, model: popup.model, project: popup.project, branch: popup.branch },
+    sessionDrawerCopy: I18n.t.sessionDrawer,
     dashboardFeedbackCopy: I18n.dashboardFeedback,
     shareCardDefaults: DEFAULT_SECTIONS,
     achievementDismissLabel: popup.dismiss,

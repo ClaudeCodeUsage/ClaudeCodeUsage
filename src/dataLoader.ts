@@ -2775,7 +2775,9 @@ export class ClaudeDataLoader {
    *   cap, not a "recent" window: the Sessions tab shows all of a normal user's
    *   sessions and narrows them with client-side time / project / model filters.
    */
-  static getSessionBreakdown(records: ClaudeUsageRecord[], limit: number = 1000): ClaudeSessionUsage[] {
+  static getSessionBreakdown(
+    records: ClaudeUsageRecord[], limit: number = 1000, timeZone: string = getTimezone(),
+  ): ClaudeSessionUsage[] {
     const telemetryBySession = getClaudeRecordTelemetry(records);
     // Internal grouping tables have no inherited keys. Public rows/snapshots
     // still use their existing ordinary-object shape.
@@ -2802,7 +2804,17 @@ export class ClaudeDataLoader {
       // Build parent-child subagent breakdown only when nested agent logs exist.
       const subagentBuckets = new Map<string, ClaudeUsageRecord[]>();
       const mainRecords: ClaudeUsageRecord[] = [];
+      const branches = new Set<string>();
+      const firstDay = dayKeyInZone(startTime, timeZone);
+      const oneDay = firstDay === dayKeyInZone(endTime, timeZone);
+      const activeDays = new Set(firstDay ? [firstDay] : []);
       for (const r of sessionRecords) {
+        const branch = r._gitBranch?.trim();
+        if (branch) branches.add(branch);
+        if (!oneDay) {
+          const day = dayKeyInZone(new Date(r.timestamp), timeZone);
+          if (day) activeDays.add(day);
+        }
         if (r._agentId) {
           let list = subagentBuckets.get(r._agentId);
           if (!list) {
@@ -2852,6 +2864,8 @@ export class ClaudeDataLoader {
         endTime,
         data: this.calculateUsageData(sessionRecords),
         peakContextTokens,
+        ...(branches.size ? { branches: [...branches].sort() } : {}),
+        ...(activeDays.size ? { dayMembership: [...activeDays].sort() } : {}),
         ...(mainData ? { mainData } : {}),
         ...(subagents ? { subagents } : {}),
         ...(telemetry?.costState ? { costState: telemetry.costState } : {}),

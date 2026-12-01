@@ -1,3 +1,4 @@
+import type { SessionDrilldown, SessionSort } from '../sessionDrilldown';
 import type { GlobalTimeRange, CivilDayRange } from '../timeRangeProjection';
 import type { projectClaudeRange, projectCodexRange, projectAntigravityRange, RangeSection } from '../timeRangeProjection';
 import type { WorkspaceTab } from '../dashboardNavigation';
@@ -221,6 +222,7 @@ export interface WebviewUiStateMirror {
   activeTab?: string;
   timeRange?: GlobalTimeRange;
   workspaceTab?: WorkspaceTab;
+  sessionDrilldown?: Partial<Record<SettingProvider, SessionDrilldown>>;
   sessionFilters?: {
     mode?: string;
     range?: string;
@@ -228,6 +230,8 @@ export interface WebviewUiStateMirror {
     signal?: string;
     model?: string;
     compact?: boolean;
+    sort?: SessionSort;
+    hasSubagents?: boolean;
   };
   openDetails?: string[];
   scrollPositions?: Record<string, number>;

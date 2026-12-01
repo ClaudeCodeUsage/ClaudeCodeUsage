@@ -366,6 +366,37 @@ function claudeUsage(multiplier = 1) {
 function addClaudeData(provider, { fixture = 'default', enableContent = false } = {}) {
   const today = claudeUsage();
   const now = new Date(CODEX_WEBVIEW_NOW);
+  const drilldownSessions = fixture === 'phase5-drilldown'
+    ? [
+        ['atlas-review', 'Atlas release review', 'Atlas', 'release/v2', '2026-07-20', 3],
+        ['atlas-notes', 'Atlas planning notes', 'Atlas', 'main', '2026-07-19', 1],
+        ['beacon-check', 'Beacon diagnostics', 'Beacon', 'main', '2026-07-20', 2],
+      ].map(([sessionId, title, projectName, branch, day, multiplier]) => {
+        const data = claudeUsage(multiplier);
+        const startTime = new Date(day + 'T09:00:00Z');
+        const endTime = new Date(day + 'T09:15:00Z');
+        return { sessionId, title, projectName, projectPath: '/fixture/' + projectName,
+          branches: [branch], dayMembership: [day], startTime, endTime, peakContextTokens: 48000, data,
+          ...(sessionId === 'atlas-review' ? { subagents: [{
+            agentId: 'fixture-helper', agentType: 'Build helper', startTime, endTime,
+            data: claudeUsage(0.25),
+          }] } : {}),
+        };
+      })
+    : [];
+  const drilldownProjects = [...new Set(drilldownSessions.map(session => session.projectName))]
+    .map(name => {
+      const members = drilldownSessions.filter(session => session.projectName === name);
+      const sample = members[0];
+      const usage = { projectName: name, projectPath: sample.projectPath, firstSeen: sample.startTime,
+        lastSeen: sample.endTime, sessionCount: members.length, data: sample.data };
+      return { groupName: name, groupPath: sample.projectPath, isGitRepo: false, projectCount: 1,
+        ...usage, children: [usage] };
+    });
+  const drilldownBranches = drilldownSessions.map(session => ({
+    branch: session.branches[0], projectName: session.projectName, projectPath: session.projectPath,
+    lastSeen: session.endTime, sessionCount: 1, data: session.data,
+  }));
   const completedWeeklyFixture = fixture === 'weekly-claude-completed';
   const completedResetAt = CODEX_WEBVIEW_NOW - 24 * 60 * 60_000;
   const combinedHeatmapRecords = fixture === 'combined-heatmap' || fixture === 'achievement-share-resources' || fixture.startsWith('achievement-theme-')
@@ -451,8 +482,8 @@ function addClaudeData(provider, { fixture = 'default', enableContent = false } 
     undefined,
     undefined,
     weeklyRecords,
-    sessionBreakdown,
-    [],
+    drilldownSessions.length ? drilldownSessions : sessionBreakdown,
+    drilldownProjects,
     enableContent
       ? {
           categories: [],
@@ -464,7 +495,7 @@ function addClaudeData(provider, { fixture = 'default', enableContent = false } 
           skillUses: [],
         }
       : null,
-    [],
+    drilldownBranches,
     [],
     [],
     {

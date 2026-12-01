@@ -116,6 +116,7 @@ import {
   SharingCommandIntentLedger,
 } from './sharingCommandIntent';
 import { parseConversation } from './conversationLog';
+import { isSessionSort, sanitizeSessionDrilldown } from './sessionDrilldown';
 import { renderConversationViewer } from './conversationViewerHtml';
 import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from './claudeUiCopy';
 import type { ClaudeCredentialStatus } from './claudeApiClient';
@@ -1789,7 +1790,18 @@ export class UsageWebviewProvider {
         selected.model = filters.model;
       }
       if (typeof filters.compact === 'boolean') selected.compact = filters.compact;
+      if (typeof filters.hasSubagents === 'boolean') selected.hasSubagents = filters.hasSubagents;
+      if (isSessionSort(filters.sort)) selected.sort = filters.sort;
       if (Object.keys(selected).length) state.sessionFilters = selected;
+    }
+    if (input.sessionDrilldown && typeof input.sessionDrilldown === 'object' && !Array.isArray(input.sessionDrilldown)) {
+      const filtersByProvider = input.sessionDrilldown as Record<string, unknown>;
+      const accepted: NonNullable<WebviewUiStateMirror['sessionDrilldown']> = {};
+      for (const provider of ['claude', 'codex', 'antigravity'] as const) {
+        const filters = sanitizeSessionDrilldown(filtersByProvider[provider]);
+        if (Object.keys(filters).length > 0) accepted[provider] = filters;
+      }
+      if (Object.keys(accepted).length > 0) state.sessionDrilldown = accepted;
     }
     if (Array.isArray(input.openDetails)) {
       state.openDetails = input.openDetails.slice(0, 64).filter(
@@ -1865,6 +1877,7 @@ export class UsageWebviewProvider {
     this.panel.onDidChangeViewState?.((event) => {
       if (!this.panel || event.webviewPanel !== this.panel) return;
       if (event.webviewPanel.visible === false) {
+        this.activeConversationDrawer = undefined;
         this.webviewClientReady = false;
         this.pendingDashboardLivePatch = undefined;
         this.scheduledDashboardLivePatch = undefined;
@@ -1878,6 +1891,7 @@ export class UsageWebviewProvider {
     });
 
     this.panel.onDidDispose(() => {
+      this.activeConversationDrawer = undefined;
       this.clearProjectChartRuntime();
       this.panel = undefined;
       this.dashboardDocumentId = randomBytes(24).toString('hex');
@@ -2498,6 +2512,15 @@ export class UsageWebviewProvider {
           }
           break;
         }
+        case 'openConversationDrawer':
+          await this.openConversationDrawer(message);
+          break;
+        case 'closeConversationDrawer':
+          if (this.activeConversationDrawer?.documentId === message.documentId &&
+              this.activeConversationDrawer?.requestId === message.requestId) {
+            this.activeConversationDrawer = undefined;
+          }
+          break;
         case 'viewConversation': {
           // Read-only: read the session .jsonl, parse it, open a viewer panel.
           const sessionId = message.sessionId;
@@ -3453,6 +3476,7 @@ export class UsageWebviewProvider {
 
   /** One runtime document identity; unchanged patches retain it, replacements retire it. */
   private renewDashboardDocument(html: string): string {
+    this.activeConversationDrawer = undefined;
     this.dashboardDocumentId = randomBytes(24).toString('hex');
     this.apiHeatmapRequestSequence = 0;
     if (this.acceptedApiHeatmapPreview) this.acceptedApiHeatmapPreview.documentId = this.dashboardDocumentId;
@@ -5459,20 +5483,8 @@ export class UsageWebviewProvider {
    * loaded back into any model context (that's the whole point vs. resume).
    * Reads on every click, so an ongoing session shows its latest turns. */
   private async openConversationViewer(sessionId: string, title: string): Promise<void> {
-    const files = await ClaudeDataLoader.findSessionFiles(sessionId, this.dataDirectory);
-    // Prefer the main session file (basename === sessionId.jsonl); else the
-    // largest match. Sub-agent side files can share the id but aren't the chat.
-    const main =
-      files.find((f) => path.basename(f).toLowerCase() === sessionId.toLowerCase() + '.jsonl') || files[0];
-    if (!main) {
-      vscode.window.showWarningMessage(I18n.t.popup.deleteSessionNotFound);
-      return;
-    }
-    let text = '';
-    try {
-      const bytes = await vscode.workspace.fs.readFile(vscode.Uri.file(main));
-      text = Buffer.from(bytes).toString('utf8');
-    } catch {
+    const text = await this.readSessionConversation(sessionId, this.dataDirectory);
+    if (text === undefined) {
       vscode.window.showWarningMessage(I18n.t.popup.deleteSessionNotFound);
       return;
     }
@@ -5501,6 +5513,50 @@ export class UsageWebviewProvider {
       panel.webview.html = html;
       this.conversationPanel = panel;
     }
+  }
+
+  private async readSessionConversation(sessionId: string, dataDirectory: string | null): Promise<string | undefined> {
+    const files = await ClaudeDataLoader.findSessionFiles(sessionId, dataDirectory);
+    const main = files.find((file) => path.basename(file).toLowerCase() === sessionId.toLowerCase() + '.jsonl') ?? files[0];
+    if (!main) return undefined;
+    try {
+      return Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(main))).toString('utf8');
+    } catch {
+      return undefined;
+    }
+  }
+
+  private activeConversationDrawer?: { documentId: string; requestId: number };
+
+  private async openConversationDrawer(message: Record<string, unknown>): Promise<void> {
+    const panel = this.panel;
+    const { documentId, requestId, sessionId } = message;
+    if (!panel || panel.visible === false || documentId !== this.dashboardDocumentId ||
+        this.currentProvider !== 'claude' || this.currentTab !== 'sessions' ||
+        !this.setting<boolean>('showConversationViewer', true) || !isValidSessionId(sessionId) ||
+        typeof requestId !== 'number' || !Number.isSafeInteger(requestId) || requestId < 1 ||
+        (this.activeConversationDrawer?.documentId === documentId &&
+          this.activeConversationDrawer.requestId >= requestId)) return;
+    if (!this.getClaudeRange('sessions').sessions.some((session) => session.sessionId === sessionId)) return;
+
+    const request = { documentId: this.dashboardDocumentId, requestId };
+    const dataDirectory = this.dataDirectory;
+    this.activeConversationDrawer = request;
+    let text: string | undefined;
+    try {
+      text = await this.readSessionConversation(sessionId, dataDirectory);
+    } catch {
+      // A local log can disappear or become unreadable between listing and reading.
+    }
+    if (this.activeConversationDrawer !== request || this.panel !== panel ||
+        (panel as vscode.WebviewPanel).visible === false || this.dashboardDocumentId !== request.documentId ||
+        this.currentProvider !== 'claude' || this.currentTab !== 'sessions' ||
+        this.dataDirectory !== dataDirectory || !this.setting<boolean>('showConversationViewer', true)) return;
+
+    const result = text === undefined
+      ? { error: true }
+      : { turns: parseConversation(text, { maxRounds: 10, maxTurns: 500, maxCharsPerTurn: 4000 }).turns };
+    await panel.webview.postMessage({ command: 'conversationDrawerData', ...request, ...result });
   }
 
   private formatDuration(start: Date, end: Date): string {

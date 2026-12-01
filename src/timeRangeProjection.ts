@@ -89,7 +89,7 @@ export function projectClaudeRange(
       const completeRows = new Map(fullSessions
         .filter((session) => timestampIncluded(session.startTime) && timestampIncluded(session.endTime))
         .map((session) => [session.sessionId, session] as const));
-      sessions = sourceRecords.length ? ClaudeDataLoader.getSessionBreakdown(records).map((session) =>
+      sessions = sourceRecords.length ? ClaudeDataLoader.getSessionBreakdown(records, undefined, timeZone).map((session) =>
         completeRows.get(session.sessionId) ?? session)
         : [...completeRows.values()];
     }

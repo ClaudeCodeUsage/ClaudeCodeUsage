@@ -192,6 +192,10 @@ export interface SessionUsage {
   startTime: Date;
   endTime: Date;
   data: UsageData;
+  /** Reported Git branches within the selected session usage. */
+  branches?: string[];
+  /** Configured-zone civil dates with observed session activity. */
+  dayMembership?: string[];
   // Largest context window observed in the session
   // (input + cache read + cache creation tokens of a single request).
   peakContextTokens: number;

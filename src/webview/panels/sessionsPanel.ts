@@ -44,11 +44,14 @@ import {
   rollingDayKeysFromDayKey,
 } from '../../dateKeys';
 import type { WebviewHost } from '../types';
+import { renderEnhancedSessionToolbar, sessionDrilldownLabels, sessionDrilldownKey, sessionRowMetadata } from '../sessionDrilldownMarkup';
+import { renderSessionDrawerTrigger } from './sessionDrawer';
 
 export function renderSessionData(this: WebviewHost, provider: SettingProvider = 'claude'): string {
     if (provider === 'antigravity') {
       return this.renderAntigravitySessionData();
     }
+    const toolbar = renderEnhancedSessionToolbar(this);
     if (provider === 'codex') {
       const copy = I18n.t.providers.codex;
       const sessions = this.getCodexRange('sessions')?.sessions ?? [];
@@ -56,7 +59,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         this.codexView?.allTime.indexedSubtotal,
       );
       if (sessions.length === 0) {
-        return subtotal + '<div class="no-data"><p>' + this.escapeHtml(copy.noThreadData) + '</p></div>';
+        return subtotal + toolbar + '<div class="no-data"><p>' + this.escapeHtml(copy.noThreadData) + '</p></div>';
       }
       const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
       const role = (value: CodexThreadUsageView['role']): string => {
@@ -77,6 +80,10 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
             models.map((model) => '<option value="' + this.escapeHtml(model.toLowerCase()) + '">' + this.escapeHtml(model) + '</option>').join('') +
             '</select>'
           : '') + '</div>';
+      const subagentParents = new Set(
+        (this.codexView?.recentThreads ?? sessions).flatMap((session) => session.role === 'subagent'
+          ? [session.parentViewKey, session.rootTaskViewKey] : []),
+      );
       const rows = sessions.map((session) => {
         const title = session.title ?? session.agentNickname ?? copy.unnamedSession;
         const project = session.projectName ?? copy.unidentifiedProject;
@@ -86,8 +93,22 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         const detail = (label: string, value: string): string =>
           '<span data-session-detail-item><span class="model-stat-label">' + this.escapeHtml(label) +
           '</span><strong title="' + this.escapeHtml(value) + '">' + this.escapeHtml(value) + '</strong></span>';
-        const mainRow = '<tr class="sort-row" data-session-row data-sort-time="' + session.observedAt + '" ' +
-          'data-day-key="' + this.escapeHtml(this.configuredDateTimeParts(new Date(session.observedAt)).dayKey) + '" ' +
+        const dateKey = this.configuredDateTimeParts(new Date(session.observedAt)).dayKey;
+        const cost = session.apiEquivalent;
+        const metadata = sessionRowMetadata(this, {
+          dateKeys: session.dayMembership?.length ? session.dayMembership : [dateKey],
+          modelLabels: sessionDrilldownLabels('model', session.models.map((model) => [model, model])),
+          projectLabels: sessionDrilldownLabels('project', [[session.projectViewKey, project]]),
+          branchLabels: {},
+          searchText: [title, session.sessionKey.slice(-8), project, session.projectDirectoryName, ...session.models].filter(Boolean).join(' '),
+          hasSubagents: session.role === 'subagent' || subagentParents.has(session.viewKey),
+          cost: cost && cost.pricedTokens > 0 ? cost.equivalentUsd : null,
+          tokens: session.total.processed,
+          cacheMisses: Math.max(0, session.total.input - session.total.cachedInput),
+          observedAt: session.observedAt,
+        });
+        const mainRow = '<tr class="sort-row" data-session-row' + metadata + ' data-sort-time="' + session.observedAt + '" ' +
+          'data-day-key="' + this.escapeHtml(dateKey) + '" ' +
           'data-sort-session="' + this.escapeHtml(title.toLowerCase()) + '" ' +
           'data-sort-project="' + this.escapeHtml(project.toLowerCase()) + '" ' +
           'data-sort-role="' + this.escapeHtml(session.role) + '" ' +
@@ -100,7 +121,8 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
           '<button class="session-action" data-session-detail-toggle type="button" aria-expanded="false" aria-controls="' +
           this.escapeHtml(detailId) + '" title="' + this.escapeHtml(copy.expand) +
           '" data-action="toggleSessionDetails">▶</button><div class="model-details" data-session-thread-copy>' +
-          '<div class="model-name" data-session-thread-title title="' + this.escapeHtml(title) + '">' + this.escapeHtml(title) + '</div>' +
+          '<div class="model-name" data-session-thread-title title="' + this.escapeHtml(title) + '">' +
+          renderSessionDrawerTrigger(this, { provider: 'codex', session, title }) + '</div>' +
           '<div class="model-details" data-session-thread-role>' + this.escapeHtml(role(session.role)) + '</div></div></div></td>' +
           '<td class="project-cell"><div class="project-name" title="' +
           this.escapeHtml(project) + '">' + this.escapeHtml(project) + '</div></td>' +
@@ -124,7 +146,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         '<th class="sortable" data-sortkey="' + key + '"' +
         (title ? ' title="' + this.escapeHtml(title) + '"' : '') + '>' + this.escapeHtml(label) + '</th>';
       return subtotal + '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
-        '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + filterBar +
+        '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + toolbar + filterBar +
         '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
         '<table class="daily-table sortable-table" data-provider-session-table>' +
         '<colgroup><col style="width:14%"><col style="width:22%"><col style="width:16%"><col style="width:12%">' +
@@ -137,7 +159,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     }
     const sessions = this.getClaudeRange('sessions').sessions;
     if (sessions.length === 0) {
-      return '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
+      return toolbar + '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
     }
 
     const t = I18n.t.popup;
@@ -166,6 +188,12 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     const modelSet = new Set<string>();
     let subagentSessionCount = 0;
     let compactSessionCount = 0;
+    const projectGroupsByChild = new Map<string, [string, string]>();
+    for (const group of this.projectBreakdown ?? []) {
+      for (const child of group.children) {
+        projectGroupsByChild.set(sessionDrilldownKey('project', child.projectPath), [group.groupPath, group.groupName]);
+      }
+    }
     sessions.forEach((s) => {
       const d = s.data;
       const foreign = workspacePath
@@ -250,8 +278,25 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
           activeTipParts.push('+' + I18n.formatNumber(s.costState.totalLinesAdded) + '/-' + I18n.formatNumber(s.costState.totalLinesRemoved));
         }
       }
+      const branchNames = s.branches ?? [];
+      const modelNames = Object.keys(d.modelBreakdown || {});
+      const group = projectGroupsByChild.get(sessionDrilldownKey('project', s.projectPath));
+      const projectLabels: [string, string][] = [[s.projectPath || s.projectName, s.projectName]];
+      if (group) projectLabels.push(group);
+      const metadata = sessionRowMetadata(this, {
+        dateKeys: s.dayMembership ?? [...new Set([s.startTime, s.endTime].map((date) => this.configuredDateTimeParts(date).dayKey))],
+        modelLabels: sessionDrilldownLabels('model', modelNames.map((model) => [model, this.shortModelName(model)])),
+        projectLabels: sessionDrilldownLabels('project', projectLabels),
+        branchLabels: sessionDrilldownLabels('branch', branchNames.map((branch) => [branch, branch])),
+        searchText: [s.title, s.sessionId.slice(-8), s.projectName, ...branchNames, ...modelNames, ...rowModels].filter(Boolean).join(' '),
+        hasSubagents: subagents.length > 0,
+        cost: d.totalCost,
+        tokens: d.totalInputTokens + d.totalOutputTokens + d.totalCacheCreationTokens + d.totalCacheReadTokens,
+        cacheMisses: d.totalInputTokens + d.totalCacheCreationTokens,
+        observedAt: s.startTime.getTime(),
+      });
       rows +=
-        '<tr class="sort-row' + (foreign ? ' session-foreign' : '') + '"' +
+        '<tr class="sort-row' + (foreign ? ' session-foreign' : '') + '" data-session-row' + metadata +
         ' data-sort-time="' + s.startTime.getTime() + '"' +
         ' data-day-key="' + this.escapeHtml(this.configuredDateTimeParts(s.startTime).dayKey) + '"' +
         ' data-models="' + this.escapeHtml(rowModels.join('|').toLowerCase()) + '"' +
@@ -274,7 +319,9 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
             this.escapeHtml(detailId) + '" title="' + this.escapeHtml(dc.telemetryDetails) +
             '" data-action="toggleSessionDetails">▶</button>'
           : '') +
-        this.escapeHtml(displayName) +
+        (showViewer && isValidSessionId(s.sessionId)
+          ? renderSessionDrawerTrigger(this, { provider: 'claude', session: s, title: fullName, text: displayName })
+          : this.escapeHtml(displayName)) +
         (badges ? '<span class="session-badges">' + badges + '</span>' : '') +
         '</td>' +
         this.renderProjectCell(s.projectName, s.projectPath) +
@@ -296,10 +343,8 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         '<td class="actions-cell">' +
         '<button class="session-action" title="' + this.escapeHtml(t.copySessionId) +
         '" data-session-id="' + this.escapeHtml(s.sessionId) + '" data-action="copySession">⧉</button>' +
-        (showViewer
-          ? '<button class="session-action" title="' + this.escapeHtml(t.viewConversation) +
-            '" data-session-id="' + this.escapeHtml(s.sessionId) +
-            '" data-title="' + this.escapeHtml(fullName) + '" data-action="viewConversation">👁</button>'
+        (showViewer && isValidSessionId(s.sessionId)
+          ? renderSessionDrawerTrigger(this, { provider: 'claude', session: s, title: fullName, className: 'session-action', icon: true })
           : '') +
         (showActions
           ? '<button class="session-action" title="' + this.escapeHtml(t.resumeSession) +
@@ -372,7 +417,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       '<div class="daily-breakdown">' +
       '<h3>' + t.sessionBreakdown + '</h3>' +
       '<p class="table-hint">' + t.sortHint + '</p>' +
-      filterBar +
+      toolbar + filterBar +
       '<div class="session-list" id="sessionList">' +
       '<div class="daily-table-container" tabindex="0">' +
       '<table class="daily-table sortable-table">' +

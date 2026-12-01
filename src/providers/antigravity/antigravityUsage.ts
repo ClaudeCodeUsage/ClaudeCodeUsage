@@ -93,6 +93,8 @@ export interface AntigravitySessionView {
   cacheHitRate: number;
   apiEquivalent: EquivalentCostBreakdown;
   qualityFlags: string[];
+  dayMembership?: string[];
+  modelUsage?: Record<string, ProviderTokenCounts>;
 }
 
 export interface AntigravityProjectRow {
@@ -465,7 +467,8 @@ export function buildAntigravityUsageView(
     if (file.role === 'root') allRootSessions += 1;
     else if (file.role === 'subagent') allSubagentSessions += 1;
 
-    sessions.push({
+    const slots = extractFileZoneSlots(file, timeZone);
+    const session: AntigravitySessionView = {
       sessionKey: file.sessionKey,
       shortId: file.shortId,
       role: file.role,
@@ -484,9 +487,12 @@ export function buildAntigravityUsageView(
       cacheHitRate: cacheHitRate(sessionTotals),
       apiEquivalent: summarizeEquivalentMap(file.models),
       qualityFlags: Object.keys(file.qualityFlags).sort(),
+    };
+    Object.defineProperties(session, {
+      dayMembership: { value: [...new Set(slots.map(({ day }) => day))] },
+      modelUsage: { value: file.models },
     });
-
-    const slots = extractFileZoneSlots(file, timeZone);
+    sessions.push(session);
     for (const slot of slots) {
       addTotals(allTotals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
       mergeModelsInto(allModels, slot.bucket.models);
@@ -701,7 +707,7 @@ function buildAntigravityRangeReader(
       }
       const session = sessionsByKey.get(file.sessionKey);
       if (section === 'sessions' && session) {
-        sessions.push({
+        const scoped: AntigravitySessionView = {
           ...session,
           turns: sessionTotals.turns,
           checkpoints: sessionTotals.checkpoints,
@@ -709,7 +715,12 @@ function buildAntigravityRangeReader(
           models: Object.keys(sessionModels).sort(),
           apiEquivalent: summarizeEquivalentMap(sessionModels),
           cacheHitRate: cacheHitRate(sessionTotals),
+        };
+        Object.defineProperties(scoped, {
+          dayMembership: { value: [...new Set(slots.map(({ day }) => day))] },
+          modelUsage: { value: sessionModels },
         });
+        sessions.push(scoped);
       }
     }
     const apiEquivalent = summarizeEquivalentMap(models);

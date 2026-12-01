@@ -125,6 +125,7 @@ const server = createServer(async (request, response) => {
       'advice-optimizer',
       'combined-heatmap',
       'session-timezone-boundaries',
+      'phase5-drilldown',
       'local-currency',
       'achievement-token-stages',
       'achievement-share-resources',

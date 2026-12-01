@@ -306,6 +306,20 @@ function parseToken(body: string): TemplateToken | null {
   return (field === 'reset' || field === 'eta') && styled ? { name, field, style } : null;
 }
 
+/** Validate the same placeholder grammar used to render the quota status bar. */
+export function isValidQuotaStatusTemplate(template: string): boolean {
+  if (Array.from(template).length > 120) return false;
+  let end = 0;
+  for (const match of template.matchAll(TEMPLATE_TOKEN)) {
+    const start = match.index ?? 0;
+    if (/[{}]/.test(template.slice(end, start)) || (match[1] !== undefined && !parseToken(match[1]))) {
+      return false;
+    }
+    end = start + match[0].length;
+  }
+  return !/[{}]/.test(template.slice(end));
+}
+
 function parseTemplate(template: string): TemplatePart[] {
   const parts: TemplatePart[] = [];
   let last = 0;

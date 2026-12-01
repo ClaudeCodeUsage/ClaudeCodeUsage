@@ -629,6 +629,7 @@ export function renderClaudeHeatmapPresentation(this: WebviewHost, selected: Sha
       svg = renderHeatmapSvg(daily, {
         endDateISO: dayKeyInZone(new Date(), I18n.getTimezone()),
         locale: I18n.getLocale(),
+        interactiveDates: true,
       });
       this.claudeHeatmapPreviewCache = {
         dailyRows: this.dailyDataForEveryDay,

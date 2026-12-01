@@ -1,4 +1,7 @@
 @import './compareRange.css';
+@import './settingsUx.css';
+@import './sessionDrawer.css';
+@import './sessionFilters.css';
 
 :root {
         color-scheme: light dark;
@@ -3745,3 +3748,12 @@
         white-space: nowrap;
         border: 0;
       }
+
+#combinedHeatmapPreview rect[data-session-drilldown],
+#claudeHeatmapPreview rect[data-session-drilldown] {
+  cursor: pointer;
+}
+rect[data-heatmap-keyboard-selected] {
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 2px;
+}

@@ -79,7 +79,7 @@ test('the shared settings panel groups and localizes opt-ins for all providers',
       I18n.setLanguage(locale);
       for (const provider of ['claude', 'codex', 'antigravity'] as const) {
         const html = renderSettingsPanel.call(host, provider);
-        const groups = html.split('<div class="settings-group">').slice(1);
+        const groups = html.split(/<div class="settings-group"[^>]*>/).slice(1);
         for (const [key, group] of optInSettings) {
           const copy = I18n.settingText(key);
           assert.ok(typeof copy.label === 'string' && copy.label.trim(), `${locale} · ${key} label`);

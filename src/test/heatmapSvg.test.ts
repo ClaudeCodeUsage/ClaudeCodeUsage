@@ -72,7 +72,7 @@ test('the in-dashboard heatmap anchors its end date in the configured timezone',
   const panel = compareSource.slice(start);
   assert.match(
     panel,
-    /renderHeatmapSvg\(daily,\s*\{\s*endDateISO:\s*dayKeyInZone\(new Date\(\),\s*I18n\.getTimezone\(\)\),\s*locale:\s*I18n\.getLocale\(\),?\s*\}\)/,
+    /renderHeatmapSvg\(daily,\s*\{\s*endDateISO:\s*dayKeyInZone\(new Date\(\),\s*I18n\.getTimezone\(\)\),\s*locale:\s*I18n\.getLocale\(\),(?:\s*interactiveDates:\s*true,)?\s*\}\)/,
   );
 });
 

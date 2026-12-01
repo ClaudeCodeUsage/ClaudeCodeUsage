@@ -1,0 +1,177 @@
+.settings-search-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  display: grid;
+  gap: .4rem;
+  padding-block: .5rem;
+  background: var(--vscode-editor-background);
+  border-block-end: 1px solid var(--vscode-panel-border, transparent);
+}
+
+.settings-search-controls,
+.template-chips,
+.settings-modified-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  align-items: center;
+}
+
+.settings-search-header [data-settings-count] {
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: .85em;
+}
+
+.settings-search-controls input[type="search"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font: inherit;
+}
+
+.settings-search-modified {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+
+.settings-modified-actions {
+  margin-top: .4rem;
+}
+
+.settings-modified-badge {
+  padding: 0 .4rem;
+  border-radius: 3px;
+  color: var(--vscode-badge-foreground);
+  background: var(--vscode-badge-background);
+  font-size: .8em;
+}
+
+.settings-panel [data-setting-row-key][hidden],
+.settings-panel [data-settings-group][hidden],
+.settings-panel [data-modified-actions][hidden] {
+  display: none;
+}
+
+.settings-panel .settings-format-control {
+  flex: 0 1 48%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .4rem;
+}
+
+.settings-panel .settings-format-control input,
+.settings-panel .settings-format-control select,
+.settings-panel .settings-priced-control textarea {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.template-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .2rem;
+}
+
+.template-preview output {
+  padding: .25rem .5rem;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editorWidget-background);
+  overflow-wrap: anywhere;
+}
+
+.settings-ux-error {
+  color: var(--vscode-errorForeground);
+  margin-block: .2rem;
+}
+
+.settings-panel [data-setting-row-key="customModelPricing"] {
+  flex-direction: column;
+  gap: .5rem;
+}
+
+.settings-panel .settings-priced-control {
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .5rem;
+}
+
+.settings-pricing-editor {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 4px;
+  padding: .4rem;
+}
+
+.settings-pricing-editor summary {
+  cursor: pointer;
+}
+
+.settings-pricing-editor fieldset {
+  min-inline-size: 0;
+  padding: 0;
+  margin: .4rem 0 0;
+  border: 0;
+}
+
+.settings-pricing-editor fieldset:disabled {
+  opacity: .65;
+}
+
+.pricing-editor-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: .4rem;
+}
+
+.pricing-editor-scroll table {
+  width: 100%;
+  min-width: 38rem;
+  border-collapse: collapse;
+}
+
+.pricing-editor-scroll td,
+.pricing-editor-scroll th {
+  text-align: start;
+  padding: .2rem;
+}
+
+.settings-priced-control .pricing-editor-scroll input,
+.settings-priced-control .pricing-editor-scroll select {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+.pricing-editor-scroll [data-pricing-rate] {
+  min-width: 5rem;
+}
+
+.settings-search-controls :focus-visible,
+.settings-pricing-editor :focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+@media (max-width: 520px) {
+  .settings-panel .settings-format-control {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+}

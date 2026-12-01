@@ -1,3 +1,4 @@
+import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
 import { projectChartProjection as computeProjectChartProjection, ProjectChartScale } from '../../projectChartProjection';
 import * as vscode from 'vscode';
 import { ClaudeDataLoader } from '../../dataLoader';
@@ -287,7 +288,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           'data-sort-sessions="' + project.threadCount + '" data-sort-lastactive="' + project.lastActiveAt + '" ' +
           'data-sort-processed="' + project.scope.total.processed + '" data-sort-fresh="' + project.scope.total.fresh + '" ' +
           'data-sort-output="' + project.scope.total.output + '" data-sort-reasoning="' + project.scope.total.reasoning + '">' +
-          '<td class="project-cell"><div class="project-name">' + this.escapeHtml(name) + '</div>' + directory + '</td>' +
+          '<td class="project-cell"><div class="project-name">' + this.escapeHtml(name) + '</div>' +
+          renderSessionDrilldownButton(this, 'project', project.viewKey, name) + directory + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.threadCount) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.scope.total.processed) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.scope.total.fresh) + '</td>' +
@@ -346,7 +348,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
         const path = only ? only.projectPath : group.groupPath;
         rows +=
           '<tr class="sort-row"' + sortAttrs + '>' +
-          this.renderProjectCell(name, path, this.renderProjectTelemetryLine(only?.costState ?? group.costState)) +
+          this.renderProjectCell(name, path, renderSessionDrilldownButton(this, 'project', path, name) +
+            this.renderProjectTelemetryLine(only?.costState ?? group.costState)) +
           '<td class="number-cell">' + I18n.formatNumber(group.sessionCount) + '</td>' +
           usageCells(group.data) +
           '<td class="date-cell">' + this.escapeHtml(this.formatDateTime(group.lastSeen)) + '</td>' +
@@ -363,6 +366,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           ' <span class="group-count">(' + group.projectCount + ')</span>' +
           '</div>' +
           this.projectPathLine(group.groupPath) +
+          renderSessionDrilldownButton(this, 'project', group.groupPath, group.groupName) +
           this.renderProjectTelemetryLine(group.costState) +
           '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(group.sessionCount) + '</td>' +
@@ -375,6 +379,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
             '<td class="project-cell project-child-cell">' +
             '<div class="project-name">&nbsp;&nbsp;' + this.escapeHtml(child.projectName) + '</div>' +
             this.projectPathLine(child.projectPath, 2) +
+            renderSessionDrilldownButton(this, 'project', child.projectPath, child.projectName) +
             this.renderProjectTelemetryLine(child.costState) +
             '</td>' +
             '<td class="number-cell">' + I18n.formatNumber(child.sessionCount) + '</td>' +
@@ -433,7 +438,8 @@ export function renderBranchData(this: WebviewHost): string {
         ' data-sort-lastactive="' + b.lastSeen.getTime() + '"' +
         this.usageSortAttrs(d) +
         '>' +
-        '<td class="date-cell" title="' + this.escapeHtml(b.projectPath) + '">' + this.escapeHtml(b.branch) + '</td>' +
+        '<td class="date-cell" title="' + this.escapeHtml(b.projectPath) + '">' + this.escapeHtml(b.branch) +
+        (b.branch === '-' ? '' : renderSessionDrilldownButton(this, 'branch', b.branch, b.branch)) + '</td>' +
         '<td>' + this.escapeHtml(b.projectName) + '</td>' +
         '<td class="cost-cell">' + I18n.formatCurrency(d.totalCost) + '</td>' +
         '<td class="number-cell">' + I18n.formatNumber(d.totalInputTokens) + '</td>' +

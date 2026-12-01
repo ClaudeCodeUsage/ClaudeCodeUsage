@@ -132,6 +132,16 @@ export const test = base.extend({
             syncNavigation(value.activeTab, value.timeRange, value.workspaceTab);
             hydrateHarnessTabIfNeeded(value.activeTab, value.documentId,
               value.needsHydration === true || rangeChanged || workspaceChanged);
+          } else if (value?.command === 'openConversationDrawer' &&
+              new URLSearchParams(window.location.search).get('fixture') === 'phase5-drilldown') {
+            queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', {
+              data: { command: 'conversationDrawerData', documentId: value.documentId,
+                requestId: value.requestId, turns: [
+                  { role: 'user', kind: 'prompt', text: 'Fixture prompt: check the release' },
+                  { role: 'assistant', kind: 'text', text: 'Fixture slow response', durationMs: 12000,
+                    cacheBreak: ['read-drop'] },
+                ] },
+            })));
           } else if (value && value.command === 'providerChanged') {
             if (typeof value.tab === 'string' && /^[a-z]+$/.test(value.tab) && value.provider !== 'compare') {
               activeTab = value.tab;

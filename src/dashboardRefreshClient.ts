@@ -512,6 +512,7 @@ function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds,
   restoreCodexHourlyDetails();
   restoreSessionDetails();
   restoreTableSorts(panel);
+  if (typeof ccuRestoreSessionSort === 'function') ccuRestoreSessionSort();
   restoreChartMetrics(panel);
   initializeChartDrilldowns(panel);
   initializeHourlyOverviewSelections(panel);
@@ -521,6 +522,8 @@ function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds,
   restoreShareCardDraft();
   restoreProjectMatrixState(panel);
   ccuRestoreTransientControls(context, panel);
+  if (typeof settingsUx !== 'undefined') settingsUx.restore();
+  if (typeof ccuInitializeHeatmapDrilldowns === 'function') ccuInitializeHeatmapDrilldowns();
   scSyncPreviewStatus();
   // Display hydration is not a deliberate preview or export action. Reapply
   // saved choices against the newly earned badges and recalculate capacity.

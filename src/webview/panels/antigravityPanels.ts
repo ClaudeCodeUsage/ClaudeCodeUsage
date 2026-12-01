@@ -32,6 +32,13 @@ import { createCodexLocalizedFormatters } from '../../codexFormat';
 import * as path from 'path';
 import { clockHourKeys, completeDisplayRange } from '../../displayRange';
 import type { WebviewHost } from '../types';
+import {
+  renderEnhancedSessionToolbar,
+  renderSessionDrilldownButton,
+  sessionDrilldownLabels,
+  sessionRowMetadata,
+} from '../sessionDrilldownMarkup';
+import { renderSessionDrawerTrigger } from './sessionDrawer';
 
 export function antigravityAsCodexTotals(this: WebviewHost, totals: AntigravityMetricTotals): CodexMetricTotals {
     return {
@@ -158,7 +165,8 @@ export function renderAntigravityScopeSummary(this: WebviewHost, scope: Antigrav
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.cachedInput) + '</span><strong>' + I18n.formatNumber(row.totals.cachedInput) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.output) + '</span><strong>' + I18n.formatNumber(row.totals.output) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.turns) + '</span><strong>' + I18n.formatNumber(row.totals.turns) + '</strong></span>' +
-            '</div><p class="model-details">' + this.escapeHtml(pricingHint) + '</p></details>';
+            '</div><p class="model-details">' + this.escapeHtml(pricingHint) +
+            renderSessionDrilldownButton(this, 'model', row.model, modelTitle) + '</p></details>';
         }).join('') + '</div></div>';
 
     return summaryGrid + compositionHtml + modelsHtml;
@@ -498,9 +506,10 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
     if (!view) {
       return this.renderAntigravityEmptyState();
     }
+    const toolbar = renderEnhancedSessionToolbar(this);
     const sessions = this.getAntigravityRange('sessions')?.sessions ?? [];
     if (sessions.length === 0) {
-      return '<div class="no-data"><p>' + this.escapeHtml(copy.noSessionData) + '</p></div>';
+      return toolbar + '<div class="no-data"><p>' + this.escapeHtml(copy.noSessionData) + '</p></div>';
     }
     const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
     const roleLabel = (value: AntigravityUsageView['sessions'][number]['role']): string => {
@@ -538,7 +547,19 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
       const activeDay = session.lastTimestamp > 0
         ? this.configuredDateTimeParts(new Date(session.lastTimestamp)).dayKey
         : '';
-      const mainRow = '<tr class="sort-row" data-session-row data-sort-time="' + session.lastTimestamp + '" ' +
+      const metadata = sessionRowMetadata(this, {
+        dateKeys: session.dayMembership?.length ? session.dayMembership : [activeDay],
+        modelLabels: sessionDrilldownLabels('model', session.models.map((model) => [model, model])),
+        projectLabels: sessionDrilldownLabels('project', [['unattributed', copy.projectsUnattributedName]]),
+        branchLabels: {},
+        searchText: [session.shortId, copy.projectsUnattributedName, ...session.models].join(' '),
+        hasSubagents: session.subagentCalls > 0 || session.role === 'subagent',
+        cost: session.apiEquivalent.pricedTokens > 0 ? session.apiEquivalent.equivalentUsd : null,
+        tokens: session.totals.processed,
+        cacheMisses: Math.max(0, session.totals.input - session.totals.cachedInput),
+        observedAt: session.lastTimestamp,
+      });
+      const mainRow = '<tr class="sort-row" data-session-row' + metadata + ' data-sort-time="' + session.lastTimestamp + '" ' +
         'data-day-key="' + this.escapeHtml(activeDay) + '" ' +
         'data-sort-session="' + this.escapeHtml(session.shortId.toLowerCase()) + '" ' +
         'data-sort-role="' + this.escapeHtml(session.role) + '" ' +
@@ -553,7 +574,9 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
         '<button class="session-action" data-session-detail-toggle type="button" aria-expanded="false" aria-controls="' +
         this.escapeHtml(detailId) + '" title="' + this.escapeHtml(copy.expand) +
         '" data-action="toggleSessionDetails">▶</button><div class="model-details">' +
-        '<div class="model-name">' + this.escapeHtml(session.shortId) + '</div>' +
+        '<div class="model-name">' + renderSessionDrawerTrigger(this, {
+          provider: 'antigravity', session, title: session.shortId,
+        }) + '</div>' +
         '<div class="model-details">' + this.escapeHtml(roleText) + '</div></div></div></td>' +
         '<td>' + this.escapeHtml(model) + '</td>' +
         '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(session.apiEquivalent)) + '">' +
@@ -578,7 +601,7 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
     const th = (key: string, label: string): string =>
       '<th class="sortable" data-sortkey="' + key + '">' + this.escapeHtml(label) + '</th>';
     return '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
-      '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + filterBar +
+      '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + toolbar + filterBar +
       '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
       '<table class="daily-table sortable-table"><thead><tr>' +
       th('time', copy.date) + th('session', copy.sessionTitle) +
@@ -600,7 +623,9 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
     }
     const rows = projects.map((project) =>
       '<tr class="sort-row"><td class="project-cell"><div class="project-name">' +
-      this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) + '</div></td>' +
+      this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) + '</div>' +
+      (project.attributed ? '' : renderSessionDrilldownButton(this, 'project', 'unattributed', copy.projectsUnattributedName)) +
+      '</td>' +
       '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
       this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +
       '<td class="number-cell">' + I18n.formatNumber(project.sessions) + '</td>' +

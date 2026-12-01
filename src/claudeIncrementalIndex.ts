@@ -2081,15 +2081,22 @@ function rebuildConfiguredTimeAggregates(index: ClaudeUsageIndex): void {
   index.aggregates.byProjectDay = new Map();
   index.visibleKeysByLocalDay = new Map();
   index.copyOnWrite.visibleLocalDays = new Set();
+  const daysBySession = new Map<string, Set<string>>();
   for (const [visibleKey, record] of index.visibleRecords) {
     const contribution = ClaudeDataLoader.calculateUsageData([record]);
     applyConfiguredTimeAggregate(index, record, contribution, 1);
-    addMembership(
-      index.visibleKeysByLocalDay,
-      dayKeyInZone(new Date(record.timestamp), index.timeZone),
-      visibleKey,
-      index.copyOnWrite.visibleLocalDays,
-    );
+    const day = dayKeyInZone(new Date(record.timestamp), index.timeZone);
+    addMembership(index.visibleKeysByLocalDay, day, visibleKey, index.copyOnWrite.visibleLocalDays);
+    if (day) {
+      const sessionId = record._sessionId || 'unknown';
+      const dates = daysBySession.get(sessionId) ?? new Set<string>();
+      dates.add(day);
+      daysBySession.set(sessionId, dates);
+    }
+  }
+  for (const [sessionId, row] of index.sessionRows) {
+    const dates = daysBySession.get(sessionId);
+    index.sessionRows.set(sessionId, { ...row, dayMembership: dates ? [...dates].sort() : undefined });
   }
 }
 
@@ -2393,7 +2400,7 @@ export function collectClaudeIndexTelemetry(
 export function recomputeDerivedRows(index: ClaudeUsageIndex): void {
   for (const sessionId of index.dirtyGroups.sessions) {
     const records = recordsForKeys(index, index.visibleKeysBySession.get(sessionId));
-    const row = ClaudeDataLoader.getSessionBreakdown(records, 1)[0];
+    const row = ClaudeDataLoader.getSessionBreakdown(records, 1, index.timeZone)[0];
     if (row) {
       const telemetry = sessionTelemetryFromFiles(index, sessionId);
       if (telemetry.costState) row.costState = telemetry.costState;

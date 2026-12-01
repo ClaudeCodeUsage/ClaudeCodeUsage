@@ -105,6 +105,9 @@ export interface CodexThreadUsageView {
   periodMembership: Array<'recent' | '7d' | '30d' | 'all'>;
   /** Exact indexed local days from the provider period data. */
   dayMembership: string[];
+  /** Dashboard-only per-model telemetry, lazily computed from retained buckets. */
+  modelUsage?: Array<{ key: string; totals: CodexMetricTotals }>;
+  apiEquivalent?: EquivalentCostBreakdown;
   total: CodexMetricTotals;
   durationMs: number;
   structural: CodexStructuralSummary;
@@ -1001,7 +1004,8 @@ function recentThreadRows(
       }
       const sessionKey = sessionIdentityKey(file);
       const projectKey = projectIdentityKey(file);
-      return {
+      const modelTotals = () => scopedModels ?? new Map(Object.entries(file.byModel));
+      const view: CodexThreadUsageView = {
         viewKey: stableCodexViewKey(sessionKey),
         ...(resolved.parent
           ? { parentViewKey: stableCodexViewKey(sessionIdentityKey(resolved.parent)) }
@@ -1032,6 +1036,11 @@ function recentThreadRows(
         durationMs: period ? Math.max(0, latest - earliest) : sessionDuration(file),
         structural: scopedStructure,
       };
+      Object.defineProperties(view, {
+        modelUsage: { get: () => bucketRows(modelTotals()) },
+        apiEquivalent: { get: () => apiEquivalentForBuckets(modelTotals(), view.total.processed) },
+      });
+      return view;
     });
 }
 

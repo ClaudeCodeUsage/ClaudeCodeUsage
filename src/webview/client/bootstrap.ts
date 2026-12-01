@@ -20,6 +20,8 @@ export interface DashboardBootstrapData {
     decimalPlaces: number;
   };
   adviceCopy: Record<string, string>;
+  sessionUxCopy: Record<string, string>;
+  sessionDrawerCopy: Record<string, string>;
   dashboardFeedbackCopy: Record<string, string>;
   shareCardDefaults: Record<string, boolean>;
   achievementDismissLabel: string;
@@ -75,6 +77,8 @@ const FALLBACK_BOOTSTRAP: DashboardBootstrapData = {
     decimalPlaces: 2,
   },
   adviceCopy: {},
+  sessionUxCopy: {},
+  sessionDrawerCopy: {},
   dashboardFeedbackCopy: {},
   shareCardDefaults: {},
   achievementDismissLabel: 'Dismiss',

@@ -16,6 +16,72 @@ import {
 } from '../../quotaFormat';
 import type { WebviewHost } from '../types';
 import { localDataUiCopy } from '../sharingCopy';
+import { PRICING_RATE_FIELDS, renderStatusTemplatePreview, STATUS_TEMPLATE_PLACEHOLDERS } from '../settingsUxModel';
+
+function settingRowAttributes(host: WebviewHost, item: SettingView): string {
+  const resettable = !item.secret && item.storage !== 'secret';
+  return ' data-setting-row-key="' + host.escapeHtml(item.key) + '"' +
+    ' data-modified="' + (resettable && item.value !== item.default) + '"' +
+    (resettable ? ' data-setting-default="' + host.escapeHtml(JSON.stringify(item.default)) + '"' : '');
+}
+
+function renderSettingReset(host: WebviewHost, item: SettingView, label: string): string {
+  if (item.secret || item.storage === 'secret') return '';
+  const t = I18n.t.settingsUx;
+  const hidden = item.value === item.default ? ' hidden' : '';
+  return '<div class="settings-modified-actions" data-modified-actions' + hidden + '>' +
+    '<span class="settings-modified-badge">' + host.escapeHtml(t.modified) + '</span>' +
+    '<button class="btn-secondary btn-small" type="button" data-reset-setting aria-label="' +
+    host.escapeHtml(t.reset + ' · ' + label) + '">' + host.escapeHtml(t.reset) + '</button></div>';
+}
+
+function renderTemplatePreview(host: WebviewHost, provider: 'claude' | 'codex', raw: string): string {
+  const t = I18n.t.settingsUx;
+  const id = provider === 'claude' ? 'set_statusBarQuotaFormat' : 'set_codex_statusBarUsageFormat';
+  const preview = renderStatusTemplatePreview(provider, raw);
+  const label = host.escapeHtml(t.samplePreview);
+  return '<div class="template-preview">' +
+    '<span class="set-help">' + label + '</span>' +
+    '<output data-template-preview for="' + id + '" aria-label="' + label + '">' +
+    host.escapeHtml(preview ?? '—') + '</output>' +
+    '<p id="' + id + '_error" class="set-help settings-ux-error" role="status" data-template-error' +
+    ' data-validation-message="' + host.escapeHtml(t.invalidTemplate) + '"' +
+    (preview === undefined ? '>' + host.escapeHtml(t.invalidTemplate) : ' hidden>') + '</p></div>';
+}
+
+function renderTemplateChips(host: WebviewHost, provider: 'claude' | 'codex'): string {
+  const label = host.escapeHtml(I18n.t.settingsUx.placeholders);
+  return '<div class="template-chips" role="group" aria-label="' + label + '">' +
+    STATUS_TEMPLATE_PLACEHOLDERS[provider].map((token) =>
+      '<button type="button" class="btn-secondary btn-small" data-template-chip="' + token + '">' +
+      token + '</button>').join('') + '</div>';
+}
+
+function renderPricingEditor(host: WebviewHost): string {
+  const t = I18n.t.settingsUx;
+  const esc = (value: string): string => host.escapeHtml(value);
+  const rateLabels = { input: t.inputRate, output: t.outputRate, cacheRead: t.cacheReadRate, cacheWrite: t.cacheWriteRate };
+  return '<details class="settings-pricing-editor" data-pricing-editor' +
+    ' data-validation-raw="' + esc(t.invalidPricing) + '"' +
+    ' data-validation-table="' + esc(t.invalidPricingRows) + '"' +
+    ' data-mode-rates="' + esc(t.customRates) + '"' +
+    ' data-mode-free="' + esc(t.free) + '"' +
+    ' data-mode-ignore="' + esc(t.ignore) + '"' +
+    ' data-remove-label="' + esc(t.deleteModelRule) + '">' +
+    '<summary>' + esc(t.pricingEditor) + '</summary>' +
+    '<fieldset data-pricing-fields><legend class="sr-only">' + esc(t.pricingEditor) + '</legend>' +
+    '<div class="pricing-editor-scroll" role="region" aria-labelledby="customPricingTableCaption" tabindex="0">' +
+    '<table><caption id="customPricingTableCaption" class="sr-only">' + esc(t.pricingEditor) + '</caption>' +
+    '<thead><tr><th scope="col" data-pricing-label="model">' + esc(t.modelRule) + '</th>' +
+    '<th scope="col" data-pricing-label="mode">' + esc(t.mode) + '</th>' +
+    PRICING_RATE_FIELDS.map((key) =>
+      '<th scope="col" data-pricing-label="' + key + '">' + esc(rateLabels[key]) + '</th>').join('') +
+    '<th scope="col"><span class="sr-only">' + esc(t.deleteModelRule) + '</span></th></tr></thead>' +
+    '<tbody data-pricing-rows></tbody></table></div>' +
+    '<button class="btn-secondary btn-small" type="button" data-pricing-add>+ ' + esc(t.addModelRule) + '</button>' +
+    '</fieldset><p class="set-help settings-ux-error" role="status" data-pricing-table-error hidden></p></details>';
+}
+
 
 export function renderSettingsPanel(this: WebviewHost, provider: SettingProvider): string {
     const t = I18n.t.popup;
@@ -31,7 +97,19 @@ export function renderSettingsPanel(this: WebviewHost, provider: SettingProvider
       { key: 'data', label: t.settingsGroupData },
       { key: 'advice', label: t.settingsGroupAdvice },
     ];
-    let html = '<div class="settings-panel">';
+    const ux = I18n.t.settingsUx;
+    const esc = (value: string): string => this.escapeHtml(value);
+    let html = '<div class="settings-panel">' +
+      '<div class="settings-search-header">' +
+      '<label for="settings-search">' + esc(ux.search) + '</label>' +
+      '<div class="settings-search-controls">' +
+      '<input id="settings-search" type="search">' +
+      '<button class="btn-secondary btn-small" type="button" data-settings-clear>' + esc(ux.clearSearch) + '</button>' +
+      '<label class="settings-search-modified"><input id="settings-only-modified" type="checkbox"> ' + esc(ux.onlyModified) +
+      '</label></div>' +
+      '<p data-settings-count role="status" aria-live="polite" data-count-template="' + esc(ux.resultCount) + '">' +
+      esc(ux.resultCount.replace('{shown}', String(visible.length)).replace('{total}', String(visible.length))) +
+      '</p></div><p data-settings-empty class="table-hint" hidden>' + esc(ux.noMatches) + '</p>';
     html += '<p class="table-hint">' + t.settingsIntro + '</p>';
     html +=
       '<div class="settings-toolbar">' +
@@ -45,7 +123,7 @@ export function renderSettingsPanel(this: WebviewHost, provider: SettingProvider
       if (items.length === 0) {
         continue;
       }
-      html += '<div class="settings-group"><h3>' + this.escapeHtml(g.label) + '</h3>';
+      html += '<div class="settings-group" data-settings-group><h3>' + this.escapeHtml(g.label) + '</h3>';
       for (const it of items) {
         html += this.renderSettingRow(it);
       }
@@ -111,19 +189,20 @@ export function renderQuotaFormatSettingRow(this: WebviewHost, it: SettingView):
       option(WEEKLY_QUOTA_STATUS_TEMPLATE, copy.quotaFormatWeekly) +
       option('custom', copy.quotaFormatCustom);
     const custom = selected === 'custom';
-    return '<div class="set-row"><div class="set-label"><label for="' + presetId + '">' +
-      esc(label) + '</label><div class="set-help">' + esc(copy.quotaFormatShortHelp) + '</div></div>' +
-      '<div class="set-control quota-format-control"><select id="' + presetId + '"' +
+    return '<div class="set-row"' + settingRowAttributes(this, it) + '><div class="set-label"><label for="' + presetId + '">' +
+      esc(label) + '</label><div class="set-help">' + esc(copy.quotaFormatShortHelp) + '</div>' +
+      renderSettingReset(this, it, label) + '</div>' +
+      '<div class="set-control quota-format-control settings-format-control"><select id="' + presetId + '"' +
       ' data-default-template="' + esc(CUSTOM_QUOTA_STATUS_TEMPLATE) + '"' +
       ' data-change="setQuotaFormatPreset">' + options + '</select>' +
       '<div id="' + id + '_custom" class="quota-format-custom"' + (custom ? '' : ' hidden') + '>' +
       '<input type="text" id="' + id + '" value="' + esc(custom ? raw : '') + '"' +
       ' maxlength="' + (it.maxLength ?? 120) + '"' +
       ' aria-label="' + esc(label + ' — ' + copy.quotaFormatCustom) + '"' +
-      ' aria-describedby="' + id + '_help"' +
-      ' data-change="setQuotaFormatCustom">' +
+      ' aria-describedby="' + id + '_help ' + id + '_error"' +
+      ' data-change="setQuotaFormatCustom">' + renderTemplateChips(this, 'claude') +
       '<div id="' + id + '_help" class="set-help">' + esc(detailedHelp) + '</div>' +
-      '</div></div></div>';
+      '</div>' + renderTemplatePreview(this, 'claude', raw) + '</div></div>';
   }
 
 export function renderSettingRow(this: WebviewHost, it: SettingView): string {
@@ -193,8 +272,10 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
         ? ' placeholder="' + esc('{"gemini-3-flash":{"input":0.5,"output":3.0,"cacheRead":0.05}}') + '"'
         : '';
       control =
-        '<textarea id="' + id + '" rows="' + rows + '"' + placeholder + onCh('string') + '>' +
-        esc(String(it.value)) + '</textarea>';
+        (it.key === 'customModelPricing' ? renderPricingEditor(this) : '') +
+        '<textarea id="' + id + '" rows="' + rows + '"' + placeholder +
+        (it.key === 'customModelPricing' ? ' aria-describedby="' + id + '_error"' : '') +
+        onCh('string') + '>' + esc(String(it.value)) + '</textarea>';
     } else {
       control =
         '<input type="' +
@@ -205,28 +286,33 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
         esc(String(it.value)) +
         '"' +
         (it.maxLength !== undefined ? ' maxlength="' + it.maxLength + '"' : '') +
-        (it.key === 'codex.statusBarUsageFormat' ? ' data-validation-message="' + esc(help ?? '') + '" data-input="clearCustomValidity"' : '') +
+        (it.key === 'codex.statusBarUsageFormat' ? ' data-validation-message="' + esc(help ?? '') + '" aria-describedby="' + id + '_error"' : '') +
         (it.secret
           ? ' autocomplete="new-password" placeholder="' + (it.configured ? '••••••••' : '') + '"'
           : '') +
         onCh('string') +
         '>';
+      if (it.key === 'codex.statusBarUsageFormat') {
+        control += renderTemplateChips(this, 'codex') + renderTemplatePreview(this, 'codex', String(it.value));
+      }
     }
     const helpHtml = help
       ? '<div class="set-help"' + (helpId ? ' id="' + helpId + '"' : '') + '>' + esc(help) + '</div>'
       : '';
     const validationHtml = it.key === 'customModelPricing'
-      ? '<div id="' + id + '_error" class="set-help" role="alert" aria-live="polite" hidden></div>'
+      ? '<div id="' + id + '_error" class="set-help settings-ux-error" role="alert" aria-live="polite" hidden></div>'
       : '';
     return (
-      '<div class="set-row"><div class="set-label"><label for="' +
+      '<div class="set-row"' + settingRowAttributes(this, it) + '><div class="set-label"><label for="' +
       id +
       '">' +
       esc(label) +
       '</label>' +
       helpHtml +
-      validationHtml +
-      '</div><div class="set-control">' +
+      validationHtml + renderSettingReset(this, it, label) +
+      '</div><div class="set-control' +
+      (it.key === 'customModelPricing' ? ' settings-priced-control' :
+        it.key === 'codex.statusBarUsageFormat' ? ' settings-format-control' : '') + '">' +
       control +
       '</div></div>'
     );

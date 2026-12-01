@@ -1,0 +1,120 @@
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, openClaude, openCompare, openCodex, openAntigravity, selectTimeRange, openOverviewRange } from './support/app.mjs';
+
+const fixture = 'phase5-drilldown';
+const pills = (page) => page.locator('[data-session-pills]');
+const sortedRows = (page) => page.locator('#sessions #sessionList tr.sort-row:visible');
+const count = (page) => page.locator('[data-session-result-count]');
+
+test('heatmap, model, project and branch drilldowns compose as opaque filters', async ({ page }) => {
+  await openCompare(page, { fixture });
+  await selectTimeRange(page, 'all');
+  const day = page.locator('#combinedHeatmapPreview rect[data-drilldown-key="2026-07-20"]').first();
+  await expect(day.locator('title')).toContainText('2026-07-20');
+  await day.click();
+  await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.find(
+    (message) => message.command === 'providerChanged' && message.tab === 'sessions',
+  ))).toMatchObject({ provider: 'claude', timeRange: 'all' });
+
+  await openClaude(page, { fixture });
+  await expect(pills(page)).toContainText('Date: 2026-07-20');
+  await expect(count(page)).toHaveText('2 of 3 sessions');
+
+  await openOverviewRange(page, 'all');
+  await page.locator('#overview [data-session-drilldown="model"][data-drilldown-label="claude-sonnet-4-5-20250929"]').first().click();
+  await expect(pills(page)).toContainText('Model: claude-sonnet-4-5-20250929');
+
+  await page.locator('#tab-workspaces').click();
+  await page.locator('#workspaces [data-session-drilldown="project"][data-drilldown-label="Atlas"]').click();
+  await expect(pills(page)).toContainText('Project: Atlas');
+
+  await page.locator('#tab-workspaces').click();
+  await page.locator('[data-workspace-tab="branches"]').click();
+  await page.locator('#workspaces [data-session-drilldown="branch"][data-drilldown-label="release/v2"]').click();
+  await expect(pills(page)).toContainText('Branch: release/v2');
+  await expect(sortedRows(page)).toHaveCount(1);
+  await expect(sortedRows(page).first()).toContainText('Atlas release review');
+  await expect(pills(page).locator('button')).toHaveCount(4);
+
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem('__ccu-vscode-state')));
+  expect(state.sessionDrilldown.claude).toEqual({
+    date: '2026-07-20', model: expect.stringMatching(/^m-[a-f0-9]{24}$/),
+    project: expect.stringMatching(/^p-[a-f0-9]{24}$/), branch: expect.stringMatching(/^b-[a-f0-9]{24}$/),
+  });
+  expect(JSON.stringify(state)).not.toContain('/fixture/Atlas');
+  await pills(page).getByRole('button', { name: 'Remove Branch: release/v2' }).click();
+  await expect(pills(page).locator('button')).toHaveCount(3);
+  await page.locator('[data-session-clear]').click();
+  await expect(pills(page).locator('button')).toHaveCount(0);
+  await expect(count(page)).toHaveText('3 of 3 sessions');
+});
+
+test('Sessions searches metadata and sorts grouped rows without leaving the dashboard', async ({ page }) => {
+  await openClaude(page, { fixture });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-sessions').click();
+  await page.locator('[data-session-search]').fill('atlas release');
+  await expect(count(page)).toHaveText('1 of 3 sessions');
+  await expect(sortedRows(page).first()).toContainText('Atlas release review');
+  await page.locator('[data-session-search]').fill('');
+  for (const [sort, first] of [
+    ['cost-high', 'Atlas release review'], ['cost-low', 'Atlas planning notes'],
+    ['tokens-high', 'Atlas release review'], ['tokens-low', 'Atlas planning notes'],
+    ['cache-misses', 'Atlas release review'],
+  ]) {
+    await page.locator('[data-session-sort]').selectOption(sort);
+    await expect(sortedRows(page).first()).toContainText(first);
+  }
+  await page.locator('[data-session-subagents]').check();
+  await expect(count(page)).toHaveText('1 of 3 sessions');
+  await expect(sortedRows(page).first()).toContainText('Atlas release review');
+});
+
+for (const width of [320, 360, 1280]) {
+  test(`Claude slide-over loads local turns, searches and restores focus at ${width}px`, async ({ page }) => {
+    await openClaude(page, { fixture, width });
+    await openOverviewRange(page, 'all');
+    await page.locator('#tab-sessions').click();
+    const trigger = page.locator('#sessions [data-action="openSessionDrawer"]').first();
+    await trigger.click();
+    const drawer = page.getByRole('dialog');
+    const close = drawer.getByRole('button', { name: 'Close', exact: true });
+    await expect(drawer).toBeVisible();
+    await expect(close).toBeFocused();
+    await expect(drawer.locator('[data-drawer-turn]')).toHaveCount(2);
+    await expect(drawer.locator('[data-drawer-slow-turn]')).toHaveText(/Slow turn/);
+    await expect(drawer.locator('[data-drawer-cache-break]')).toHaveText('Cache break');
+    await drawer.getByRole('searchbox', { name: 'Search turns' }).fill('slow response');
+    await expect(drawer.locator('[data-drawer-turn]:visible')).toHaveCount(1);
+    await expect(drawer.locator('mark')).toHaveText('slow response');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const axe = await new AxeBuilder({ page }).include('#session-drawer').analyze();
+    expect(axe.violations).toEqual([]);
+    await drawer.getByRole('button', { name: 'Open in new tab' }).click();
+    await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.find(
+      (message) => message.command === 'viewConversation',
+    ))).toMatchObject({ sessionId: expect.any(String) });
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(drawer.locator('[data-drawer-turn]')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('__ccu-vscode-state'))).not.toContain('Fixture slow response');
+  });
+}
+
+for (const [provider, open] of [['codex', openCodex], ['antigravity', openAntigravity]]) {
+  test(`${provider} opens telemetry without requesting a Claude transcript`, async ({ page }) => {
+    await open(page);
+    await openOverviewRange(page, 'all');
+    await page.locator('#tab-sessions').click();
+    await page.locator('#sessions [data-action="openSessionDrawer"]').first().click();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toContainText('Full transcripts are available for local Claude sessions.');
+    expect(await drawer.locator('dt').count()).toBeGreaterThan(1);
+    expect(await page.evaluate(() => window.__ccuPostedMessages.some(
+      (message) => message.command === 'openConversationDrawer',
+    ))).toBe(false);
+    await drawer.getByRole('button', { name: 'Close' }).click();
+    await expect(drawer).toBeHidden();
+  });
+}

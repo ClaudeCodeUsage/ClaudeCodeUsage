@@ -1,0 +1,163 @@
+.session-drawer {
+  position: fixed;
+  inset-block: 0;
+  inset-inline: auto 0;
+  box-sizing: border-box;
+  inline-size: min(42rem, calc(100% - 1rem));
+  max-inline-size: none;
+  block-size: 100%;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  border-inline-start: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+  box-shadow: 0 0 1.25rem var(--vscode-widget-shadow);
+}
+
+.session-drawer:modal {
+  overscroll-behavior: contain;
+}
+
+.session-drawer::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--vscode-widget-shadow);
+}
+
+.session-drawer-body {
+  min-inline-size: 0;
+  padding: clamp(.75rem, 3vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+
+.session-drawer-heading,
+.session-drawer-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+  align-items: baseline;
+}
+
+.session-drawer-heading {
+  justify-content: space-between;
+  margin-block-end: 1rem;
+}
+
+.session-drawer-title {
+  min-inline-size: 0;
+  margin: 0;
+  flex: 1 1 11rem;
+}
+
+.session-drawer-open:not(.session-action) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.session-drawer-open:not(.session-action):hover {
+  text-decoration: underline;
+}
+
+.session-drawer-open:focus-visible,
+.session-drawer :focus-visible,
+.session-drawer-turn:focus {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+.session-drawer-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .5rem 1rem;
+  margin: 0 0 1rem;
+  padding-block: .75rem;
+  border-block: 1px solid var(--vscode-panel-border);
+}
+
+.session-drawer-summary > div {
+  min-inline-size: 0;
+}
+
+.session-drawer-summary dt,
+.session-drawer-turn-heading,
+.session-drawer-status {
+  color: var(--vscode-descriptionForeground);
+  font-size: .875em;
+}
+
+.session-drawer-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-drawer-search {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  gap: .25rem;
+  align-items: baseline;
+  min-inline-size: 0;
+}
+
+.session-drawer-search input {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.session-drawer-status {
+  margin-block: .75rem .5rem;
+}
+
+.session-drawer-turns {
+  display: grid;
+  gap: .5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.session-drawer-turn {
+  min-inline-size: 0;
+  padding: .625rem .75rem;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: .375rem;
+  background: var(--vscode-editorWidget-background);
+}
+
+.session-drawer-turn-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .5rem;
+}
+
+.session-drawer-turn-heading strong {
+  color: var(--vscode-editor-foreground);
+}
+
+.session-drawer-turn-body {
+  margin: .5rem 0 0;
+  white-space: pre-wrap;
+}
+
+.session-drawer-badge,
+.session-drawer-turn-body mark {
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+
+.session-drawer-badge {
+  padding-inline: .35rem;
+  border-radius: .25rem;
+}

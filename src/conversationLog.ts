@@ -9,6 +9,7 @@
 
 export type TurnRole = 'user' | 'assistant';
 export type TurnKind = 'prompt' | 'text' | 'thinking' | 'tool_use' | 'tool_result';
+export type CacheBreak = 'write-spike' | 'read-drop';
 
 export interface ConversationTurn {
   role: TurnRole;
@@ -25,6 +26,10 @@ export interface ConversationTurn {
   isError?: boolean;
   /** True when `text` was cut to `maxCharsPerTurn`. */
   truncated?: boolean;
+  /** Logged elapsed time, or the attributable delta of cumulative API time. */
+  durationMs?: number;
+  /** Same-model cache change relative to the preceding observed response. */
+  cacheBreak?: CacheBreak[];
 }
 
 export interface ParsedConversation {
@@ -68,6 +73,55 @@ interface Block {
 }
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+interface CacheObservation {
+  model: string;
+  read?: number;
+  write?: number;
+}
+
+function cacheObservation(model: string | undefined, usage: unknown): CacheObservation | undefined {
+  if (!model || model === '<synthetic>' || !usage || typeof usage !== 'object') return undefined;
+  const data = usage as Record<string, unknown>;
+  const read = nonNegativeNumber(data.cache_read_input_tokens);
+  let write = nonNegativeNumber(data.cache_creation_input_tokens);
+  if (write === undefined && data.cache_creation && typeof data.cache_creation === 'object') {
+    const split = data.cache_creation as Record<string, unknown>;
+    const short = nonNegativeNumber(split.ephemeral_5m_input_tokens);
+    const long = nonNegativeNumber(split.ephemeral_1h_input_tokens);
+    if (short !== undefined || long !== undefined) write = (short ?? 0) + (long ?? 0);
+  }
+  return read !== undefined || write !== undefined ? { model, read, write } : undefined;
+}
+
+function detectCacheBreak(previous: CacheObservation | undefined, current: CacheObservation | undefined): CacheBreak[] {
+  // A model switch starts a separate cache. Require at least 1,000 prior
+  // cached tokens and numeric observations on both sides of a comparison.
+  if (!previous || !current || previous.model !== current.model ||
+      Math.max(previous.read ?? 0, previous.write ?? 0) < 1_000) return [];
+  const breaks: CacheBreak[] = [];
+  if (previous.write !== undefined && current.write !== undefined &&
+      current.write - previous.write >= 1_000 && current.write >= previous.write * 3) {
+    breaks.push('write-spike');
+  }
+  if (previous.read !== undefined && previous.read >= 1_000 && current.read !== undefined &&
+      current.read <= previous.read / 4) {
+    breaks.push('read-drop');
+  }
+  return breaks;
+}
+
+/** undefined = no response, null = multiple responses or none to display. */
+type PendingTurn = ConversationTurn | null | undefined;
+
+function acceptDuration(turn: PendingTurn, durationMs: number | undefined): void {
+  if (turn && turn.durationMs === undefined && durationMs !== undefined) turn.durationMs = durationMs;
+}
+
 
 /** Flatten a tool_result's content (string, or array of text/blocks) to text. */
 function flattenToolResult(content: unknown): string {
@@ -139,6 +193,23 @@ export function parseConversation(jsonlText: string, opts: ParseOptions = {}): P
   let summary: string | undefined;
   let firstTs: string | undefined;
   let lastTs: string | undefined;
+  let previousCache: CacheObservation | undefined;
+  let response: { key: string; turn?: ConversationTurn; durationMs?: number; cache?: CacheObservation } | undefined;
+  let previousApiDuration: number | undefined;
+  let costTurn: PendingTurn;
+  let roundTurn: PendingTurn;
+
+  function finishResponse(): void {
+    if (!response) return;
+    const { turn, cache, durationMs } = response;
+    acceptDuration(turn, durationMs);
+    const breaks = detectCacheBreak(previousCache, cache);
+    if (turn && breaks.length) turn.cacheBreak = breaks;
+    previousCache = cache;
+    costTurn = costTurn === undefined ? turn ?? null : null;
+    roundTurn = roundTurn === undefined ? turn ?? null : null;
+    response = undefined;
+  }
 
   const lines = jsonlText.split('\n');
   for (const raw of lines) {
@@ -170,8 +241,11 @@ export function parseConversation(jsonlText: string, opts: ParseOptions = {}): P
       continue;
     }
 
-    // Real conversation only — drop framework/meta and sub-agent sidechains.
-    if (parsed.isMeta === true || parsed.isSidechain === true) {
+    // These numeric records can be marked as metadata but carry no
+    // transcript entries of their own.
+    const durationRecord = parsed.type === 'cost-state' ||
+      (parsed.type === 'system' && parsed.subtype === 'turn_duration');
+    if (parsed.isSidechain === true || (parsed.isMeta === true && !durationRecord)) {
       continue;
     }
     const uuid = typeof parsed.uuid === 'string' ? parsed.uuid : '';
@@ -182,7 +256,24 @@ export function parseConversation(jsonlText: string, opts: ParseOptions = {}): P
       seen.add(uuid);
     }
 
-    const message = parsed.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
+    if (parsed.type === 'cost-state') {
+      finishResponse();
+      const cumulative = nonNegativeNumber(parsed.totalAPIDuration);
+      const delta = cumulative !== undefined && previousApiDuration !== undefined && cumulative > previousApiDuration
+        ? cumulative - previousApiDuration : undefined;
+      acceptDuration(costTurn, nonNegativeNumber(parsed.durationMs) ?? delta);
+      costTurn = undefined;
+      previousApiDuration = cumulative;
+      continue;
+    }
+    if (parsed.type === 'system' && parsed.subtype === 'turn_duration') {
+      finishResponse();
+      acceptDuration(roundTurn, nonNegativeNumber(parsed.durationMs));
+      roundTurn = undefined;
+      continue;
+    }
+
+    const message = parsed.message as Record<string, unknown> | undefined;
     if (!message || typeof message !== 'object') {
       continue;
     }
@@ -207,37 +298,54 @@ export function parseConversation(jsonlText: string, opts: ParseOptions = {}): P
       all.push(t);
     };
 
-    if (typeof content === 'string') {
-      if (content.trim()) {
-        const { text, truncated } = clip(content, maxChars);
-        push({ role: role as TurnRole, kind: role === 'user' ? 'prompt' : 'text', ts, text, model, truncated });
-      }
-      continue;
-    }
-    if (!Array.isArray(content)) {
-      continue;
-    }
-    for (const b of content as Block[]) {
-      if (!b || typeof b !== 'object') {
-        continue;
-      }
-      if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-        const { text, truncated } = clip(b.text, maxChars);
-        push({ role: role as TurnRole, kind: role === 'user' ? 'prompt' : 'text', ts, text, model, truncated });
-      } else if (b.type === 'thinking' && includeThinking && typeof b.thinking === 'string' && b.thinking.trim()) {
-        const { text, truncated } = clip(b.thinking, maxChars);
-        push({ role: 'assistant', kind: 'thinking', ts, text, model, truncated });
-      } else if (b.type === 'tool_use' && includeTools) {
-        const { text, truncated } = clip(summarizeInput(b.input), maxChars);
-        push({ role: 'assistant', kind: 'tool_use', ts, text, model, toolName: asText(b.name) || 'tool', truncated });
-      } else if (b.type === 'tool_result' && includeTools) {
-        const { text, truncated } = clip(flattenToolResult(b.content), maxChars);
-        if (text) {
-          push({ role: 'user', kind: 'tool_result', ts, text, isError: b.is_error === true, truncated });
+    const start = all.length;
+    if (typeof content === 'string' && content.trim()) {
+      const { text, truncated } = clip(content, maxChars);
+      push({ role: role as TurnRole, kind: role === 'user' ? 'prompt' : 'text', ts, text, model, truncated });
+    } else if (Array.isArray(content)) {
+      for (const b of content as Block[]) {
+        if (!b || typeof b !== 'object') continue;
+        if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+          const { text, truncated } = clip(b.text, maxChars);
+          push({ role: role as TurnRole, kind: role === 'user' ? 'prompt' : 'text', ts, text, model, truncated });
+        } else if (b.type === 'thinking' && includeThinking && typeof b.thinking === 'string' && b.thinking.trim()) {
+          const { text, truncated } = clip(b.thinking, maxChars);
+          push({ role: 'assistant', kind: 'thinking', ts, text, model, truncated });
+        } else if (b.type === 'tool_use' && includeTools) {
+          const { text, truncated } = clip(summarizeInput(b.input), maxChars);
+          push({ role: 'assistant', kind: 'tool_use', ts, text, model, toolName: asText(b.name) || 'tool', truncated });
+        } else if (b.type === 'tool_result' && includeTools) {
+          const { text, truncated } = clip(flattenToolResult(b.content), maxChars);
+          if (text) push({ role: 'user', kind: 'tool_result', ts, text, isError: b.is_error === true, truncated });
         }
       }
     }
+
+    if (role === 'user') {
+      finishResponse();
+      if (all.slice(start).some(({ kind }) => kind === 'prompt')) roundTurn = undefined;
+      continue;
+    }
+    if (parsed.isApiErrorMessage === true) continue;
+
+    const id = asText(message.id);
+    const key = id ? id + '\u0000' + asText(parsed.requestId) : '';
+    const added = all.slice(start);
+    const turn = added.find(({ kind }) => kind === 'text') ?? added[0];
+    const durationMs = nonNegativeNumber(parsed.durationMs) ?? nonNegativeNumber(message.durationMs);
+    const cache = cacheObservation(model, message.usage);
+    // Prefer the final text and finalized metering a response may record on
+    // a later line. Its thinking/tool blocks are still part of the transcript.
+    if (key && response?.key === key) {
+      if (!response.turn || (turn?.kind === 'text' && response.turn.kind !== 'text')) response.turn = turn;
+      response.durationMs = durationMs ?? response.durationMs;
+      response.cache = cache ?? response.cache;
+    } else {
+      finishResponse();
+      response = { key, turn, durationMs, cache };
+    }
   }
+  finishResponse();
 
   const totalTurns = all.length;
   const promptCount = all.filter((t) => t.kind === 'prompt').length;
