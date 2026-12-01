@@ -355,13 +355,15 @@ export function renderAntigravityDailyTable(this: WebviewHost,
     }).join('');
   }
 
-export function renderAntigravityMonthData(this: WebviewHost): string {
+export function renderAntigravityMonthData(this: WebviewHost, selectedRange = false): string {
     const view = this.antigravityView;
     const copy = I18n.t.providers.antigravity;
     if (!view) {
       return this.renderAntigravityEmptyState();
     }
-    const rows = view.last30Days.daily;
+    const projection = selectedRange ? this.getAntigravityRange('overview') : undefined;
+    const rows = projection?.daily ?? view.last30Days.daily;
+    const scope = projection?.scope ?? view.last30Days;
     const breakdown = rows.length === 0
       ? '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>'
       : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><h3>' + this.escapeHtml(copy.daily) + '</h3>' +
@@ -371,7 +373,9 @@ export function renderAntigravityMonthData(this: WebviewHost): string {
         '<button class="chart-tab" data-metric="outputTokens">' + this.escapeHtml(copy.fresh) + '</button>' +
         '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
         '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
-        '</div><div class="chart-content" id="dailyChart">' + this.renderDailyChart('antigravity') + '</div>' +
+        '</div><div class="chart-content" id="dailyChart">' + (selectedRange ? this.renderMainCostChart(rows.map((row) => ({
+          date: row.day, data: { total: this.antigravityAsCodexTotals(row.totals), apiEquivalent: row.apiEquivalent, threads: row.totals.turns },
+        })), false, 'antigravity') : this.renderDailyChart('antigravity')) + '</div>' +
         this.renderCompositionChart(
           rows.map((row) => ({ label: row.day, data: this.antigravityAsCodexTotals(row.totals) })),
           'antigravity',
@@ -381,9 +385,9 @@ export function renderAntigravityMonthData(this: WebviewHost): string {
         '<th>' + this.escapeHtml(copy.processed) + '</th><th>' + this.escapeHtml(copy.fresh) + '</th>' +
         '<th>' + this.escapeHtml(copy.cachedInput) + '</th><th>' + this.escapeHtml(copy.output) + '</th>' +
         '<th>' + this.escapeHtml(copy.turns) + '</th><th></th></tr></thead><tbody>' +
-        this.renderAntigravityDailyTable(rows, view.last30Days.hourlyByDay, 'codex-hourly-detail-', view.last30Days.partial) +
+        this.renderAntigravityDailyTable(rows, view.last30Days.hourlyByDay, 'codex-hourly-detail-', scope.partial) +
         '</tbody></table></div></div>';
-    return this.renderAntigravityScopeSummary(view.last30Days) + breakdown;
+    return this.renderAntigravityScopeSummary(scope) + breakdown;
   }
 
 export function renderAntigravityMonthDailyDetail(this: WebviewHost, 
@@ -494,7 +498,7 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
     if (!view) {
       return this.renderAntigravityEmptyState();
     }
-    const sessions = view.sessions;
+    const sessions = this.getAntigravityRange('sessions')?.sessions ?? [];
     if (sessions.length === 0) {
       return '<div class="no-data"><p>' + this.escapeHtml(copy.noSessionData) + '</p></div>';
     }
@@ -590,10 +594,11 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
     if (!view) {
       return this.renderAntigravityEmptyState();
     }
-    if (view.projects.length === 0) {
+    const projects = this.getAntigravityRange('workspaces')?.projects ?? [];
+    if (projects.length === 0) {
       return '<div class="no-data"><p>' + this.escapeHtml(copy.noRecentData) + '</p></div>';
     }
-    const rows = view.projects.map((project) =>
+    const rows = projects.map((project) =>
       '<tr class="sort-row"><td class="project-cell"><div class="project-name">' +
       this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) + '</div></td>' +
       '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +

@@ -106,7 +106,7 @@ async function antigravityFixtureSnapshot(rootDir: string): Promise<AntigravityP
   return result.snapshot;
 }
 
-test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and renders all 6 tabs cleanly', async () => {
+test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and renders domain tabs and standalone settings cleanly', async () => {
   const originalLoad = (Module as any)._load;
   const originalNow = Date.now;
   const originalLang = I18n.getCurrentLanguage();
@@ -234,15 +234,15 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
 
     assert.match(agHtml, /id="provider-tab-antigravity"[^>]*>Antigravity \(Beta\)</);
     assert.match(agHtml, /Antigravity Usage \(Beta\)/);
-    assert.match(agHtml, /id="tab-today"/);
-    assert.match(agHtml, /id="tab-month"/);
-    assert.match(agHtml, /id="tab-all"/);
+    assert.match(agHtml, /id="tab-overview"/);
+    assert.match(agHtml, /data-time-range="30d"/);
+    assert.match(agHtml, /data-time-range="all"/);
     assert.match(agHtml, /id="tab-sessions"/);
-    assert.match(agHtml, /id="tab-projects"/);
+    assert.match(agHtml, /id="tab-workspaces"/);
     assert.match(agHtml, /id="tab-settings"/);
     assert.doesNotMatch(agHtml, /id="tab-branches"/);
     assert.doesNotMatch(agHtml, /id="tab-workflows"/);
-    assert.doesNotMatch(agHtml, /id="tab-content"/);
+    assert.doesNotMatch(agHtml, /id="tab-insights"/);
     assert.match(agHtml, /id="tab-achievements"/);
 
     // Unpriced models show Unpriced hint + zero-IPC Last 30 Days hourly drilldown

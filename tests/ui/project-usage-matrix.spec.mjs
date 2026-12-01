@@ -1,8 +1,9 @@
-import { test, expect, openClaude, openCodex } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, selectTimeRange } from './support/app.mjs';
 
 async function openProjects(page) {
-  await page.locator('#tab-projects').click();
-  await expect(page.locator('#projects')).toBeVisible();
+  await selectTimeRange(page, 'all');
+  await page.locator('#tab-workspaces').click();
+  await expect(page.locator('#workspaces')).toBeVisible();
 }
 
 async function patchCurrentDashboard(page, provider) {
@@ -16,7 +17,7 @@ async function patchCurrentDashboard(page, provider) {
       data: {
         command: 'dashboardDataPatch',
         provider: nextProvider,
-        tab: 'projects',
+        tab: 'workspaces',
         revision: 1,
         html: nextPanel.innerHTML,
         claudeLast30HoursByDay: {},
@@ -29,7 +30,7 @@ test('Claude Projects starts with the bounded 30-day Token heatmap', async ({ pa
   await openClaude(page);
   await openProjects(page);
 
-  const matrix = page.locator('#projects [data-project-matrix="claude"]');
+  const matrix = page.locator('#workspaces [data-project-matrix="claude"]');
   await expect(matrix).toBeVisible();
   await expect(matrix).toContainText('Project activity');
   await expect(matrix).toContainText('Token activity only');
@@ -47,7 +48,7 @@ test('Claude Projects starts with the bounded 30-day Token heatmap', async ({ pa
 test('range, view, and expanded rows persist separately for Claude Projects', async ({ page }) => {
   await openClaude(page);
   await openProjects(page);
-  const matrix = page.locator('#projects [data-project-matrix="claude"]');
+  const matrix = page.locator('#workspaces [data-project-matrix="claude"]');
 
   await matrix.locator('[data-project-matrix-range="90"]').click();
   await matrix.locator('[data-project-matrix-view="trend"]').click();
@@ -60,7 +61,7 @@ test('range, view, and expanded rows persist separately for Claude Projects', as
 
   await page.reload({ waitUntil: 'load' });
   await openProjects(page);
-  const restored = page.locator('#projects [data-project-matrix="claude"]');
+  const restored = page.locator('#workspaces [data-project-matrix="claude"]');
   await expect(restored.locator('[data-project-matrix-range="90"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(restored.locator('[data-project-matrix-view="trend"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(restored.locator('[data-project-matrix-range-panel="90"] [data-project-scale-panel="day"] .project-matrix-row:not([hidden])')).toHaveCount(16);
@@ -70,7 +71,7 @@ test('Codex Projects uses its indexed project-day projection and exact partial-c
   await openCodex(page);
   await openProjects(page);
 
-  const matrix = page.locator('#projects [data-project-matrix="codex"]');
+  const matrix = page.locator('#workspaces [data-project-matrix="codex"]');
   await expect(matrix).toBeVisible();
   await expect(matrix).toContainText('Indexed subtotal');
   await expect(matrix).toContainText('ClaudeCodeUsage');
@@ -81,7 +82,7 @@ test('Codex Projects uses its indexed project-day projection and exact partial-c
 test('a live dashboard patch preserves the active project range, view, and keyboard focus', async ({ page }) => {
   await openCodex(page);
   await openProjects(page);
-  const matrix = page.locator('#projects [data-project-matrix="codex"]');
+  const matrix = page.locator('#workspaces [data-project-matrix="codex"]');
   await matrix.locator('[data-project-matrix-range="90"]').click();
   const trend = matrix.locator('[data-project-matrix-view="trend"]');
   await trend.click();
@@ -89,7 +90,7 @@ test('a live dashboard patch preserves the active project range, view, and keybo
 
   await patchCurrentDashboard(page, 'codex');
 
-  const restored = page.locator('#projects [data-project-matrix="codex"]');
+  const restored = page.locator('#workspaces [data-project-matrix="codex"]');
   await expect(restored.locator('[data-project-matrix-range="90"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(restored.locator('[data-project-matrix-view="trend"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(restored.locator('[data-project-matrix-view="trend"]')).toBeFocused();
@@ -104,7 +105,7 @@ test('a live Codex patch preserves project-matrix selection, focus, document ide
   await openCodex(page, { width: 560, height: 800 });
   await openProjects(page);
 
-  const matrix = page.locator('#projects [data-project-matrix="codex"]');
+  const matrix = page.locator('#workspaces [data-project-matrix="codex"]');
   const scroller = matrix.locator(
     '[data-project-matrix-range-panel="30"] [data-project-scale-panel="day"] [data-project-matrix-heatmap] .project-matrix-scroll',
   );
@@ -134,7 +135,7 @@ test('a live Codex patch preserves project-matrix selection, focus, document ide
 
   await patchCurrentDashboard(page, 'codex');
 
-  const restoredMatrix = page.locator('#projects [data-project-matrix="codex"]');
+  const restoredMatrix = page.locator('#workspaces [data-project-matrix="codex"]');
   const restoredScroller = restoredMatrix.locator(
     '[data-project-matrix-range-panel="30"] [data-project-scale-panel="day"] [data-project-matrix-heatmap] .project-matrix-scroll',
   );
@@ -263,7 +264,7 @@ test('first project scroll binds its source scope and retires on a source change
  await page.evaluate(html=>{
   const doc=new DOMParser().parseFromString(html,'text/html'),panel=doc.getElementById('provider-panel');
   panel.querySelector('[data-project-matrix="codex"]').setAttribute('data-project-filter-scope','11111111111111111111111111111111');
-  dispatchEvent(new MessageEvent('message',{data:{command:'dashboardDataPatch',provider:'codex',tab:'projects',revision:93,html:panel.innerHTML,claudeLast30HoursByDay:{}}}));
+  dispatchEvent(new MessageEvent('message',{data:{command:'dashboardDataPatch',provider:'codex',tab:'workspaces',revision:93,html:panel.innerHTML,claudeLast30HoursByDay:{}}}));
  },await response.text());await page.clock.runFor(250);
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('__ccu-vscode-state')).projectUsageMatrix.codex.scrolls)).toEqual({});
  await expect.poll(()=>scroller.evaluate(el=>Math.abs(el.scrollWidth-el.clientWidth-el.scrollLeft))).toBeLessThan(2);

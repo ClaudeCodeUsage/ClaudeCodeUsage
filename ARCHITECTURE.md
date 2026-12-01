@@ -14,7 +14,7 @@
 ## Product boundary
 
 **Claude Code Usage** remains local-first, dependency-free, and read-mostly.
-v2.3.0 preserves the complete Claude experience and adds Codex Beta as a
+v2.3.0 preserves the complete Claude experience and adds Codex as a
 provider-specific usage and optimization view.
 The v2.3.1 candidate adds a default-off, local-first advice-effectiveness loop,
 a single explicit BYOK request boundary, durable historical-work state, a
@@ -55,6 +55,12 @@ publication remains an explicit, public-repository-only GitHub action with an
 exact-target confirmation. Opening, switching, previewing, and local SVG/
 Markdown export are strictly network-free and never request GitHub identity;
 only the separate publish action can perform that network operation.
+
+The dashboard maps legacy tab routes to domain views and an inclusive civil-date
+range in the configured time zone. Range projections use materialized provider
+data and host-only readers over existing indexes. They do not change persisted
+Codex index schemas. Compare shares the same date boundary and patches its
+usage section independently of the Sharing Workspace.
 
 ## Module map (`src/`)
 

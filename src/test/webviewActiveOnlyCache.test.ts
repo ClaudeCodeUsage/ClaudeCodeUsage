@@ -3,6 +3,8 @@ import * as assert from 'node:assert/strict';
 import Module = require('node:module');
 import * as vm from 'node:vm';
 
+import { resolveDashboardRoute } from '../dashboardNavigation';
+import { normalizeGlobalTimeRange } from '../globalTimeRange';
 import { getDashboardRefreshClientScript } from '../dashboardRefreshClient';
 import { I18n } from '../i18n';
 import { buildCodexUsageView } from '../providers/codex/codexUsage';
@@ -223,7 +225,7 @@ test('getMainContent renders only the active tab and emits lightweight ARIA-vali
     }
 
     provider.currentProvider = 'claude';
-    provider.currentTab = 'today';
+    provider.currentTab = 'overview';
     const html = provider.getMainContent();
 
     assert.equal(counts.renderTodayData, 1);
@@ -231,12 +233,12 @@ test('getMainContent renders only the active tab and emits lightweight ARIA-vali
       assert.equal(counts[hidden], 0, `inactive panel ${hidden} must not render while Today is active`);
     }
 
-    assert.match(html, /<div id="today" class="tab-content active" role="tabpanel" aria-labelledby="tab-today" data-panel-hydrated="true">/);
-    for (const inactive of ['month', 'all', 'sessions', 'projects', 'content', 'achievements', 'branches', 'workflows', 'settings']) {
+    assert.match(html, /<div id="overview" class="tab-content active" role="tabpanel"\s+aria-labelledby="tab-overview" data-panel-hydrated="true">/);
+    for (const inactive of ['sessions', 'workspaces', 'insights', 'achievements', 'settings']) {
       assert.match(
         html,
         new RegExp(
-          `<div id="${inactive}" class="tab-content" role="tabpanel" aria-labelledby="tab-${inactive}" data-panel-hydrated="false" hidden></div>`,
+          `<div id="${inactive}" class="tab-content" role="${inactive === 'settings' ? 'region' : 'tabpanel'}"\\s+aria-labelledby="tab-${inactive}" data-panel-hydrated="false" hidden></div>`,
         ),
         `inactive tab ${inactive} must be an empty ARIA-valid placeholder shell`,
       );
@@ -336,7 +338,7 @@ test('shell-bypass fast path patches only active panel without rebuilding full H
   const { provider, capture, restore } = createHarness({ initialVisible: true });
   try {
     provider.currentProvider = 'claude';
-    provider.currentTab = 'today';
+    provider.currentTab = 'overview';
     provider.show();
     const cap = capture();
     assert.equal(cap.options.retainContextWhenHidden, false, 'retainContextWhenHidden must be false');
@@ -366,7 +368,7 @@ test('shell-bypass fast path patches only active panel without rebuilding full H
     const patches = cap.posted.filter((m) => m.command === 'dashboardDataPatch');
     assert.equal(patches.length, 1);
     assert.equal(patches[0].mode, 'active-panel');
-    assert.equal(patches[0].panelId, 'today');
+    assert.equal(patches[0].panelId, 'overview');
     assert.equal(patches[0].invalidateOtherTabs, true);
     assert.equal(typeof patches[0].quotaBannerHtml, 'string');
     assert.doesNotMatch(String(patches[0].html), /<!DOCTYPE html>/);
@@ -613,7 +615,7 @@ test('syncUiState sanitizes privacy-safe fields into bootstrap mirror and clears
       state: { activeTab: 'month', sessionFilters: { model: '/synthetic/private/model' },
         selectedMetric: 'synthetic-credential', scrollPositions: { 'claude:unknown': 200 } },
     });
-    assert.deepEqual(provider.uiStateMirror, { activeTab: 'month', scrollPositions: {} });
+    assert.deepEqual(provider.uiStateMirror, { activeTab: 'overview', timeRange: '30d', scrollPositions: {} });
     cap.fireDispose();
     assert.equal(provider.uiStateMirror, undefined);
   } finally {
@@ -635,7 +637,7 @@ test('ccuApplyDashboardDataPatch supports active-panel mode, quota banner update
       },
     };
   };
-  const todayEl = makeTabEl('today', 'true', '<p>old-today</p>');
+  const todayEl = makeTabEl('overview', 'true', '<p>old-today</p>');
   const sessionsEl = makeTabEl('sessions', 'false', '');
   const bannerEl = { id: 'ccu-quota-banner', innerHTML: '<div class="quota-banner">old</div>' };
   let selectedPanel: typeof todayEl | null = null;
@@ -652,7 +654,7 @@ test('ccuApplyDashboardDataPatch supports active-panel mode, quota banner update
       getElementById: (id: string) =>
         id === 'provider-panel'
           ? panel
-          : id === 'today'
+          : id === 'overview'
             ? todayEl
             : id === 'sessions'
               ? sessionsEl
@@ -717,9 +719,9 @@ test('ccuApplyDashboardDataPatch supports active-panel mode, quota banner update
   assert.equal(
     sandbox.ccuApplyDashboardDataPatch({
       mode: 'active-panel',
-      panelId: 'today',
+      panelId: 'overview',
       provider: 'claude',
-      tab: 'today',
+      tab: 'overview',
       revision: 1,
       html: '<p>fresh-today</p>',
       quotaBannerHtml: '<div class="quota-banner">new</div>',
@@ -736,9 +738,9 @@ test('ccuApplyDashboardDataPatch supports active-panel mode, quota banner update
   assert.equal(
     sandbox.ccuApplyDashboardDataPatch({
       mode: 'active-panel',
-      panelId: 'today',
+      panelId: 'overview',
       provider: 'claude',
-      tab: 'today',
+      tab: 'overview',
       revision: 2,
       html: '<p>ok</p>',
       quotaBannerHtml: '<script>alert(1)</script>',
@@ -753,9 +755,9 @@ test('ccuApplyDashboardDataPatch supports active-panel mode, quota banner update
   const live = {
     mode: 'active-panel',
     documentId: 'current-document',
-    panelId: 'today',
+    panelId: 'overview',
     provider: 'claude',
-    tab: 'today',
+    tab: 'overview',
     revision: 3,
     html: '<p>late-today</p>',
     invalidateOtherTabs: true,
@@ -822,4 +824,25 @@ test('ccuApplyDashboardDataPatch supports active-panel mode, quota banner update
   assert.equal(sandbox.ccuApplyDashboardDataPatch({ ...live, revision: 5, documentId: 'retired-document' }), false);
   assert.equal(sessionsEl.innerHTML, '<p>fresh-sessions</p>');
 
+  // Explicit host navigation works through either the old tab or the new range.
+  sandbox.resolveDashboardRoute = resolveDashboardRoute;
+  sandbox.normalizeGlobalTimeRange = normalizeGlobalTimeRange;
+  const appliedRanges: unknown[] = [];
+  const savedTabs: string[] = [];
+  sandbox.ccuApplyTimeRange = (range: unknown) => appliedRanges.push(range);
+  sandbox.ccuSaveNavigationState = (tab: string) => savedTabs.push(tab);
+  for (const patch of [
+    { tab: 'month', revision: 6 },
+    { tab: 'overview', activeTimeRange: 'today', revision: 7 },
+    { activeTab: 'month', revision: 8 },
+  ]) {
+    assert.equal(sandbox.ccuApplyDashboardDataPatch({
+      ...patch, documentId: 'current-document', provider: 'claude',
+      html: '<p>host-selected overview</p>', claudeLast30HoursByDay: {},
+    }), true);
+    assert.equal(panel.innerHTML, '<p>host-selected overview</p>');
+    assert.equal(restores[restores.length - 1].tab, 'overview');
+  }
+  assert.deepEqual(appliedRanges, ['30d', 'today', '30d']);
+  assert.deepEqual(savedTabs, ['overview', 'overview', 'overview']);
 });

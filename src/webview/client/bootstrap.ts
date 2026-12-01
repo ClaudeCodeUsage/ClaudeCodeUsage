@@ -1,3 +1,6 @@
+import type { GlobalTimeRange } from '../../globalTimeRange';
+import type { WorkspaceTab } from '../../dashboardNavigation';
+
 export interface VsCodeWebviewApi {
   getState(): Record<string, unknown> | undefined;
   setState(state: unknown): void;
@@ -26,6 +29,8 @@ export interface DashboardBootstrapData {
   achievementArtworkBaseUri: string;
   uiStateMirror: Record<string, unknown> | null;
   requestedActiveTab: string | null;
+  globalTimeRange: GlobalTimeRange;
+  workspaceTab: WorkspaceTab;
   claudeLast30HoursByDay: Record<string, unknown>;
   combinedHeatmapCopy: Record<string, string>;
   apiHeatmapCopy: Record<string, string>;
@@ -79,6 +84,8 @@ const FALLBACK_BOOTSTRAP: DashboardBootstrapData = {
   achievementArtworkBaseUri: '',
   uiStateMirror: null,
   requestedActiveTab: null,
+  globalTimeRange: 'today',
+  workspaceTab: 'projects',
   claudeLast30HoursByDay: {},
   combinedHeatmapCopy: {},
   apiHeatmapCopy: {},

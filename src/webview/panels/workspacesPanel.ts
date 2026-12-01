@@ -105,9 +105,13 @@ export function projectChartProjection(this: WebviewHost, snapshot: ProjectUsage
     if (!this.projectChartCache) this.projectChartCache = new WeakMap();
     let cache = this.projectChartCache.get(snapshot);
     if (!cache) { cache = new Map(); this.projectChartCache.set(snapshot, cache); }
-    const key = JSON.stringify([range,scale,selected ?? null]);
+    const bounds = this.getTimeRangeBounds();
+    const availableStart = snapshot.days.slice(-range)[0] ?? snapshot.asOfDay;
+    const startDay = bounds.startDayKey && bounds.startDayKey > availableStart ? bounds.startDayKey : availableStart;
+    const endDay = bounds.endDayKey < snapshot.asOfDay ? bounds.endDayKey : snapshot.asOfDay;
+    const key = JSON.stringify([range,scale,selected ?? null,startDay,endDay]);
     const previous = cache.get(key); if (previous) return previous;
-    const projected = computeProjectChartProjection(snapshot, { startDay: snapshot.days.slice(-range)[0], endDay: snapshot.asOfDay,
+    const projected = computeProjectChartProjection(snapshot, { startDay, endDay,
       scale, maxRows: 40, maxSeries: 6, ...(selected === undefined ? {} : { projectKeys: selected }) });
     if (cache.size >= 12) cache.delete(cache.keys().next().value!);
     cache.set(key, projected); return projected;
@@ -265,7 +269,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
     }
     if (provider === 'codex') {
       const copy = I18n.t.providers.codex;
-      const projects = this.codexView?.projects ?? [];
+      const projects = this.getCodexRange('workspaces')?.projects ?? [];
       const subtotal = this.renderCodexIndexedSubtotal(
         this.codexView?.allTime.indexedSubtotal,
       );
@@ -302,7 +306,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
         th('output', copy.output) + th('reasoning', copy.reasoning) + th('lastactive', copy.lastActive) +
         '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
     }
-    if (!this.projectBreakdown || this.projectBreakdown.length === 0) {
+    const projects = this.getClaudeRange('workspaces').projects;
+    if (projects.length === 0) {
       return matrix + '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
     }
 
@@ -326,7 +331,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
       effCell(d);
 
     let rows = '';
-    this.projectBreakdown.forEach((group, idx) => {
+    projects.forEach((group, idx) => {
       const groupId = 'pg' + idx;
       const sortAttrs =
         ' data-sort-name="' + this.escapeHtml(group.groupName.toLowerCase()) + '"' +
@@ -410,14 +415,15 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
   }
 
 export function renderBranchData(this: WebviewHost): string {
-    if (!this.branchBreakdown || this.branchBreakdown.length === 0) {
+    const branches = this.getClaudeRange('workspaces').branches;
+    if (branches.length === 0) {
       return '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
     }
 
     const t = I18n.t.popup;
 
     let rows = '';
-    this.branchBreakdown.forEach((b) => {
+    branches.forEach((b) => {
       const d = b.data;
       rows +=
         '<tr class="sort-row"' +
@@ -563,7 +569,8 @@ export function modelList(this: WebviewHost, d: UsageData): { short: string; ful
   }
 
 export function renderWorkflowData(this: WebviewHost, now: Date = new Date()): string {
-    if (!this.workflowBreakdown || this.workflowBreakdown.length === 0) {
+    const workflows = this.getClaudeRange('workspaces').workflows;
+    if (workflows.length === 0) {
       return '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
     }
 
@@ -574,7 +581,7 @@ export function renderWorkflowData(this: WebviewHost, now: Date = new Date()): s
     // start time so the numerator and rolling-30-day denominator reconcile.
     const timeZone = I18n.getTimezone();
     const rollingDays = new Set(rollingDayKeys(now.getTime(), timeZone, 30));
-    const recentWorkflows = this.workflowBreakdown.filter(
+    const recentWorkflows = workflows.filter(
       (w) => rollingDays.has(this.configuredDateTimeParts(w.startTime).dayKey)
     );
     const rollingWorkflowCost = recentWorkflows.reduce(
@@ -591,7 +598,7 @@ export function renderWorkflowData(this: WebviewHost, now: Date = new Date()): s
       '</p>';
 
     let rows = '';
-    this.workflowBreakdown.forEach((w, idx) => {
+    workflows.forEach((w, idx) => {
       const groupId = 'wf' + idx;
       // Headline row = sub-agents + main-session orchestration (Phase 7c), so a
       // native-Claude run whose Opus/Fable work lived in the main thread shows

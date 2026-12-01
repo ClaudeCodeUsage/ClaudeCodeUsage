@@ -134,7 +134,7 @@ test('ccuApplyDashboardDataPatch accepts antigravity provider and clears refresh
   const ok = sandbox.ccuApplyDashboardDataPatch({
     revision: 1,
     provider: 'antigravity',
-    tab: 'today',
+    tab: 'overview',
     html: '<div class="usage-summary">Antigravity live update</div>',
     claudeLast30HoursByDay: {},
   });

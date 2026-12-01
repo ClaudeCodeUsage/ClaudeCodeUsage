@@ -354,6 +354,23 @@ export interface Translations {
     quotaRemaining: string;
     fiveHourEta: string;
   };
+  dashboardNavigation: {
+    overview: string;
+    workspaces: string;
+    insights: string;
+    timeRange: string;
+    sevenDays: string;
+    thirtyDays: string;
+    custom: string;
+    startDate: string;
+    endDate: string;
+    apply: string;
+    invalidRange: string;
+    compareActiveDays: string;
+    compareFreshTokens: string;
+    compareTopModels: string;
+    compareCostNote: string;
+  };
   companion: {
     openDashboard: string;
     quotaAndPace: string;

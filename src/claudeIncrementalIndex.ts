@@ -1889,6 +1889,13 @@ function addUsageData(target: UsageData, source: UsageData, sign: 1 | -1): void 
   }
 }
 
+/** Fold materialized calendar buckets without mutating index-owned state. */
+export function sumClaudeUsageData(buckets: Iterable<UsageData>): UsageData {
+  const result = emptyUsageData();
+  for (const bucket of buckets) addUsageData(result, bucket, 1);
+  return result;
+}
+
 function usageIsZero(value: UsageData): boolean {
   return value.totalInputTokens === 0 && value.totalOutputTokens === 0 &&
     value.totalCacheCreationTokens === 0 && value.totalCacheReadTokens === 0 &&

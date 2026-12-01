@@ -1,3 +1,5 @@
+@import './compareRange.css';
+
 :root {
         color-scheme: light dark;
         --ccu-space-1: 4px;
@@ -584,6 +586,67 @@
       }
       .switch input:focus + .slider {
         box-shadow: 0 0 0 2px var(--vscode-focusBorder);
+      }
+
+      .dashboard-top-navigation,
+      .dashboard-range-presets,
+      .dashboard-subviews,
+      .dashboard-custom-range:not([hidden]) {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--ccu-space-1);
+        min-width: 0;
+      }
+
+      .dashboard-top-navigation {
+        justify-content: space-between;
+        margin-bottom: var(--ccu-space-3);
+      }
+
+      .dashboard-top-navigation .provider-tabs {
+        margin: 0;
+        min-width: 0;
+        flex-wrap: wrap;
+      }
+
+      .dashboard-custom-range:not([hidden]),
+      .dashboard-subviews {
+        margin-bottom: var(--ccu-space-3);
+        align-items: end;
+      }
+
+      .dashboard-custom-range label {
+        display: grid;
+        gap: var(--ccu-space-1);
+        min-width: 0;
+      }
+
+      .dashboard-custom-range input {
+        max-width: 100%;
+      }
+
+      .dashboard-custom-range [aria-invalid="true"] {
+        outline: 1px solid var(--vscode-errorForeground);
+      }
+
+      #custom-range-error {
+        flex-basis: 100%;
+        margin: 0;
+        color: var(--vscode-errorForeground);
+      }
+
+      .dashboard-top-navigation [aria-pressed="true"],
+      .dashboard-subviews [aria-pressed="true"] {
+        border-color: var(--vscode-focusBorder);
+        box-shadow: inset 0 -2px var(--vscode-focusBorder);
+      }
+
+      .dashboard-range-presets button,
+      .dashboard-subviews button,
+      .dashboard-custom-range button,
+      #tab-settings {
+        min-height: 24px;
       }
 
       .tabs {

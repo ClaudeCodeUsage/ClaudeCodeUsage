@@ -16,10 +16,10 @@ const v231Output = resolve('images/v2.3.1');
 const v232Output = resolve('images/v2.3.2');
 const views = {
   claude: { provider: 'claude', locale: 'zh-CN', theme: 'dark', fixture: 'default' },
-  codex: { provider: 'codex', locale: 'zh-CN', theme: 'dark', fixture: 'default' },
-  weekly: { provider: 'codex', locale: 'en', theme: 'dark', fixture: 'default' },
+  codex: { provider: 'codex', tab: 'overview', timeRange: '30d', locale: 'zh-CN', theme: 'dark', fixture: 'default' },
+  weekly: { provider: 'codex', tab: 'overview', timeRange: 'all', locale: 'en', theme: 'dark', fixture: 'default' },
   compare: { provider: 'compare', locale: 'en', theme: 'light', fixture: 'combined-heatmap' },
-  projects: { provider: 'claude', locale: 'en', theme: 'dark', fixture: 'default' },
+  projects: { provider: 'claude', tab: 'workspaces', timeRange: 'all', locale: 'en', theme: 'dark', fixture: 'default' },
 };
 const requestedViews = new Set(process.argv.slice(2));
 for (const view of requestedViews) {
@@ -71,15 +71,13 @@ try {
     await page.locator('.provider-tabs').waitFor();
     const screenshot = { animations: 'disabled', caret: 'hide' };
     if (view === 'claude') {
-      await expect(page.locator('#today .summary-grid')).not.toContainText('$0.00');
+      await expect(page.locator('#overview .summary-grid')).not.toContainText('$0.00');
       await page.screenshot({ ...screenshot, path: resolve(v231Output, 'claude-today-zh-CN-dark.png') });
     } else if (view === 'codex') {
-      await page.locator('#tab-month').click();
-      await expect(page.locator('#month')).toContainText('未缓存用量');
+      await expect(page.locator('#overview')).toContainText('未缓存用量');
       await page.screenshot({ ...screenshot, path: resolve(v231Output, 'codex-overview-zh-CN-dark.png') });
     } else if (view === 'weekly') {
-      await page.locator('#tab-all').click();
-      const panel = page.locator('#all .daily-breakdown').filter({
+      const panel = page.locator('#overview .daily-breakdown').filter({
         hasText: 'Weekly subscription allowance · API-equivalent estimate · Codex',
       });
       await expect(panel.locator('.weekly-value-details')).not.toHaveAttribute('open', '');
@@ -91,8 +89,7 @@ try {
       await expect(panel.locator('.combined-config-card')).toBeVisible();
       await panel.screenshot({ ...screenshot, path: resolve(v231Output, 'compare-heatmap-en-light.png') });
     } else {
-      await page.locator('#tab-projects').click();
-      const panel = page.locator('#projects [data-project-matrix="claude"]');
+      const panel = page.locator('#workspaces [data-project-matrix="claude"]');
       await expect(panel).toBeVisible();
       await expect(panel.locator('[data-project-matrix-range="30"]')).toHaveAttribute('aria-pressed', 'true');
       await expect(panel.locator('[data-project-matrix-view="heatmap"]')).toHaveAttribute('aria-pressed', 'true');

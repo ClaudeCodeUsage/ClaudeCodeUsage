@@ -1,3 +1,6 @@
+import type { GlobalTimeRange, CivilDayRange } from '../timeRangeProjection';
+import type { projectClaudeRange, projectCodexRange, projectAntigravityRange, RangeSection } from '../timeRangeProjection';
+import type { WorkspaceTab } from '../dashboardNavigation';
 import type * as vscode from 'vscode';
 import type { AdviceEffectivenessProvider, AdviceEffectivenessProviderState, AdviceEffectivenessProviderStates } from '../adviceEffectiveness/integration';
 import type { AdviceLocalState } from '../adviceEffectiveness/versionedPersistence';
@@ -194,7 +197,7 @@ export function inlineScriptJson(value: unknown): string {
 }
 
 export interface DashboardLivePatch {
-  mode?: 'full' | 'active-panel';
+  mode?: 'full' | 'active-panel' | 'compare-range';
   panelId?: string;
   quotaBannerHtml?: string;
   invalidateOtherTabs?: boolean;
@@ -216,7 +219,8 @@ export interface PendingDashboardLivePatch extends DashboardLivePatch {
 export interface WebviewUiStateMirror {
   provider?: 'claude' | 'codex' | 'antigravity' | 'compare';
   activeTab?: string;
-  timeRange?: string;
+  timeRange?: GlobalTimeRange;
+  workspaceTab?: WorkspaceTab;
   sessionFilters?: {
     mode?: string;
     range?: string;
@@ -375,6 +379,8 @@ export interface WebviewHost {
   dashboardDocumentId: string;
   currentProvider: 'claude' | 'codex' | 'antigravity' | 'compare';
   currentTab: string;
+  globalTimeRange: GlobalTimeRange;
+  workspaceTab: WorkspaceTab;
   error: string | null;
   isLoading: boolean;
   dataDirectory: string | null;
@@ -526,6 +532,12 @@ export interface WebviewHost {
   canShowCompare(): boolean;
   isDashboardTabAllowed(tab: unknown): tab is string;
   cachedDataPanel(name: string, provider: SettingProvider, render: () => string): string;
+  getTimeRangeBounds(): CivilDayRange;
+  getClaudeRange(section: RangeSection): ReturnType<typeof projectClaudeRange>;
+  getCodexRange(section: RangeSection): ReturnType<typeof projectCodexRange> | undefined;
+  getAntigravityRange(section: RangeSection): ReturnType<typeof projectAntigravityRange> | undefined;
+  normalizeActiveTabForProvider(provider: SettingProvider): string;
+  renderSelectedRangeOverview(provider: SettingProvider): string;
   renderDashboardTabContent(provider: SettingProvider, tab: string): string;
   computeShellStructureKey(): string | undefined;
   achievementStatisticsSectionsMap(): Record<string, 'models' | 'tokens'>;
@@ -735,7 +747,7 @@ export interface WebviewHost {
     detailIdPrefix: 'codex-hourly-detail-' | 'codex-alltime-hourly-detail-',
     partial: boolean,
   ): string;
-  renderAntigravityMonthData(): string;
+  renderAntigravityMonthData(selectedRange?: boolean): string;
   renderAntigravityMonthDailyDetail(
     month: string,
     rows: AntigravityDailyUsageView[],

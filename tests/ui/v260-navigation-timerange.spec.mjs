@@ -1,0 +1,209 @@
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, openClaude, openCodex, openOverviewRange, selectTimeRange } from './support/app.mjs';
+
+const fixture = 'navigation-three-provider';
+const custom = { kind: 'custom', startDate: '2026-07-18', endDate: '2026-07-20' };
+
+function preset(page, value) {
+  return page.locator(`[data-time-range="${value}"]`);
+}
+
+async function waitForPanelUpdate(page, panel) {
+  await expect(page.locator(`#${panel}`)).toHaveAttribute('data-panel-hydrated', 'true');
+  await expect.poll(() => page.evaluate(() => window.__ccuHarnessPendingHydrations)).toBe(0);
+  expect(await page.evaluate(() => window.__ccuHarnessHydrationError)).toBeNull();
+}
+
+test('provider and domain navigation use separate tablists, with Settings in the top bar', async ({ page }) => {
+  await openClaude(page, { fixture });
+
+  const top = page.locator('.dashboard-top-navigation');
+  const providers = top.getByRole('tab');
+  await expect(providers).toHaveCount(4);
+  expect(await providers.evaluateAll((tabs) => tabs.map((tab) => tab.dataset.providerTarget)))
+    .toEqual(['claude', 'codex', 'antigravity', 'compare']);
+
+  const domain = page.locator('.tabs[role="tablist"]');
+  await expect(domain.getByRole('tab')).toHaveText(['Overview', 'Sessions', 'Workspaces', 'Insights', 'Achievements']);
+  const overview = domain.getByRole('tab', { name: 'Overview' });
+  const sessions = domain.getByRole('tab', { name: 'Sessions' });
+  const achievements = domain.getByRole('tab', { name: 'Achievements' });
+
+  await overview.focus();
+  await overview.press('ArrowRight');
+  await expect(sessions).toBeFocused();
+  await expect(sessions).toHaveAttribute('tabindex', '0');
+  await expect(sessions).toHaveAttribute('aria-selected', 'true');
+  await expect(overview).toHaveAttribute('tabindex', '-1');
+  await expect(page.locator('#overview')).toBeHidden();
+  await expect(page.locator('#sessions')).toBeVisible();
+
+  await sessions.press('End');
+  await expect(achievements).toBeFocused();
+  await expect(achievements).toHaveAttribute('aria-selected', 'true');
+  await achievements.press('Home');
+  await expect(overview).toBeFocused();
+  await overview.press('ArrowLeft');
+  await expect(achievements).toBeFocused();
+  await achievements.press('ArrowRight');
+  await expect(overview).toBeFocused();
+
+  await domain.getByRole('tab', { name: 'Workspaces' }).click();
+  await waitForPanelUpdate(page, 'workspaces');
+  const workspace = page.locator('#workspaces').getByRole('group', { name: 'Workspaces' });
+  await expect(workspace.getByRole('button')).toHaveText(['Projects', 'Branches', 'Workflows']);
+  for (const name of ['Branches', 'Workflows', 'Projects']) {
+    const view = workspace.getByRole('button', { name });
+    await view.focus();
+    await view.press('Enter');
+    await waitForPanelUpdate(page, 'workspaces');
+    await expect(view).toHaveAttribute('aria-pressed', 'true');
+    await expect(view).toBeFocused();
+  }
+
+  const settings = top.getByRole('button', { name: /Settings/ });
+  await expect(domain.getByRole('tab', { name: /Settings/ })).toHaveCount(0);
+  await settings.click();
+  await waitForPanelUpdate(page, 'settings');
+  await expect(settings).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#settings')).toBeVisible();
+  await expect(domain.getByRole('tab', { selected: true })).toHaveCount(0);
+});
+
+test('global presets apply to the active panel and custom dates persist after reload', async ({ page }) => {
+  await openCodex(page, { fixture, locale: 'en' });
+  const ranges = page.getByRole('group', { name: 'Time range' });
+  await expect(ranges.getByRole('button')).toHaveText(['Today', '7d', '30d', 'All Time', 'Custom']);
+  await expect(preset(page, 'today')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#overview [data-hourly-overview]')).toBeVisible();
+  await openOverviewRange(page, '7d');
+  await expect(page.locator('#overview [data-hourly-overview]')).toHaveCount(0);
+  await openOverviewRange(page, '30d');
+  await expect(page.locator('#overview [data-codex-last30-daily]')).toBeVisible();
+  await openOverviewRange(page, 'all');
+  await expect(page.locator('#overview #allTimeChart')).toBeVisible();
+
+  await page.locator('#tab-sessions').click();
+  await selectTimeRange(page, '30d');
+  await expect(page.locator('#tab-sessions')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#sessions')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.findLast(
+    (message) => message.command === 'setTimeRange',
+  ))).toEqual(expect.objectContaining({ tab: 'sessions', timeRange: '30d' }));
+
+  const form = page.locator('#custom-range-form');
+  const start = form.getByLabel('Start date');
+  const end = form.getByLabel('End date');
+  const error = form.getByRole('alert');
+  const apply = form.getByRole('button', { name: 'Apply' });
+  const previousRequests = await page.evaluate(() => (
+    window.__ccuPostedMessages.filter(({ command }) => command === 'setTimeRange').length
+  ));
+  await preset(page, 'custom').focus();
+  await preset(page, 'custom').press('Enter');
+  await expect(form).toBeVisible();
+  await expect(preset(page, 'custom')).toHaveAttribute('aria-expanded', 'true');
+  await apply.click();
+  await expect(error).toHaveText(/Enter both dates/);
+  await expect(start).toHaveAttribute('aria-describedby', 'custom-range-error');
+  await expect(end).toHaveAttribute('aria-describedby', 'custom-range-error');
+  await start.fill('2026-07-21');
+  await end.fill(custom.endDate);
+  await apply.click();
+  await expect(error).toHaveText(/start date must be on or before the end date/);
+  expect(await page.evaluate(() => (
+    window.__ccuPostedMessages.filter(({ command }) => command === 'setTimeRange').length
+  ))).toBe(previousRequests);
+  await expect(preset(page, '30d')).toHaveAttribute('aria-pressed', 'true');
+
+  await start.fill(custom.startDate);
+  await apply.click();
+  await waitForPanelUpdate(page, 'sessions');
+  await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.findLast(
+    (message) => message.command === 'setTimeRange',
+  ))).toEqual(expect.objectContaining({ tab: 'sessions', timeRange: custom }));
+  await expect(preset(page, 'custom')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#tab-sessions')).toHaveAttribute('aria-selected', 'true');
+
+  await page.locator('#sessions .sess-filter-btn[data-range="7"]').click();
+  await expect(preset(page, 'custom')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(page.locator('#sessions .sess-filter-btn[data-range="7"]')).toHaveClass(/active/);
+  await expect(preset(page, 'custom')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#tab-sessions')).toHaveAttribute('aria-selected', 'true');
+  await waitForPanelUpdate(page, 'sessions');
+  await preset(page, 'custom').click();
+  await expect(start).toHaveValue(custom.startDate);
+  await expect(end).toHaveValue(custom.endDate);
+});
+
+test('legacy showTab and host openTab routes update the converged UI', async ({ page }) => {
+  await openClaude(page, { fixture });
+  for (const [alias, value] of [['month', '30d'], ['all', 'all'], ['today', 'today']]) {
+    await page.evaluate((tab) => window.showTab(tab), alias);
+    await waitForPanelUpdate(page, 'overview');
+    await expect(page.locator('#tab-overview')).toHaveAttribute('aria-selected', 'true');
+    await expect(preset(page, value)).toHaveAttribute('aria-pressed', 'true');
+  }
+  for (const alias of ['projects', 'branches', 'workflows']) {
+    await page.evaluate((tab) => window.dispatchEvent(new MessageEvent('message', {
+      data: { command: 'openTab', tab },
+    })), alias);
+    await waitForPanelUpdate(page, 'workspaces');
+    await expect(page.locator('#tab-workspaces')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator(`[data-workspace-tab="${alias}"]`)).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.evaluate(() => window.showTab('content'));
+  await waitForPanelUpdate(page, 'insights');
+  await expect(page.locator('#tab-insights')).toHaveAttribute('aria-selected', 'true');
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    data: { command: 'openTab', tab: 'settings' },
+  })));
+  await waitForPanelUpdate(page, 'settings');
+  await expect(page.locator('.dashboard-top-navigation #tab-settings')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('restoring a legacy Month tab does not treat its separate Sessions filter as the global range', async ({ page }) => {
+  await openClaude(page, { fixture });
+  await page.evaluate(() => {
+    localStorage.removeItem('ccu.timeRange');
+    localStorage.setItem('ccu.activeTab', 'month');
+    localStorage.setItem('__ccu-vscode-state', JSON.stringify({
+      provider: 'claude',
+      activeTab: 'month',
+      timeRange: '7d',
+      sessionFilters: { range: '7' },
+    }));
+  });
+  await page.reload();
+  await waitForPanelUpdate(page, 'overview');
+  await expect(page.locator('#tab-overview')).toHaveAttribute('aria-selected', 'true');
+  await expect(preset(page, '30d')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#overview [data-claude-last30-daily]')).toBeVisible();
+});
+
+for (const width of [320, 360]) {
+  test(`navigation and the Custom date form fit ${width}px and pass Axe`, async ({ page }) => {
+    await openClaude(page, { fixture, theme: width === 320 ? 'dark' : 'light', locale: 'de-DE', width });
+    await preset(page, 'custom').click();
+    const form = page.locator('#custom-range-form');
+    await expect(form.locator('input[type="date"]')).toHaveCount(2);
+    await expect(form).toBeVisible();
+    const layout = await page.evaluate(() => ({
+      viewport: window.innerWidth,
+      root: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+      form: document.getElementById('custom-range-form').getBoundingClientRect().right,
+    }));
+    expect(layout.root).toBeLessThanOrEqual(layout.viewport);
+    expect(layout.body).toBeLessThanOrEqual(layout.viewport);
+    expect(layout.form).toBeLessThanOrEqual(layout.viewport);
+
+    const { violations } = await new AxeBuilder({ page })
+      .include('.dashboard-top-navigation')
+      .include('#custom-range-form')
+      .include('.tabs[role="tablist"]')
+      .analyze();
+    expect(violations.filter(({ impact }) => impact === 'critical' || impact === 'serious')).toEqual([]);
+  });
+}

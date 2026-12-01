@@ -1,16 +1,16 @@
-import { test, expect, openClaude, openCodex } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openOverviewRange } from './support/app.mjs';
 
 test('currency preset reaches Codex summaries, charts, weekly values, and settings', async ({ page }) => {
   await openCodex(page, { fixture: 'local-currency' });
 
-  const summary = page.locator('#today .usage-summary').first();
+  const summary = page.locator('#overview .usage-summary').first();
   await expect(summary.locator('.summary-item').first().locator('.label'))
     .toHaveText('API-equivalent cost');
   await expect(summary.locator('.summary-item').first().locator('.value'))
     .toHaveText(/^≈EUR \d/);
 
-  await page.locator('#tab-month').click();
-  const chart = page.locator('#month [data-codex-last30-daily]');
+  await openOverviewRange(page, '30d');
+  const chart = page.locator('#overview [data-codex-last30-daily]');
   await expect(chart.locator(':scope > .chart-content .hc-yaxis .hc-yval').first())
     .toHaveText(/^≈EUR \d/);
   await expect(chart.locator(':scope > .daily-table-container > table.daily-table > tbody'))
@@ -23,8 +23,8 @@ test('currency preset reaches Codex summaries, charts, weekly values, and settin
   await expect(chart.locator(':scope > .chart-content .hc-yaxis .hc-yval').first())
     .toHaveText(/^≈EUR \d/);
 
-  await page.locator('#tab-all').click();
-  const weekly = page.locator('#all .daily-breakdown').filter({
+  await openOverviewRange(page, 'all');
+  const weekly = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Weekly subscription allowance · API-equivalent estimate · Codex',
   });
   await expect(weekly.locator('.hc-yaxis .hc-yval').first()).toHaveText(/^≈EUR \d/);
@@ -42,8 +42,8 @@ test('currency preset reaches Codex summaries, charts, weekly values, and settin
 
 test('currency preset reaches Claude and client-rendered drill-downs', async ({ page }) => {
   await openClaude(page, { fixture: 'local-currency' });
-  await page.locator('#tab-today').click();
-  await expect(page.locator('#today .usage-summary .summary-item').first().locator('.value'))
+  await openOverviewRange(page, 'today');
+  await expect(page.locator('#overview .usage-summary .summary-item').first().locator('.value'))
     .toHaveText(/^≈EUR \d/);
 
   const dynamic = await page.evaluate(() => {

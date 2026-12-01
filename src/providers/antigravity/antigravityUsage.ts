@@ -115,8 +115,25 @@ export interface AntigravityScopeView {
   partial: boolean;
 }
 
+export interface AntigravityUsageRange {
+  scope: AntigravityScopeView;
+  daily: AntigravityDailyUsageView[];
+  hourly: AntigravityHourlyUsageView[];
+  projects: AntigravityProjectRow[];
+  sessions: AntigravitySessionView[];
+  partial: boolean;
+}
+
+type AntigravityRangeReader = (
+  acceptsDay: (day: string) => boolean,
+  singleDay: string | null,
+  section: 'overview' | 'sessions' | 'workspaces' | 'insights',
+) => AntigravityUsageRange;
+
 export interface AntigravityUsageView {
   provider: 'antigravity';
+  /** Nonenumerable host reader over the accepted in-memory calendar buckets. */
+  readUsageRange?: AntigravityRangeReader;
   snapshotDay: string;
   timeZone: string;
   pricingRevision: number;
@@ -308,7 +325,11 @@ interface ZoneSlot {
   bucket: AntigravityTimeBucket;
 }
 
-function extractFileZoneSlots(file: AntigravityFileAggregate, timeZone: string): ZoneSlot[] {
+function extractFileZoneSlots(
+  file: AntigravityFileAggregate,
+  timeZone: string,
+  onAmbiguousDay?: (day: string, lastDay: string) => void,
+): ZoneSlot[] {
   const slots: ZoneSlot[] = [];
   for (const [utcHour, bucket] of Object.entries(file.utcHours)) {
     const timestamp = Date.parse(`${utcHour}:00:00Z`);
@@ -317,11 +338,25 @@ function extractFileZoneSlots(file: AntigravityFileAggregate, timeZone: string):
     const day = dayKeyInZone(date, timeZone);
     const hour = hourKeyInZone(date, timeZone);
     if (!day || !hour) continue;
+    const lastDay = onAmbiguousDay && hour === '23' && dayKeyInZone(new Date(timestamp + 3_599_999), timeZone);
+    if (lastDay && lastDay !== day) {
+      onAmbiguousDay?.(day, lastDay);
+      continue;
+    }
     slots.push({ day, month: day.slice(0, 7), hour, bucket });
   }
   if (file.utcDays) {
     for (const [utcDay, bucket] of Object.entries(file.utcDays)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(utcDay)) continue;
+      if (onAmbiguousDay && timeZone !== 'UTC') {
+        const start = Date.parse(utcDay + 'T00:00:00Z');
+        const firstDay = dayKeyInZone(new Date(start), timeZone);
+        const lastDay = dayKeyInZone(new Date(start + 86_399_999), timeZone);
+        if (firstDay && firstDay !== lastDay) {
+          onAmbiguousDay(firstDay, lastDay);
+          continue;
+        }
+      }
       slots.push({ day: utcDay, month: utcDay.slice(0, 7), hour: null, bucket });
     }
   }
@@ -572,7 +607,7 @@ export function buildAntigravityUsageView(
         ]
       : [];
 
-  return {
+  const view: AntigravityUsageView = {
     provider: 'antigravity',
     snapshotDay,
     timeZone,
@@ -618,6 +653,80 @@ export function buildAntigravityUsageView(
     qualityFlags,
     limits: snapshot.limits,
     limit: snapshot.limit,
+  };
+  Object.defineProperty(view, 'readUsageRange', {
+    value: buildAntigravityRangeReader(snapshot, view), enumerable: false, configurable: true,
+  });
+  return view;
+}
+
+function buildAntigravityRangeReader(
+  snapshot: AntigravityProviderSnapshot,
+  view: AntigravityUsageView,
+): AntigravityRangeReader {
+  const sessionsByKey = new Map(view.sessions.map((session) => [session.sessionKey, session]));
+  return (acceptsDay, singleDay, section) => {
+    let partial = !view.coverage.complete;
+    const days = new Map<string, DayAccumulator>();
+    const totals = emptyAntigravityTotals();
+    const models: Record<string, ProviderTokenCounts> = Object.create(null);
+    const counts = { sessions: 0, rootSessions: 0, subagentSessions: 0 };
+    const sessions: AntigravitySessionView[] = [];
+    for (const file of Object.values(snapshot.index.files)) {
+      const slots = extractFileZoneSlots(file, view.timeZone, (firstDay, lastDay) => {
+        if (acceptsDay(firstDay) || acceptsDay(lastDay)) partial = true;
+      }).filter(({ day }) => acceptsDay(day));
+      if (!slots.length) continue;
+      counts.sessions++;
+      if (file.role === 'root') counts.rootSessions++;
+      if (file.role === 'subagent') counts.subagentSessions++;
+      const sessionTotals = emptyAntigravityTotals();
+      const sessionModels: Record<string, ProviderTokenCounts> = Object.create(null);
+      for (const { day, hour, bucket } of slots) {
+        const acc = getOrCreateDay(days, day);
+        addTotals(totals, bucket.tokens, bucket.turns, bucket.checkpoints);
+        mergeModelsInto(models, bucket.models);
+        addTotals(acc.totals, bucket.tokens, bucket.turns, bucket.checkpoints);
+        mergeModelsInto(acc.models, bucket.models);
+        if (day === singleDay && hour !== null) {
+          const hourly = acc.hours.get(hour) ?? { totals: emptyAntigravityTotals(), models: Object.create(null) };
+          addTotals(hourly.totals, bucket.tokens, bucket.turns, bucket.checkpoints);
+          mergeModelsInto(hourly.models, bucket.models);
+          acc.hours.set(hour, hourly);
+        }
+        if (section === 'sessions') {
+          addTotals(sessionTotals, bucket.tokens, bucket.turns, bucket.checkpoints);
+          mergeModelsInto(sessionModels, bucket.models);
+        }
+      }
+      const session = sessionsByKey.get(file.sessionKey);
+      if (section === 'sessions' && session) {
+        sessions.push({
+          ...session,
+          turns: sessionTotals.turns,
+          checkpoints: sessionTotals.checkpoints,
+          totals: sessionTotals,
+          models: Object.keys(sessionModels).sort(),
+          apiEquivalent: summarizeEquivalentMap(sessionModels),
+          cacheHitRate: cacheHitRate(sessionTotals),
+        });
+      }
+    }
+    const apiEquivalent = summarizeEquivalentMap(models);
+    const daily = [...days].sort(([a], [b]) => b.localeCompare(a)).map(([day, acc]) => ({
+      day, totals: acc.totals, models: acc.models, apiEquivalent: summarizeEquivalentMap(acc.models),
+    }));
+    const scope: AntigravityScopeView = {
+      ...counts, totals, models: buildModelRows(models), apiEquivalent, cacheHitRate: cacheHitRate(totals), partial,
+    };
+    return {
+      scope, daily, hourly: singleDay ? buildHourlyRows(days.get(singleDay)?.hours ?? new Map()) : [],
+      projects: section === 'workspaces' && counts.sessions > 0
+        ? [{ name: 'Unattributed', attributed: false, sessions: counts.sessions, turns: totals.turns, totals, apiEquivalent }]
+        : [],
+      sessions: sessions.sort((a, b) => b.lastTimestamp - a.lastTimestamp || a.sessionKey.localeCompare(b.sessionKey)),
+      partial,
+    };
   };
 }
 

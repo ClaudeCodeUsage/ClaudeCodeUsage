@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, readProductionCss } from './support/app.mjs';
+import { test, expect, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 // fakeHost only: synthetic quota responses and production HTML. No extension
 // activation, normal credentials/cache/logs, quota fetch or host filesystem test.
@@ -175,7 +175,7 @@ for (const state of ['stale', 'reset', 'null']) {
     expect(await page.evaluate(() => ({ sameDocument: window.__paceDocument === document.documentElement,
       x: scrollX, y: scrollY, focus: document.activeElement.id }))).toEqual({ ...before, sameDocument: true });
     expect(network.get(page).requests).toEqual([]);
-    await page.locator('#tab-today').click();
+    await openOverviewRange(page, 'today');
     await expect(pace(page)).toContainText('Forecast unavailable');
   });
 }

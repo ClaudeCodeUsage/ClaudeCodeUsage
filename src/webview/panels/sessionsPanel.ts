@@ -51,7 +51,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     }
     if (provider === 'codex') {
       const copy = I18n.t.providers.codex;
-      const sessions = this.codexView?.recentThreads ?? [];
+      const sessions = this.getCodexRange('sessions')?.sessions ?? [];
       const subtotal = this.renderCodexIndexedSubtotal(
         this.codexView?.allTime.indexedSubtotal,
       );
@@ -135,7 +135,8 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         th('duration', copy.duration, copy.observedSessionDuration) +
         '</tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
     }
-    if (!this.sessionBreakdown || this.sessionBreakdown.length === 0) {
+    const sessions = this.getClaudeRange('sessions').sessions;
+    if (sessions.length === 0) {
       return '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
     }
 
@@ -165,7 +166,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     const modelSet = new Set<string>();
     let subagentSessionCount = 0;
     let compactSessionCount = 0;
-    this.sessionBreakdown.forEach((s) => {
+    sessions.forEach((s) => {
       const d = s.data;
       const foreign = workspacePath
         ? !(isUnderDir(s.projectPath, workspacePath) || s.projectPath === workspacePath.replace(/[/\\]/g, '-'))
@@ -322,7 +323,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       '<th class="sortable' + (extraCls ? ' ' + extraCls : '') + '" data-sortkey="' + key + '">' + label + '</th>';
 
     // Filter bar above the table: time range · project · signal · model · compact columns.
-    const total = this.sessionBreakdown.length;
+    const total = sessions.length;
     const foreignCount = total - currentCount;
     const showToggle = !!workspacePath && currentCount > 0 && foreignCount > 0;
     const showSignalFilter = subagentSessionCount > 0 || compactSessionCount > 0;

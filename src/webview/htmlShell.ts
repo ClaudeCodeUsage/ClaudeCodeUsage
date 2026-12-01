@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 
 import { ACHIEVEMENT_IMAGE_FILES } from '../achievementIcons';
 import { resolveTimeZone } from '../dateKeys';
+import { resolveDashboardRoute } from '../dashboardNavigation';
 import {
   I18n,
   achievementAppearanceCopyFor,
@@ -61,7 +62,7 @@ function buildDashboardBootstrap(host: WebviewHost): Record<string, unknown> {
   const popup = I18n.t.popup;
   const includeClaudeHours =
     host.currentProvider === 'claude' &&
-    (host.currentTab === 'month' || host.currentTab === 'all');
+    host.currentTab === 'overview' && host.globalTimeRange !== 'today';
   const artworkBaseUri = resolveAchievementArtworkBaseUri(host);
   return {
     documentId: host.dashboardDocumentId,
@@ -82,6 +83,8 @@ function buildDashboardBootstrap(host: WebviewHost): Record<string, unknown> {
       host.setting('showAchievementNotices', true),
     achievementArtworkBaseUri: artworkBaseUri,
     uiStateMirror: host.uiStateMirror ?? null,
+    globalTimeRange: host.globalTimeRange,
+    workspaceTab: host.workspaceTab,
     requestedActiveTab: host.requestedActiveTab ? host.currentTab : null,
     claudeLast30HoursByDay: includeClaudeHours
       ? claudeHourlyDisplayDto(host.hourlyDataForRolling30DaysByDay)
@@ -169,40 +172,46 @@ export function renderDashboardTabContent(
 ): string {
   const cached = (name: string, render: () => string): string =>
     this.cachedDataPanel(name, provider, render);
-  switch (tab) {
-    case 'today':
-      return (
-        '<div id="weeklyQuotaPace" data-quota-pace-provider="' +
-        provider +
-        '">' +
-        this.renderWeeklyQuotaPace(provider) +
-        '</div>' +
-        cached('today', () => this.renderTodayData(provider))
-      );
-    case 'month':
-      return cached('month', () => this.renderMonthData(provider));
-    case 'all': {
+  const route = resolveDashboardRoute(tab);
+  switch (route?.tab) {
+    case 'overview': {
+      const range = route.timeRange ?? this.globalTimeRange;
+      if (range === 'today') {
+        return '<div id="weeklyQuotaPace" data-quota-pace-provider="' + provider + '">' +
+          this.renderWeeklyQuotaPace(provider) + '</div>' +
+          cached('today', () => this.renderTodayData(provider));
+      }
+      if (range === '30d') return cached('month', () => this.renderMonthData(provider));
+      if (range !== 'all') return cached('selected-overview', () => this.renderSelectedRangeOverview(provider));
       const achievementsEnabled = this.setting('enableAchievements', true);
       const statsMap = achievementsEnabled ? this.achievementStatisticsSectionsMap() : {};
       const backButton = achievementsEnabled
         ? '<button id="achievement-statistics-back" class="btn-secondary btn-small achievement-statistics-return" hidden ' +
-          'data-refresh-focus-fallback="tab-all" data-action="backFromAchievementStatistics" ' +
-          'data-statistics-sections="' +
-          this.escapeHtml(JSON.stringify(statsMap)) +
-          '">' +
-          this.escapeHtml(achievementCopyFor(I18n.getLocale()).backToBadge) +
-          '</button>'
+          'data-refresh-focus-fallback="tab-overview" data-action="backFromAchievementStatistics" ' +
+          'data-statistics-sections="' + this.escapeHtml(JSON.stringify(statsMap)) + '">' +
+          this.escapeHtml(achievementCopyFor(I18n.getLocale()).backToBadge) + '</button>'
         : '';
       return backButton + cached('all', () => this.renderAllTimeData(provider));
     }
     case 'sessions':
       return cached('sessions', () => this.renderSessionData(provider));
-    case 'projects':
-      return cached('projects', () => this.renderProjectData(provider));
-    case 'content':
-      if (!isContentTabEnabled(this, provider)) {
-        return '';
-      }
+    case 'workspaces': {
+      const selected = provider === 'claude' ? route.subTab ?? this.workspaceTab : 'projects';
+      const t = I18n.t.popup;
+      const buttons = ['projects', 'branches', 'workflows'] as const;
+      const control = provider === 'claude'
+        ? '<div class="dashboard-subviews" role="group" aria-label="' +
+          this.escapeHtml(I18n.t.dashboardNavigation.workspaces) + '">' +
+          buttons.map((name) => `<button type="button" class="btn-secondary" data-workspace-tab="${name}" aria-pressed="${selected === name}">${this.escapeHtml(t[name])}</button>`).join('') +
+          '</div>'
+        : '';
+      const content = selected === 'branches' ? cached('branches', () => this.renderBranchData())
+        : selected === 'workflows' ? cached('workflows', () => this.renderWorkflowData())
+          : cached('projects', () => this.renderProjectData(provider));
+      return control + content;
+    }
+    case 'insights':
+      if (!isContentTabEnabled(this, provider)) return '';
       return cached('content', () =>
         this.renderContentData(provider) +
         (provider === 'claude'
@@ -213,15 +222,38 @@ export function renderDashboardTabContent(
       return this.setting('enableAchievements', true)
         ? cached('achievements', () => this.renderAchievementData())
         : '';
-    case 'branches':
-      return provider === 'claude' ? cached('branches', () => this.renderBranchData()) : '';
-    case 'workflows':
-      return provider === 'claude' ? cached('workflows', () => this.renderWorkflowData()) : '';
     case 'settings':
       return cached('settings', () => this.renderSettingsPanel(provider));
     default:
       return '';
   }
+}
+
+function renderTopNavigation(host: WebviewHost): string {
+  const t = I18n.t.dashboardNavigation;
+  const { today, allTime, settings } = I18n.t.popup;
+  const range = host.globalTimeRange ?? 'today';
+  const custom = typeof range === 'object' ? range : undefined;
+  const selected = custom ? 'custom' : range;
+  const presets = [
+    ['today', today], ['7d', t.sevenDays], ['30d', t.thirtyDays], ['all', allTime], ['custom', t.custom],
+  ];
+  const buttons = presets.map(([key, label]) =>
+    `<button type="button" class="btn-secondary" data-time-range="${key}" aria-pressed="${key === selected}"${key === 'custom' ? ' aria-expanded="false" aria-controls="custom-range-form"' : ''}>${host.escapeHtml(label)}</button>`,
+  ).join('');
+  const settingsActive = host.currentProvider !== 'compare' && host.currentTab === 'settings';
+  return `<div class="dashboard-top-navigation">
+    ${host.renderProviderTabs()}
+    <div class="dashboard-range-presets" role="group" aria-label="${host.escapeHtml(t.timeRange)}">${buttons}</div>
+    <button type="button" id="tab-settings" class="btn-secondary${settingsActive ? ' active' : ''}" data-dashboard-tab="settings"
+      data-action="showTab" data-action-arg="settings" aria-pressed="${settingsActive}"${host.currentProvider === 'compare' ? '' : ' aria-controls="settings"'}>⚙ ${host.escapeHtml(settings)}</button>
+  </div>
+  <form id="custom-range-form" class="dashboard-custom-range" hidden novalidate>
+    <label>${host.escapeHtml(t.startDate)}<input id="custom-range-start" name="startDate" type="date" required value="${custom?.startDate ?? ''}" aria-describedby="custom-range-error"></label>
+    <label>${host.escapeHtml(t.endDate)}<input id="custom-range-end" name="endDate" type="date" required value="${custom?.endDate ?? ''}" aria-describedby="custom-range-error"></label>
+    <button type="submit" class="btn-secondary" data-action="applyTimeRange">${host.escapeHtml(t.apply)}</button>
+    <p id="custom-range-error" role="alert" data-validation-message="${host.escapeHtml(t.invalidRange)}"></p>
+  </form>`;
 }
 
 function renderDocumentAssets(
@@ -371,7 +403,7 @@ export function getAlternateProviderContent(this: WebviewHost): string {
       <body class="${this.setting('dashboardAutoRefresh', true) ? '' : 'auto-off'}">
         <div class="container">
           <header><h1>${this.escapeHtml(title)}</h1><div class="actions"><button data-action="refresh" id="refreshNowBtn" class="btn-secondary btn-refresh-now" title="${this.escapeHtml(I18n.t.popup.refresh)}">↻ ${this.escapeHtml(I18n.t.popup.refresh)}</button></div></header>
-          ${this.renderProviderTabs()}
+          ${renderTopNavigation(this)}
           ${this.renderRefreshState()}
           <div id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-${this.currentProvider}">
             ${LIVE_PATCH_PANEL_START}${this.renderCodexCompare()}${LIVE_PATCH_PANEL_END}
@@ -390,159 +422,62 @@ export function getMainContent(this: WebviewHost): string {
   if (!this.setting('showUsageThroughput', false) && !this.setting('showUsageChange', false)) {
     this.usageDiagnosticsRenderCache = undefined;
   }
-  const contentEnabled = isContentTabEnabled(this, provider);
-  if (
-    (!this.setting('enableAchievements', true) && this.currentTab === 'achievements') ||
-    !this.isDashboardTabAllowed(this.currentTab) ||
-    (this.currentTab === 'content' && !contentEnabled)
-  ) {
-    this.currentTab = 'today';
-  }
-  const codexCopy = I18n.t.providers.codex;
-  const antigravityCopy = I18n.t.providers.antigravity;
-  const title = provider === 'codex' ? codexCopy.title : I18n.t.popup.title;
-  const documentTitle = provider === 'antigravity' ? antigravityCopy.title : title;
-  const refresh = I18n.t.popup.refresh;
-  const settings = I18n.t.popup.settings;
-  const today = I18n.t.popup.today;
-  const middleRangeLabel = provider === 'codex'
-    ? codexCopy.last30Days
-    : provider === 'antigravity'
-      ? antigravityCopy.last30Days
-      : I18n.t.popup.last30days;
-  const allTime = provider === 'codex'
-    ? codexCopy.allTime
-    : provider === 'antigravity'
-      ? antigravityCopy.allTime
-      : I18n.t.popup.allTime;
-  const sessions = provider === 'codex'
-    ? codexCopy.sessions
-    : provider === 'antigravity'
-      ? antigravityCopy.sessions
-      : I18n.t.popup.sessions;
-  const projects = provider === 'codex'
-    ? codexCopy.projects
-    : provider === 'antigravity'
-      ? antigravityCopy.projects
-      : I18n.t.popup.projects;
-  const contentTab = provider === 'codex' ? codexCopy.recommendations : I18n.t.popup.contentAnalysis;
-  const branchesTab = I18n.t.popup.branches;
-  const workflowsTab = I18n.t.popup.workflows;
-  const settingsTab = I18n.t.popup.settingsTab;
-  const achievementsEnabled = this.setting('enableAchievements', true);
-  const achievementsTab = achievementCopyFor(I18n.getLocale()).tab;
+  this.normalizeActiveTabForProvider(provider);
+  const copy = I18n.t.dashboardNavigation;
+  const popup = I18n.t.popup;
+  const providerCopy = provider === 'claude' ? undefined : I18n.t.providers[provider];
+  const title = providerCopy?.title ?? popup.title;
+  const tabs: [string, string][] = [
+    ['overview', copy.overview],
+    ['sessions', providerCopy?.sessions ?? popup.sessions],
+    ['workspaces', copy.workspaces],
+  ];
+  if (isContentTabEnabled(this, provider)) tabs.push(['insights', copy.insights]);
+  if (this.setting('enableAchievements', true)) tabs.push(['achievements', achievementCopyFor(I18n.getLocale()).tab]);
 
-  const todayActive = this.currentTab === 'today' ? 'active' : '';
-  const rolling30Active = this.currentTab === 'month' ? 'active' : '';
-  const allActive = this.currentTab === 'all' ? 'active' : '';
-  const sessionsActive = this.currentTab === 'sessions' ? 'active' : '';
-  const projectsActive = this.currentTab === 'projects' ? 'active' : '';
-  const contentActive = this.currentTab === 'content' ? 'active' : '';
-  const branchesActive = this.currentTab === 'branches' ? 'active' : '';
-  const workflowsActive = this.currentTab === 'workflows' ? 'active' : '';
-  const settingsActive = this.currentTab === 'settings' ? 'active' : '';
-  const achievementsActive = this.currentTab === 'achievements' ? 'active' : '';
-
-  const dashboardTab = (name: string, label: string, active: string): string => {
-    const selected = active === 'active';
-    return '<button id="tab-' + name + '" class="tab ' + active +
-      '" role="tab" data-dashboard-tab="' + name + '" aria-controls="' + name +
-      '" aria-selected="' + selected + '" tabindex="' + (selected ? '0' : '-1') +
-      '" data-action="showTab" data-action-arg="' + name + '">' + this.escapeHtml(label) + '</button>';
+  const dashboardTab = ([name, label]: [string, string]): string => {
+    const selected = this.currentTab === name;
+    const focusable = selected || (this.currentTab === 'settings' && name === 'overview');
+    return `<button id="tab-${name}" class="tab${selected ? ' active' : ''}" role="tab" data-dashboard-tab="${name}"
+      aria-controls="${name}" aria-selected="${selected}" tabindex="${focusable ? 0 : -1}"
+      data-action="showTab" data-action-arg="${name}">${this.escapeHtml(label)}</button>`;
   };
-  const dashboardPanel = (name: string, active: string): string => {
-    const isActive = active === 'active';
-    return '<div id="' + name + '" class="tab-content' + (isActive ? ' active' : '') + '" role="tabpanel" ' +
-      'aria-labelledby="tab-' + name + '" data-panel-hydrated="' + (isActive ? 'true' : 'false') + '"' +
-      (isActive ? '' : ' hidden') + '>' +
-      (isActive ? this.renderDashboardTabContent(provider, name) : '') +
-      '</div>';
+  const dashboardPanel = (name: string): string => {
+    const active = this.currentTab === name;
+    return `<div id="${name}" class="tab-content${active ? ' active' : ''}" role="${name === 'settings' ? 'region' : 'tabpanel'}"
+      aria-labelledby="tab-${name}" data-panel-hydrated="${active}"${active ? '' : ' hidden'}>${
+      active ? this.renderDashboardTabContent(provider, name) : ''
+    }</div>`;
   };
-
-  const contentTabButton = contentEnabled
-    ? dashboardTab('content', contentTab, contentActive)
-    : '';
-  const contentTabContent = contentEnabled
-    ? dashboardPanel('content', contentActive)
-    : '';
-
   const { cspMeta, styleTag, scriptTags } = renderDocumentAssets(this, true);
-
-  return (
-    `
+  return `
       <!DOCTYPE html>
       <html lang="${this.escapeHtml(I18n.getLocale())}">
       <head>
         <meta charset="UTF-8">
         ${cspMeta}
-        <title>` +
-    documentTitle +
-    `</title>
+        <title>${this.escapeHtml(title)}</title>
         ${styleTag}
       </head>
       <body class="${this.setting('dashboardAutoRefresh', true) ? '' : 'auto-off'}">
         <div class="container">
           <header>
-            <h1>` +
-    documentTitle +
-    `</h1>
-            <div class="actions">
-              <button data-action="refresh" id="refreshNowBtn" class="btn-secondary btn-refresh-now" title="${this.escapeHtml(
-                I18n.t.popup.refresh,
-              )}">↻ ` +
-    refresh +
-    `</button>
-              ` +
-    (provider === 'claude' && contentEnabled
-      ? `<button data-action="showTab" data-action-arg="content" class="btn-secondary">✨ ${this.escapeHtml(contentTab)}</button>`
-      : '') +
-    `
-              <button data-action="showTab" data-action-arg="settings" class="btn-secondary">⚙ ` +
-    settings +
-    `</button>
-            </div>
-          </header>` +
-    this.renderProviderTabs() +
-    this.renderRefreshState() +
-    `<div id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-${this.currentProvider}">` +
-    LIVE_PATCH_PANEL_START +
-    '<div id="ccu-quota-banner" data-quota-banner-provider="' + provider + '">' +
-    this.renderQuotaBanner(provider) +
-    '</div>' +
-    `
-          <div class="tabs" role="tablist" aria-label="${this.escapeHtml(documentTitle)}">
-            ` + dashboardTab('today', today, todayActive) +
-    dashboardTab('month', middleRangeLabel, rolling30Active) +
-    dashboardTab('all', allTime, allActive) +
-    dashboardTab('sessions', sessions, sessionsActive) +
-    dashboardTab('projects', projects, projectsActive) +
-    contentTabButton +
-    (achievementsEnabled ? dashboardTab('achievements', achievementsTab, achievementsActive) : '') +
-    (provider === 'claude'
-      ? dashboardTab('branches', branchesTab, branchesActive) +
-        dashboardTab('workflows', workflowsTab, workflowsActive)
-      : '') +
-    dashboardTab('settings', settingsTab, settingsActive) + `
+            <h1>${this.escapeHtml(title)}</h1>
+            <div class="actions"><button data-action="refresh" id="refreshNowBtn" class="btn-secondary btn-refresh-now"
+              title="${this.escapeHtml(popup.refresh)}">↻ ${this.escapeHtml(popup.refresh)}</button></div>
+          </header>
+          ${renderTopNavigation(this)}
+          ${this.renderRefreshState()}
+          <div id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-${this.currentProvider}">
+          ${LIVE_PATCH_PANEL_START}
+            <div id="ccu-quota-banner" data-quota-banner-provider="${provider}">${this.renderQuotaBanner(provider)}</div>
+            <div class="tabs" role="tablist" aria-label="${this.escapeHtml(title)}">${tabs.map(dashboardTab).join('')}</div>
+            ${tabs.map(([name]) => dashboardPanel(name)).join('')}
+            ${dashboardPanel('settings')}
+          ${LIVE_PATCH_PANEL_END}
           </div>
-
-          ` + dashboardPanel('today', todayActive) +
-    dashboardPanel('month', rolling30Active) +
-    dashboardPanel('all', allActive) +
-    dashboardPanel('sessions', sessionsActive) +
-    dashboardPanel('projects', projectsActive) +
-    contentTabContent +
-    (achievementsEnabled ? dashboardPanel('achievements', achievementsActive) : '') +
-    (provider === 'claude'
-      ? dashboardPanel('branches', branchesActive) +
-        dashboardPanel('workflows', workflowsActive)
-      : '') +
-    dashboardPanel('settings', settingsActive) +
-    LIVE_PATCH_PANEL_END + `
-        </div>
         </div>
         ${scriptTags}
       </body>
-      </html>
-    `
-  );
+      </html>`;
 }

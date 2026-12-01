@@ -160,8 +160,7 @@ function ccuRefreshScrollerBaseKey(element, panel) {
   if (!element || !element.matches) { return ''; }
   var scope = ccuRefreshScope(element, panel);
   var allowedScopeIds = [
-    'today', 'month', 'all', 'sessions', 'projects', 'content',
-    'branches', 'workflows', 'settings'
+    'overview', 'sessions', 'workspaces', 'insights', 'achievements', 'settings'
   ];
   var scopeId = scope !== panel && allowedScopeIds.indexOf(scope.id) !== -1
     ? scope.id
@@ -562,9 +561,33 @@ function ccuApplyDashboardDataPatch(message) {
     return true;
   }
   var panel = document.getElementById('provider-panel');
-  var allowedTabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'branches', 'workflows', 'achievements', 'settings'];
-  var targetPanel = isActivePanel && typeof message.panelId === 'string'
-    ? document.getElementById(message.panelId)
+  if (message.mode === 'compare-range') {
+    var oldUsage = panel && panel.querySelector('#compare-usage');
+    var replacement = document.createElement('template');
+    if (oldUsage && message.provider === 'compare' && ccuProviderName() === 'compare' &&
+        message.tab === 'all' && typeof message.html === 'string' &&
+        message.html.length <= 32 * 1024 * 1024 && !/<script(?:\\s|>)/i.test(message.html)) {
+      replacement.innerHTML = message.html.trim();
+    }
+    var nextUsage = replacement.content.firstElementChild;
+    var ok = !!(nextUsage && nextUsage.id === 'compare-usage' && replacement.content.childElementCount === 1);
+    if (ok) {
+      oldUsage.replaceWith(nextUsage);
+      if (message.documentId !== undefined) __ccuLastDocumentPatchRevision = revision;
+      else __ccuLastDashboardPatchRevision = revision;
+    }
+    vscode.postMessage({ command: 'dashboardDataPatchAck', revision: revision, ok: ok });
+    return ok;
+  }
+  var allowedTabs = ['overview', 'sessions', 'workspaces', 'insights', 'achievements', 'settings'];
+  var incomingTab = message.tab ?? message.activeTab;
+  var route = message.provider === 'compare' || allowedTabs.indexOf(incomingTab) !== -1
+    ? undefined
+    : resolveDashboardRoute(incomingTab);
+  var patchTab = route && !route.subTab ? route.tab : incomingTab;
+  var targetPanel = isActivePanel && typeof patchTab === 'string' &&
+    (message.panelId === incomingTab || message.panelId === patchTab)
+    ? document.getElementById(patchTab)
     : null;
   var bannerValid = !isActivePanel ||
     message.quotaBannerHtml === undefined ||
@@ -578,9 +601,9 @@ function ccuApplyDashboardDataPatch(message) {
       message.provider === 'compare') &&
     message.provider === ccuProviderName() &&
     (message.provider === 'compare'
-      ? (!isActivePanel && message.tab === 'all')
-      : allowedTabs.indexOf(message.tab) !== -1) &&
-    (!isActivePanel || (message.panelId === message.tab && targetPanel && panel.contains(targetPanel))) &&
+      ? (!isActivePanel && patchTab === 'all')
+      : allowedTabs.indexOf(patchTab) !== -1) &&
+    (!isActivePanel || (targetPanel && panel.contains(targetPanel))) &&
     bannerValid &&
     typeof message.html === 'string' &&
     message.html.length <= 32 * 1024 * 1024 &&
@@ -592,7 +615,7 @@ function ccuApplyDashboardDataPatch(message) {
     return false;
   }
   try {
-    var selectedPanel = isActivePanel && panel.querySelector('.tab-content.active[role="tabpanel"]');
+    var selectedPanel = isActivePanel && panel.querySelector('.tab-content.active');
     var isEmptyHydration = isHydration && selectedPanel === targetPanel && !targetPanel.innerHTML;
     var context = isEmptyHydration
       ? { controls: [], advicePreviews: [], localScrollPositions: [], scrollY: window.scrollY }
@@ -603,6 +626,10 @@ function ccuApplyDashboardDataPatch(message) {
     }
     __ccuScrollDirty = false;
     __ccuUiReady = false;
+    var timeRange = message.activeTimeRange === undefined
+      ? route?.timeRange
+      : normalizeGlobalTimeRange(message.activeTimeRange) ?? route?.timeRange;
+    if (timeRange) ccuApplyTimeRange(timeRange);
     if (isActivePanel) {
       targetPanel.innerHTML = message.html;
       targetPanel.setAttribute('data-panel-hydrated', 'true');
@@ -613,7 +640,7 @@ function ccuApplyDashboardDataPatch(message) {
         }
       }
       if (message.invalidateOtherTabs === true) {
-        panel.querySelectorAll('.tab-content[role="tabpanel"]').forEach(function(other) {
+        panel.querySelectorAll('.tab-content').forEach(function(other) {
           if (other !== targetPanel) {
             other.setAttribute('data-panel-hydrated', 'false');
             // Keep a late refresh from destroying the newly selected view
@@ -623,8 +650,7 @@ function ccuApplyDashboardDataPatch(message) {
         });
       }
       if (
-        message.tab === 'month' ||
-        message.tab === 'all' ||
+        patchTab === 'overview' ||
         Object.keys(message.claudeLast30HoursByDay).length > 0
       ) {
         __claudeLast30HoursByDay = message.claudeLast30HoursByDay;
@@ -640,7 +666,8 @@ function ccuApplyDashboardDataPatch(message) {
     } else {
       __ccuLastDashboardPatchRevision = revision;
     }
-    var selectedTab = selectedPanel ? selectedPanel.id : message.tab;
+    var selectedTab = selectedPanel ? selectedPanel.id : patchTab;
+    if (timeRange) ccuSaveNavigationState(selectedTab);
     ccuRestoreDashboardUiAfterPatch(context, panel, selectedTab, message.adviceSnapshotIds, isEmptyHydration);
     // A slow refresh may invalidate the tab selected after its request.
     // Keep the user's selection and request the missing content.

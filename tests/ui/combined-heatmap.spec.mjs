@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { createRequire } from 'node:module';
-import { test, expect, openClaude, openCompare } from './support/app.mjs';
+import { test, expect, openClaude, openCompare, openOverviewRange } from './support/app.mjs';
 
 const require = createRequire(import.meta.url);
 const { buildApiHeatmapArtifact } = require('../../out/apiHeatmap.js');
@@ -220,8 +220,8 @@ test('unapplied Share Card controls survive a dashboard refresh and can be reset
 
 test('explicit legacy command intent overrides a saved Claude tab after a full render', async ({ page }) => {
   await openClaude(page, { fixture: 'combined-heatmap', claudeOnly: true });
-  await page.getByRole('tab', { name: 'Last 30 Days' }).click();
-  await expect(page.locator('#tab-month')).toHaveClass(/active/);
+  await openOverviewRange(page, '30d');
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
 
   await openClaude(page, {
     fixture: 'combined-heatmap',
@@ -229,10 +229,10 @@ test('explicit legacy command intent overrides a saved Claude tab after a full r
     commandTemplate: 'claudeHeatmap',
   });
 
-  await expect(page.locator('#tab-all')).toHaveClass(/active/);
-  await expect(page.locator('#all .sharing-workspace')).toBeVisible();
+  await expect(page.locator('[data-time-range="all"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#overview .sharing-workspace')).toBeVisible();
   await expect(page.getByLabel('Presentation')).toHaveValue('claudeHeatmap');
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('ccu.activeTab'))).toBe('all');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ccu.activeTab'))).toBe('overview');
   expect(await page.evaluate(() => window.__ccuPostedMessages.filter(
     (message) => message.command === 'sharingTemplateCommandAck',
   ))).toEqual([{ command: 'sharingTemplateCommandAck', revision: 1 }]);
@@ -275,11 +275,11 @@ test('sharing reset cannot collide with the next legacy command revision', async
 test('legacy Claude panels are consolidated and sharing exposes only one visible toggle', async ({ page }) => {
   await openClaude(page, { fixture: 'combined-heatmap', locale: 'en' });
 
-  await page.getByRole('tab', { name: 'All Time' }).click();
+  await openOverviewRange(page, 'all');
   await expect(page.locator('.share-panel')).toHaveCount(0);
-  await expect(page.locator('#all .sharing-workspace')).toHaveCount(0);
+  await expect(page.locator('#overview .sharing-workspace')).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.locator('#tab-settings').click();
   await expect(page.getByText('Enable sharing workspace', { exact: true })).toBeVisible();
   await expect(page.getByText('Show token heatmap (All-time tab)', { exact: true })).toHaveCount(0);
 });
@@ -305,7 +305,7 @@ test('Compare keeps provider costs and allowance estimates separate instead of s
   await expect(summaryCards).toHaveCount(2);
   await expect(summaryCards.locator(':scope > h3')).toHaveText(['Claude', 'Codex']);
   const summaryText = (await summaryCards.allTextContents()).join('\n');
-  expect(summaryText).not.toContain('$');
+  expect(summaryText).toMatch(/Estimated cost|API-equivalent cost/);
   expect(summaryText).not.toMatch(/quota|allowance/i);
 
   const allowancePanels = page.locator('#provider-panel > .daily-breakdown').filter({

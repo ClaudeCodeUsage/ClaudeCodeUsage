@@ -69,7 +69,7 @@ for (const provider of ['compare', 'claude']) {
     await page.evaluate(({ html, provider }) => {
       const next = new DOMParser().parseFromString(html, 'text/html').getElementById('provider-panel');
       window.dispatchEvent(new MessageEvent('message', { data: { command: 'dashboardDataPatch',
-        provider, tab: 'all', revision: 1, html: next.innerHTML,
+        provider, tab: provider === 'compare' ? 'all' : 'overview', revision: 1, html: next.innerHTML,
         claudeLast30HoursByDay: {}, adviceSnapshotIds: {} } }));
     }, { html: await response.text(), provider });
     await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.filter(message =>

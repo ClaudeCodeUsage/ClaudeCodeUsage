@@ -1,4 +1,4 @@
-import { test, expect, openCodex, openCompare } from './support/app.mjs';
+import { test, expect, openCodex, openCompare, openOverviewRange } from './support/app.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -199,7 +199,7 @@ test('Codex-only users can reach the achievement presentation without Claude dat
   await openCodex(page, { codexOnly: true });
   await page.locator('#tab-achievements').click();
   await page.getByRole('button', { name: 'Achievement card' }).click();
-  await expect(page.locator('#all')).toBeVisible();
+  await expect(page.locator('#overview')).toBeVisible();
   await expect(page.locator('#sharingTemplate')).toHaveValue('achievements');
   const before = await page.evaluate(() => ({
     request: window.__ccuPostedMessages.findLast(message => message.command === 'sharingTemplateChanged'),
@@ -222,7 +222,8 @@ test('Codex-only users can reach the achievement presentation without Claude dat
       if (this.currentProvider !== 'codex' || this.providerAvailability.claude)
         throw new Error('fakeHost response must remain Codex-only');
       this.sharingTemplate = before.request.template;
-      this.currentTab = 'all';
+      this.currentTab = 'overview';
+      this.globalTimeRange = 'all';
       return render.call(this);
     };
     html = await renderHarness({ provider: 'codex', codexOnly: true });
@@ -242,7 +243,7 @@ test('Codex-only users can reach the achievement presentation without Claude dat
   expect(after.documentId).toMatch(/^[0-9a-f]{48}$/);
   expect(after.documentId).not.toBe(before.documentId);
   await expect(page.locator('#provider-tab-codex')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#all')).toBeVisible();
+  await expect(page.locator('#overview')).toBeVisible();
   await expect(page.locator('#sharingTemplate')).toHaveValue(before.request.template);
   await expect(page.locator('.achievement-share-presentation')).toBeVisible();
   await expect(page.locator('option[value="claudeShareCard"]')).toHaveAttribute('disabled', '');
@@ -356,7 +357,7 @@ test('unlock notice reuses a bundled gallery icon even when its PNG exceeds the 
   await openCodex(page);
   await page.locator('#tab-achievements').click();
   await expect(galleryIcon).toHaveCount(1);
-  await page.locator('#tab-today').click();
+  await openOverviewRange(page, 'today');
   await expect(page.locator('#tab-achievements')).not.toHaveAttribute('aria-selected', 'true');
   await page.evaluate((iconFile) => window.dispatchEvent(new MessageEvent('message', {
     data: { command: 'achievementUnlockNotice', text: 'Astra unlocked', iconFile },

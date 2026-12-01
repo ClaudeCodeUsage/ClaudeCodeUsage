@@ -133,9 +133,9 @@ Hover the quota indicator for a breakdown:
 chart, hourly breakdown, cache hit rate, cost composition by token type,
 plus per-model and per-day tables below.*
 
-### Content tab — where your tokens actually go
+### Insights — where your tokens actually go
 
-![Content tab](images/v2-content-en.png)
+![Insights](images/v2-content-en.png)
 
 *Estimated breakdown of which content consumes tokens — your prompts vs.
 tool results (by tool) vs. assistant output / thinking. This is the lever
@@ -438,7 +438,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
 - **Token heatmap** (opt-in, `showHeatmap`) — a GitHub-style yearly token heatmap
   on the All tab, plus **Export / Publish to your GitHub profile** as a
   self-contained SVG with a one-click Markdown embed.
-- **Experimental insights** (opt-in, `showInsights`, Content tab) — labelled
+- **Experimental insights** (opt-in, `showInsights`, Insights) — labelled
   estimates from your local logs: a **cache-churn bill** ($ spent re-writing
   cache after model switches / idle gaps), **cache warmth by model**, **big
   one-shot turns**, **your active hours**, and **skill ROI** (output tokens
@@ -481,7 +481,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
   `5h:50%:2.3h | wk:30%:3.2d`), both in ⚙ Settings.
 - **Wider dashboard** — detail page widened to 1600 px, still fluid
   on narrow screens.
-- **Workflows tab** — every multi-agent run in one place: dynamic-workflow
+- **Workflows under Workspaces** — every multi-agent run in one place: dynamic-workflow
   runs (ultracode) *and* ad-hoc sub-agent batches, with per-run cost, agent
   count, models used, **cache hit rate** (the "is my provider workflow-ready"
   diagnostic) and a per-agent drill-down labelled by each agent's task.
@@ -489,7 +489,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
   view, but multi-provider and with five scopes (Day / Week / Month /
   session / project): >150k-context share, 8h+-session share,
   subagent-heavy share, workflow share, plus Skills / Subagents / Plugins /
-  Models breakdowns. Compact card on the Today tab.
+  Models breakdowns. Compact card in Overview with Today selected.
 - **Thinking share** per session (Sessions column + Today card) with an
   `/effort` hint when it runs high.
 - **Workflow quota guard** — a dismissible banner before you start a run
@@ -588,6 +588,19 @@ Same extension is published at the Open VSX Registry:
 downloaded `.vsix`.
 
 ---
+
+### Dashboard navigation
+
+Choose a provider in the top bar, then select **Today**, **7d**, **30d**,
+**All Time**, or enter **Custom** start and end dates. Date ranges are inclusive
+in the configured time zone and apply to Overview, Sessions, Workspaces,
+Insights, and Compare. Workspaces groups projects with Claude's branches
+and workflows. Open **⚙ Settings** from the top bar.
+
+Compare shows the available providers side by side. Estimated costs use each
+provider's usage and API pricing. Subscription allowances stay in separate
+sections, and the Sharing Workspace keeps its own presentation and export
+controls.
 
 ## Configuration
 

@@ -7,6 +7,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 ## [Unreleased]
 
 ### Added
+- **Global dashboard time range** — Today, 7 days, 30 days, All Time, and custom dates apply across the dashboard. Compare aligns the available providers on the same calendar dates and keeps local API cost estimates separate from subscription quotas.
 - **Status bar hover actions and provider summary** — two independent opt-in settings add refresh and navigation links, or show today's estimated costs, core tokens, and available quota side by side.
 - **Usage Companion** — an opt-in VS Code sidebar view shows quota, today's usage, and available session telemetry for the selected provider.
 - **Antigravity & tri-provider + Claude work-style achievements (68 display themes / 254 award conditions)** — adds 15 Antigravity & tri-provider badge emblems, 12 Google API reference spend conditions across 3 series (`antigravity-api-{total,week,session}` under `api-reference-2026-11-google-v1`, 36 monetary conditions total across 9 series), 10 Gemini/Antigravity progression series (with Platinum & Legendary tiers), `tri-provider-days` / `tri-provider-day`, the `Achievements` tab in the Antigravity dashboard, plus 4 Claude work-style achievement series (`claude-cache-mastery`, `claude-subagent-orchestrator`, `claude-effort-spectrum`, `claude-skill-craft`) with 4 bespoke terracotta sticker emblems.
@@ -16,6 +17,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
 
 ### Changed
+- The dashboard uses provider tabs and up to five domain tabs. Settings opens from the top bar, and Projects, Branches, and Workflows are grouped under Workspaces. Existing tab routes continue to open their corresponding views.
 - Dashboard refreshes render only the selected tab and reuse cached panels. Returning to a hidden dashboard restores the tab, filters, disclosures, metric, and scroll position.
   中文：仪表盘仅渲染当前标签页并复用面板缓存。返回隐藏的仪表盘时恢复标签页、筛选、展开项、指标和滚动位置。
 - VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.

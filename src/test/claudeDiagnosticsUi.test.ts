@@ -250,6 +250,7 @@ test('Claude webview diagnostics render native fields, localize in zh-CN, and ke
     assert.ok(!costlyNumericHtml.includes(secretPrompt), 'prompt text must never render when opt-in is off');
     assert.ok(!costlyNumericHtml.includes('class="costly-prompt"'));
 
+    Object.assign(providerDefault, { globalTimeRange: 'all' });
     const sessionsHtml = (providerDefault as unknown as { renderSessionData: (p: 'claude') => string })
       .renderSessionData('claude');
     assert.ok(sessionsHtml.includes(dc.thinkingExactTag));

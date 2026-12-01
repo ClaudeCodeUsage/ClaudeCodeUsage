@@ -367,10 +367,10 @@ export interface FrameworkOverheadAnalysis {
   }>;
 }
 
-// Scope of the usage-attribution panel. day = today, week = last 7 days,
-// month = last 30 days; session/project narrow to one session / one project.
+// Usage attribution scope. Day/week/month end at the selected range's end.
+// Session/project narrow the global range, while range uses it in full.
 export interface AttributionScope {
-  kind: 'day' | 'week' | 'month' | 'session' | 'project';
+  kind: 'day' | 'week' | 'month' | 'session' | 'project' | 'range';
   sessionId?: string;
   projectPath?: string;
 }

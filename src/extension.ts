@@ -1064,7 +1064,7 @@ export class ClaudeCodeUsageExtension {
         this.webviewProvider.show();
       }),
       vscode.commands.registerCommand('claudeCodeUsage.openSettings', () => {
-        vscode.commands.executeCommand('workbench.action.openSettings', 'claudeCodeUsage');
+        this.webviewProvider.show('settings');
       }),
       vscode.commands.registerCommand('claudeCodeUsage.refreshPricing', () => {
         this.refreshPricing();

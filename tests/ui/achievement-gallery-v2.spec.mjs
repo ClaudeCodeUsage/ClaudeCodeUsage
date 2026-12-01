@@ -1,4 +1,4 @@
-import { test, expect, openClaude, readProductionCss } from './support/app.mjs';
+import { test, expect, openClaude, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 async function confirmAchievementPatch(page, fixture) {
   const url = new URL(page.url());
@@ -19,7 +19,7 @@ async function confirmAchievementPatch(page, fixture) {
 }
 
 async function rememberShareAndDocument(page) {
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
   const remembered = await page.evaluate(() => {
     // Seed a deliberate, nonempty choice so preservation cannot pass vacuously.
     const choices = Array.from(document.querySelectorAll('.achievement-share-choice'));
@@ -52,7 +52,7 @@ async function expectShareAndDocumentUnchanged(page, before) {
   // Switching to All Time hydrates the sharing workspace and reapplies saved
   // choices without requesting a deliberate preview/export or full reload.
   await page.evaluate(() => { window.__ccuPostedMessages = []; });
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
   const after = await page.evaluate(() => ({
     sameDocument: window.__galleryDocument === document.documentElement,
     share: localStorage.getItem('ccu.sharing.achievementBadges'),

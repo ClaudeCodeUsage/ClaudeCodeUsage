@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, openAntigravity, openCompare } from './support/app.mjs';
+import { test, expect, openAntigravity, openCompare, openOverviewRange } from './support/app.mjs';
 
 async function checkSeriousOrCriticalViolations(page) {
   const results = await new AxeBuilder({ page }).analyze();
@@ -16,11 +16,15 @@ async function checkSeriousOrCriticalViolations(page) {
 for (const theme of ['light', 'dark']) {
   test(`Antigravity dashboard passes Axe serious/critical checks across all tabs in ${theme} theme`, async ({ page }) => {
     await openAntigravity(page, { theme, fixture: 'antigravity-quota' });
-    for (const tab of ['today', 'month', 'all', 'sessions', 'projects', 'settings']) {
-      await page.locator(`#tab-${tab}`).click();
+    for (const [tab, range] of [
+      ['overview', 'today'], ['overview', '7d'], ['overview', '30d'], ['overview', 'all'],
+      ['sessions'], ['workspaces'], ['achievements'], ['settings'],
+    ]) {
+      if (range) await openOverviewRange(page, range);
+      else await page.locator(`#tab-${tab}`).click();
       await expect(page.locator(`#${tab}`)).toHaveClass(/active/);
       const violations = await checkSeriousOrCriticalViolations(page);
-      expect(violations, `${theme}/${tab}`).toEqual([]);
+      expect(violations, `${theme}/${range ?? tab}`).toEqual([]);
     }
   });
 }

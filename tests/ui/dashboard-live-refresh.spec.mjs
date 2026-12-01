@@ -43,7 +43,7 @@ test('a live Codex refresh waits for an active scroll burst before replacing the
     window.dispatchEvent(new MessageEvent('message', { data: {
       command: 'dashboardDataPatch',
       provider: 'codex',
-      tab: 'today',
+      tab: 'overview',
       revision: 1,
       html: panel.innerHTML,
       claudeLast30HoursByDay: {},
@@ -70,7 +70,7 @@ test('a queued active-panel refresh preserves a newly hydrated tab and its focus
   await pauseRefreshClock(page);
 
   await page.evaluate(() => {
-    const today = document.getElementById('today');
+    const today = document.getElementById('overview');
     const filler = document.createElement('div');
     filler.style.height = '1600px';
     today.appendChild(filler);
@@ -80,8 +80,8 @@ test('a queued active-panel refresh preserves a newly hydrated tab and its focus
       command: 'dashboardDataPatch',
       mode: 'active-panel',
       provider: 'codex',
-      tab: 'today',
-      panelId: 'today',
+      tab: 'overview',
+      panelId: 'overview',
       revision: 1,
       html: today.innerHTML,
       invalidateOtherTabs: true,
@@ -118,7 +118,7 @@ test('continued Codex scrolling coalesces updates but cannot starve the latest p
     window.__ccuScrollPulse = setInterval(() => window.dispatchEvent(new Event('scroll')), 35);
     for (let revision = 1; revision <= 4; revision += 1) {
       window.dispatchEvent(new MessageEvent('message', { data: {
-        command: 'dashboardDataPatch', provider: 'codex', tab: 'today', revision,
+        command: 'dashboardDataPatch', provider: 'codex', tab: 'overview', revision,
         html: panel.innerHTML, claudeLast30HoursByDay: {},
       } }));
     }
@@ -152,7 +152,7 @@ test('a 20-update scroll storm swaps the provider panel at most twice', async ({
     for (let revision = 1; revision <= 20; revision += 1) {
       window.dispatchEvent(new Event('scroll'));
       window.dispatchEvent(new MessageEvent('message', { data: {
-        command: 'dashboardDataPatch', provider: 'codex', tab: 'today', revision,
+        command: 'dashboardDataPatch', provider: 'codex', tab: 'overview', revision,
         html, claudeLast30HoursByDay: {},
       } }));
       await new Promise((done) => setTimeout(done, 25));
@@ -193,7 +193,7 @@ test('live dashboard patches preserve every local scroller kind and sanitize lan
   const before = await page.evaluate((fixtures) => {
     const panel = document.getElementById('provider-panel');
     if (!panel) throw new Error('Claude fixture did not render a provider panel');
-    const scope = panel.querySelector('#today');
+    const scope = panel.querySelector('#overview');
     if (!scope) throw new Error('Claude fixture did not render the Today panel');
 
     const fixtureRoot = document.createElement('div');
@@ -277,7 +277,7 @@ test('live dashboard patches preserve every local scroller kind and sanitize lan
       data: {
         command: 'dashboardDataPatch',
         provider: 'claude',
-        tab: 'today',
+        tab: 'overview',
         revision: 1,
         html: panel.innerHTML,
         claudeLast30HoursByDay: {},

@@ -88,7 +88,8 @@ test('ready handshake synchronizes a valid restored tab without recording an ach
   assert.equal(p.webviewClientReady, true);
   assert.equal(actions, 0, 'restoring UI is not a fresh gallery visit');
   await handler({ command: 'localDataClientReady', provider: 'codex', activeTab: 'month', documentId: p.dashboardDocumentId });
-  assert.equal(p.currentTab, 'month');
+  assert.equal(p.currentTab, 'overview');
+  assert.equal(p.globalTimeRange, '30d');
   assert.equal(actions, 0);
   assert.equal(ready, 2);
 });
@@ -111,12 +112,12 @@ test('ready and tab messages reject unknown tabs, a different provider and disab
     { command: 'tabChanged', tab: 'branches' },
   ]) await handler({ ...message, documentId: p.dashboardDocumentId });
   assert.equal(p.webviewClientReady, false);
-  assert.equal(p.currentTab, 'today');
+  assert.equal(p.currentTab, 'overview');
   assert.equal(ready, 0);
   p.settings = { get: (key: string, fallback: unknown) => key === 'enableAchievements' ? false : fallback };
   await handler({ command: 'localDataClientReady', provider: 'codex', activeTab: 'achievements', documentId: p.dashboardDocumentId });
   await handler({ command: 'tabChanged', tab: 'achievements', documentId: p.dashboardDocumentId });
-  assert.equal(p.currentTab, 'today');
+  assert.equal(p.currentTab, 'overview');
   assert.equal(p.webviewClientReady, false);
   assert.equal(actions, 0);
 });
@@ -138,7 +139,7 @@ test('retired document ready and tab messages cannot revive a replacement docume
   await new Promise<void>(resolve => setImmediate(resolve));
   const retiredId = p.dashboardDocumentId;
   p.renewDashboardDocument('<script type="application/json" id="ccu-bootstrap">{"documentId":"' + retiredId + '"}</script>');
-  p.currentTab = 'today'; p.webviewClientReady = false;
+  p.currentTab = 'overview'; p.webviewClientReady = false;
   let actions = 0, ready = 0;
   p.recordAchievementFeature = () => { actions++; };
   p.onLocalDataClientReady = () => { ready++; };
@@ -146,7 +147,7 @@ test('retired document ready and tab messages cannot revive a replacement docume
     await handler({ command: 'localDataClientReady', provider: 'claude', activeTab: 'achievements', documentId });
     await handler({ command: 'tabChanged', tab: 'achievements', documentId });
   }
-  assert.equal(p.currentTab, 'today');
+  assert.equal(p.currentTab, 'overview');
   assert.equal(p.webviewClientReady, false);
   assert.equal(actions, 0); assert.equal(ready, 0);
   await handler({ command: 'localDataClientReady', provider: 'claude', activeTab: 'achievements', documentId: p.dashboardDocumentId });
@@ -746,4 +747,31 @@ test('a failed replacement preview cannot expose a previous accepted export ID',
   p.buildShareCardSvgFor = () => { throw new Error('synthetic failure'); };
   assert.match(p.renderShareCardPanel('claudeShareCard'), /id="scPreview" data-preview-id=""/);
   assert.equal(p.shareCardPreviewCache, undefined);
+});
+
+test('time range accepts only current-document civil dates and preserves the selected domain', async () => {
+  const p = provider();
+  p.currentTab = 'sessions';
+  const documentId = p.dashboardDocumentId;
+  p.updateWebview = () => undefined;
+  const range = { kind: 'custom', startDate: '2026-02-28', endDate: '2026-03-02' };
+  for (const message of [
+    { documentId: 'stale', timeRange: range },
+    { documentId, timeRange: { ...range, startDate: '2026-02-29' } },
+    { documentId, timeRange: { ...range, startDate: '2026-03-03' } },
+  ]) await handler({ command: 'setTimeRange', ...message });
+  assert.equal(p.globalTimeRange, 'today');
+
+  await handler({ command: 'setTimeRange', documentId, timeRange: range });
+  assert.deepEqual(p.globalTimeRange, range);
+  assert.deepEqual(p.uiStateMirror?.timeRange, range);
+  assert.equal(p.currentTab, 'sessions');
+
+  await handler({ command: 'openTab', documentId, tab: 'branches' });
+  assert.equal(p.currentTab, 'workspaces');
+  assert.equal(p.workspaceTab, 'branches');
+  assert.deepEqual(p.globalTimeRange, range);
+  await handler({ command: 'openTab', documentId, tab: 'month' });
+  assert.equal(p.currentTab, 'overview');
+  assert.equal(p.globalTimeRange, '30d');
 });

@@ -1,0 +1,77 @@
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, openCompare, selectTimeRange } from './support/app.mjs';
+
+const providerNames = ['Claude', 'Codex', 'Antigravity (Beta)'];
+const providerIds = ['claude', 'codex', 'antigravity'];
+const headings = (page) => page.locator('#compare-usage .summary-item h3');
+const metricCells = (page, metric) =>
+  page.locator(`[data-compare-metrics] [data-compare-metric="${metric}"] td`);
+
+async function assertSharedDates(page, start, end) {
+  const section = page.locator('#compare-usage');
+  await expect(section).toHaveAttribute('data-compare-start-day', start);
+  await expect(section).toHaveAttribute('data-compare-end-day', end);
+  await expect(headings(page)).toHaveText(providerNames);
+  await expect(page.locator('[data-compare-trends] [data-compare-provider]')).toHaveCount(3);
+  await expect(page.locator('[data-compare-models] [data-compare-provider]')).toHaveCount(3);
+}
+
+test('Compare synchronizes date ranges and preserves the Sharing Workspace preview', async ({ page }) => {
+  await openCompare(page, { fixture: 'three-provider' });
+  await selectTimeRange(page, 'today');
+  await assertSharedDates(page, '2026-07-20', '2026-07-20');
+  const cacheWrites = metricCells(page, 'cache-write');
+  await expect(cacheWrites).toHaveText([/^\d[\d,.]*[kMB]?$/, '—', '—']);
+  const usageCosts = metricCells(page, 'estimated-cost');
+  await expect(usageCosts).toHaveCount(3);
+  for (const id of providerIds) {
+    await expect(page.locator(`[data-compare-metrics] [data-compare-metric="estimated-cost"] [data-compare-provider="${id}"]`))
+      .toHaveText(/\$[\d,.]+/);
+  }
+  const spendAtStart = await usageCosts.allTextContents();
+  await expect(page.locator('#compare-usage')).toContainText('Weekly subscription allowances are shown separately');
+  const allowances = page.locator('#provider-panel > .daily-breakdown > .section-header > h3')
+    .filter({ hasText: 'Weekly subscription allowance' });
+  await expect(allowances).toHaveText(providerNames.map(
+    name => `Weekly subscription allowance · API-equivalent estimate · ${name}`,
+  ));
+  await expect(page.locator('#compare-usage .weekly-value-details')).toHaveCount(0);
+
+  await expect(page.locator('.sharing-workspace')).toBeVisible();
+  await page.locator('#combinedHeatmapTitle').fill('Custom comparison export title');
+  await page.locator('.sharing-workspace').evaluate(element => element.dataset.compareTestNode = 'original');
+
+  await selectTimeRange(page, '7d');
+  await assertSharedDates(page, '2026-07-14', '2026-07-20');
+  expect(await usageCosts.allTextContents()).not.toEqual(spendAtStart);
+  await selectTimeRange(page, '30d');
+  await assertSharedDates(page, '2026-06-21', '2026-07-20');
+
+  await page.locator('[data-time-range="custom"]').click();
+  await page.locator('#custom-range-start').fill('2026-07-19');
+  await page.locator('#custom-range-end').fill('2026-07-19');
+  await page.locator('[data-action="applyTimeRange"]').click();
+  await assertSharedDates(page, '2026-07-19', '2026-07-19');
+  await expect(cacheWrites).toHaveText([/^\d[\d,.]*[kMB]?$/, '—', '—']);
+  await expect(page.locator('.sharing-workspace')).toHaveAttribute('data-compare-test-node', 'original');
+  await expect(page.locator('#combinedHeatmapTitle')).toHaveValue('Custom comparison export title');
+  await expect(page.locator('#combinedHeatmapRange')).toHaveValue('year');
+});
+
+for (const width of [320, 360]) {
+  test(`tri-provider Compare fits ${width}px with a keyboard-scrollable metrics table`, async ({ page }) => {
+    await openCompare(page, { fixture: 'three-provider', width, theme: 'dark' });
+    await expect(page.locator('#compare-usage')).toBeVisible();
+    await expect(headings(page)).toHaveText(providerNames);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    const table = page.getByRole('region', { name: 'Metrics', exact: true });
+    await table.focus();
+    await expect(table).toBeFocused();
+    expect(await table.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+    await expect(page.locator('.sharing-workspace')).toBeVisible();
+
+    const result = await new AxeBuilder({ page }).include('#compare-usage').analyze();
+    expect(result.violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')).toEqual([]);
+  });
+}

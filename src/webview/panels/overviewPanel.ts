@@ -1303,9 +1303,9 @@ export function renderUsageData(this: WebviewHost,
     return html;
   }
 
-export function renderMonthData(this: WebviewHost, provider: SettingProvider = 'claude'): string {
+export function renderMonthData(this: WebviewHost, provider: SettingProvider = 'claude', selectedRange = false): string {
     if (provider === 'antigravity') {
-      return this.renderAntigravityMonthData();
+      return this.renderAntigravityMonthData(selectedRange);
     }
     if (provider === 'codex') {
       const view = this.codexView;
@@ -1313,7 +1313,8 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
       if (!view) {
         return this.renderCodexEmptyState();
       }
-      const rows = view.last30DaysDaily;
+      const projection = selectedRange ? this.getCodexRange('overview') : undefined;
+      const rows = projection?.daily ?? view.last30DaysDaily;
       const breakdown = rows.length === 0
         ? '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>'
         : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><h3>' + this.escapeHtml(copy.daily) + '</h3>' +
@@ -1324,7 +1325,8 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
           '<button class="chart-tab" data-metric="cacheCreation">' + this.escapeHtml(copy.output) + '</button>' +
           '<button class="chart-tab" data-metric="cacheRead">' + this.escapeHtml(copy.reasoning) + '</button>' +
           '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.threads) + '</button>' +
-          '</div><div class="chart-content" id="dailyChart">' + this.renderDailyChart(provider) + '</div>' +
+          '</div><div class="chart-content" id="dailyChart">' + (selectedRange ? this.renderMainCostChart(rows.map((row) => ({ date: row.day, data: row })), false, provider)
+            : this.renderDailyChart(provider)) + '</div>' +
           this.renderCompositionChart(rows.map((row) => ({ label: row.day, data: row.total })), provider) +
           '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
           '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
@@ -1365,14 +1367,18 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
             '<td class="number-cell">' + I18n.formatNumber(row.threads) + '</td>' +
             '<td class="detail-cell">' + detailButton + '</td></tr>' + detailRow;
           }).join('') + '</tbody></table></div></div>';
-      return this.renderUsageData(null, provider, view.last30Days) + breakdown;
+      return this.renderUsageData(null, provider, projection?.scope ?? view.last30Days) + breakdown;
     }
-    if (!this.rolling30DayData) {
+    const projection = selectedRange ? this.getClaudeRange('overview') : undefined;
+    const displayedUsage = projection?.data ?? this.rolling30DayData;
+    if (!displayedUsage) {
       return `<div class="no-data"><p>${I18n.t.popup.noDataMessage}</p></div>`;
     }
 
-    const rolling30Summary = this.renderUsageData(this.rolling30DayData, provider);
-    const dailyDisplayRows = completeDisplayRange(
+    const rolling30Summary = this.renderUsageData(displayedUsage, provider);
+    const dailyDisplayRows = projection
+      ? projection.daily.map((value) => ({ key: value.date, value, observed: true }))
+      : completeDisplayRange(
       rollingDayKeys(Date.now(), I18n.getTimezone(), 30),
       this.dailyDataForRolling30Days,
       (row) => row.date,

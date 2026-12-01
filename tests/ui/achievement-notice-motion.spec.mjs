@@ -43,7 +43,7 @@ test('new award animates only its emblem once, without focus theft or extra mess
   await page.evaluate(html => {
     const panel = new DOMParser().parseFromString(html, 'text/html').getElementById('provider-panel');
     window.dispatchEvent(new MessageEvent('message', { data: {
-      command: 'dashboardDataPatch', provider: 'codex', tab: 'today', revision: 1,
+      command: 'dashboardDataPatch', provider: 'codex', tab: 'overview', revision: 1,
       html: panel.innerHTML, claudeLast30HoursByDay: {}, adviceSnapshotIds: {},
     } }));
   }, html);

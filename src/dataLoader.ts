@@ -15,6 +15,7 @@ import {
   rollingDayKeysFromDayKey,
 } from './dateKeys';
 import { getTimezone } from './timeZoneState';
+import { dayKeyInRange, type CivilDayRange } from './globalTimeRange';
 import { DayUsage } from './heatmap';
 import { ShareInput, ShareRange, rangeLabel as shareRangeLabel } from './shareCard';
 import {
@@ -221,6 +222,11 @@ export function tagClaudeSessionEvidence(record: ClaudeUsageRecord, filePath: st
   } else {
     delete tagged._unownedAgentSession;
   }
+}
+
+function hasBillableTokens(data: UsageData): boolean {
+  return data.totalInputTokens + data.totalOutputTokens +
+    data.totalCacheReadTokens + data.totalCacheCreationTokens > 0;
 }
 
 /** One-pass bounds; spreading an unbounded history exceeds V8's argument limit. */
@@ -3098,9 +3104,10 @@ export class ClaudeDataLoader {
     analysis: ContentAnalysis | null,
     scope: AttributionScope,
     now: Date = new Date(),
+    dateRange?: CivilDayRange,
   ): UsageAttribution {
     const timeZone = getTimezone();
-    const configuredToday = dayKeyInZone(now, timeZone);
+    const configuredToday = dateRange?.endDayKey ?? dayKeyInZone(now, timeZone);
     const scopeDayKeys =
       scope.kind === 'day' ? new Set([configuredToday])
       : scope.kind === 'week' ? new Set(rollingDayKeysFromDayKey(configuredToday, 7))
@@ -3109,20 +3116,16 @@ export class ClaudeDataLoader {
     const normScope = scope.projectPath ? this.normalizePath(scope.projectPath) : '';
 
     const scoped = records.filter((r) => {
-      if (r._isUserPrompt) {
-        return false;
-      }
+      if (r._isUserPrompt) return false;
+      const day = dayKeyInZone(new Date(r.timestamp), timeZone);
+      if (!day || (dateRange && !dayKeyInRange(day, dateRange))) return false;
       if (scope.kind === 'session') {
         return r._sessionId === scope.sessionId;
       }
       if (scope.kind === 'project') {
         return this.normalizePath(r._projectPath || '').startsWith(normScope);
       }
-      const t = Date.parse(r.timestamp);
-      if (isNaN(t)) {
-        return false;
-      }
-      return scopeDayKeys?.has(dayKeyInZone(new Date(t), timeZone)) ?? true;
+      return scopeDayKeys?.has(day) ?? true;
     });
 
     // Skill / plugin activation points. A skill's usage share is the weight
@@ -3137,19 +3140,17 @@ export class ClaudeDataLoader {
     const skillW: Record<string, number> = Object.create(null);
     const pluginW: Record<string, number> = Object.create(null);
     if (analysis && analysis.skillUses.length > 0) {
-      let uses = analysis.skillUses;
+      const skillDay = (use: ContentAnalysis['skillUses'][number]): string =>
+        use.ts > 0 && Number.isFinite(use.ts) ? dayKeyInZone(new Date(use.ts), timeZone) : use.day;
+      let uses = dateRange ? analysis.skillUses.filter((use) => dayKeyInRange(skillDay(use), dateRange))
+        : analysis.skillUses;
       if (scope.kind === 'session') {
         uses = uses.filter((u) => u.sessionId === scope.sessionId);
       } else if (scope.kind === 'project') {
         const sessionIds = new Set(scoped.map((r) => r._sessionId));
         uses = uses.filter((u) => sessionIds.has(u.sessionId));
-      } else {
-        uses = uses.filter((u) => {
-          const currentZoneDay = u.ts > 0 && Number.isFinite(u.ts)
-            ? dayKeyInZone(new Date(u.ts), timeZone)
-            : u.day;
-          return scopeDayKeys?.has(currentZoneDay) === true;
-        });
+      } else if (scopeDayKeys) {
+        uses = uses.filter((u) => scopeDayKeys.has(skillDay(u)));
       }
       // key → session → earliest invocation ts (skills and plugins separately)
       const skillEarliest: Record<string, Record<string, number>> = Object.create(null);
@@ -3407,7 +3408,8 @@ export class ClaudeDataLoader {
   static getProjectBreakdown(
     records: ClaudeUsageRecord[],
     limit: number = 60,
-    mode: 'git' | 'folder' | 'flat' = 'git'
+    mode: 'git' | 'folder' | 'flat' = 'git',
+    knownGroups?: readonly ProjectGroup[],
   ): ProjectGroup[] {
     // 1. Group records per project, merging paths that differ only in case.
     const recordsByKey: Record<string, ClaudeUsageRecord[]> = Object.create(null);
@@ -3438,6 +3440,8 @@ export class ClaudeDataLoader {
       { records: ClaudeUsageRecord[]; children: ProjectUsage[]; displayPath: string; isGitRepo: boolean }
     > = Object.create(null);
     const gitCache = new Map<string, string | null>();
+    const knownByProject = knownGroups && new Map(knownGroups.flatMap((group) =>
+      group.children.map((project) => [this.normalizePath(project.projectPath), group] as const)));
 
     keys.forEach((key, idx) => {
       const projectRecords = recordsByKey[key];
@@ -3448,13 +3452,18 @@ export class ClaudeDataLoader {
       let groupDisplayPath: string;
       let isGitRepo = false;
 
-      if (mode === 'flat') {
+      const known = knownByProject?.get(key);
+      if (known) {
+        groupKey = this.normalizePath(known.groupPath);
+        groupDisplayPath = known.groupPath;
+        isGitRepo = known.isGitRepo;
+      } else if (mode === 'flat') {
         // Every working directory is its own group.
         groupKey = segments.join('/');
         groupDisplayPath = originalPath;
       } else {
         let gitRoot: string | null = null;
-        if (mode === 'git') {
+        if (mode === 'git' && !knownByProject) {
           gitRoot = this.resolveGitRoot(originalPath, gitCache);
         }
         if (gitRoot) {
@@ -3528,7 +3537,7 @@ export class ClaudeDataLoader {
     });
 
     return result
-      .filter((g) => g.data.messageCount > 0)
+      .filter((g) => g.data.messageCount > 0 || (knownGroups && hasBillableTokens(g.data)))
       .sort((a, b) => b.lastSeen.getTime() - a.lastSeen.getTime())
       .slice(0, limit);
   }
@@ -3539,7 +3548,7 @@ export class ClaudeDataLoader {
    * @param records All loaded usage records
    * @param limit Maximum number of branches to return (default 60)
    */
-  static getBranchBreakdown(records: ClaudeUsageRecord[], limit: number = 60): BranchUsage[] {
+  static getBranchBreakdown(records: ClaudeUsageRecord[], limit = 60, includeBillableOnly = false): BranchUsage[] {
     const byKey: Record<string, ClaudeUsageRecord[]> = {};
     for (const record of records) {
       const branch = record._gitBranch && record._gitBranch.trim() !== '' ? record._gitBranch : '-';
@@ -3565,7 +3574,7 @@ export class ClaudeDataLoader {
     });
 
     return result
-      .filter((b) => b.data.messageCount > 0)
+      .filter((b) => b.data.messageCount > 0 || (includeBillableOnly && hasBillableTokens(b.data)))
       .sort((a, b) => b.data.totalCost - a.data.totalCost)
       .slice(0, limit);
   }

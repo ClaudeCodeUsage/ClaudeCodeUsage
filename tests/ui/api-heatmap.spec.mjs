@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { createRequire } from 'node:module';
-import { test, expect, openCompare, openClaude, openCodex, readProductionCss } from './support/app.mjs';
+import { test, expect, openCompare, openClaude, openCodex, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 const require = createRequire(import.meta.url);
 const { buildApiHeatmapArtifact } = require('../../out/apiHeatmap.js');
@@ -409,7 +409,7 @@ for (const surviving of ['claude', 'codex']) {
     await acceptPreview(page);
     if (surviving === 'claude') await openClaude(page, { fixture: 'combined-heatmap', claudeOnly: true });
     else await openCodex(page, { fixture: 'combined-heatmap', codexOnly: true });
-    await page.locator('#tab-all').click();
+    await openOverviewRange(page, 'all');
     await page.getByLabel('Presentation').selectOption('combinedHeatmap');
     await page.reload({ waitUntil: 'load' });
     await expect(page.locator('#combinedHeatmapProvider')).toHaveValue(surviving);

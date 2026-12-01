@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n, artifactLocale, SHARE_CARD_ARTIFACT_TRANSLATIONS, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
 import { renderHeatmapSvg } from '../../heatmapSvg';
 import { buildApiHeatmapArtifact, normalizeApiHeatmapConfig, type ApiHeatmapArtifact,
   type ApiHeatmapConfig, type ApiHeatmapOptions, type ApiHeatmapProvider } from '../../apiHeatmap';
@@ -38,6 +38,9 @@ import {
   rollingDayKeys,
   rollingDayKeysFromDayKey,
 } from '../../dateKeys';
+import {
+  projectComparison, resolveGlobalTimeRange, type ComparisonProjection,
+} from '../../timeRangeProjection';
 import type { WebviewHost } from '../types';
 import { shareCardConfig } from '../types';
 import { combinedHeatmapUiCopy } from '../sharingCopy';
@@ -278,83 +281,187 @@ export function renderSharingPresentationPlaceholder(this: WebviewHost,
       '</section>';
   }
 
-export function renderCodexCompare(this: WebviewHost): string {
-    const claude = this.allTimeData;
-    const formatters = createCodexLocalizedFormatters(
-      I18n.getLocale(),
-      I18n.getTimezone(),
-    );
-    const codexAllTime = this.codexView?.allTime.total;
-    const codexTotals = {
-      input: codexAllTime?.input ?? 0,
-      output: codexAllTime?.output ?? 0,
-      cache: codexAllTime?.cachedInput ?? 0,
-    };
-    const copy = I18n.t.providers.codex;
-    const card = (
-      label: string,
-      accounting: string,
-      input: number,
-      cache: number,
-      output: number,
-    ): string =>
-      '<article class="summary-item"><h3>' + this.escapeHtml(label) + '</h3>' +
-      '<p class="model-details">' + this.escapeHtml(accounting) + '</p>' +
-      '<div class="model-details model-details-stacked">' +
-      '<span><span class="model-stat-label">' + this.escapeHtml(copy.input) + '</span><strong>' + I18n.formatNumber(input) + '</strong></span>' +
-      '<span><span class="model-stat-label">' + this.escapeHtml(copy.cachedInput) + '</span><strong>' + I18n.formatNumber(cache) + '</strong></span>' +
-      '<span><span class="model-stat-label">' + this.escapeHtml(copy.output) + '</span><strong>' + I18n.formatNumber(output) + '</strong></span>' +
-      '</div></article>';
-    const sharingWorkspace = (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested)
-      ? this.renderSharingWorkspace()
-      : '';
-    const summaryGrid = '<div class="summary-grid">' +
-      (this.providerAvailability.claude || claude
-        ? card(
-            I18n.t.providers.claude,
-            copy.claudeTokenAccounting,
-            claude?.totalInputTokens ?? 0,
-            (claude?.totalCacheCreationTokens ?? 0) + (claude?.totalCacheReadTokens ?? 0),
-            claude?.totalOutputTokens ?? 0,
-          )
-        : '') +
-      (this.providerAvailability.codexData || codexAllTime
-        ? card(
-            I18n.t.providers.codexBeta,
-            copy.codexTokenAccounting,
-            codexTotals.input,
-            codexTotals.cache,
-            codexTotals.output,
-          )
-        : '') +
-      (this.providerAvailability.antigravityData || this.antigravityView
-        ? card(
-            I18n.t.providers.antigravityBeta,
-            I18n.t.providers.antigravity.processed,
-            this.antigravityView?.allTime.totals.input ?? 0,
-            this.antigravityView?.allTime.totals.cachedInput ?? 0,
-            this.antigravityView?.allTime.totals.output ?? 0,
-          )
-        : '') +
-      '</div>';
-    const weeklyPanels =
-      (this.providerAvailability.claude || claude ? this.renderWeeklyValuePanel('claude') : '') +
-      (this.providerAvailability.codexData || codexAllTime ? this.renderWeeklyValuePanel('codex') : '') +
-      (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
-    const renderKey = createHash('sha256')
-      .update(sharingWorkspace + summaryGrid + weeklyPanels, 'utf8')
-      .digest('hex');
-    if (renderKey !== this.compareSnapshotRenderKey) {
-      this.compareSnapshotRenderKey = renderKey;
-      this.compareSnapshotUpdatedAt = Date.now();
-    }
-    return sharingWorkspace +
-      '<section class="usage-summary">' +
-      '<p class="model-details"><strong>' + this.escapeHtml(copy.indexedAllTime) + '</strong> · ' +
-      this.escapeHtml(copy.updatedAt) + ': ' +
-      this.escapeHtml(formatters.formatDateTime(this.compareSnapshotUpdatedAt)) + '</p>' +
-      summaryGrid + '</section>' + weeklyPanels;
+type CompareProvider = ComparisonProjection['provider'];
+type TrendMetric = 'estimatedUsd' | 'freshTokens';
+
+const TREND_WIDTH = 320;
+const TREND_HEIGHT = 48;
+
+function comparisonProviderLabels(): Record<CompareProvider, string> {
+  const { claude, codexBeta, antigravityBeta } = I18n.t.providers;
+  return { claude, codex: codexBeta, antigravity: antigravityBeta };
+}
+
+// Plot sparse civil-day keys on one horizontal scale. Consolidate densely
+// occupied pixels by their peak so the SVG stays bounded for all-time ranges
+// without erasing one-day spikes or inventing values for missing observations.
+function renderTrendSvg(
+  projection: ComparisonProjection,
+  metric: TrendMetric,
+  label: string,
+  startTime: number,
+  endTime: number,
+  scaleMax: number,
+  format: (value: number) => string,
+  escape: (text: string) => string,
+): string {
+  const bins = new Map<number, number>();
+  let peak = -1;
+  for (const row of projection.daily) {
+    const value = row[metric];
+    if (value === undefined || !Number.isFinite(value) || value < 0) continue;
+    const observedTime = Date.parse(row.day + 'T00:00:00Z');
+    if (!Number.isFinite(observedTime)) continue;
+    const position = startTime === endTime ? 0.5 : (observedTime - startTime) / (endTime - startTime);
+    const x = Math.round(1 + Math.max(0, Math.min(1, position)) * (TREND_WIDTH - 2));
+    bins.set(x, Math.max(bins.get(x) ?? 0, value));
+    peak = Math.max(peak, value);
   }
+  if (!bins.size) return '<span>—</span>';
+  const path = [...bins].map(([x, value]) => {
+    const height = 1 + Math.round(value / scaleMax * (TREND_HEIGHT - 2));
+    return `M${x} ${TREND_HEIGHT}v-${height}`;
+  }).join(' ');
+  return '<svg viewBox="0 0 ' + TREND_WIDTH + ' ' + TREND_HEIGHT +
+    '" preserveAspectRatio="none" role="img" aria-label="' +
+    escape(label + ' · ' + SHARE_CARD_ARTIFACT_TRANSLATIONS[artifactLocale(I18n.getLocale())].peak + ' ' + format(peak)) + '">' +
+    '<path d="' + path + '" vector-effect="non-scaling-stroke" /></svg>';
+}
+
+export function renderCompareUsage(this: WebviewHost): string {
+  const range = this.globalTimeRange ?? 'today';
+  const now = Date.now();
+  const locale = I18n.getLocale();
+  const timeZone = I18n.getTimezone();
+  const { startDayKey, endDayKey } = resolveGlobalTimeRange(range, timeZone, now);
+  const available = this.providerAvailability;
+  const daily = this.dailyDataForEveryDay.length
+    ? this.dailyDataForEveryDay
+    : this.dailyDataForRolling30Days;
+  const projections = projectComparison(range, timeZone, {
+    claude: available.claude || this.allTimeData
+      ? {
+          daily,
+          allTime: daily.length ? undefined : this.allTimeData,
+          records: this.allRecords,
+          sessions: this.sessionBreakdown,
+          timeZone: this.achievementCalendarTimeZone,
+        }
+      : undefined,
+    codex: this.codexView,
+    antigravity: this.antigravityView,
+  }, now);
+  const providerLabels = comparisonProviderLabels();
+  const escape = (text: string): string => this.escapeHtml(text);
+  const { popup, dashboardNavigation: copy, providers: { codex: codexCopy } } = I18n.t;
+  const { cacheRead, cacheWrite } = SHARE_CARD_ARTIFACT_TRANSLATIONS[artifactLocale(locale)];
+  const estimatedCost = I18n.sharingWorkspace.estimatedCost;
+  const unavailable = '—';
+  const number = (value: number | undefined): string =>
+    value === undefined ? unavailable : escape(I18n.formatNumber(value));
+  const currency = (value: number | undefined): string =>
+    value === undefined ? unavailable : escape(I18n.formatCurrency(value));
+  const costLabel = (provider: CompareProvider): string =>
+    provider === 'claude' ? estimatedCost : I18n.t.providers[provider].apiEquivalentCost;
+  const cards = projections.map((projection) => {
+    const { provider } = projection;
+    return '<article class="summary-item" data-compare-provider="' + provider + '">' +
+      '<h3>' + escape(providerLabels[provider]) + '</h3>' +
+      (projection.partial ? '<p class="table-hint">' + escape(codexCopy.indexedSubtotal) + '</p>' : '') +
+      '<div class="model-details model-details-stacked">' +
+      '<span><span class="model-stat-label">' + escape(costLabel(provider)) + '</span><strong>' +
+      currency(projection.estimatedUsd) + '</strong></span>' +
+      '<span><span class="model-stat-label">' + escape(copy.compareFreshTokens) +
+      '</span><strong>' + number(projection.freshTokens) + '</strong></span>' +
+      '</div></article>';
+  }).join('');
+  const rows = [
+    { id: 'estimated-cost', label: estimatedCost, value: (p: ComparisonProjection) => currency(p.estimatedUsd) },
+    { id: 'active-days', label: copy.compareActiveDays, value: (p: ComparisonProjection) => number(p.activeDays) },
+    { id: 'sessions', label: popup.sessions, value: (p: ComparisonProjection) => number(p.sessions) },
+    { id: 'uncached-tokens', label: copy.compareFreshTokens, value: (p: ComparisonProjection) => number(p.freshTokens) },
+    { id: 'cache-read', label: cacheRead, value: (p: ComparisonProjection) => number(p.cacheReadTokens) },
+    { id: 'cache-write', label: cacheWrite, value: (p: ComparisonProjection) => number(p.cacheWriteTokens) },
+  ];
+  const table = '<div class="daily-table-container compare-table-scroll" role="region" tabindex="0" aria-labelledby="compare-metrics-caption">' +
+    '<table class="daily-table compare-metrics" data-compare-metrics><caption id="compare-metrics-caption" class="sr-only">' +
+    escape(codexCopy.insightEvidence) + '</caption><thead><tr><th scope="col">' + escape(codexCopy.insightEvidence) +
+    '</th>' + projections.map(({ provider }) => '<th scope="col">' + escape(providerLabels[provider]) + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.map(({ id, label, value }) => '<tr data-compare-metric="' + id +
+      '"><th scope="row">' + escape(label) + '</th>' +
+      projections.map((p) => '<td data-compare-provider="' + p.provider + '">' + value(p) + '</td>').join('') +
+      '</tr>').join('') + '</tbody></table></div>';
+  let firstObserved = endDayKey;
+  let peakCost = Number.EPSILON;
+  let peakTokens = 1;
+  for (const projection of projections) {
+    for (const row of projection.daily) {
+      if (row.day < firstObserved) firstObserved = row.day;
+      if (row.estimatedUsd !== undefined && Number.isFinite(row.estimatedUsd)) {
+        peakCost = Math.max(peakCost, row.estimatedUsd);
+      }
+      if (Number.isFinite(row.freshTokens)) peakTokens = Math.max(peakTokens, row.freshTokens);
+    }
+  }
+  const firstDay = startDayKey ?? firstObserved;
+  const firstTime = Date.parse(firstDay + 'T00:00:00Z');
+  const lastTime = Date.parse(endDayKey + 'T00:00:00Z');
+  const dateFmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+  const date = (day: string): string => '<time datetime="' + day + '">' +
+    escape(dateFmt.format(Date.parse(day + 'T00:00:00Z'))) + '</time>';
+  const dateRange = firstDay === endDayKey ? date(endDayKey) : date(firstDay) + ' – ' + date(endDayKey);
+  const trend = '<section class="compare-trends" aria-labelledby="compare-trend-title" data-compare-trends>' +
+    '<h3 id="compare-trend-title">' + escape(popup.dailyBreakdown) + '</h3>' +
+    '<div class="compare-trend-matrix"><span aria-hidden="true"></span><strong>' + escape(estimatedCost) +
+    '</strong><strong>' + escape(copy.compareFreshTokens) + '</strong>' +
+    projections.map((projection) => {
+      const label = providerLabels[projection.provider];
+      return '<div class="compare-trend-row" data-compare-provider="' + projection.provider + '">' +
+        '<strong>' + escape(label) + '</strong>' +
+        '<div>' + renderTrendSvg(projection, 'estimatedUsd', label + ' · ' + costLabel(projection.provider),
+          firstTime, lastTime, peakCost, (value) => I18n.formatCurrency(value), escape) + '</div>' +
+        '<div>' + renderTrendSvg(projection, 'freshTokens', label + ' · ' + copy.compareFreshTokens,
+          firstTime, lastTime, peakTokens, (value) => I18n.formatNumber(value), escape) + '</div></div>';
+    }).join('') + '</div></section>';
+  const models = '<section class="compare-models" aria-labelledby="compare-models-title" data-compare-models>' +
+    '<h3 id="compare-models-title">' + escape(copy.compareTopModels) + '</h3><div class="summary-grid">' +
+    projections.map(({ provider, models }) => {
+      const ranked = [...models].sort((a, b) =>
+        b.freshTokens - a.freshTokens || a.name.localeCompare(b.name, locale));
+      return '<section data-compare-provider="' + provider + '">' +
+        '<h4>' + escape(providerLabels[provider]) + '</h4>' +
+        (ranked.length ? '<ol>' + ranked.slice(0, 5).map((model) =>
+          '<li><span>' + escape(model.name) + '</span><strong title="' + escape(copy.compareFreshTokens) +
+          '">' + number(model.freshTokens) + '</strong></li>').join('') + '</ol>' : '<p>—</p>') +
+        '</section>';
+    }).join('') + '</div></section>';
+  const body = '<div class="summary-grid">' + cards + '</div>' +
+    '<p class="table-hint compare-cost-note" data-compare-cost-note>' + escape(copy.compareCostNote) + '</p>' +
+    table + trend + models;
+  const renderKey = createHash('sha256').update(dateRange + body, 'utf8').digest('hex');
+  if (renderKey !== this.compareSnapshotRenderKey) {
+    this.compareSnapshotRenderKey = renderKey;
+    this.compareSnapshotUpdatedAt = now;
+  }
+  const formatters = createCodexLocalizedFormatters(locale, timeZone);
+  return '<section id="compare-usage" class="usage-summary compare-usage" aria-labelledby="compare-usage-title"' +
+    ' data-compare-start-day="' + firstDay + '" data-compare-end-day="' + endDayKey + '">' +
+    '<h2 id="compare-usage-title">' + escape(codexCopy.compareTitle) + '</h2>' +
+    '<p class="model-details">' + dateRange + ' · ' + escape(codexCopy.updatedAt) + ': ' +
+    escape(formatters.formatDateTime(this.compareSnapshotUpdatedAt)) + '</p>' + body + '</section>';
+}
+
+export function renderCodexCompare(this: WebviewHost): string {
+  const summary = renderCompareUsage.call(this);
+  const sharingWorkspace = (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested)
+    ? this.renderSharingWorkspace()
+    : '';
+  const weeklyPanels =
+    (this.providerAvailability.claude || this.allTimeData ? this.renderWeeklyValuePanel('claude') : '') +
+    (this.providerAvailability.codexData || this.codexView ? this.renderWeeklyValuePanel('codex') : '') +
+    (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
+  return sharingWorkspace + summary + weeklyPanels;
+}
 
 export function renderShareCardPanel(this: WebviewHost, selected: SharingTemplate): string {
     const esc = (s: string): string => this.escapeHtml(s);

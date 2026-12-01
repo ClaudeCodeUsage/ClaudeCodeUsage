@@ -5,6 +5,14 @@ import Module = require('node:module');
 import { I18n } from '../i18n';
 import { buildCodexUsageView } from '../providers/codex/codexUsage';
 import { CODEX_WEBVIEW_NOW, codexWebviewFixture } from './codexWebviewFixtures';
+import type { UsageData } from '../types';
+
+const fixtureDay = '2026-07-20';
+
+function replaceCompareAggregate(provider: any, data: UsageData): void {
+  provider.allTimeData = data;
+  provider.dailyDataForEveryDay = [{ date: fixtureDay, data }];
+}
 
 /** Synthetic aggregates only: no transcript, server, or real VS Code host. */
 async function withCompareProvider(
@@ -12,6 +20,7 @@ async function withCompareProvider(
 ): Promise<void> {
   const originalLoad = (Module as any)._load;
   const language = I18n.getCurrentLanguage();
+  const timeZone = I18n.getTimezone();
   (Module as any)._load = function(request: string, parent: unknown, isMain: boolean) {
     if (request === 'vscode') return {
       ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
@@ -37,22 +46,24 @@ async function withCompareProvider(
     } } as any) as any;
     await new Promise<void>((resolve) => setImmediate(resolve));
     I18n.setLanguage('en');
+    I18n.setTimezone('Asia/Hong_Kong');
     const values = new Map<string, unknown>(SETTINGS.map((entry) => [entry.key, entry.default]));
     values.set('showWeeklyEquivalentValue', false);
     values.set('dashboardAutoRefresh', true);
     provider.settings = { get: (key: string) => values.get(key) };
     provider.currentProvider = 'compare';
-    provider.currentTab = 'all';
+    provider.currentTab = 'overview';
+    provider.globalTimeRange = { kind: 'custom', startDate: fixtureDay, endDate: fixtureDay };
     provider.sharingTemplate = 'achievements';
     provider.achievementShareSelection = ['sonnet-main'];
     provider.providerAvailability = { claude: true, codex: true, codexData: true };
     provider.codexView = buildCodexUsageView(codexWebviewFixture(), CODEX_WEBVIEW_NOW);
-    provider.allTimeData = {
+    replaceCompareAggregate(provider, {
       totalInputTokens: 100, totalOutputTokens: 20,
       totalCacheCreationTokens: 30, totalCacheReadTokens: 50,
       totalCost: 1, costBreakdown: { input: 0.1, output: 0.2, cacheWrite: 0.3, cacheRead: 0.4 },
       messageCount: 1, modelBreakdown: {},
-    };
+    });
     await run(provider, values);
   } finally {
     if (provider) {
@@ -62,6 +73,7 @@ async function withCompareProvider(
       ].map((write) => Promise.resolve(write).catch(() => undefined)));
     }
     I18n.setLanguage(language);
+    I18n.setTimezone(timeZone);
     (Module as any)._load = originalLoad;
   }
 }
@@ -89,7 +101,7 @@ test('Compare sharing renders a script-free live panel with a stable data-patch 
     assert.equal(first.tab, 'all');
     assert.match(first.panelHtml, /id="achievementSharePreview"/);
     assert.doesNotMatch(first.panelHtml, /<script(?:\s|>)/i);
-    provider.allTimeData = { ...provider.allTimeData, totalInputTokens: 101 };
+    replaceCompareAggregate(provider, { ...provider.allTimeData, totalInputTokens: 101 });
     const next = provider.dashboardLivePatchFor(provider.getWebviewContent());
     assert.ok(next);
     assert.notEqual(next.panelHtml, first.panelHtml, 'the changed aggregate must reach the panel');
@@ -111,7 +123,7 @@ test('a ready Compare client receives an aggregate patch without a full document
     assert.equal(documents.length, 1, 'unchanged Compare data is already a no-op');
     assert.equal(messages.length, 0);
 
-    provider.allTimeData = { ...provider.allTimeData, totalInputTokens: 101 };
+    replaceCompareAggregate(provider, { ...provider.allTimeData, totalInputTokens: 101 });
     provider.updateWebview();
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(documents.length, 1,
@@ -120,12 +132,40 @@ test('a ready Compare client receives an aggregate patch without a full document
     assert.equal(patches.length, 1);
     assert.equal(patches[0].provider, 'compare');
     assert.equal(patches[0].tab, 'all');
-    assert.match(patches[0].html, /<strong>101<\/strong>/);
+    assert.match(patches[0].html,
+      /<tr data-compare-metric="uncached-tokens"><th scope="row">[^<]+<\/th><td data-compare-provider="claude">121<\/td>/);
     assert.doesNotMatch(patches[0].html, /<script(?:\s|>)/i);
     assert.equal(provider.webviewClientReady, true);
     assert.equal(provider.sharingTemplate, 'achievements');
     assert.deepEqual(provider.achievementShareSelection, ['sonnet-main']);
     assert.deepEqual(provider.achievementActivity.features, [], 'rendering is not a preview/export action');
+  });
+});
+
+test('Compare time range patches preserve the sharing workspace and preview selection', async () => {
+  await withCompareProvider(async (provider) => {
+    const { documents, messages } = attachWebview(provider);
+    provider.updateWebview();
+    provider.webviewClientReady = true;
+    const selections = provider.achievementShareSelection;
+    const preview = provider.acceptedAchievementPreview;
+    const range = { kind: 'custom', startDate: '2026-07-19', endDate: '2026-07-20' };
+    provider.selectTimeRange(range);
+    provider.updateWebview({ forceHydrateTab: true, rangeOnly: true });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    assert.equal(documents.length, 1);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].command, 'dashboardDataPatch');
+    assert.equal(messages[0].mode, 'compare-range');
+    assert.equal(messages[0].provider, 'compare');
+    assert.equal(messages[0].tab, 'all');
+    assert.match(messages[0].html, /^<section id="compare-usage"/);
+    assert.match(messages[0].html, /data-compare-start-day="2026-07-19" data-compare-end-day="2026-07-20"/);
+    assert.doesNotMatch(messages[0].html, /class="[^"]*sharing-workspace|id="achievementSharePreview"/);
+    assert.equal(provider.achievementShareSelection, selections);
+    assert.equal(provider.acceptedAchievementPreview, preview);
+    assert.deepEqual(provider.uiStateMirror.timeRange, range);
   });
 });
 

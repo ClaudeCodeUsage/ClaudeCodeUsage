@@ -1,4 +1,7 @@
 import { ClaudeDataLoader } from '../../dataLoader';
+import { dayKeyInRange, resolveGlobalTimeRange } from '../../globalTimeRange';
+import { getPricingRevision } from '../../pricing';
+import { behaviorView } from '../../providers/codex/codexUsage';
 import {adaptClaudeDiagnosticDays, diagnosticThroughput, diagnosticChange, diagnosticSevenDayPeak, type DiagnosticDay} from '../../usageDiagnostics';
 import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
 import {
@@ -12,6 +15,7 @@ import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from '../../claudeUiCopy
 import {
   CodexInsight,
   CodexScopedInsights,
+  buildCodexInsights,
   emptyCodexScopedInsights,
 } from '../../providers/codex/codexInsights';
 import {
@@ -155,16 +159,20 @@ export function renderAttributionSectionData(this: WebviewHost): string {
     if (!this.allRecords || this.allRecords.length === 0) {
       return '';
     }
-    const weekAttr = ClaudeDataLoader.getUsageAttribution(this.allRecords, this.contentAnalysis, { kind: 'week' });
-
-    const sessionOptions = this.sessionBreakdown
+    const selected = this.globalTimeRange;
+    const bounds = this.getTimeRangeBounds();
+    const kind = selected === 'today' ? 'day' : selected === '7d' ? 'week' : selected === '30d' ? 'month' : 'range';
+    const attribution = ClaudeDataLoader.getUsageAttribution(
+      this.allRecords, this.contentAnalysis, { kind }, new Date(), bounds,
+    );
+    const sessionOptions = this.getClaudeRange('sessions').sessions
       .slice(0, 30)
       .map((s) => {
         const label = (s.title || s.sessionId).slice(0, 50);
         return '<option value="' + this.escapeHtml(s.sessionId) + '">' + this.escapeHtml(label) + '</option>';
       })
       .join('');
-    const projectOptions = this.projectBreakdown
+    const projectOptions = this.getClaudeRange('workspaces').projects
       .map(
         (g) =>
           '<option value="' + this.escapeHtml(g.groupPath) + '">' + this.escapeHtml(g.groupName) + '</option>'
@@ -181,13 +189,14 @@ export function renderAttributionSectionData(this: WebviewHost): string {
       '<span class="section-header-right attr-controls">' +
       '<select id="attrTargetSession" data-change="requestAttribution" style="display:none">' + sessionOptions + '</select>' +
       '<select id="attrTargetProject" data-change="requestAttribution" style="display:none">' + projectOptions + '</select>' +
-      tab('day', t.scopeDay, false) +
-      tab('week', t.scopeWeek, true) +
-      tab('month', t.scopeMonth, false) +
+      (kind === 'range' ? tab('range', I18n.t.dashboardNavigation.timeRange, true) : '') +
+      tab('day', t.scopeDay, kind === 'day') +
+      tab('week', t.scopeWeek, kind === 'week') +
+      tab('month', t.scopeMonth, kind === 'month') +
       tab('session', t.sessionTitle, false) +
       tab('project', t.project, false) +
       '</span></div>' +
-      '<div id="attrPanel">' + this.renderAttributionPanel(weekAttr) + '</div>' +
+      '<div id="attrPanel">' + this.renderAttributionPanel(attribution) + '</div>' +
       '</div>'
     );
   }
@@ -631,13 +640,57 @@ export function renderOptimizerCard(this: WebviewHost): string {
     );
   }
 
+type ClaudeInsights = ReturnType<WebviewHost['getAnalysis']>;
+
+const scopedClaudeAnalyses = new WeakMap<WebviewHost, {
+  records: readonly unknown[];
+  key: string;
+  result: ClaudeInsights;
+}>();
+
+function scopedClaudeAnalysis(host: WebviewHost): ClaudeInsights {
+  // Keep the original helper usable by direct callers outside the Insights tab.
+  if (host.currentTab !== 'insights') return host.getAnalysis();
+  const bounds = host.getTimeRangeBounds();
+  const zone = I18n.getTimezone();
+  const key = JSON.stringify([bounds.startDayKey, bounds.endDayKey, zone, getPricingRevision()]);
+  const previous = scopedClaudeAnalyses.get(host);
+  if (previous?.key === key && previous.records === host.allRecords) return previous.result;
+  const { records } = host.getClaudeRange('insights');
+  // Records have already been reduced to inclusive civil days. Disable the
+  // legacy elapsed-ms cutoff so a historical custom period remains analyzable.
+  const days = Number.POSITIVE_INFINITY;
+  const result: ClaudeInsights = {
+    at: Date.now(),
+    ttl: ClaudeDataLoader.estimateCacheTtl(records),
+    churn: ClaudeDataLoader.estimateCacheChurnCost(records, days),
+    byModel: ClaudeDataLoader.cacheStatsByModel(records, days),
+    rightsizing: ClaudeDataLoader.modelRightsizing(records, days),
+    health: ClaudeDataLoader.sessionHealth(records, days),
+    hours: ClaudeDataLoader.activeHours(records, days, zone),
+    skillRoi: ClaudeDataLoader.skillRoi(records, days),
+  };
+  scopedClaudeAnalyses.set(host, { key, records: host.allRecords, result });
+  return result;
+}
+
+function insightRangeLabel(host: WebviewHost): string {
+  const range = host.globalTimeRange ?? 'today';
+  if (range === 'today') return I18n.t.popup.today;
+  if (range === '7d') return I18n.t.providers.codex.last7Days;
+  if (range === '30d') return I18n.t.providers.codex.last30Days;
+  if (range === 'all') return I18n.t.popup.allTime;
+  return range.startDate + ' → ' + range.endDate;
+}
+
 export function renderInsights(this: WebviewHost): string {
     if (!this.setting<boolean>('showInsights', true) || !this.allRecords || this.allRecords.length === 0) {
       return '';
     }
     const dc = claudeDiagnosticsCopyFor(I18n.getCurrentLanguage());
     const cards: string[] = [];
-    const analysis = this.getAnalysis();
+    const analysis = scopedClaudeAnalysis(this);
+    const rangeLabel = this.currentTab === 'insights' ? insightRangeLabel(this) : dc.last30DaysTag;
     const money = (n: number): string => I18n.formatCurrency(n);
 
     // Cache-churn bill (缓存损耗账单).
@@ -646,7 +699,7 @@ export function renderInsights(this: WebviewHost): string {
       cards.push(
         '<div class="insight-card">' +
           '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.cacheChurnTitle) + '</span>' +
-          '<span class="insight-tag">' + this.escapeHtml(dc.estimateLast30Days) + '</span></div>' +
+          '<span class="insight-tag">' + this.escapeHtml(this.currentTab === 'insights' ? rangeLabel : dc.estimateLast30Days) + '</span></div>' +
           '<div class="insight-hero">' + money(churn.wastedUsd) + '</div>' +
           '<div class="insight-sub">' + this.escapeHtml(dc.cacheChurnSub) + '</div>' +
           '<div class="insight-split">' +
@@ -695,7 +748,7 @@ export function renderInsights(this: WebviewHost): string {
       cards.push(
         '<div class="insight-card">' +
           '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.cacheWarmthByModelTitle) + '</span>' +
-          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
+          '<span class="insight-tag">' + this.escapeHtml(rangeLabel) + '</span></div>' +
           '<div class="insight-sub">' + this.escapeHtml(dc.cacheWarmthByModelSub) + '</div>' +
           mergedWarmthHtml +
           '<div class="cbm-list">' + rows + '</div>' +
@@ -718,7 +771,7 @@ export function renderInsights(this: WebviewHost): string {
       cards.push(
         '<div class="insight-card">' +
           '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.bigOneShotTitle) + '</span>' +
-          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
+          '<span class="insight-tag">' + this.escapeHtml(rangeLabel) + '</span></div>' +
           '<div class="insight-hero">' + Math.round(health.jumboSharePct) + '%</div>' +
           '<div class="insight-sub">' + this.escapeHtml(sub) + '</div>' +
           '<div class="insight-tip">💡 ' + this.escapeHtml(dc.bigOneShotTip) + '</div>' +
@@ -749,7 +802,7 @@ export function renderInsights(this: WebviewHost): string {
       cards.push(
         '<div class="insight-card">' +
           '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.activeHoursTitle) + '</span>' +
-          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
+          '<span class="insight-tag">' + this.escapeHtml(rangeLabel) + '</span></div>' +
           '<div class="insight-hero">' + hh(pk) + '–' + hh(pk + 4) + '</div>' +
           '<div class="insight-sub">' + this.escapeHtml(sub) + '</div>' +
           '<div class="hr-spark">' + bars + '</div>' +
@@ -781,7 +834,7 @@ export function renderInsights(this: WebviewHost): string {
       cards.push(
         '<div class="insight-card">' +
           '<div class="insight-head"><span class="insight-title">' + this.escapeHtml(dc.skillRoiTitle) + '</span>' +
-          '<span class="insight-tag">' + this.escapeHtml(dc.last30DaysTag) + '</span></div>' +
+          '<span class="insight-tag">' + this.escapeHtml(rangeLabel) + '</span></div>' +
           '<div class="insight-sub">' + this.escapeHtml(dc.skillRoiSub) + '</div>' +
           '<div class="cbm-list">' + rows + '</div>' +
           '<div class="insight-tip">💡 ' + this.escapeHtml(dc.skillRoiTip) + '</div>' +
@@ -805,7 +858,7 @@ export function canMergeCacheWarmthIntoInsights(this: WebviewHost): boolean {
     if (!this.setting<boolean>('showInsights', true) || !this.allRecords || this.allRecords.length === 0) {
       return false;
     }
-    const analysis = this.getAnalysis();
+    const analysis = scopedClaudeAnalysis(this);
     const byModel = analysis.byModel;
     return byModel.length >= 2 && byModel.some((s) => s.ttlMin != null);
   }
@@ -817,7 +870,7 @@ export function renderCacheWarmth(this: WebviewHost): string {
     if (this.canMergeCacheWarmthIntoInsights()) {
       return '';
     }
-    const est = this.getAnalysis().ttl; // recomputed at most weekly
+    const est = scopedClaudeAnalysis(this).ttl;
     if (!est) {
       return '';
     }
@@ -840,7 +893,9 @@ export function renderCostliestMessages(this: WebviewHost): string {
     if (!showPromptText && !showNumericInsights) {
       return '';
     }
-    const top = this.costliestMessages || [];
+    const top = this.currentTab === 'insights'
+      ? ClaudeDataLoader.getCostliestMessages(this.getClaudeRange('insights').records)
+      : this.costliestMessages || [];
     if (top.length === 0) {
       return '';
     }
@@ -983,19 +1038,26 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
     const zone = resolveTimeZone(I18n.getTimezone());
     const now = Date.now();
     const today = dayKeyInZone(new Date(now), zone);
+    const bounds = resolveGlobalTimeRange(this.globalTimeRange, zone, now);
+    const latestClosed = rollingDayKeysFromDayKey(today, 2)[0] ?? today;
+    const asOfDay = bounds.endDayKey < latestClosed ? bounds.endDayKey : latestClosed;
+    const selectedDays = rollingDayKeysFromDayKey(asOfDay, 30).filter((day) => dayKeyInRange(day, bounds));
     const source = provider === 'codex' ? this.codexView : this.dailyDataForEveryDay;
     const diagnosticSource = provider === 'codex' ? this.codexView?.diagnosticDays : undefined;
     const claudeComplete = this.achievementCalendarTimeZone === zone && !!this.allTimeData &&
       !this.revokedAchievementEvidence?.has('claude');
-    const key = [I18n.getCurrentLanguage(), zone, today, throughput, changes, claudeComplete].join('|');
+    const key = [I18n.getCurrentLanguage(), zone, today, throughput, changes, claudeComplete,
+      bounds.startDayKey, bounds.endDayKey].join('|');
     const previous = this.usageDiagnosticsRenderCache?.[provider];
     if (previous && previous.source === source && previous.diagnosticSource === diagnosticSource && previous.key === key) return previous.html;
-    const selectedDays = rollingDayKeysFromDayKey(today, 30);
     const selected = new Set(selectedDays);
     let days: readonly DiagnosticDay[] = [];
     if (throughput || changes) {
       if (provider === 'codex') {
-        if (this.codexView?.periodCoverage.timeZone === zone) days = this.codexView.diagnosticDays?.() ?? [];
+        if (this.codexView?.periodCoverage.timeZone === zone) {
+          const preferred = this.codexView.diagnosticDaysEnding?.(asOfDay);
+          days = (preferred ?? this.codexView.diagnosticDays?.() ?? []).filter(({ day }) => selected.has(day));
+        }
       } else if (this.achievementCalendarTimeZone === zone) {
         days = adaptClaudeDiagnosticDays(this.dailyDataForEveryDay.filter(row => selected.has(row.date)), claudeComplete);
         // A complete accepted local census establishes idle days inside this
@@ -1008,9 +1070,11 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
         }
       }
     }
-    const closedKeys = rollingDayKeysFromDayKey(today, 3).slice(0,2);
-    const before = days.find(day => day.day === closedKeys[0]);
-    const after = days.find(day => day.day === closedKeys[1]);
+    const closedKeys = selectedDays.slice(-2);
+    const [afterKey, beforeKey] = [...closedKeys].reverse();
+    const before = days.find(({ day }) => day === beforeKey);
+    const after = days.find(({ day }) => day === afterKey);
+    const closedLabel = closedKeys.length ? closedKeys.join(' → ') : insightRangeLabel(this);
     let body = '<p class="table-hint">' + esc(copy.scope) + '</p>';
     const method = (kind:string,content:string):string => '<details class="diagnostic-method" data-diagnostic-method="' + kind +
       '" data-persist="diagnostics:' + provider + ':method:' + kind + '"><summary>' + esc(I18n.visualization.evidenceDetails) +
@@ -1031,7 +1095,7 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
       };
       let changeBody = '<p class="diagnostic-primary" data-diagnostic-result>' + (primary
         ? esc(I18n.visualization.observedChange.replace('{delta}',signed(primary.result.delta!))) : '—') + '</p>' +
-        '<p class="diagnostic-context">' + esc(copy.basis + ' · ' + closedKeys.join(' → ') + ' · ' + zone) + '</p>';
+        '<p class="diagnostic-context">' + esc(copy.basis + ' · ' + closedLabel + ' · ' + zone) + '</p>';
       if (primary) changeBody += '<p class="diagnostic-dimension-label">' + esc(primary.dimension==='models'?copy.model:copy.role) + '</p>' + barRows(primary.result);
       else changeBody += '<p class="diagnostic-quality">' + esc(copy.unavailable) + '</p>';
       for (const {dimension,result} of dimensions) {
@@ -1045,17 +1109,17 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
       }
       changeBody += '<p class="diagnostic-quality">' + esc(copy.overlap) + '</p>';
       const beforeHours=diagnosticThroughput(before,zone).hours,afterHours=diagnosticThroughput(after,zone).hours;
-      changeBody += method('change','<p class="table-hint">' + esc(copy.basis+' · '+closedKeys.join(' → ')+' · '+zone) + '</p>' +
+      changeBody += method('change','<p class="table-hint">' + esc(copy.basis+' · '+closedLabel+' · '+zone) + '</p>' +
         (beforeHours===undefined||afterHours===undefined?'':'<p class="table-hint">'+esc(copy.before+': '+beforeHours+' '+copy.hour+' · '+copy.after+': '+afterHours+' '+copy.hour)+'</p>'));
       body += section('change',copy.change,changeBody);
     }
     if (throughput) {
       const rate=diagnosticThroughput(after,zone);
-      const rolling=diagnosticSevenDayPeak(days,today),peak=rolling?.history.exactWindowPeak;
+      const rolling=diagnosticSevenDayPeak(days,asOfDay),peak=rolling?.history.exactWindowPeak;
       const quality=rate.status==='partial'?copy.partial:rate.value===null?copy.unavailable:'';
       body += section('throughput',copy.throughput,'<p class="diagnostic-primary" data-diagnostic-result><strong>' +
         (rate.value===null?'—':I18n.formatNumber(rate.value)) + '</strong> <span>' + esc(copy.outputPerHour) + '</span></p>' +
-        '<p class="diagnostic-context">' + esc(closedKeys[1]+' · '+zone+(rate.hours===undefined?'':' · '+rate.hours+' '+copy.hour)) + '</p>' +
+        '<p class="diagnostic-context">' + esc((afterKey ?? insightRangeLabel(this))+' · '+zone+(rate.hours===undefined?'':' · '+rate.hours+' '+copy.hour)) + '</p>' +
         (quality?'<p class="diagnostic-quality">'+esc(quality)+'</p>':'') + method('throughput','<p class="table-hint">'+esc(copy.throughputNote)+'</p><p class="table-hint">'+
           esc(copy.seven+' · '+(provider==='codex'?I18n.t.providers.codex.processed:I18n.t.popup.totalTokens))+': '+
           (peak&&peak.value.status==='exact'?esc(peak.value.units.toLocaleString(I18n.getLocale())+' Token · '+peak.startDay+' → '+peak.endDay):esc(copy.sevenUnavailable))+'</p>'));
@@ -1076,15 +1140,20 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
       if (!view) {
         return this.renderCodexEmptyState() + this.renderUsageDiagnostics('codex');
       }
-      const behavior = view.behaviorScopes.last30Days;
+      const projection = this.getCodexRange('insights');
+      if (!projection) return this.renderCodexEmptyState();
+      const selected = this.globalTimeRange;
+      const scopeKey = typeof selected === 'object' ? 'custom' : selected;
+      const scope = projection.scope;
+      const behavior = behaviorView(scope);
       const percent = (value: number): string => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
       const metric = (label: string, value: string): string =>
         '<div class="cbar-row"><span style="flex:1;min-width:0;overflow-wrap:anywhere">' + this.escapeHtml(label) +
         '</span><strong class="cbar-val">' + this.escapeHtml(value) + '</strong></div>';
-      const scope30 = view.last30Days;
-      const effFreshTotal = scope30.efforts.reduce((s, e) => s + Math.max(0, e.totals.fresh), 0);
+
+      const effFreshTotal = scope.efforts.reduce((s, e) => s + Math.max(0, e.totals.fresh), 0);
       const effPills = effFreshTotal > 0
-        ? scope30.efforts
+        ? scope.efforts
             .filter((e) => e.totals.fresh > 0)
             .slice(0, 4)
             .map((e) => `<span data-codex-pill>${this.escapeHtml(e.key)} ${Math.round((e.totals.fresh / effFreshTotal) * 100)}%</span>`)
@@ -1093,8 +1162,8 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
       const cacheHitPct = Math.round(Math.max(0, Math.min(1, behavior.cacheShare)) * 100);
       const cacheHealthAttr = cacheHitPct >= 70 ? ' data-codex-pill-state="healthy"' : cacheHitPct < 55 ? ' data-codex-pill-state="warn"' : '';
       const threads30 = (view.recentThreads ?? []).filter((row) => row.periodMembership.includes('30d'));
-      const sessionSum30 = scope30.total.processed > 0
-        ? scope30.total.processed
+      const sessionSum30 = scope.total.processed > 0
+        ? scope.total.processed
         : threads30.reduce((s, row) => s + row.total.processed, 0);
       const top3Processed = [...threads30]
         .sort((a, b) => b.total.processed - a.total.processed)
@@ -1150,7 +1219,7 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
         metric(copy.postPatchToolCallsPerPatchCall, behavior.postPatchToolCallsPerPatchCall.toFixed(1)) +
         metric(copy.compactions, I18n.formatNumber(behavior.compactCount)) +
         '</div></details>';
-      const insights = this.codexInsights.last30Days;
+      const insights = buildCodexInsights(scope, scopeKey);
       const insightHtml = insights.length === 0
         ? '<div class="model-item"><p class="table-hint">' + this.escapeHtml(copy.recommendationEmpty) + '</p></div>'
         : '<div class="model-list">' + insights.map((insight) => {
@@ -1175,11 +1244,10 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
               this.escapeHtml(copy.insightTips[insight.kind]) + '</p>' +
               '<div class="model-details model-details-stacked">' + evidence + '</div></details>';
           }).join('') + '</div>';
-      const partial = view.periodCoverage.last30Days.complete
-        ? ''
-        : '<p class="table-hint">' + this.escapeHtml(copy.recommendationPartial) + '</p>';
+      const partial = projection.partial
+        ? '<p class="table-hint">' + this.escapeHtml(copy.recommendationPartial) + '</p>' : '';
       return '<div class="daily-breakdown" data-analysis-summary="codex"><div class="section-header"><h3>' +
-        this.escapeHtml(copy.behavior+' · '+copy.last30Days) + '</h3></div>' +
+        this.escapeHtml(copy.behavior+' · '+insightRangeLabel(this)) + '</h3></div>' +
         partial + behaviorSummary + insightHtml + '</div>' + this.renderUsageDiagnostics('codex') +
         '<div class="action-card"><div class="action-card-head"><span class="action-icon">✨</span><div class="action-card-titles"><h3>' +
         this.escapeHtml(copy.optimization) + '</h3></div></div>' + this.renderAdviceEffectivenessBody('codex') + '</div>';
@@ -1187,9 +1255,14 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
     }
     const t = I18n.t.popup;
     const topCards = this.renderAdviceCard() + this.renderOptimizerCard();
-    const analysis = this.contentAnalysis;
+    const usage = this.getClaudeRange('overview').data;
+    const usageTelemetry = this.renderClaudeNativeTelemetry(usage);
+    // Text-derived content categories are materialized for the original
+    // 30-day analysis window. Other ranges still have exact usage telemetry
+    // and attribution, without re-reading transcript contents.
+    const analysis = this.globalTimeRange === '30d' ? this.contentAnalysis : null;
     if (!analysis || analysis.categories.length === 0 || analysis.totalEstimatedTokens === 0) {
-      return this.renderUsageDiagnostics('claude') + topCards + (this.renderAttributionSection() ||
+      return usageTelemetry + this.renderUsageDiagnostics('claude') + topCards + (this.renderAttributionSection() ||
         '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>');
     }
 
@@ -1298,6 +1371,6 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
       summaryMetric(totalLabel,totalPrefix+I18n.formatNumber(total)) + summaryMetric(t.catToolResults+' · Token',categorySummary('toolResults')) +
       summaryMetric(t.catAssistantText+' · Token',categorySummary('assistantText')) + '</div><div class="cbar-list">' + catRows + '</div>' +
       (toolSection?'<details class="analysis-basis" data-persist="analysis:claude:tools"><summary>'+t.byTool+'</summary>'+toolSection+'</details>':'') +
-      '</div>' + this.renderUsageDiagnostics('claude') + this.renderAttributionSection() + topCards;
+      '</div>' + usageTelemetry + this.renderUsageDiagnostics('claude') + this.renderAttributionSection() + topCards;
 
   }

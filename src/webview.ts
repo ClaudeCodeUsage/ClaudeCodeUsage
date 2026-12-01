@@ -260,6 +260,10 @@ import {
   isLocalDataAction,
 } from './localDataControls';
 
+import { isWorkspaceTab, resolveDashboardRoute, type WorkspaceTab } from './dashboardNavigation';
+import { normalizeGlobalTimeRange, resolveGlobalTimeRange, type GlobalTimeRange } from './globalTimeRange';
+import { projectClaudeRange, projectCodexRange, projectAntigravityRange, type RangeSection } from './timeRangeProjection';
+import { isDeepStrictEqual } from 'node:util';
 import * as htmlShell from './webview/htmlShell';
 import {
   buildWebviewLocalResourceRoots,
@@ -331,7 +335,9 @@ export class UsageWebviewProvider {
   private isLoading: boolean = false;
   private error: string | null = null;
   private dataDirectory: string | null = null;
-  private currentTab: string = 'today';
+  private currentTab: string = 'overview';
+  private globalTimeRange: GlobalTimeRange = 'today';
+  private workspaceTab: WorkspaceTab = 'projects';
   private projectChartSelection: Partial<Record<SettingProvider, string[]>> = {};
   private projectChartHandles?: Map<string, string>;
   private projectChartCache?: WeakMap<ProjectUsageMatrixSnapshot, Map<string, ReturnType<typeof projectChartProjection>>>;
@@ -1760,13 +1766,15 @@ export class UsageWebviewProvider {
     if (input.provider !== undefined && input.provider !== this.currentProvider) return undefined;
     const state: WebviewUiStateMirror = {};
     if (input.provider === this.currentProvider) state.provider = this.currentProvider;
-    if (this.isDashboardTabAllowed(input.activeTab)) state.activeTab = input.activeTab;
-    if (
-      typeof input.timeRange === 'string' &&
-      /^(today|7d|30d|all|\d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2})$/.test(input.timeRange)
-    ) {
-      state.timeRange = input.timeRange;
+    if (this.isDashboardTabAllowed(input.activeTab)) {
+      state.activeTab = this.currentProvider === 'compare' ? 'all' : resolveDashboardRoute(input.activeTab)?.tab;
     }
+    const timeRange = (this.currentProvider !== 'compare' ? resolveDashboardRoute(input.activeTab)?.timeRange : undefined) ??
+      normalizeGlobalTimeRange(input.timeRange);
+    if (timeRange) state.timeRange = timeRange;
+    const workspaceTab = resolveDashboardRoute(input.activeTab)?.subTab ??
+      (isWorkspaceTab(input.workspaceTab) ? input.workspaceTab : undefined);
+    if (workspaceTab) state.workspaceTab = workspaceTab;
     if (input.sessionFilters && typeof input.sessionFilters === 'object' && !Array.isArray(input.sessionFilters)) {
       const filters = input.sessionFilters as Record<string, unknown>;
       const selected: NonNullable<WebviewUiStateMirror['sessionFilters']> = {};
@@ -1810,7 +1818,7 @@ export class UsageWebviewProvider {
       state.selectedMetric = input.selectedMetric;
       if (
         typeof input.selectedMetricChart === 'string' &&
-        /^(?:claude|codex|antigravity):(?:chart:(?:dailyChart|allTimeChart|codexTodayHourlyChart|antigravityTodayHourlyChart|(?:(?:codex|antigravity)-)?(?:daily|hourly)-chart-\d{4}-\d{2}(?:-\d{2})?)|(?:claude|codex|antigravity):(?:today|month|all|page):chart:\d{1,3})$/.test(input.selectedMetricChart)
+        /^(?:claude|codex|antigravity):(?:chart:(?:dailyChart|allTimeChart|codexTodayHourlyChart|antigravityTodayHourlyChart|(?:(?:codex|antigravity)-)?(?:daily|hourly)-chart-\d{4}-\d{2}(?:-\d{2})?)|(?:claude|codex|antigravity):(?:today|month|all|overview|workspaces|insights|page):chart:\d{1,3})$/.test(input.selectedMetricChart)
       ) {
         state.selectedMetricChart = input.selectedMetricChart;
       }
@@ -1821,17 +1829,22 @@ export class UsageWebviewProvider {
   show(tab?: string): void {
     this.achievementOverviewSelection = undefined;
     if (tab) {
-      if (tab !== this.currentTab || !this.webviewClientReady) {
-        this.requestedActiveTab = tab;
-        this.lastShellStructureKey = undefined;
-      }
-      this.currentTab = tab;
+      const previousTab = this.currentTab;
+      const previousProvider = this.currentProvider;
       if (tab === 'settings' && this.currentProvider === 'compare') {
         this.currentProvider = defaultDashboardProvider(
           this.providerAvailability.claude,
           this.providerAvailability.codex,
           this.providerAvailability.antigravity,
         );
+      }
+      if (this.isDashboardTabAllowed(tab)) {
+        const selectionChanged = this.applyDashboardRoute(tab);
+        if (selectionChanged || this.currentTab !== previousTab ||
+            this.currentProvider !== previousProvider || !this.webviewClientReady) {
+          this.requestedActiveTab = this.currentTab;
+          this.lastShellStructureKey = undefined;
+        }
       }
     }
     if (this.panel) {
@@ -1952,17 +1965,16 @@ export class UsageWebviewProvider {
           // Accept only the current provider's actual panels, never a provider switch.
           if (this.panel?.visible === false || message.documentId !== this.dashboardDocumentId ||
               message.provider !== this.currentProvider || !this.isDashboardTabAllowed(message.activeTab)) break;
-          const needsHydration = this.currentProvider !== 'compare' && message.needsHydration === true;
-          if (needsHydration) this.hydratedTabs.delete(message.activeTab);
-          else this.hydratedTabs.add(message.activeTab);
+          const rangeChanged = this.applyDashboardRoute(message.activeTab, message.timeRange, message.workspaceTab);
+          const needsHydration = this.currentProvider !== 'compare' && (message.needsHydration === true || rangeChanged);
+          if (needsHydration) this.hydratedTabs.delete(this.currentTab);
+          else this.hydratedTabs.add(this.currentTab);
           this.requestedActiveTab = undefined;
-          this.currentTab = message.activeTab;
           this.webviewClientReady = true;
           this.onLocalDataClientReady?.();
           this.dispatchAchievementNotice();
-          if (needsHydration) {
-            this.hydrateActiveTabPatch();
-          }
+          if (rangeChanged) this.updateWebview({ forceHydrateTab: true, rangeOnly: true });
+          else if (needsHydration) this.hydrateActiveTabPatch();
           break;
         }
         case 'hydrateTabPanel': {
@@ -1971,8 +1983,11 @@ export class UsageWebviewProvider {
             this.currentProvider === 'compare' ||
             !this.isDashboardTabAllowed(message.tab)
           ) break;
-          this.currentTab = message.tab;
-          this.hydrateActiveTabPatch();
+          if (this.applyDashboardRoute(message.tab, message.timeRange, message.workspaceTab)) {
+            this.updateWebview({ forceHydrateTab: true });
+          } else {
+            this.hydrateActiveTabPatch();
+          }
           break;
         }
         case 'syncUiState': {
@@ -2349,24 +2364,46 @@ export class UsageWebviewProvider {
           // dashboard-managed store now (no longer in VS Code Settings).
           await this.settings?.set('dashboardAutoRefresh', !!message.value);
           break;
+        case 'openTab': {
+          if (message.documentId !== undefined && message.documentId !== this.dashboardDocumentId) break;
+          if (typeof message.tab === 'string') this.show(message.tab);
+          break;
+        }
+        case 'setTimeRange': {
+          if (message.documentId !== this.dashboardDocumentId) break;
+          const range = normalizeGlobalTimeRange(message.timeRange);
+          if (!range || !this.selectTimeRange(range)) break;
+          this.updateWebview({ forceHydrateTab: true, rangeOnly: true });
+          break;
+        }
+        case 'setWorkspaceTab': {
+          if (message.documentId !== this.dashboardDocumentId || this.currentTab !== 'workspaces' ||
+              this.currentProvider !== 'claude' || !isWorkspaceTab(message.workspaceTab) ||
+              this.workspaceTab === message.workspaceTab) break;
+          this.workspaceTab = message.workspaceTab;
+          this.uiStateMirror = { ...this.uiStateMirror, workspaceTab: this.workspaceTab };
+          this.updateWebview({ forceHydrateTab: true });
+          break;
+        }
         case 'tabChanged': {
           if (message.documentId !== this.dashboardDocumentId || !this.isDashboardTabAllowed(message.tab)) break;
-          if (message.tab !== this.currentTab) this.achievementUnreadPacket = undefined;
-          const enteringAchievements = message.tab === 'achievements' && this.currentTab !== 'achievements';
+          const previousTab = this.currentTab;
+          const selectionChanged = this.applyDashboardRoute(message.tab, message.timeRange, message.workspaceTab);
+          if (previousTab !== this.currentTab) this.achievementUnreadPacket = undefined;
+          const enteringAchievements = this.currentTab === 'achievements' && previousTab !== 'achievements';
           if (enteringAchievements) {
             this.achievementOverviewSelection = undefined;
           }
-          this.currentTab = message.tab;
           if (enteringAchievements && this.setting<boolean>('enableAchievements', true)) {
             this.recordAchievementFeature('achievementGalleryViewed');
           }
           const needsHydration = this.currentProvider !== 'compare' && (
             message.needsHydration === true ||
-            !this.hydratedTabs.has(message.tab) ||
+            !this.hydratedTabs.has(this.currentTab) ||
             this.scheduledDashboardLivePatch?.invalidateOtherTabs ||
             this.pendingDashboardLivePatch?.invalidateOtherTabs
           );
-          if (enteringAchievements) {
+          if (enteringAchievements || selectionChanged) {
             this.updateWebview({ forceHydrateTab: true, hydration: false });
           } else if (this.currentProvider !== 'compare') {
             // Even hydrated tabs may have stale data when a refresh changed
@@ -2386,19 +2423,12 @@ export class UsageWebviewProvider {
           if (allowed) {
             this.achievementUnreadPacket = undefined;
             this.currentProvider = requested as 'claude' | 'codex' | 'antigravity' | 'compare';
-            const sharedTabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'settings'];
-            if (this.setting<boolean>('enableAchievements', true)) sharedTabs.push('achievements');
-            const antigravityTabs = ['today', 'month', 'all', 'sessions', 'projects', 'settings'];
-            const allowedTabs = requested === 'claude'
-              ? [...sharedTabs, 'branches', 'workflows']
-              : requested === 'antigravity'
-                ? antigravityTabs
-                : sharedTabs;
-            if (typeof message.tab === 'string' && allowedTabs.includes(message.tab)) {
-              this.currentTab = message.tab;
-            } else if ((requested === 'codex' || requested === 'antigravity') && !allowedTabs.includes(this.currentTab)) {
-              this.currentTab = 'today';
-            }
+            const destination = requested === 'compare' ? 'all'
+              : this.isDashboardTabAllowed(message.tab) ? message.tab
+              : this.currentTab === 'all' ? 'overview' : this.currentTab;
+            this.applyDashboardRoute(this.isDashboardTabAllowed(destination) ? destination : 'overview',
+              message.timeRange, message.workspaceTab);
+            this.requestedActiveTab = this.currentTab;
             this.updateWebview();
           }
           break;
@@ -2575,7 +2605,9 @@ export class UsageWebviewProvider {
             const attr = ClaudeDataLoader.getUsageAttribution(
               this.allRecords,
               this.contentAnalysis,
-              message.scope as AttributionScope
+              message.scope as AttributionScope,
+              new Date(),
+              this.getTimeRangeBounds(),
             );
             this.panel.webview.postMessage({
               command: 'attributionResponse',
@@ -2660,7 +2692,6 @@ export class UsageWebviewProvider {
     this.sharingTemplate = template;
     this.sharingWorkspaceRequested = true;
     this.sharingCommandIntents.issue(template);
-    this.currentTab = 'all';
     this.currentProvider = this.canShowCompare()
       ? 'compare'
       : defaultDashboardProvider(
@@ -2668,6 +2699,12 @@ export class UsageWebviewProvider {
           this.providerAvailability.codex,
           this.providerAvailability.antigravity,
         );
+    if (this.currentProvider === 'compare') this.currentTab = 'all';
+    else {
+      this.currentTab = 'overview';
+      this.selectTimeRange('all');
+    }
+    this.requestedActiveTab = this.currentTab;
     this.show();
   }
 
@@ -2860,7 +2897,7 @@ export class UsageWebviewProvider {
     }
     this.normalizeCurrentProvider();
     if (this.currentProvider === 'antigravity' && !this.isDashboardTabAllowed(this.currentTab)) {
-      this.currentTab = 'today';
+      this.currentTab = 'overview';
     }
     if (this.panel) {
       this.updateWebview();
@@ -3121,20 +3158,71 @@ export class UsageWebviewProvider {
     provider: 'claude' | 'codex' | 'antigravity' | 'compare',
     tab: string,
   ): ReturnType<typeof claudeHourlyDisplayDto> {
-    if (provider === 'claude' && (tab === 'month' || tab === 'all')) {
+    if (provider === 'claude' && tab === 'overview' && this.globalTimeRange !== 'today') {
       return claudeHourlyDisplayDto(this.hourlyDataForRolling30DaysByDay);
     }
     return {};
   }
 
+  private getTimeRangeBounds() {
+    return resolveGlobalTimeRange(this.globalTimeRange ?? 'today', I18n.getTimezone());
+  }
+
+  private getClaudeRange(section: RangeSection) {
+    return projectClaudeRange({
+      daily: this.dailyDataForEveryDay.length ? this.dailyDataForEveryDay : this.dailyDataForRolling30Days,
+      allTime: this.allTimeData,
+      timeZone: this.achievementCalendarTimeZone,
+      records: this.allRecords,
+      hours: {
+        ...this.hourlyDataForRolling30DaysByDay,
+        [dayKeyInZone(new Date(Date.now()), I18n.getTimezone())]: this.hourlyDataForToday,
+      },
+      sessions: this.sessionBreakdown,
+      projects: this.projectBreakdown,
+      branches: this.branchBreakdown,
+      workflows: this.workflowBreakdown,
+      groupingMode: this.setting<'git' | 'flat' | 'folder'>('projectGroupingMode', 'git'),
+    }, this.getTimeRangeBounds(), I18n.getTimezone(), section);
+  }
+
+  private getCodexRange(section: RangeSection) {
+    return this.codexView ? projectCodexRange(this.codexView, this.getTimeRangeBounds(), section) : undefined;
+  }
+
+  private getAntigravityRange(section: RangeSection) {
+    return this.antigravityView ? projectAntigravityRange(this.antigravityView, this.getTimeRangeBounds(), section) : undefined;
+  }
+
+  private renderSelectedRangeOverview(provider: SettingProvider): string {
+    return overviewPanel.renderMonthData.call(this.host(), provider, true);
+  }
+
+  private selectTimeRange(range: GlobalTimeRange): boolean {
+    if (isDeepStrictEqual(this.globalTimeRange, range)) return false;
+    this.globalTimeRange = range;
+    this.uiStateMirror = { ...this.uiStateMirror, timeRange: range };
+    return true;
+  }
+
+  private applyDashboardRoute(tab: string, timeRange?: unknown, workspaceTab?: unknown): boolean {
+    const route = resolveDashboardRoute(tab);
+    this.currentTab = this.currentProvider === 'compare' ? 'all' : route?.tab ?? 'overview';
+    const range = (this.currentProvider !== 'compare' ? route?.timeRange : undefined) ??
+      normalizeGlobalTimeRange(timeRange);
+    const changedRange = range ? this.selectTimeRange(range) : false;
+    const nextWorkspaceTab = route?.subTab ?? (isWorkspaceTab(workspaceTab) ? workspaceTab : this.workspaceTab);
+    const next = this.currentProvider === 'claude' ? nextWorkspaceTab : 'projects';
+    const changedWorkspace = next !== this.workspaceTab;
+    this.workspaceTab = next;
+    return changedRange || changedWorkspace;
+  }
+
   private normalizeActiveTabForProvider(provider: SettingProvider): string {
-    const contentEnabled = htmlShell.isContentTabEnabled(this.host(), provider);
-    if (
-      (!this.setting<boolean>('enableAchievements', true) && this.currentTab === 'achievements') ||
-      !this.isDashboardTabAllowed(this.currentTab) ||
-      (this.currentTab === 'content' && !contentEnabled)
-    ) {
-      this.currentTab = 'today';
+    if (!this.isDashboardTabAllowed(this.currentTab)) this.currentTab = 'overview';
+    this.applyDashboardRoute(this.currentTab);
+    if (this.currentTab === 'insights' && !htmlShell.isContentTabEnabled(this.host(), provider)) {
+      this.currentTab = 'overview';
     }
     return this.currentTab;
   }
@@ -3229,7 +3317,7 @@ export class UsageWebviewProvider {
       .digest('hex');
   }
 
-  private updateWebview(options?: { forceHydrateTab?: boolean; hydration?: boolean }): void {
+  private updateWebview(options?: { forceHydrateTab?: boolean; hydration?: boolean; rangeOnly?: boolean }): void {
     if (!this.panel) return;
     if (this.panel.visible === false) {
       this.pendingUpdateWhileHidden = true;
@@ -3244,6 +3332,15 @@ export class UsageWebviewProvider {
       shellKey === this.lastShellStructureKey
     ) {
       if (this.currentProvider === 'compare') {
+        if (options?.rangeOnly && this.scheduledDashboardLivePatch?.mode !== 'full') {
+          this.scheduleDashboardLivePatch({
+            mode: 'compare-range', provider: 'compare', tab: 'all',
+            panelHtml: this.renderCompareUsage(),
+            structureKey: shellKey, claudeLast30HoursByDay: {}, adviceSnapshotIds: {},
+            revision: ++this.dashboardLivePatchRevision,
+          });
+          return;
+        }
         const panelHtml = this.renderCodexCompare();
         const adviceSnapshotIds = this.activeAdviceSnapshotIds();
         const patchKey = `compare|all|${panelHtml}|${JSON.stringify(adviceSnapshotIds)}`;
@@ -3520,6 +3617,10 @@ export class UsageWebviewProvider {
     return comparePanel.renderSharingPresentationPlaceholder.call(this.host(), template, title, description);
   }
 
+  private renderCompareUsage(): string {
+    return comparePanel.renderCompareUsage.call(this.host());
+  }
+
   private renderCodexCompare(): string {
     return comparePanel.renderCodexCompare.call(this.host());
   }
@@ -3647,6 +3748,7 @@ export class UsageWebviewProvider {
         this.adviceEffectivenessStates.codex, this.adviceLocalState, this.adviceLocalStateStatus);
     }
     const displayKey = JSON.stringify([
+      this.globalTimeRange, this.workspaceTab,
       I18n.getLocale(), I18n.getTimezone(), I18n.getCurrencyDisplay(),
       I18n.formatNumber(1234567.89), I18n.getDecimalPlaces(), getPricingBackend(), getPricingRevision(),
       vscode.window.activeColorTheme?.kind,
@@ -5146,8 +5248,8 @@ export class UsageWebviewProvider {
     return antigravityPanels.renderAntigravityDailyTable.call(this.host(), rows, hourlyByDay, detailIdPrefix, partial);
   }
 
-  private renderAntigravityMonthData(): string {
-    return antigravityPanels.renderAntigravityMonthData.call(this.host());
+  private renderAntigravityMonthData(selectedRange = false): string {
+    return antigravityPanels.renderAntigravityMonthData.call(this.host(), selectedRange);
   }
 
   private renderAntigravityMonthDailyDetail(

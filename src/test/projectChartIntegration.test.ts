@@ -10,7 +10,7 @@ const snapshot = buildProjectUsageMatrixSnapshot('codex',[
  {projectKey:'/private/source-a',projectName:'Alpha',day:'2026-10-22',tokens:11,coverage:'partial'},
  {projectKey:'/private/source-b',projectName:'Beta',day:'2026-10-22',tokens:20,coverage:'partial'},
 ],{asOfDay:'2026-10-23',timeZone:'UTC',coverage:'partial'});
-function owner(){const p:any=Object.create(Provider.prototype);p.setting=(_key:string,fallback:unknown)=>fallback;p.codexView={projectUsageMatrix:snapshot};return p;}
+function owner(){const p:any=Object.create(Provider.prototype);p.setting=(_key:string,fallback:unknown)=>fallback;p.globalTimeRange='all';p.codexView={projectUsageMatrix:snapshot};return p;}
 test('real Projects renderer retains unknowns, scale controls and opaque filters',()=>{
  const html=owner().renderProjectUsageMatrix('codex');
  assert.match(html,/project-matrix-level-unknown/);assert.match(html,/data-project-scale-panel="week"/);
@@ -28,7 +28,7 @@ test('real Projects renderer filters the source before ranking and preserves emp
 });
 
 test('actual host filter boundary rejects foreign/stale handles and never reads source logs',()=>{
- const p=owner();p.currentProvider='codex';p.dashboardDocumentId='document';p.projectChartSelection={};
+ const p=owner();p.currentProvider='codex';p.globalTimeRange='all';p.dashboardDocumentId='document';p.projectChartSelection={};
  p.allRecords=new Proxy([], {get(){throw Error('source read');}});let renders=0;p.updateWebview=()=>renders++;
  const html=p.renderProjectUsageMatrix('codex');const handles=[...html.matchAll(/data-project-filter="([^"<>]+)"/g)].map(m=>m[1]);
  const message={provider:'codex',documentId:'document',scope:p.projectChartHandleScopes.codex,handles:[handles[0]]};
@@ -61,7 +61,7 @@ test('retiring one provider leaves the other provider filter intact',()=>{
 });
 
 test('real cached panel changes with host filtering and retains provider-specific scopes',()=>{
- const p=owner();p.codexView.limits=[];p.currentProvider='codex';p.dashboardDocumentId='doc';p.projectChartSelection={};p.dataPanelCache=new Map();
+ const p=owner();p.codexView.limits=[];p.currentProvider='codex';p.globalTimeRange='all';p.dashboardDocumentId='doc';p.projectChartSelection={};p.dataPanelCache=new Map();
  let renders=0;const render=()=>p.cachedDataPanel('projects','codex',()=>{renders++;return p.renderProjectUsageMatrix('codex');});
  const before=render(),scope=p.projectChartHandleScopes.codex,handle=before.match(/data-project-filter="([^"<>]+)"/)![1];
  p.updateWebview=render;p.handleProjectChartFilter({documentId:'doc',provider:'codex',scope,handles:[handle]});

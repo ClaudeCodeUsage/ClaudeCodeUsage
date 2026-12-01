@@ -5,6 +5,8 @@ import * as vscode from 'vscode';
 
 import type { AdviceEffectivenessProvider } from '../adviceEffectiveness/integration';
 import { defaultDashboardProvider } from '../codexView';
+import { resolveDashboardRoute } from '../dashboardNavigation';
+export { resolveDashboardRoute } from '../dashboardNavigation';
 import {
   BOOTSTRAP_SCRIPT_END,
   BOOTSTRAP_SCRIPT_START,
@@ -57,17 +59,13 @@ export function isDashboardTabAllowed(
   tab: unknown,
   achievementsEnabled: boolean,
 ): tab is string {
-  if (typeof tab !== 'string') return false;
   if (provider === 'compare') return tab === 'all';
-  if (provider === 'antigravity') {
-    const tabs = ['today', 'month', 'all', 'sessions', 'projects', 'settings'];
-    if (achievementsEnabled) tabs.push('achievements');
-    return tabs.includes(tab);
-  }
-  const tabs = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'settings'];
-  if (provider === 'claude') tabs.push('branches', 'workflows');
-  if (achievementsEnabled) tabs.push('achievements');
-  return tabs.includes(tab);
+  const route = resolveDashboardRoute(tab);
+  if (!route) return false;
+  if (route.tab === 'achievements') return achievementsEnabled;
+  if (route.tab === 'insights') return provider !== 'antigravity';
+  if (route.subTab && route.subTab !== 'projects') return provider === 'claude';
+  return true;
 }
 
 /**

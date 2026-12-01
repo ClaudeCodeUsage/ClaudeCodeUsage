@@ -1,20 +1,21 @@
-import {test,expect,openClaude,openCodex} from './support/app.mjs';
+import {test,expect,openClaude,openCodex,selectTimeRange} from './support/app.mjs';
 
 async function openDiagnostics(page,provider,options={}) {
  await (provider==='claude'?openClaude:openCodex)(page,{fixture:'usage-diagnostics-on',locale:'zh-CN',theme:'dark',width:320,...options});
- await page.locator('#tab-content').click();
+ await selectTimeRange(page,'30d');
+ await page.locator('#tab-insights').click();
  const panel=page.locator(`[data-usage-diagnostics="${provider}"]`);
  await expect(panel).toBeVisible();
  return panel;
 }
 
 async function patchDiagnostics(page,provider) {
- const url=new URL(page.url());url.searchParams.set('fixture','usage-diagnostics-updated');
+ const url=new URL(page.url());url.searchParams.set('fixture','usage-diagnostics-updated');url.searchParams.set('timeRange','30d');
  const response=await page.context().request.get(url.href);expect(response.ok()).toBe(true);
  await page.evaluate(({html,provider})=>{
   const next=new DOMParser().parseFromString(html,'text/html').getElementById('provider-panel');
   if(!next)throw Error('Updated fixture has no provider panel');
-  dispatchEvent(new MessageEvent('message',{data:{command:'dashboardDataPatch',provider,tab:'content',revision:91,
+  dispatchEvent(new MessageEvent('message',{data:{command:'dashboardDataPatch',provider,tab:'insights',revision:91,
    html:next.innerHTML,claudeLast30HoursByDay:{},adviceSnapshotIds:{}}}));
  },{html:await response.text(),provider});
  await page.clock.runFor(250);
@@ -53,7 +54,7 @@ for(const provider of ['claude','codex']) {
   await models.locator('summary').click();await expect(models).not.toHaveAttribute('open');
   expect(await page.content()).not.toMatch(/SYNTHETIC_ACCOUNT_FINGERPRINT|SYNTHETIC_WINDOW_FINGERPRINT/);
   await panel.screenshot({path:info.outputPath(`diagnostics-result-first-${provider}-${width}.png`),animations:'disabled'});
-  if(width===960)await page.locator('#content').screenshot({path:info.outputPath(`content-${provider}-960.png`),animations:'disabled'});
+  if(width===960)await page.locator('#insights').screenshot({path:info.outputPath(`content-${provider}-960.png`),animations:'disabled'});
  });
 
  test(`${provider}: diagnostic method disclosure survives numeric update and reload`,async({page})=>{
@@ -72,7 +73,8 @@ for(const provider of ['claude','codex']) {
 
  test(`${provider}: disabled diagnostics leave no empty result or method panels`,async({page})=>{
   await (provider==='claude'?openClaude:openCodex)(page,{fixture:'usage-diagnostics-off',locale:'zh-CN',theme:'dark',width:320});
-  await page.locator('#tab-content').click();
+  await selectTimeRange(page,'30d');
+  await page.locator('#tab-insights').click();
   await expect(page.locator('[data-usage-diagnostics]')).toHaveCount(0);
   await expect(page.locator('[data-diagnostic-result],[data-diagnostic-method]')).toHaveCount(0);
  });

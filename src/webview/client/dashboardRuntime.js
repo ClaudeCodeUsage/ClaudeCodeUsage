@@ -1,3 +1,5 @@
+import { resolveDashboardRoute, isWorkspaceTab } from '../../dashboardNavigation';
+import { normalizeGlobalTimeRange } from '../../globalTimeRange';
 import { isValidCodexUsageFormat } from '../../codexStatus';
 import { acquireDashboardVsCodeApi, readDashboardBootstrap } from './bootstrap';
 import { attachDashboardDelegation } from './delegation';
@@ -34,6 +36,8 @@ const __achievementNoticesEnabled = __boot.achievementNoticesEnabled;
 const __achievementArtworkBaseUri = typeof __boot.achievementArtworkBaseUri === 'string' ? __boot.achievementArtworkBaseUri : '';
 let __uiStateMirror = __boot.uiStateMirror;
 const __requestedActiveTab = __boot.requestedActiveTab;
+let __ccuTimeRange = normalizeGlobalTimeRange(__boot.globalTimeRange) || 'today';
+let __ccuWorkspaceTab = isWorkspaceTab(__boot.workspaceTab) ? __boot.workspaceTab : 'projects';
 let __claudeLast30HoursByDay = __boot.claudeLast30HoursByDay;
 
 function ccuReadUiState() {
@@ -53,7 +57,7 @@ function ccuWriteUiState(key, value) {
 }
 function ccuCurrentDashboardTab() {
   if (ccuProviderName() === 'compare') { return 'all'; }
-  var active = document.querySelector('.tabs .tab.active[data-dashboard-tab]');
+  var active = document.querySelector('[data-dashboard-tab].active');
   return active ? active.dataset.dashboardTab : null;
 }
 function ccuCollectPrivacySafeMirror() {
@@ -62,7 +66,8 @@ function ccuCollectPrivacySafeMirror() {
     provider: ccuProviderName(),
     activeTab: ccuCurrentDashboardTab()
   };
-  if (typeof state.timeRange === 'string') { mirror.timeRange = state.timeRange; }
+  mirror.timeRange = __ccuTimeRange;
+  mirror.workspaceTab = __ccuWorkspaceTab;
   if (state.sessionFilters && typeof state.sessionFilters === 'object') {
     var filters = state.sessionFilters;
     var model = filters.model;
@@ -134,11 +139,22 @@ function ccuProviderName() {
   var selected = document.querySelector('.provider-tab[aria-selected="true"]');
   return selected ? (selected.getAttribute('data-provider') || selected.id.replace('provider-tab-', '')) : 'claude';
 }
+// Continue to read old disclosure, sorting, and scroll keys for the mapped views.
+function ccuUiRouteKey(tab) {
+  if (tab === 'overview') {
+    if (__ccuTimeRange === 'today') return 'today';
+    if (__ccuTimeRange === '30d') return 'month';
+    if (__ccuTimeRange === 'all') return 'all';
+  }
+  if (tab === 'workspaces') return __ccuWorkspaceTab;
+  if (tab === 'insights') return 'content';
+  return tab;
+}
 function ccuElementStateKey(element, kind) {
   var tab = element && element.closest ? element.closest('.tab-content') : null;
   var root = tab || document;
   var elements = Array.prototype.slice.call(root.querySelectorAll(kind === 'table' ? 'table' : '.daily-breakdown, .hourly-breakdown'));
-  return ccuProviderName() + ':' + (tab ? tab.id : 'page') + ':' + kind + ':' + Math.max(0, elements.indexOf(element));
+  return ccuProviderName() + ':' + (tab ? ccuUiRouteKey(tab.id) : 'page') + ':' + kind + ':' + Math.max(0, elements.indexOf(element));
 }
 
 var __ccuProjectScrollPending = {};
@@ -484,24 +500,130 @@ document.addEventListener('toggle', function(e){
 function ccuSharingCommandPending() {
   return !!__sharingTemplateCommand;
 }
+function ccuUpdateRangeControls() {
+  const selected = typeof __ccuTimeRange === 'string' ? __ccuTimeRange : 'custom';
+  document.querySelectorAll('[data-time-range]').forEach(function(button) {
+    button.setAttribute('aria-pressed', String(button.dataset.timeRange === selected));
+  });
+}
+function ccuSaveNavigationState(tab) {
+  const state = ccuReadUiState();
+  state.provider = ccuProviderName();
+  state.activeTab = tab;
+  state.timeRange = __ccuTimeRange;
+  state.workspaceTab = __ccuWorkspaceTab;
+  ccuSaveUiState(state);
+  try {
+    localStorage.setItem('ccu.activeTab', tab);
+    localStorage.setItem('ccu.timeRange', JSON.stringify(__ccuTimeRange));
+  } catch (e) {}
+}
+function ccuSetCustomRangeOpen(open) {
+  const form = document.getElementById('custom-range-form');
+  if (!form) return;
+  form.hidden = !open;
+  document.querySelector('[data-time-range="custom"]')?.setAttribute('aria-expanded', String(open));
+  if (open) {
+    if (typeof __ccuTimeRange === 'object') {
+      form.elements.startDate.value = __ccuTimeRange.startDate;
+      form.elements.endDate.value = __ccuTimeRange.endDate;
+    }
+    form.elements.startDate.focus();
+  } else {
+    ccuSetCustomRangeError(form, false);
+  }
+}
+function ccuSetCustomRangeError(form, invalid) {
+  const error = form.querySelector('#custom-range-error');
+  error.textContent = invalid ? error.dataset.validationMessage : '';
+  for (const field of [form.elements.startDate, form.elements.endDate]) {
+    if (invalid) field.setAttribute('aria-invalid', 'true');
+    else field.removeAttribute('aria-invalid');
+  }
+}
+function ccuApplyTimeRange(range) {
+  if (JSON.stringify(__ccuTimeRange) === JSON.stringify(range)) return false;
+  if (ccuCurrentDashboardTab() === 'overview') clearPersistedDetails();
+  ccuWriteUiState('achievementStatisticsReturn', undefined);
+  __ccuPendingStatisticsFocus = null;
+  restoreAchievementStatisticsReturn();
+  __ccuTimeRange = range;
+  ccuUpdateRangeControls();
+  return true;
+}
+function ccuSetTimeRange(range) {
+  if (!ccuApplyTimeRange(range)) return;
+  ccuSaveNavigationState(ccuCurrentDashboardTab());
+  vscode.postMessage({ command: 'setTimeRange', timeRange: range, tab: ccuCurrentDashboardTab(), documentId: __ccuDocumentId });
+}
+document.addEventListener('click', function(event) {
+  const target = event.target;
+  const rangeButton = target.closest?.('[data-time-range]');
+  if (rangeButton) {
+    const value = rangeButton.dataset.timeRange;
+    if (value === 'custom') {
+      const form = document.getElementById('custom-range-form');
+      if (form) ccuSetCustomRangeOpen(form.hidden);
+    } else {
+      const range = normalizeGlobalTimeRange(value);
+      if (range) {
+        ccuSetCustomRangeOpen(false);
+        ccuSetTimeRange(range);
+      }
+    }
+  }
+  const workspaceButton = target.closest?.('[data-workspace-tab]');
+  if (workspaceButton && isWorkspaceTab(workspaceButton.dataset.workspaceTab)) {
+    __ccuWorkspaceTab = workspaceButton.dataset.workspaceTab;
+    workspaceButton.parentElement.querySelectorAll('[data-workspace-tab]').forEach(function(button) {
+      button.setAttribute('aria-pressed', String(button === workspaceButton));
+    });
+    ccuSaveNavigationState('workspaces');
+    vscode.postMessage({ command: 'setWorkspaceTab', workspaceTab: __ccuWorkspaceTab, tab: 'workspaces', documentId: __ccuDocumentId });
+  }
+});
+document.addEventListener('submit', function(event) {
+  const form = event.target;
+  if (form.id !== 'custom-range-form') return;
+  event.preventDefault();
+  const range = normalizeGlobalTimeRange({ kind: 'custom', startDate: form.elements.startDate.value, endDate: form.elements.endDate.value });
+  if (!range) {
+    ccuSetCustomRangeError(form, true);
+    (form.elements.startDate.value && !form.elements.endDate.value ? form.elements.endDate : form.elements.startDate).focus();
+    return;
+  }
+  ccuSetCustomRangeOpen(false);
+  document.querySelector('[data-time-range="custom"]')?.focus();
+  ccuSetTimeRange(range);
+});
+document.addEventListener('input', function(event) {
+  const form = event.target.closest?.('#custom-range-form');
+  if (form) ccuSetCustomRangeError(form, false);
+});
+
 function restoreActiveTab() {
-  var provider = ccuProviderName();
-  var state = ccuReadUiState();
-  var tab = ccuSharingCommandPending() ? 'all' : __requestedActiveTab;
-  if (!tab && state.provider === provider) { tab = state.activeTab; }
+  const provider = ccuProviderName();
+  const state = ccuReadUiState();
+  let tab = ccuSharingCommandPending() ? 'overview' : __requestedActiveTab;
+  if (!tab && state.provider === provider) tab = state.activeTab;
   if (!tab && !state.provider) {
     try { tab = state.activeTab || localStorage.getItem('ccu.activeTab'); } catch (e) {}
   }
-  if (typeof tab === 'string' && document.getElementById('tab-' + tab) && document.getElementById(tab)) {
-    showTab(tab, true);
+  const route = resolveDashboardRoute(tab);
+  if (!__requestedActiveTab && !ccuSharingCommandPending()) {
+    let range = normalizeGlobalTimeRange(state.timeRange);
+    if (!range) {
+      try { range = normalizeGlobalTimeRange(JSON.parse(localStorage.getItem('ccu.timeRange'))); } catch (e) {}
+    }
+    __ccuTimeRange = (provider === 'compare' ? undefined : route?.timeRange) || range || __ccuTimeRange;
+    if (provider === 'claude') {
+      __ccuWorkspaceTab = route?.subTab || (isWorkspaceTab(state.workspaceTab) ? state.workspaceTab : __ccuWorkspaceTab);
+    }
   }
-  var activeTab = ccuCurrentDashboardTab();
-  if (activeTab && (state.provider !== provider || state.activeTab !== activeTab)) {
-    state.provider = provider;
-    state.activeTab = activeTab;
-    ccuSaveUiState(state);
-    try { localStorage.setItem('ccu.activeTab', activeTab); } catch (e) {}
-  }
+  if (provider !== 'compare' && route && document.getElementById('tab-' + route.tab)) showTab(route.tab, true);
+  ccuUpdateRangeControls();
+  const activeTab = ccuCurrentDashboardTab();
+  if (activeTab) ccuSaveNavigationState(activeTab);
 }
 var __ccuUiReady = false;
 function restoreUi() {
@@ -529,9 +651,10 @@ function restoreUi() {
   restoreScrollPosition();
   restoreAchievementReturnFocus();
   var readyProvider = ccuProviderName();
-  var activeTab = ccuCurrentDashboardTab() || 'today';
+  var activeTab = ccuCurrentDashboardTab() || 'overview';
   var activePanel = document.getElementById(activeTab);
-  var ready = { command: 'localDataClientReady', provider: readyProvider, activeTab: activeTab, documentId: __ccuDocumentId };
+  var ready = { command: 'localDataClientReady', provider: readyProvider, activeTab: activeTab,
+    timeRange: __ccuTimeRange, workspaceTab: __ccuWorkspaceTab, documentId: __ccuDocumentId };
   if (activePanel && activePanel.getAttribute('data-panel-hydrated') === 'false') { ready.needsHydration = true; }
   __ccuLastUiStateMirror = JSON.stringify(ccuCollectPrivacySafeMirror());
   vscode.postMessage(ready);
@@ -540,7 +663,7 @@ function restoreUi() {
 /* __INJECT_DASHBOARD_REFRESH_CLIENT__ */
 /* __INJECT_CHART_ACCESSIBILITY_CLIENT__ */
 function ccuScrollStateKey() {
-  return ccuProviderName() + ':' + (ccuCurrentDashboardTab() || 'today');
+  return ccuProviderName() + ':' + ccuUiRouteKey(ccuCurrentDashboardTab() || 'overview');
 }
 function saveScrollPosition() {
   if (!__ccuUiReady) { return; }
@@ -676,7 +799,9 @@ function ccuRollingDaySet(count) {
 // Define basic functions
 function showProvider(provider, tab) {
   if (provider !== ccuProviderName()) { ccuWriteUiState('achievementStatisticsReturn', undefined); }
-  vscode.postMessage({ command: 'providerChanged', provider: provider, tab: tab || '' });
+  var current = ccuCurrentDashboardTab();
+  vscode.postMessage({ command: 'providerChanged', provider: provider,
+    tab: tab || (current === 'all' ? 'overview' : current), timeRange: __ccuTimeRange, workspaceTab: __ccuWorkspaceTab });
 }
 
 /* __INJECT_PROVIDER_NAV_CLIENT__ */
@@ -833,15 +958,15 @@ function achievementStatisticsEntry(intent) {
       return null;
     }
   }
-  var target = section === 'models' ? document.querySelector('#all .model-breakdown h3')
-    : section === 'tokens' ? document.querySelector('#all .usage-summary .summary-grid') : null;
+  var target = section === 'models' ? document.querySelector('#overview .model-breakdown h3')
+    : section === 'tokens' ? document.querySelector('#overview .usage-summary .summary-grid') : null;
   return target ? { button: button, target: target, section: section } : null;
 }
 function restoreAchievementStatisticsReturn() {
   var back = document.getElementById('achievement-statistics-back');
   if (!back) { return; }
   var entry = achievementStatisticsEntry(ccuReadUiState().achievementStatisticsReturn);
-  document.querySelectorAll('#all [id="achievement-statistics-target"]').forEach(function(target) {
+  document.querySelectorAll('#overview [id="achievement-statistics-target"]').forEach(function(target) {
     if (entry && target === entry.target) { return; }
     target.removeAttribute('id'); target.removeAttribute('tabindex');
     target.removeAttribute('data-refresh-focus-fallback');
@@ -850,7 +975,7 @@ function restoreAchievementStatisticsReturn() {
   if (entry) {
     entry.target.id = 'achievement-statistics-target';
     entry.target.tabIndex = -1;
-    entry.target.dataset.refreshFocusFallback = 'tab-all';
+    entry.target.dataset.refreshFocusFallback = 'tab-overview';
   }
 }
 function openAchievementStatistics(button) {
@@ -861,8 +986,8 @@ function openAchievementStatistics(button) {
   var provider = ccuProviderName();
   if (provider !== 'claude' && provider !== 'codex') { return; }
   var intent = { key: key, provider: provider };
-  var allPanel = document.getElementById('all');
-  var allHydrated = allPanel && allPanel.getAttribute('data-panel-hydrated') !== 'false';
+  var allPanel = document.getElementById('overview');
+  var allHydrated = __ccuTimeRange === 'all' && allPanel && allPanel.getAttribute('data-panel-hydrated') !== 'false';
   if (allHydrated) {
     var entry = achievementStatisticsEntry(intent);
     if (!entry || entry.button !== button) { return; }
@@ -879,7 +1004,7 @@ function openAchievementStatistics(button) {
   showTab('all', false, true);
   // If hydration ran synchronously (e.g., harness XHR), apply immediately if not already applied.
   if (__ccuPendingStatisticsFocus) {
-    ccuApplyPostHydrationActions('all');
+    ccuApplyPostHydrationActions('overview');
   }
 }
 function backFromAchievementStatistics() {
@@ -909,7 +1034,7 @@ function ccuApplyPostHydrationActions(tab) {
     return false;
   }
   var handled = false;
-  if (tab === 'all' && __ccuPendingStatisticsFocus) {
+  if (tab === 'overview' && __ccuPendingStatisticsFocus) {
     var intent = __ccuPendingStatisticsFocus;
     __ccuPendingStatisticsFocus = null;
     restoreAchievementStatisticsReturn();
@@ -940,7 +1065,7 @@ function ccuApplyPostHydrationActions(tab) {
       handled = true;
     }
   }
-  if (tab === 'all' && __ccuPendingShareTemplate) {
+  if (tab === 'overview' && __ccuPendingShareTemplate) {
     var tpl = __ccuPendingShareTemplate;
     __ccuPendingShareTemplate = '';
     selectSharingTemplate(tpl, true);
@@ -1100,8 +1225,8 @@ function openAchievementShare() {
   if (document.getElementById('provider-tab-compare')) {
     showProvider('compare', 'all');
   } else {
-    var allPanel = document.getElementById('all');
-    if (allPanel && allPanel.getAttribute('data-panel-hydrated') === 'false') {
+    var allPanel = document.getElementById('overview');
+    if (allPanel && (__ccuTimeRange !== 'all' || allPanel.getAttribute('data-panel-hydrated') === 'false')) {
       __ccuPendingShareTemplate = 'achievements';
     }
     showTab('all');
@@ -1611,6 +1736,7 @@ function resetAllSettings(keys) {
 
 var __ccuUiPreferenceKeys = [
   'ccu.activeTab',
+  'ccu.timeRange',
   'ccu.sessionFilter',
   'ccu.sessionRange',
   'ccu.sessionRole',
@@ -2077,9 +2203,6 @@ function ccuSessState() {
 function ccuUpdateSessionFilterState(patch) {
   var state = ccuReadUiState();
   state.sessionFilters = Object.assign({}, state.sessionFilters, patch);
-  if (patch.range) {
-    state.timeRange = { today: 'today', 7: '7d', 30: '30d', all: 'all' }[patch.range];
-  }
   ccuSaveUiState(state);
 }
 function toggleSessionColumns(btn) {
@@ -2220,9 +2343,8 @@ function restoreSessionFilter() {
   try {
     var state = ccuReadUiState();
     var savedFilters = state.sessionFilters || {};
-    var savedRange = { today: 'today', '7d': '7', '30d': '30', all: 'all' }[state.timeRange];
     restoreSessionFilterButton('data-mode', savedFilters.mode || ccuGetLocalUiPreference('ccu.sessionFilter'));
-    restoreSessionFilterButton('data-range', savedFilters.range || savedRange || ccuGetLocalUiPreference('ccu.sessionRange'));
+    restoreSessionFilterButton('data-range', savedFilters.range || ccuGetLocalUiPreference('ccu.sessionRange'));
     restoreSessionFilterButton('data-role', savedFilters.role || ccuGetLocalUiPreference('ccu.sessionRole'));
     restoreSessionFilterButton('data-signal', savedFilters.signal || ccuGetLocalUiPreference('ccu.sessionSignal'));
     var colsPref = typeof savedFilters.compact === 'boolean'
@@ -2386,64 +2508,61 @@ function restoreTableSorts(root) {
 }
 
 function showTab(tabName, restoring, preserveAchievementDetails) {
-  try {
-    // Reselecting the current view is not a tab switch. Preserve disclosures
-    // and avoid repeating host tab/inventory work; restoration still reconciles.
-    var currentTab = document.getElementById('tab-' + tabName);
-    var currentContent = document.getElementById(tabName);
-    if (!restoring && currentTab && currentContent &&
-        currentTab.getAttribute('aria-selected') === 'true' &&
-        currentContent.classList.contains('active') && !currentContent.hidden) { return; }
-    // Keep the visual state and the WAI-ARIA tab contract in lockstep.
-    document.querySelectorAll('.tabs [role="tab"]').forEach(function(tab) {
-      tab.classList.remove('active');
-      tab.setAttribute('aria-selected', 'false');
-      tab.setAttribute('tabindex', '-1');
-    });
-    document.querySelectorAll('.tab-content[role="tabpanel"]').forEach(function(content) {
-      content.classList.remove('active');
-      content.hidden = true;
-    });
-
-    // Add active to selected tab and content
-    const selectedTab = document.getElementById('tab-' + tabName);
-    const selectedContent = document.getElementById(tabName);
-
-    if (selectedTab && selectedContent) {
-      selectedTab.classList.add('active');
-      selectedTab.setAttribute('aria-selected', 'true');
-      selectedTab.setAttribute('tabindex', '0');
-      selectedContent.classList.add('active');
-      selectedContent.hidden = false;
-      if(tabName==='projects') selectedContent.querySelectorAll('[data-project-matrix]').forEach(function(root){ccuApplyProjectMatrixState(root,ccuProjectMatrixState(root));});
-
-      if (!restoring) {
-        // Switching tabs resets expanded rows to their default (Carl's rule).
-        if (!preserveAchievementDetails) {
-          clearPersistedDetails();
-          ccuWriteUiState('achievementStatisticsReturn', undefined);
-          restoreAchievementStatisticsReturn();
-        }
-        // Persist in localStorage and vscode state — survives both reload and zero-retention reveal.
-        try { localStorage.setItem('ccu.activeTab', tabName); } catch (e) {}
-        try {
-          var tabSt = ccuReadUiState();
-          tabSt.activeTab = tabName;
-          tabSt.provider = ccuProviderName();
-          ccuSaveUiState(tabSt);
-        } catch (e) {}
-        var needsHydration = selectedContent.getAttribute('data-panel-hydrated') === 'false';
-        vscode.postMessage({ command: 'tabChanged', tab: tabName, needsHydration: needsHydration, documentId: __ccuDocumentId });
-        if (tabName === 'settings' && !needsHydration) {
-          requestLocalDataInventory();
-        }
-      }
-    } else {
-      console.error("Tab or content not found:", tabName);
+  const route = resolveDashboardRoute(tabName);
+  if (!route) return;
+  tabName = route.tab;
+  const selectedTab = document.getElementById('tab-' + tabName);
+  const selectedContent = document.getElementById(tabName);
+  if (!selectedTab || !selectedContent) {
+    if (!restoring && tabName === 'settings') {
+      vscode.postMessage({ command: 'openTab', tab: 'settings', documentId: __ccuDocumentId });
     }
-  } catch (error) {
-    console.error("Error switching tabs:", error);
+    return;
   }
+
+  const rangeChanged = route.timeRange && route.timeRange !== __ccuTimeRange;
+  const workspaceChanged = route.subTab && route.subTab !== __ccuWorkspaceTab && ccuProviderName() === 'claude';
+  if (rangeChanged) {
+    __ccuTimeRange = route.timeRange;
+    ccuSetCustomRangeOpen(false);
+    ccuUpdateRangeControls();
+  }
+  if (workspaceChanged) __ccuWorkspaceTab = route.subTab;
+  if (!restoring && !rangeChanged && !workspaceChanged && selectedContent.classList.contains('active')) return;
+  if (rangeChanged || workspaceChanged) selectedContent.setAttribute('data-panel-hydrated', 'false');
+
+  document.querySelectorAll('.tabs [role="tab"]').forEach(function(tab) {
+    const selected = tab === selectedTab;
+    tab.classList.toggle('active', selected);
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected || (tabName === 'settings' && tab.id === 'tab-overview') ? 0 : -1;
+  });
+  const settings = document.getElementById('tab-settings');
+  if (settings) {
+    settings.classList.toggle('active', tabName === 'settings');
+    settings.setAttribute('aria-pressed', String(tabName === 'settings'));
+  }
+  document.querySelectorAll('.tab-content').forEach(function(panel) {
+    const selected = panel === selectedContent;
+    panel.classList.toggle('active', selected);
+    panel.hidden = !selected;
+  });
+  if (tabName === 'workspaces') {
+    selectedContent.querySelectorAll('[data-project-matrix]').forEach(function(root) {
+      ccuApplyProjectMatrixState(root, ccuProjectMatrixState(root));
+    });
+  }
+  if (restoring) return;
+  if (!preserveAchievementDetails) {
+    clearPersistedDetails();
+    ccuWriteUiState('achievementStatisticsReturn', undefined);
+    restoreAchievementStatisticsReturn();
+  }
+  ccuSaveNavigationState(tabName);
+  const needsHydration = selectedContent.getAttribute('data-panel-hydrated') === 'false';
+  vscode.postMessage({ command: 'tabChanged', tab: tabName, needsHydration,
+    timeRange: __ccuTimeRange, workspaceTab: __ccuWorkspaceTab, documentId: __ccuDocumentId });
+  if (tabName === 'settings' && !needsHydration) requestLocalDataInventory();
 }
 
 // The dashboard views use the same roving-tabindex keyboard contract as the
@@ -2473,7 +2592,7 @@ document.addEventListener('keydown', function(event) {
 
 function claudeDrilldownStateKey(detailRow, kind) {
   const tab = detailRow && detailRow.closest ? detailRow.closest('.tab-content') : null;
-  return ccuProviderName() + ':' + (tab ? tab.id : kind) + ':' + kind;
+  return ccuProviderName() + ':' + (tab ? ccuUiRouteKey(tab.id) : kind) + ':' + kind;
 }
 
 function persistClaudeDrilldown(detailRow, kind, date) {
@@ -2595,7 +2714,7 @@ function claudeAllTimeHourlyElements(date, source) {
   const sourceScope = source && source.closest
     ? source.closest('[data-claude-alltime-daily]')
     : null;
-  const searchScope = sourceScope || document.querySelector('#all [data-claude-alltime-daily]');
+  const searchScope = sourceScope || document.querySelector('#overview [data-claude-alltime-daily]');
   if (!searchScope) { return {}; }
   const detailRow = searchScope.querySelector(
     '[data-claude-alltime-hourly-detail-row][data-date="' + date + '"]',
@@ -2674,7 +2793,7 @@ function codexHourlyDetailElements(date, source) {
 
 function codexHourlyDetailStateKey(detailRow) {
   const tab = detailRow && detailRow.closest ? detailRow.closest('.tab-content') : null;
-  return 'codex:' + (tab ? tab.id : 'month');
+  return 'codex:' + (tab ? ccuUiRouteKey(tab.id) : 'month');
 }
 
 function persistCodexHourlyDetail(detailRow, date) {
@@ -3120,6 +3239,11 @@ document.addEventListener('visibilitychange', function() { if (document.hidden) 
 // Handle messages from extension
 window.addEventListener('message', async function(event) {
   const message = event.data;
+  if (!message) return;
+  if (message.command === 'openTab') {
+    showTab(message.tab ?? message.tabName);
+    return;
+  }
 
   if (message.command === 'achievementCalibrationState') {
     if (message.documentId !== __ccuDocumentId || typeof message.pending !== 'boolean' || typeof message.failed !== 'boolean') { return; }
@@ -3738,12 +3862,11 @@ function chartDrilldownInfo(element) {
     : null;
   var date = holder ? holder.getAttribute('data-date') : '';
   if (!date) { return null; }
-  var containingTab = element && element.closest ? element.closest('.tab-content') : null;
   var kind = element.closest('[data-codex-alltime-daily]')
     ? 'codex-alltime-hourly'
     : element.closest('[data-claude-alltime-daily]')
       ? 'claude-alltime-hourly'
-    : containingTab && containingTab.id === 'all'
+    : element.closest('#allTimeChart')
       ? 'monthly'
       : element.closest('[data-codex-last30-daily]')
         ? 'codex-hourly'

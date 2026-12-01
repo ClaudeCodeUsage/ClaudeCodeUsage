@@ -54,6 +54,8 @@ Module._load = function load(request, parent, isMain) {
 };
 
 const { UsageWebviewProvider } = require('../../../out/webview.js');
+const { resolveDashboardRoute } = require('../../../out/dashboardNavigation.js');
+const { renderCompareUsage } = require('../../../out/webview/panels/comparePanel.js');
 const { I18n } = require('../../../out/i18n.js');
 const { SETTINGS } = require('../../../out/settings.js');
 const { ClaudeQuotaPaceSource } = require('../../../out/quotaPaceSource.js');
@@ -741,6 +743,8 @@ async function renderHarness({
   quotaPaceState = 'fresh',
   nativeResources = false,
   tab = '',
+  timeRange,
+  workspaceTab,
   panelOnly = false,
 } = {}) {
   I18n.setLanguage(locale);
@@ -804,10 +808,10 @@ async function renderHarness({
     const adviceContentFixture = adviceEffectivenessFixture
       || adviceOptimizerFixture
       || fixture === 'advice-effectiveness-disabled';
-    const antigravityQuota = fixture === 'antigravity-quota' || fixture === 'three-provider';
+    const antigravityQuota = ['antigravity-quota', 'three-provider', 'navigation-three-provider'].includes(fixture);
     const includeAntigravity = selectedProvider === 'antigravity' ||
       fixture.startsWith('antigravity') ||
-      fixture === 'three-provider' ||
+      ['three-provider', 'navigation-three-provider'].includes(fixture) ||
       /^\d{4}-\d{2}$/.test(antigravityMonth);
     provider.settings = settingsStore({
       autoRefresh,
@@ -822,7 +826,7 @@ async function renderHarness({
       quotaPace,
       antigravityQuota,
     });
-    if (!codexOnly && fixture !== 'achievement-calendar-subset') addClaudeData(provider, { fixture, enableContent: adviceContentFixture });
+    if (!codexOnly && fixture !== 'achievement-calendar-subset') addClaudeData(provider, { fixture, enableContent: adviceContentFixture || fixture === 'navigation-three-provider' });
     if (fixture === 'achievement-token-stages') {
       // Synthetic materialized Token history for presentation, not a calendar
       // proof fixture or an injected grant. Run the actual rule evaluator.
@@ -903,6 +907,14 @@ async function renderHarness({
       );
     }
     provider.currentProvider = selectedProvider;
+    if (timeRange) provider.globalTimeRange = timeRange;
+    if (workspaceTab) provider.workspaceTab = workspaceTab;
+    const route = resolveDashboardRoute(tab);
+    if (route && selectedProvider !== 'compare' && provider.isDashboardTabAllowed(route.tab)) {
+      provider.currentTab = route.tab;
+      if (route.timeRange) provider.globalTimeRange = route.timeRange;
+      if (route.subTab && selectedProvider === 'claude') provider.workspaceTab = route.subTab;
+    }
     if (fixture === 'achievement-calendar-subset') {
       // Synthetic full-census conflict plus one sound dated root. Exercise
       // production projection/evaluation, not injected ready flags or grants.
@@ -1195,21 +1207,26 @@ async function renderHarness({
     }
 
     if (panelOnly) {
-      if (selectedProvider === 'compare' || !provider.isDashboardTabAllowed(tab)) return null;
-      provider.currentTab = tab;
-      if (provider.normalizeActiveTabForProvider(selectedProvider) !== tab) return null;
+      if (selectedProvider === 'compare') {
+        if (tab !== 'all') return null;
+        provider.panel = createHarnessPanel(nativeResources);
+        return { provider: 'compare', tab, panelId: tab, html: renderCompareUsage.call(provider) };
+      }
+      if (!route || !provider.isDashboardTabAllowed(route.tab)) return null;
+      const panelId = route.tab;
+      if (provider.normalizeActiveTabForProvider(selectedProvider) !== panelId) return null;
       provider.panel = createHarnessPanel(nativeResources);
-      const rawPanelHtml = provider.renderDashboardTabContent(selectedProvider, tab);
+      const rawPanelHtml = provider.renderDashboardTabContent(selectedProvider, panelId);
       const panelHtml = persistedDetailsFixture
         ? rawPanelHtml.replace('<details class="model-item"', '<details class="model-item" data-persist="test-model"')
         : rawPanelHtml;
       return {
         provider: selectedProvider,
-        tab,
-        panelId: tab,
+        tab: panelId,
+        panelId,
         html: panelHtml,
         quotaBannerHtml: provider.renderQuotaBanner(selectedProvider),
-        claudeLast30HoursByDay: provider.claudeHoursForTab(selectedProvider, tab),
+        claudeLast30HoursByDay: provider.claudeHoursForTab(selectedProvider, panelId),
       };
     }
 
@@ -1227,7 +1244,6 @@ async function renderHarness({
       }
     } else {
       provider.panel = createHarnessPanel(nativeResources);
-      if (tab && provider.isDashboardTabAllowed(tab)) provider.currentTab = tab;
     }
     const html = provider.panel?.webview.html || provider.getWebviewContent();
     const fixtureHtml = persistedDetailsFixture

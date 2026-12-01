@@ -11,7 +11,7 @@
 ## 产品边界
 
 **Claude Code Usage** 继续保持 local-first、无 runtime dependency 和 read-mostly。
-v2.3.0 保留完整 Claude 体验，并增加 provider-specific 的 Codex Beta 用量与优化视图。
+v2.3.0 保留完整 Claude 体验，并增加 provider-specific 的 Codex 用量与优化视图。
 v2.3.1 候选在不改变 provider 计量口径的前提下，增加一套默认关闭、
 local-first 的建议有效性闭环、唯一的显式 BYOK 请求边界、可持久的历史任务状态、
 Codex 有界的本地每周重置观测历史，以及滚动 30 天的日期→小时投影。
@@ -37,6 +37,8 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 既有 Claude 热力图发布仍是用户明确触发、仅公开仓库且需精确确认目标的 GitHub 动作；
 打开、切换、预览以及本地 SVG/Markdown 导出严格不联网，也不请求 GitHub 身份；
 只有独立的发布动作可以执行该网络操作。
+
+仪表盘将旧标签页路由映射至对应的功能视图，并按配置的时区使用包含首尾日期的时间范围。区间统计使用已汇总的提供方数据和仅在扩展宿主内运行的现有索引读取逻辑，Codex 持久化索引格式保持原样。对比视图采用同一日期边界，其用量区域可在保留分享工作区的情况下单独更新。
 
 ## 模块地图（`src/`）
 

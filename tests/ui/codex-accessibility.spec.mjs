@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, openClaude, openCodex, openCompare } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openCompare, openOverviewRange } from './support/app.mjs';
 
 async function seriousOrCriticalViolations(page) {
   const results = await new AxeBuilder({ page }).analyze();
@@ -73,12 +73,14 @@ async function expectKeyboardFocusRing(page, locator) {
   expect(treatment.outlineOffset).toBeGreaterThanOrEqual(2);
 }
 
-for (const tab of ['today', 'month', 'all', 'sessions', 'projects', 'content', 'achievements', 'settings']) {
-  test(`${tab} has no serious or critical Axe violations`, async ({ page }) => {
+for (const [tab, range] of [
+  ['overview', 'today'], ['overview', '7d'], ['overview', '30d'], ['overview', 'all'],
+  ['sessions'], ['workspaces'], ['insights'], ['achievements'], ['settings'],
+]) {
+  test(`${range ?? tab} has no serious or critical Axe violations`, async ({ page }) => {
     await openCodex(page, { locale: 'en' });
-    if (tab !== 'today') {
-      await page.locator(`#tab-${tab}`).click();
-    }
+    if (range) await openOverviewRange(page, range);
+    else await page.locator(`#tab-${tab}`).click();
 
     expect(await seriousOrCriticalViolations(page)).toEqual([]);
   });
@@ -107,7 +109,7 @@ test('dashboard tablist uses automatic activation with roving keyboard focus', a
   await openCodex(page, { locale: 'en' });
 
   const tablist = page.locator('.tabs[role="tablist"]');
-  const tabNames = ['today', 'month', 'all', 'sessions', 'projects', 'content', 'achievements', 'settings'];
+  const tabNames = ['overview', 'sessions', 'workspaces', 'insights', 'achievements'];
   await expect(tablist).toHaveAttribute('aria-label', /\S/);
   await expect(tablist.getByRole('tab')).toHaveCount(tabNames.length);
 
@@ -119,37 +121,44 @@ test('dashboard tablist uses automatic activation with roving keyboard focus', a
     await expect(panel).toHaveAttribute('aria-labelledby', `tab-${name}`);
   }
 
-  const today = page.locator('#tab-today');
-  const month = page.locator('#tab-month');
+  const overview = page.locator('#tab-overview');
+  const sessions = page.locator('#tab-sessions');
+  const achievements = page.locator('#tab-achievements');
   const settings = page.locator('#tab-settings');
-  await expect(today).toHaveAttribute('aria-selected', 'true');
-  await expect(today).toHaveAttribute('tabindex', '0');
-  await expect(page.locator('#today')).not.toHaveAttribute('hidden', '');
 
-  await today.focus();
-  await today.press('ArrowRight');
-  await expect(month).toBeFocused();
-  await expect(month).toHaveAttribute('aria-selected', 'true');
-  await expect(month).toHaveAttribute('tabindex', '0');
-  await expect(today).toHaveAttribute('aria-selected', 'false');
-  await expect(today).toHaveAttribute('tabindex', '-1');
-  await expect(page.locator('#month')).not.toHaveAttribute('hidden', '');
-  await expect(page.locator('#today')).toHaveAttribute('hidden', '');
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await expect(overview).toHaveAttribute('tabindex', '0');
+  await expect(page.locator('#overview')).not.toHaveAttribute('hidden', '');
 
-  await month.press('End');
-  await expect(settings).toBeFocused();
-  await expect(settings).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#settings')).not.toHaveAttribute('hidden', '');
-  await expect(page.locator('#month')).toHaveAttribute('hidden', '');
+  await overview.focus();
+  await overview.press('ArrowRight');
+  await expect(sessions).toBeFocused();
+  await expect(sessions).toHaveAttribute('aria-selected', 'true');
+  await expect(sessions).toHaveAttribute('tabindex', '0');
+  await expect(overview).toHaveAttribute('aria-selected', 'false');
+  await expect(overview).toHaveAttribute('tabindex', '-1');
+  await expect(page.locator('#sessions')).not.toHaveAttribute('hidden', '');
+  await expect(page.locator('#overview')).toHaveAttribute('hidden', '');
 
-  await settings.press('Home');
-  await expect(today).toBeFocused();
-  await expect(today).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#today')).not.toHaveAttribute('hidden', '');
+  await sessions.press('End');
+  await expect(achievements).toBeFocused();
+  await expect(achievements).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#achievements')).not.toHaveAttribute('hidden', '');
+  await expect(page.locator('#sessions')).toHaveAttribute('hidden', '');
 
-  await today.press('ArrowLeft');
-  await expect(settings).toBeFocused();
-  await expect(settings).toHaveAttribute('aria-selected', 'true');
+  await achievements.press('Home');
+  await expect(overview).toBeFocused();
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#overview')).not.toHaveAttribute('hidden', '');
+
+  await overview.press('ArrowLeft');
+  await expect(achievements).toBeFocused();
+  await expect(achievements).toHaveAttribute('aria-selected', 'true');
+
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#settings')).toBeVisible();
+  await expect(achievements).toHaveAttribute('aria-selected', 'false');
 });
 
 test('provider tabs keep the shared keyboard navigation contract', async ({ page }) => {
@@ -174,8 +183,8 @@ test('provider tabs keep the shared keyboard navigation contract', async ({ page
 
 test('shared chart controls expose and update aria-pressed from the keyboard', async ({ page }) => {
   await openCodex(page, { locale: 'en' });
-  await page.locator('#tab-month').click();
-  const chart = page.locator('#month [data-codex-last30-daily]');
+  await openOverviewRange(page, '30d');
+  const chart = page.locator('#overview [data-codex-last30-daily]');
   const group = chart.locator(':scope > .chart-tabs');
   const cost = group.locator('.chart-tab[data-metric="cost"]');
   const output = group.locator('.chart-tab[data-metric="cacheCreation"]');
@@ -232,10 +241,10 @@ for (const scenario of [
 
 test('a chart region name follows the selected metric', async ({ page }) => {
   await openCodex(page, { locale: 'en' });
-  await page.locator('#tab-month').click();
-  const chart = page.locator('#month #dailyChart .hc-scroll');
+  await openOverviewRange(page, '30d');
+  const chart = page.locator('#overview #dailyChart .hc-scroll');
   const output = page.locator(
-    '#month [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="cacheCreation"]',
+    '#overview [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="cacheCreation"]',
   );
 
   await expect(chart).toHaveAttribute('aria-label', /API-equivalent cost$/);
@@ -264,11 +273,11 @@ test('sortable headers expose keyboard sorting state for Enter and Space', async
 
 test('chart drilldown is named, controlled, expanded, and collapsed from the keyboard', async ({ page }) => {
   await openCodex(page, { locale: 'en' });
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
 
   const day = '2026-07-19';
   const control = page.locator(
-    `#month [data-codex-last30-daily] .hc-col[data-date="${day}"] .chart-bar.clickable`,
+    `#overview [data-codex-last30-daily] .hc-col[data-date="${day}"] .chart-bar.clickable`,
   );
   const detail = page.locator(`#codex-hourly-detail-${day}`);
   const detailRow = detail.locator('xpath=ancestor::tr[1]');
@@ -296,10 +305,10 @@ test('buttons, summaries, and custom tabindex controls share a visible focus con
   await openCodex(page, { locale: 'en' });
 
   await expectKeyboardFocusRing(page, page.locator('#refreshNowBtn'));
-  await expectKeyboardFocusRing(page, page.locator('#today details.model-item summary').first());
+  await expectKeyboardFocusRing(page, page.locator('#overview details.model-item summary').first());
 
-  await page.locator('#tab-month').click();
-  await expectKeyboardFocusRing(page, page.locator('#month .daily-table-container[tabindex="0"]').first());
+  await openOverviewRange(page, '30d');
+  await expectKeyboardFocusRing(page, page.locator('#overview .daily-table-container[tabindex="0"]').first());
 });
 
 for (const provider of [
@@ -308,7 +317,7 @@ for (const provider of [
 ]) {
   test(`${provider.name} model details summary opens and closes from the keyboard`, async ({ page }) => {
     await provider.open(page, { locale: 'en' });
-    const modelDetails = page.locator('#today details.model-item');
+    const modelDetails = page.locator('#overview details.model-item');
     const closedIndex = await modelDetails.evaluateAll((elements) =>
       elements.findIndex((element) => !element.open),
     );

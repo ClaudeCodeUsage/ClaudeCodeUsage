@@ -22,10 +22,14 @@ const webviewAssets = new Map([...webviewAssetFiles].map(([route, filename]) => 
     : 'application/javascript; charset=utf-8';
   return [route, { body: readFileSync(filename), contentType }];
 }));
+const { normalizeGlobalTimeRange } = require('../../../out/timeRangeProjection.js');
 const locales = new Set(['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id']);
 const uiTestPort = Number(process.env.CCU_UI_TEST_PORT ?? 4173);
 
 const allowedTabs = new Set([
+  'overview',
+  'workspaces',
+  'insights',
   'today',
   'month',
   'all',
@@ -38,16 +42,25 @@ const allowedTabs = new Set([
   'settings',
 ]);
 
-function readHarnessTabCookie(cookieHeader) {
-  if (typeof cookieHeader !== 'string' || !cookieHeader) return '';
-  for (const part of cookieHeader.split(';')) {
-    const [rawName, ...rest] = part.split('=');
-    if (rawName?.trim() === 'ccu_harness_tab') {
-      const val = rest.join('=').trim();
-      return allowedTabs.has(val) ? val : '';
-    }
+function readHarnessCookie(cookieHeader, name) {
+  const match = typeof cookieHeader === 'string'
+    ? cookieHeader.split(';').map((part) => part.trim()).find((part) => part.startsWith(name + '='))
+    : undefined;
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match.slice(name.length + 1));
+  } catch {
+    return '';
   }
-  return '';
+}
+
+function readTimeRange(value) {
+  if (!value) return null;
+  try {
+    return normalizeGlobalTimeRange(JSON.parse(value));
+  } catch {
+    return normalizeGlobalTimeRange(value);
+  }
 }
 
 const server = createServer(async (request, response) => {
@@ -93,7 +106,7 @@ const server = createServer(async (request, response) => {
     const theme = ['dark', 'highContrast'].includes(requestedTheme) ? requestedTheme : 'light';
     const requestedFixture = url.searchParams.get('fixture') ?? 'default';
     const fixture = [
-      'antigravity', 'antigravity-quota', 'three-provider',
+      'antigravity', 'antigravity-quota', 'three-provider', 'navigation-three-provider',
       'usage-diagnostics-on', 'usage-diagnostics-off', 'usage-diagnostics-updated',
       'default',
       'complete-index',
@@ -186,9 +199,13 @@ const server = createServer(async (request, response) => {
     const quotaPaceState = ['fresh', 'stale', 'reset', 'null', 'raw-mismatch'].includes(requestedPaceState)
       ? requestedPaceState : 'fresh';
     const requestedTab = url.searchParams.get('tab') ?? '';
-    const tab = allowedTabs.has(requestedTab)
-      ? requestedTab
-      : readHarnessTabCookie(request.headers.cookie);
+    const cookieTab = readHarnessCookie(request.headers.cookie, 'ccu_harness_tab');
+    const tab = allowedTabs.has(requestedTab) ? requestedTab : allowedTabs.has(cookieTab) ? cookieTab : '';
+    const timeRange = readTimeRange(url.searchParams.get('timeRange')) ??
+      readTimeRange(readHarnessCookie(request.headers.cookie, 'ccu_harness_time_range'));
+    const workspace = url.searchParams.get('workspaceTab') ||
+      readHarnessCookie(request.headers.cookie, 'ccu_harness_workspace_tab');
+    const workspaceTab = ['projects', 'branches', 'workflows'].includes(workspace) ? workspace : undefined;
     const harnessOptions = {
       provider,
       locale,
@@ -212,6 +229,8 @@ const server = createServer(async (request, response) => {
       quotaPaceState,
       nativeResources: url.searchParams.get('nativeResources') === 'true',
       tab,
+      timeRange,
+      workspaceTab,
     };
     if (url.pathname === '/__harness_panel__') {
       const payload = allowedTabs.has(requestedTab) && await renderHarnessPanel({

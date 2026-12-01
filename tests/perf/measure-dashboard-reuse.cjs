@@ -115,7 +115,7 @@ function measured(fn) {
       assert.equal(messages.length, i + 1);
       assert.equal(patch.command, 'dashboardDataPatch');
       assert.equal(patch.mode, 'active-panel');
-      assert.equal(patch.panelId, 'today');
+      assert.equal(patch.panelId, 'overview');
       provider.pendingDashboardLivePatch = undefined;
     }
     assert.equal(shellBuilds, 1, 'live refreshes must bypass the shell');

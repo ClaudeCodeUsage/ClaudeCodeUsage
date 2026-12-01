@@ -1,4 +1,4 @@
-import { test, expect, openClaude, openCodex } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openOverviewRange } from './support/app.mjs';
 
 async function dispatchDashboardDataPatch(
   page,
@@ -34,17 +34,20 @@ async function dispatchDashboardDataPatch(
 test('Codex navigates through the same dashboard tabs as Claude', async ({ page }) => {
   await openCodex(page);
 
-  for (const tab of ['month', 'all', 'sessions', 'projects', 'content', 'settings', 'today']) {
+  for (const range of ['today', '7d', '30d', 'all']) await openOverviewRange(page, range);
+  for (const tab of ['sessions', 'workspaces', 'insights', 'achievements', 'settings']) {
     await page.locator(`#tab-${tab}`).click();
     await expect(page.locator(`#${tab}`)).toHaveClass(/active/);
     await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/);
   }
+  await openOverviewRange(page, 'today');
 
   expect(await page.evaluate(() => localStorage.getItem('codexUi'))).toBeNull();
 });
 
 test('Codex sessions and projects display source-derived names', async ({ page }) => {
   await openCodex(page);
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
 
   await expect(page.locator('#sessions .name-cell').filter({ hasText: 'Refine the Codex dashboard' }).first())
@@ -52,14 +55,15 @@ test('Codex sessions and projects display source-derived names', async ({ page }
   await expect(page.locator('#sessions .project-name').filter({ hasText: 'ClaudeCodeUsage' }).first())
     .toBeVisible();
 
-  await page.locator('#tab-projects').click();
+  await page.locator('#tab-workspaces').click();
   for (const name of ['ClaudeCodeUsage', 'TianGong', 'PolyU Research']) {
-    await expect(page.locator('#projects .project-name').filter({ hasText: name })).toHaveCount(1);
+    await expect(page.locator('#workspaces .project-name').filter({ hasText: name })).toHaveCount(1);
   }
 });
 
 test('shared sortable table behavior works for Codex sessions', async ({ page }) => {
   await openCodex(page);
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
 
   const header = page.locator('#sessions th.sortable[data-sortkey="time"]');
@@ -96,16 +100,17 @@ test('provider tabs still send the selected provider to the extension host', asy
 
 test('active dashboard tab survives a full reload', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
 
   await page.reload();
 
-  await expect(page.locator('#tab-month')).toHaveClass(/active/);
-  await expect(page.locator('#month')).toHaveClass(/active/);
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#overview')).toHaveClass(/active/);
 });
 
 test('session range and model filters survive a full reload', async ({ page }) => {
   await openCodex(page);
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   await page.locator('#sessions .sess-filter-btn[data-range="7"]').click();
   await page.locator('#sessions .sess-model-select').selectOption('gpt-5.6-sol');
@@ -122,6 +127,7 @@ test('session range filters use configured-zone civil days and survive reload', 
     fixture: 'session-timezone-boundaries',
     timeZone: 'Pacific/Honolulu',
   });
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
 
   const row = (title) => page.locator('#sessions tr.sort-row', { hasText: title });
@@ -165,6 +171,7 @@ test('persisted details survive a full reload', async ({ page }) => {
 
 test('expanded session detail survives a full reload', async ({ page }) => {
   await openCodex(page);
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   const toggle = page.locator('[data-session-detail-toggle]').first();
   const detailId = await toggle.getAttribute('aria-controls');
@@ -179,6 +186,7 @@ test('expanded session detail survives a full reload', async ({ page }) => {
 
 test('table sort column and direction survive a full reload', async ({ page }) => {
   await openCodex(page);
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   const header = page.locator('#sessions th.sortable[data-sortkey="time"]');
   await header.click();
@@ -192,9 +200,9 @@ test('table sort column and direction survive a full reload', async ({ page }) =
 
 test('chart metric selection survives a full reload', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
   const metric = page.locator(
-    '#month [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
+    '#overview [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
   );
   await metric.click();
   await expect(metric).toHaveClass(/active/);
@@ -202,7 +210,7 @@ test('chart metric selection survives a full reload', async ({ page }) => {
   await page.reload();
 
   await expect(page.locator(
-    '#month [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
+    '#overview [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
   )).toHaveClass(/active/);
 });
 
@@ -213,7 +221,7 @@ for (const provider of [
   test(`${provider.name} Today hourly selection stays synchronized and survives reload`, async ({ page }) => {
     await provider.open(page, { locale: 'en' });
 
-    const overview = page.locator('#today [data-hourly-overview]');
+    const overview = page.locator('#overview [data-hourly-overview]');
     const firstColumn = overview.locator('.hc-col[data-hour]').first();
     const hour = (await firstColumn.getAttribute('data-hour')) ?? '';
     expect(hour).not.toBe('');
@@ -255,7 +263,7 @@ for (const provider of [
 
     await page.reload();
 
-    await expect(page.locator('#tab-today')).toHaveClass(/active/);
+    await expect(page.locator('[data-time-range="today"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(bar).toHaveAttribute('aria-pressed', 'true');
     await expect(bar).toHaveClass(/selected/);
     await expect(row).toHaveClass(/chart-selection-row/);
@@ -267,8 +275,8 @@ for (const provider of [
     await expect(detail).toBeHidden();
 
     await bar.click();
-    await page.locator('#tab-month').click();
-    await page.locator('#tab-today').click();
+    await openOverviewRange(page, '30d');
+    await openOverviewRange(page, 'today');
     await expect(bar).toHaveAttribute('aria-pressed', 'false');
     await expect(detail).toBeHidden();
   });
@@ -276,11 +284,11 @@ for (const provider of [
 
 test('materialized Codex hourly detail sends no host message and survives a full reload', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
 
   const day = '2026-07-19';
-  const toggle = page.locator(`#month [data-codex-hourly-toggle][data-date="${day}"]`);
-  const detail = page.locator(`#month [data-codex-hourly-detail-row][data-date="${day}"]`);
+  const toggle = page.locator(`#overview [data-codex-hourly-toggle][data-date="${day}"]`);
+  const detail = page.locator(`#overview [data-codex-hourly-detail-row][data-date="${day}"]`);
   const postedBefore = await page.evaluate(() => window.__ccuPostedMessages.length);
 
   await toggle.click();
@@ -292,7 +300,7 @@ test('materialized Codex hourly detail sends no host message and survives a full
 
   await toggle.click();
   await expect(detail).toBeHidden();
-  const chartBar = page.locator(`#month [data-codex-last30-daily] .hc-col[data-date="${day}"] .chart-bar`);
+  const chartBar = page.locator(`#overview [data-codex-last30-daily] .hc-col[data-date="${day}"] .chart-bar`);
   await expect(chartBar).toHaveClass(/clickable/);
   await chartBar.click();
   await expect(detail).toBeVisible();
@@ -304,10 +312,10 @@ test('materialized Codex hourly detail sends no host message and survives a full
 
   await page.reload();
 
-  await expect(page.locator('#tab-month')).toHaveClass(/active/);
-  await expect(page.locator(`#month [data-codex-hourly-toggle][data-date="${day}"]`))
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`#overview [data-codex-hourly-toggle][data-date="${day}"]`))
     .toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator(`#month [data-codex-hourly-detail-row][data-date="${day}"]`)).toBeVisible();
+  await expect(page.locator(`#overview [data-codex-hourly-detail-row][data-date="${day}"]`)).toBeVisible();
   expect(await page.evaluate(() => window.__ccuPostedMessages.filter(
     (message) => message.command !== 'localDataClientReady',
   ))).toEqual([]);
@@ -315,13 +323,13 @@ test('materialized Codex hourly detail sends no host message and survives a full
 
 test('materialized Claude hourly detail sends no host message and survives a full reload', async ({ page }) => {
   await openClaude(page);
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
 
   const day = '2026-07-19';
   const chartBar = page.locator(
-    `#month #dailyChart .hc-col[data-date="${day}"] .chart-bar.clickable`,
+    `#overview #dailyChart .hc-col[data-date="${day}"] .chart-bar.clickable`,
   );
-  const detail = page.locator(`#month .hourly-detail-row[data-date="${day}"]`);
+  const detail = page.locator(`#overview .hourly-detail-row[data-date="${day}"]`);
   const postedBefore = await page.evaluate(() => window.__ccuPostedMessages.length);
 
   await chartBar.click();
@@ -338,12 +346,12 @@ test('materialized Claude hourly detail sends no host message and survives a ful
 
   await page.reload({ waitUntil: 'load' });
 
-  await expect(page.locator('#tab-month')).toHaveClass(/active/);
-  await expect(page.locator(`#month .hourly-detail-row[data-date="${day}"]`)).toBeVisible();
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`#overview .hourly-detail-row[data-date="${day}"]`)).toBeVisible();
   await expect(page.locator(
-    `#month #dailyChart .hc-col[data-date="${day}"] .chart-bar.clickable`,
+    `#overview #dailyChart .hc-col[data-date="${day}"] .chart-bar.clickable`,
   )).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator(`#month .hourly-detail-row[data-date="${day}"] [data-claude-materialized-hours="true"]`))
+  await expect(page.locator(`#overview .hourly-detail-row[data-date="${day}"] [data-claude-materialized-hours="true"]`))
     .toBeVisible();
   expect(await page.evaluate(() => window.__ccuPostedMessages.filter(
     (message) => message.command !== 'localDataClientReady',
@@ -352,7 +360,7 @@ test('materialized Claude hourly detail sends no host message and survives a ful
 
 test('Claude all-time months drill into materialized days and supported hours', async ({ page }) => {
   await openClaude(page);
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
   const month = '2026-07-01';
   const day = '2026-07-19';
@@ -370,9 +378,9 @@ test('Claude all-time months drill into materialized days and supported hours', 
     },
   }];
   const chartBar = page.locator(
-    `#all #allTimeChart .hc-col[data-date="${month}"] .chart-bar.clickable`,
+    `#overview #allTimeChart .hc-col[data-date="${month}"] .chart-bar.clickable`,
   );
-  const detail = page.locator(`#all .monthly-detail-row[data-date="${month}"]`);
+  const detail = page.locator(`#overview .monthly-detail-row[data-date="${month}"]`);
 
   await chartBar.click();
   await expect(detail).toBeVisible();
@@ -408,10 +416,10 @@ test('Claude all-time months drill into materialized days and supported hours', 
 
   await page.reload({ waitUntil: 'load' });
 
-  await expect(page.locator('#tab-all')).toHaveClass(/active/);
-  await expect(page.locator(`#all .monthly-detail-row[data-date="${month}"]`)).toBeVisible();
+  await expect(page.locator('[data-time-range="all"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`#overview .monthly-detail-row[data-date="${month}"]`)).toBeVisible();
   await expect(page.locator(
-    `#all #allTimeChart .hc-col[data-date="${month}"] .chart-bar.clickable`,
+    `#overview #allTimeChart .hc-col[data-date="${month}"] .chart-bar.clickable`,
   )).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.find(
     (message) => message.command === 'getDailyData',
@@ -422,26 +430,26 @@ test('Claude all-time months drill into materialized days and supported hours', 
     }));
   }, { month, dailyData });
   await expect(page.locator(
-    `#all [data-claude-alltime-daily] [data-claude-alltime-hourly-detail-row][data-date="${day}"]`,
+    `#overview [data-claude-alltime-daily] [data-claude-alltime-hourly-detail-row][data-date="${day}"]`,
   )).toBeVisible();
   await expect(page.locator(
-    `#all [data-claude-alltime-daily] .chart-content .hc-col[data-date="${day}"] .chart-bar.clickable`,
+    `#overview [data-claude-alltime-daily] .chart-content .hc-col[data-date="${day}"] .chart-bar.clickable`,
   )).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('Codex all-time months drill into indexed days and available hours on demand', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
   const month = '2026-07';
   const day = '2026-07-19';
   const chartBar = page.locator(
-    `#all #allTimeChart .hc-col[data-date="${month}"] .chart-bar.clickable`,
+    `#overview #allTimeChart .hc-col[data-date="${month}"] .chart-bar.clickable`,
   );
   const tableToggle = page.locator(
-    `#all > .daily-breakdown .daily-row[data-date="${month}"] .detail-button`,
+    `#overview > .daily-breakdown .daily-row[data-date="${month}"] .detail-button`,
   );
-  const detail = page.locator(`#all .monthly-detail-row[data-date="${month}"]`);
+  const detail = page.locator(`#overview .monthly-detail-row[data-date="${month}"]`);
 
   await expect(chartBar).toHaveAttribute('aria-controls', `monthly-detail-${month}`);
   await expect(tableToggle).toHaveAttribute('aria-controls', `monthly-detail-${month}`);
@@ -496,8 +504,8 @@ test('Codex all-time months drill into indexed days and available hours on deman
   await expect(dailyBar).toHaveAttribute('aria-expanded', 'true');
 
   await page.reload({ waitUntil: 'load' });
-  await expect(page.locator('#tab-all')).toHaveClass(/active/);
-  await expect(page.locator(`#all .monthly-detail-row[data-date="${month}"]`)).toBeVisible();
+  await expect(page.locator('[data-time-range="all"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`#overview .monthly-detail-row[data-date="${month}"]`)).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.find(
     (message) => message.command === 'getDailyData',
   ))).toEqual({ command: 'getDailyData', month, provider: 'codex' });
@@ -507,20 +515,20 @@ test('Codex all-time months drill into indexed days and available hours on deman
     }));
   }, { month, html });
   await expect(page.locator(
-    `#all [data-codex-alltime-daily] [data-codex-hourly-detail-row][data-date="${day}"]`,
+    `#overview [data-codex-alltime-daily] [data-codex-hourly-detail-row][data-date="${day}"]`,
   )).toBeVisible();
   await expect(page.locator(
-    `#all [data-codex-alltime-daily] .chart-content .hc-col[data-date="${day}"] .chart-bar.clickable`,
+    `#overview [data-codex-alltime-daily] .chart-content .hc-col[data-date="${day}"] .chart-bar.clickable`,
   )).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('a covered Codex date with no hourly token rows expands to an explicit empty state', async ({ page }) => {
   await openCodex(page, { fixture: 'covered-day-without-hourly-rows' });
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
 
   const day = '2026-07-19';
-  const toggle = page.locator(`#month [data-codex-hourly-toggle][data-date="${day}"]`);
-  const detail = page.locator(`#month [data-codex-hourly-detail-row][data-date="${day}"]`);
+  const toggle = page.locator(`#overview [data-codex-hourly-toggle][data-date="${day}"]`);
+  const detail = page.locator(`#overview [data-codex-hourly-detail-row][data-date="${day}"]`);
   const postedBefore = await page.evaluate(() => window.__ccuPostedMessages.length);
 
   await toggle.click();
@@ -532,6 +540,7 @@ test('a covered Codex date with no hourly token rows expands to an explicit empt
 test('page scroll position survives a full reload', async ({ page }) => {
   await page.addInitScript(() => { history.scrollRestoration = 'manual'; });
   await openCodex(page);
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   await expect(page.locator('#sessions')).toHaveAttribute('data-panel-hydrated', 'true');
   const target = await page.evaluate(() => {
@@ -550,6 +559,7 @@ test('page scroll position survives a full reload', async ({ page }) => {
 
 test('continuous scrolling persists state once after the gesture instead of every frame', async ({ page }) => {
   await openCodex(page, { height: 560 });
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   await expect(page.locator('#sessions')).toHaveAttribute('data-panel-hydrated', 'true');
 
@@ -573,6 +583,7 @@ test('continuous scrolling persists state once after the gesture instead of ever
 
 test('live Codex indexing progress patches text without replacing the page or moving it', async ({ page }) => {
   await openCodex(page, { height: 560 });
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   await expect(page.locator('#sessions')).toHaveAttribute('data-panel-hydrated', 'true');
   const target = await page.evaluate(() => {
@@ -599,10 +610,10 @@ test('live Codex indexing progress patches text without replacing the page or mo
 
 test('completed Codex history stays banner-free across live patches and reload without losing drill-down', async ({ page }) => {
   await openCodex(page, { fixture: 'complete-index', height: 560, autoRefresh: true });
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
   const day = '2026-07-19';
-  const toggleSelector = `#month [data-codex-hourly-toggle][data-date="${day}"]`;
-  const detail = page.locator(`#month [data-codex-hourly-detail-row][data-date="${day}"]`);
+  const toggleSelector = `#overview [data-codex-hourly-toggle][data-date="${day}"]`;
+  const detail = page.locator(`#overview [data-codex-hourly-detail-row][data-date="${day}"]`);
   await page.locator(toggleSelector).click();
   await expect(detail).toBeVisible();
   // Let the intentional drill-down animation finish before observing movement
@@ -637,7 +648,7 @@ test('completed Codex history stays banner-free across live patches and reload w
       .toBeCloseTo(before, 0);
   }
   await page.reload();
-  await expect(page.locator('#tab-month')).toHaveClass(/active/);
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail).toBeVisible();
   await expect(page.locator('[data-codex-index-progress-text]')).toHaveCount(0);
 });
@@ -648,7 +659,7 @@ for (const provider of [
 ]) {
   test(`${provider.name} live dashboard data patch preserves Today selection, focus, and document identity`, async ({ page }) => {
     await provider.open(page);
-    const overview = page.locator('#today [data-hourly-overview]');
+    const overview = page.locator('#overview [data-hourly-overview]');
     const selected = overview.locator('.hc-col[data-hour] > .chart-bar').first();
     const hour = await selected.locator('..').getAttribute('data-hour');
     expect(hour).toBeTruthy();
@@ -662,7 +673,7 @@ for (const provider of [
     await dispatchDashboardDataPatch(page, { provider: provider.value });
 
     const refreshed = overview.locator(`.hc-col[data-hour="${hour}"] > .chart-bar`);
-    await expect(page.locator('#tab-today')).toHaveClass(/active/);
+    await expect(page.locator('[data-time-range="today"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(refreshed).toHaveAttribute('aria-pressed', 'true');
     await expect(refreshed).toHaveClass(/selected/);
     await expect(refreshed).toBeFocused();
@@ -678,12 +689,12 @@ for (const provider of [
 
 test('live dashboard data patch preserves an expanded day, chart metric, and scroll anchor', async ({ page }) => {
   await openCodex(page, { height: 560 });
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
   const day = '2026-07-19';
-  const toggle = page.locator(`#month [data-codex-hourly-toggle][data-date="${day}"]`);
+  const toggle = page.locator(`#overview [data-codex-hourly-toggle][data-date="${day}"]`);
   await toggle.click();
   const metric = page.locator(
-    '#month [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
+    '#overview [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
   );
   await metric.click();
   await toggle.focus();
@@ -697,12 +708,12 @@ test('live dashboard data patch preserves an expanded day, chart metric, and scr
 
   await dispatchDashboardDataPatch(page, { provider: 'codex' });
 
-  const refreshedToggle = page.locator(`#month [data-codex-hourly-toggle][data-date="${day}"]`);
-  await expect(page.locator('#tab-month')).toHaveClass(/active/);
+  const refreshedToggle = page.locator(`#overview [data-codex-hourly-toggle][data-date="${day}"]`);
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(refreshedToggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator(`#month [data-codex-hourly-detail-row][data-date="${day}"]`)).toBeVisible();
+  await expect(page.locator(`#overview [data-codex-hourly-detail-row][data-date="${day}"]`)).toBeVisible();
   await expect(page.locator(
-    '#month [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
+    '#overview [data-codex-last30-daily] > .chart-tabs .chart-tab[data-metric="outputTokens"]',
   )).toHaveClass(/active/);
   await expect(refreshedToggle).toBeFocused();
   await expect.poll(async () => refreshedToggle.evaluate(
@@ -712,12 +723,16 @@ test('live dashboard data patch preserves an expanded day, chart metric, and scr
 
 test('live dashboard data patch follows a host-selected tab instead of stale local state', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-today').click();
-  await expect(page.locator('#tab-today')).toHaveClass(/active/);
+  await openOverviewRange(page, 'today');
+  await expect(page.locator('[data-time-range="today"]')).toHaveAttribute('aria-pressed', 'true');
 
   await dispatchDashboardDataPatch(page, { provider: 'codex', tab: 'month' });
 
-  await expect(page.locator('#tab-month')).toHaveClass(/active/);
-  await expect(page.locator('#month')).toBeVisible();
-  await expect(page.locator('#tab-today')).not.toHaveClass(/active/);
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#overview [data-codex-last30-daily]')).toBeVisible();
+  await expect(page.locator('[data-time-range="today"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => page.evaluate(() => {
+    const { activeTab, timeRange } = JSON.parse(localStorage.getItem('__ccu-vscode-state') || '{}');
+    return { activeTab, timeRange };
+  })).toEqual({ activeTab: 'overview', timeRange: '30d' });
 });

@@ -1,4 +1,4 @@
-import { test, expect, openAntigravity, openCompare } from './support/app.mjs';
+import { test, expect, openAntigravity, openCompare, openOverviewRange } from './support/app.mjs';
 
 test('provider tabs include Antigravity (Beta) and support 4-tab keyboard navigation', async ({ page }) => {
   await openAntigravity(page, { fixture: 'antigravity-quota' });
@@ -19,18 +19,22 @@ test('provider tabs include Antigravity (Beta) and support 4-tab keyboard naviga
   await expect(page.locator('#provider-tab-compare')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('Antigravity navigates all 7 allowed tabs and omits unsupported Claude/Codex tabs', async ({ page }) => {
+test('Antigravity exposes its four domain tabs, the global ranges, and standalone Settings', async ({ page }) => {
   await openAntigravity(page);
 
-  for (const tab of ['month', 'all', 'sessions', 'projects', 'achievements', 'settings', 'today']) {
+  for (const range of ['today', '7d', '30d', 'all']) await openOverviewRange(page, range);
+  await expect(page.locator('.tabs[role="tablist"]').getByRole('tab')).toHaveCount(4);
+  for (const tab of ['sessions', 'workspaces', 'achievements']) {
     await page.locator(`#tab-${tab}`).click();
     await expect(page.locator(`#${tab}`)).toHaveClass(/active/);
     await expect(page.locator(`#tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
   }
-
-  for (const hiddenTab of ['branches', 'workflows', 'content']) {
-    await expect(page.locator(`#tab-${hiddenTab}`)).toHaveCount(0);
-  }
+  await expect(page.locator('#tab-insights')).toHaveCount(0);
+  await page.locator('#tab-workspaces').click();
+  await expect(page.locator('[data-workspace-tab="branches"], [data-workspace-tab="workflows"]')).toHaveCount(0);
+  await page.locator('#tab-settings').click();
+  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#settings')).toBeVisible();
 });
 
 test('three-provider gallery shows all Antigravity and tri-provider cards', async ({ page }) => {
@@ -46,15 +50,15 @@ test('Last 30 Days Day->Hour expands zero-IPC and All Time Month->Day loads via 
   await openAntigravity(page);
 
   // Zero-IPC Day -> Hour in Last 30 Days
-  await page.locator('#tab-month').click();
-  const hourlyToggle = page.locator('#month [data-codex-hourly-toggle][data-date="2026-07-20"]');
+  await openOverviewRange(page, '30d');
+  const hourlyToggle = page.locator('#overview [data-codex-hourly-toggle][data-date="2026-07-20"]');
   await hourlyToggle.click();
   await expect(hourlyToggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#codex-hourly-detail-2026-07-20')).toBeVisible();
 
   // All Time Month -> Day host round-trip
-  await page.locator('#tab-all').click();
-  const monthBtn = page.locator('#all .daily-row[data-date="2026-07"] .detail-button');
+  await openOverviewRange(page, 'all');
+  const monthBtn = page.locator('#overview .daily-row[data-date="2026-07"] .detail-button');
   await monthBtn.click();
 
   const messages = await page.evaluate(() => window.__ccuPostedMessages);
@@ -80,7 +84,7 @@ test('Last 30 Days Day->Hour expands zero-IPC and All Time Month->Day loads via 
 
 test('Sessions filters by role and model, Projects shows Unattributed, and Settings shows inline customModelPricing errors', async ({ page }) => {
   await openAntigravity(page);
-
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   const rows = page.locator('#sessions tr.sort-row');
   await expect(rows).toHaveCount(2);
@@ -98,9 +102,9 @@ test('Sessions filters by role and model, Projects shows Unattributed, and Setti
   await expect(rows.filter({ hasText: 'ag-root-1' })).toBeVisible();
   await expect(rows.filter({ hasText: 'ag-sub-2' })).toBeHidden();
 
-  await page.locator('#tab-projects').click();
-  await expect(page.locator('#projects')).toContainText('Unattributed');
-  await expect(page.locator('#projects')).toContainText('Antigravity transcripts do not record workspace paths');
+  await page.locator('#tab-workspaces').click();
+  await expect(page.locator('#workspaces')).toContainText('Unattributed');
+  await expect(page.locator('#workspaces')).toContainText('Antigravity transcripts do not record workspace paths');
 
   await page.locator('#tab-settings').click();
   const pricingInput = page.locator('#set_customModelPricing');
