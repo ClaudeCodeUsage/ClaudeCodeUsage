@@ -2,7 +2,7 @@ import { compareSessionRows, isSessionSort, matchesSessionDrilldown, sanitizeSes
 import { createSettingsUx } from './settingsUx';
 import { attachSessionDrawer } from './sessionDrawer';
 import { resolveDashboardRoute, isWorkspaceTab } from '../../dashboardNavigation';
-import { normalizeGlobalTimeRange } from '../../globalTimeRange';
+import { dayKeyInRange, normalizeGlobalTimeRange, resolveGlobalTimeRange } from '../../globalTimeRange';
 import { isValidCodexUsageFormat } from '../../codexStatus';
 import { acquireDashboardVsCodeApi, readDashboardBootstrap } from './bootstrap';
 import { attachDashboardDelegation } from './delegation';
@@ -1531,9 +1531,17 @@ function combinedHeatmapUpdateDisclosure() {
   }
   if (compactDisclosure) { compactDisclosure.hidden = config.presentation !== 'compact'; }
   if (disclosure) { disclosure.hidden = !config.showAmounts; }
-  if (includes) { includes.textContent = '✓ ' + (config.showAmounts ? __apiHeatmapCopy.amountDisclosure : includes.dataset.tokenCopy); }
+  if (includes) { includes.textContent = '✓ ' + (config.showAmounts ? __apiHeatmapCopy.amountDisclosure : ((config.provider === 'all' && includes.dataset.tokenCopyAll) || includes.dataset.tokenCopy)); }
 }
 function combinedHeatmapConfigChanged() {
+  var titleEl = document.getElementById('combinedHeatmapTitle');
+  var providerEl = document.getElementById('combinedHeatmapProvider');
+  if (titleEl && providerEl && __combinedHeatmapCopy.allProvidersTitle) {
+    var trimmedTitle = titleEl.value.trim();
+    if (trimmedTitle === __combinedHeatmapCopy.defaultTitle || trimmedTitle === __combinedHeatmapCopy.allProvidersTitle) {
+      titleEl.value = providerEl.value === 'all' ? __combinedHeatmapCopy.allProvidersTitle : __combinedHeatmapCopy.defaultTitle;
+    }
+  }
   var config = combinedHeatmapReadConfig();
   combinedHeatmapSaveConfig(config);
   combinedHeatmapRetire(true, true);
@@ -1584,7 +1592,7 @@ function restoreCombinedHeatmapConfig() {
     var storedPresentation = localStorage.getItem('ccu.combinedHeatmap.presentation');
     if (presentation && storedPresentation === 'compact') { presentation.value = 'compact'; }
     var sourceAvailable = true;
-    if (provider && ['claude','codex','both'].includes(storedProvider)) {
+    if (provider && ['all','claude','codex','both','antigravity'].includes(storedProvider)) {
       var option = Array.from(provider.options).find(function(option) { return option.value === storedProvider; });
       sourceAvailable = !!option && !option.disabled;
       if (sourceAvailable) { provider.value = storedProvider; changed = changed || storedProvider !== provider.dataset.defaultValue; }
@@ -1850,7 +1858,7 @@ function ccuApplyDefaultSharingControls() {
   var intensityMode = document.getElementById('combinedHeatmapIntensityMode');
   var privacy = document.getElementById('combinedHeatmapPrivacy');
   var customAccent = document.getElementById('combinedHeatmapCustomAccent');
-  if (title) { title.value = __combinedHeatmapCopy.defaultTitle; }
+  if (title) { title.value = (provider && provider.value === 'all' && __combinedHeatmapCopy.allProvidersTitle) ? __combinedHeatmapCopy.allProvidersTitle : __combinedHeatmapCopy.defaultTitle; }
   if (range) { range.value = 'year'; }
   if (intensityMode) { intensityMode.value = 'quantile'; }
   if (privacy) { privacy.checked = true; }
@@ -2316,11 +2324,24 @@ function ccuSetSessionDrilldown(kind, key, label, provider = ccuProviderName()) 
   filters[provider] = { ...filters[provider], [kind]: key };
   __ccuSessionFilterLabels.set(provider + ':' + key, label);
   ccuWriteUiState('sessionDrilldown', filters);
+  const needsAllTime = kind === 'date' && __ccuTimeRange !== 'all' &&
+    !dayKeyInRange(key, resolveGlobalTimeRange(__ccuTimeRange, __tz || 'UTC'));
+  const widened = needsAllTime ? ccuApplyTimeRange('all') : false;
+  if (widened) {
+    const navState = ccuReadUiState();
+    navState.timeRange = 'all';
+    ccuSaveUiState(navState);
+    try { localStorage.setItem('ccu.timeRange', JSON.stringify('all')); } catch (e) {}
+  }
   ccuSyncUiStateToHost();
   if (provider !== ccuProviderName()) showProvider(provider, 'sessions');
   else {
     showTab('sessions');
     applySessionFilters();
+    if (widened) {
+      ccuSaveNavigationState('sessions');
+      vscode.postMessage({ command: 'setTimeRange', timeRange: 'all', tab: 'sessions', documentId: __ccuDocumentId });
+    }
   }
 }
 function ccuClearSessionDrilldown(kind) {
@@ -2490,7 +2511,7 @@ function applySessionFilters() {
   rows.forEach(function(tr) {
     var okProject = st.project === 'all' || !tr.classList.contains('session-foreign');
     var rowDay = tr.getAttribute('data-day-key') || ccuDayKey(Number(tr.getAttribute('data-sort-time')));
-    var okTime = !allowedDays || allowedDays.has(rowDay);
+    var okTime = Boolean(filters.date) || !allowedDays || allowedDays.has(rowDay);
     var okRole = !st.role || st.role === 'all' || (tr.getAttribute('data-sort-role') || '') === st.role;
     var okSignal = !st.signal || st.signal === 'all' ||
       (st.signal === 'subagent' && tr.getAttribute('data-has-subagent') === '1') ||

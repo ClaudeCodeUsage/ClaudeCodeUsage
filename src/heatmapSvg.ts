@@ -296,7 +296,7 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
   );
   parts.push(`<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="12" fill="${background}" stroke="${borderColor}"/>`);
   if (accentColor) {
-    parts.push(`<rect x="0" y="0" width="${width}" height="4" rx="2" fill="${accentColor}"/>`);
+    parts.push(`<rect x="0" y="0" width="${width}" height="3" rx="2" fill="${accentColor}"/>`);
   }
   parts.push(`<text${opts.promotionText ? ' data-heatmap-title="true"' : ''} x="${padL}" y="16" font-size="15" font-weight="600" fill="${primaryText}">${esc(renderedSummary)}</text>`);
   if (opts.subtitle) {
@@ -328,7 +328,8 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
     );
   }
 
-  // Month labels above the first column that starts a new month.
+  // Month labels above the first column that starts a new month, skipping overlapping neighbors.
+  const monthLabels: Array<{ x: number; label: string; width: number }> = [];
   let lastMonth = -1;
   for (let col = 0; col < grid.columns; col++) {
     const first = grid.cells.find((c) => c.col === col);
@@ -342,8 +343,25 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
         month: 'short',
         timeZone: 'UTC',
       }).format(new Date(Date.UTC(2026, m, 1)));
-      parts.push(`<text x="${padL + col * step}" y="${titleH + 13}" font-size="12" fill="${secondaryText}">${esc(monthLabel)}</text>`);
+      monthLabels.push({
+        x: padL + col * step,
+        label: monthLabel,
+        width: approximateSvgTextWidth(monthLabel, 12),
+      });
     }
+  }
+  let minNextX = -Infinity;
+  for (let i = 0; i < monthLabels.length; i++) {
+    const cur = monthLabels[i];
+    const next = monthLabels[i + 1];
+    if (i === 0 && next && cur.x + cur.width + 6 > next.x) {
+      continue;
+    }
+    if (cur.x < minNextX) {
+      continue;
+    }
+    parts.push(`<text x="${cur.x}" y="${titleH + 13}" font-size="12" fill="${secondaryText}">${esc(cur.label)}</text>`);
+    minNextX = cur.x + cur.width + 6;
   }
 
   // Weekday labels (Mon / Wed / Fri).
@@ -352,7 +370,7 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
       weekday: 'short',
       timeZone: 'UTC',
     }).format(new Date(Date.UTC(2026, 0, 4 + weekday)));
-    parts.push(`<text x="0" y="${padT + row * step + cell - 1}" font-size="11" fill="${secondaryText}">${label}</text>`);
+    parts.push(`<text x="6" y="${padT + row * step + cell - 1}" font-size="11" fill="${secondaryText}">${label}</text>`);
   }
 
   const footY = padT + gridH + (opts.footerNote ? 36 : 18);

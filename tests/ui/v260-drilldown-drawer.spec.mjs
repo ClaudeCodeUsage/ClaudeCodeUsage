@@ -118,3 +118,16 @@ for (const [provider, open] of [['codex', openCodex], ['antigravity', openAntigr
     await expect(drawer).toBeHidden();
   });
 }
+
+test('Claude heatmap date drill-down widens from Today to All Time so sessions stay visible', async ({ page }) => {
+  await openCompare(page, { fixture });
+  await expect(page.locator('[data-time-range="today"]')).toHaveAttribute('aria-pressed', 'true');
+  const day = page.locator('#combinedHeatmapPreview rect[data-drilldown-key="2026-07-19"]').first();
+  await day.click();
+  await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.find(
+    (message) => message.command === 'providerChanged' && message.tab === 'sessions',
+  ))).toMatchObject({ provider: 'claude', timeRange: 'all' });
+  await openClaude(page, { fixture });
+  await expect(pills(page)).toContainText('Date: 2026-07-19');
+  await expect(count(page)).toHaveText('1 of 3 sessions');
+});

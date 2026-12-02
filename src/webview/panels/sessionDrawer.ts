@@ -48,7 +48,7 @@ export function renderSessionDrawerTrigger(host: WebviewHost, input: DrawerTrigg
     if (session.costState?.totalToolDuration) {
       rows.push([diagnostic.toolDurationLabel, host.formatDurationMs(session.costState.totalToolDuration)]);
     }
-    if (session.subagents?.length) rows.push([diagnostic.subagentCountBadge, number(session.subagents.length)]);
+    if (session.subagents?.length) rows.push([diagnostic.subagentsLabel, number(session.subagents.length)]);
     for (const [model, modelUsage] of Object.entries(data.modelBreakdown).slice(0, 24)) {
       rows.push([model, number(modelUsage.inputTokens + modelUsage.outputTokens +
         modelUsage.cacheReadTokens + modelUsage.cacheCreationTokens)]);

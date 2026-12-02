@@ -75,3 +75,14 @@ for (const width of [320, 360]) {
     expect(result.violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')).toEqual([]);
   });
 }
+
+test('Compare renders filled trend bars and tri-provider sharing select label and persistence', async ({ page }) => {
+  await openCompare(page, { fixture: 'three-provider', width: 1280, theme: 'dark' });
+  const providerSelect = page.locator('#combinedHeatmapProvider');
+  await expect(providerSelect.locator('option[value="all"]')).toHaveText('Claude + Codex + Antigravity');
+  await expect(page.locator('.compare-trend-row .compare-trend-bar').first()).toBeVisible();
+  await providerSelect.selectOption('antigravity');
+  await expect(providerSelect).toHaveValue('antigravity');
+  await page.reload();
+  await expect(page.locator('#combinedHeatmapProvider')).toHaveValue('antigravity');
+});

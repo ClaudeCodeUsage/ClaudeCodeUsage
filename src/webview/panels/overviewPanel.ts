@@ -1045,7 +1045,7 @@ export function renderUsageData(this: WebviewHost,
             I18n.formatNumber(row.totals.output) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.reasoning) + '</span><strong>' +
             I18n.formatNumber(row.totals.reasoning) + '</strong></span></div>' +
-            renderSessionDrilldownButton(this, 'model', row.key, row.key) + '</details>';
+            '<div class="model-actions">' + renderSessionDrilldownButton(this, 'model', row.key, row.key) + '</div></details>';
         }).join('') + '</div></div>';
       };
       return '<div class="usage-summary">' +
@@ -1292,9 +1292,10 @@ export function renderUsageData(this: WebviewHost,
           '<span><span class="model-stat-label">' + messages + ':</span>' +
           ' ' + I18n.formatNumber(modelData.count) + '</span>' +
           '</div>' +
+          '<div class="model-actions">' +
           pricingLine +
           renderSessionDrilldownButton(this, 'model', model, model) +
-          '</details>';
+          '</div></details>';
       });
 
       html += '</div></div>';

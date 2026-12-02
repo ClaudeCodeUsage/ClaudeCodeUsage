@@ -165,8 +165,8 @@ export function renderAntigravityScopeSummary(this: WebviewHost, scope: Antigrav
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.cachedInput) + '</span><strong>' + I18n.formatNumber(row.totals.cachedInput) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.output) + '</span><strong>' + I18n.formatNumber(row.totals.output) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.turns) + '</span><strong>' + I18n.formatNumber(row.totals.turns) + '</strong></span>' +
-            '</div><p class="model-details">' + this.escapeHtml(pricingHint) +
-            renderSessionDrilldownButton(this, 'model', row.model, modelTitle) + '</p></details>';
+            '</div><div class="model-actions"><span class="model-pricing">' + this.escapeHtml(pricingHint) + '</span>' +
+            renderSessionDrilldownButton(this, 'model', row.model, modelTitle) + '</div></details>';
         }).join('') + '</div></div>';
 
     return summaryGrid + compositionHtml + modelsHtml;
@@ -623,9 +623,9 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
     }
     const rows = projects.map((project) =>
       '<tr class="sort-row"><td class="project-cell"><div class="project-name">' +
-      this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) + '</div>' +
+      this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) +
       (project.attributed ? '' : renderSessionDrilldownButton(this, 'project', 'unattributed', copy.projectsUnattributedName)) +
-      '</td>' +
+      '</div></td>' +
       '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
       this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +
       '<td class="number-cell">' + I18n.formatNumber(project.sessions) + '</td>' +

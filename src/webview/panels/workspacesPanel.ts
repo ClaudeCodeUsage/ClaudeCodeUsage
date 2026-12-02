@@ -55,9 +55,9 @@ import type { WebviewHost } from '../types';
 import { ProjectMatrixUiCopy } from '../types';
 import { projectMatrixUiCopy } from '../sharingCopy';
 
-export function renderProjectCell(this: WebviewHost, name: string, fullPath: string, extraHtml: string = ''): string {
+export function renderProjectCell(this: WebviewHost, name: string, fullPath: string, extraHtml: string = '', titleActionHtml: string = ''): string {
     const safeName = this.escapeHtml(name || 'unknown');
-    return '<td class="project-cell"><div class="project-name">' + safeName + '</div>' +
+    return '<td class="project-cell"><div class="project-name">' + safeName + titleActionHtml + '</div>' +
       this.projectPathLine(fullPath || '') + extraHtml + '</td>';
   }
 
@@ -106,11 +106,9 @@ export function projectChartProjection(this: WebviewHost, snapshot: ProjectUsage
     if (!this.projectChartCache) this.projectChartCache = new WeakMap();
     let cache = this.projectChartCache.get(snapshot);
     if (!cache) { cache = new Map(); this.projectChartCache.set(snapshot, cache); }
-    const bounds = this.getTimeRangeBounds();
-    const availableStart = snapshot.days.slice(-range)[0] ?? snapshot.asOfDay;
-    const startDay = bounds.startDayKey && bounds.startDayKey > availableStart ? bounds.startDayKey : availableStart;
-    const endDay = bounds.endDayKey < snapshot.asOfDay ? bounds.endDayKey : snapshot.asOfDay;
-    const key = JSON.stringify([range,scale,selected ?? null,startDay,endDay]);
+    const startDay = snapshot.days.slice(-range)[0] ?? snapshot.asOfDay;
+    const endDay = snapshot.asOfDay;
+    const key = JSON.stringify([range, scale, selected ?? null, startDay, endDay]);
     const previous = cache.get(key); if (previous) return previous;
     const projected = computeProjectChartProjection(snapshot, { startDay, endDay,
       scale, maxRows: 40, maxSeries: 6, ...(selected === undefined ? {} : { projectKeys: selected }) });
@@ -122,11 +120,31 @@ export function renderProjectMatrixHeatmap(this: WebviewHost, snapshot: ProjectU
     copy: ProjectMatrixUiCopy, scale: ProjectChartScale = 'day'): string {
     const data = this.projectChartProjection(snapshot, range, scale), esc = (s: string) => this.escapeHtml(s);
     const step = range === 30 ? 5 : 10;
+    const labelFlags = data.periods.map(() => false);
+    if (scale !== 'day') {
+      labelFlags.fill(true);
+    } else if (data.periods.length > 0) {
+      const lastIndex = data.periods.length - 1;
+      let lastShown = -4;
+      for (let i = 0; i < data.periods.length; i++) {
+        const isEdge = i === 0 || i === lastIndex;
+        const isMonthStart = i > 0 && data.periods[i].startDay.slice(0, 7) !== data.periods[i - 1].startDay.slice(0, 7);
+        const isStep = i % step === 0;
+        if (!isEdge && !isMonthStart && !isStep) continue;
+        if (i !== lastIndex && lastIndex - i < 3) continue;
+        const requiredGap = (isMonthStart || isEdge) ? 3 : 4;
+        if (i === 0 || i - lastShown >= requiredGap) {
+          labelFlags[i] = true;
+          lastShown = i;
+        }
+      }
+      labelFlags[lastIndex] = true;
+    }
     const header = data.periods.map((p, index) => {
-      const showLabel = scale !== 'day' || index === 0 || index === data.periods.length - 1 ||
-        index % step === 0 || p.startDay.slice(0, 7) !== data.periods[index - 1]?.startDay.slice(0, 7);
-      const label = showLabel ? esc(this.getShortDate(p.startDay)) + (p.clipped ? ' *' : '') : '';
-      return '<th scope="col" title="' + esc(p.startDay + ' – ' + p.endDay) + '">' + label + '</th>';
+      const label = labelFlags[index] ? esc(this.getShortDate(p.startDay)) + (p.clipped ? ' *' : '') : '';
+      const lastAttr = index === data.periods.length - 1 && data.periods.length > 1 ? ' data-last-col="true"' : '';
+      return '<th scope="col" class="project-matrix-col-head" data-scale="' + scale + '"' + lastAttr + ' title="' + esc(p.startDay + ' – ' + p.endDay) + '">' +
+        (label ? '<span class="project-matrix-date-label">' + label + '</span>' : '') + '</th>';
     }).join('');
     const body = data.rows.map((row, index) => '<tr class="project-matrix-row"' +
       (index >= 12 ? ' data-project-matrix-extra="true" hidden' : '') + '><th scope="row" class="project-matrix-project"><span>' +
@@ -288,8 +306,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           'data-sort-sessions="' + project.threadCount + '" data-sort-lastactive="' + project.lastActiveAt + '" ' +
           'data-sort-processed="' + project.scope.total.processed + '" data-sort-fresh="' + project.scope.total.fresh + '" ' +
           'data-sort-output="' + project.scope.total.output + '" data-sort-reasoning="' + project.scope.total.reasoning + '">' +
-          '<td class="project-cell"><div class="project-name">' + this.escapeHtml(name) + '</div>' +
-          renderSessionDrilldownButton(this, 'project', project.viewKey, name) + directory + '</td>' +
+          '<td class="project-cell"><div class="project-name">' + this.escapeHtml(name) +
+          renderSessionDrilldownButton(this, 'project', project.viewKey, name) + '</div>' + directory + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.threadCount) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.scope.total.processed) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.scope.total.fresh) + '</td>' +
@@ -348,8 +366,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
         const path = only ? only.projectPath : group.groupPath;
         rows +=
           '<tr class="sort-row"' + sortAttrs + '>' +
-          this.renderProjectCell(name, path, renderSessionDrilldownButton(this, 'project', path, name) +
-            this.renderProjectTelemetryLine(only?.costState ?? group.costState)) +
+          this.renderProjectCell(name, path, this.renderProjectTelemetryLine(only?.costState ?? group.costState),
+            renderSessionDrilldownButton(this, 'project', path, name)) +
           '<td class="number-cell">' + I18n.formatNumber(group.sessionCount) + '</td>' +
           usageCells(group.data) +
           '<td class="date-cell">' + this.escapeHtml(this.formatDateTime(group.lastSeen)) + '</td>' +
@@ -364,9 +382,9 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           (group.isGitRepo ? '<span class="git-badge">git</span> ' : '') +
           this.escapeHtml(group.groupName) +
           ' <span class="group-count">(' + group.projectCount + ')</span>' +
+          renderSessionDrilldownButton(this, 'project', group.groupPath, group.groupName) +
           '</div>' +
           this.projectPathLine(group.groupPath) +
-          renderSessionDrilldownButton(this, 'project', group.groupPath, group.groupName) +
           this.renderProjectTelemetryLine(group.costState) +
           '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(group.sessionCount) + '</td>' +
@@ -377,9 +395,9 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           rows +=
             '<tr class="sort-child project-child-row" data-group="' + groupId + '" style="display:none;">' +
             '<td class="project-cell project-child-cell">' +
-            '<div class="project-name">&nbsp;&nbsp;' + this.escapeHtml(child.projectName) + '</div>' +
+            '<div class="project-name">&nbsp;&nbsp;' + this.escapeHtml(child.projectName) +
+            renderSessionDrilldownButton(this, 'project', child.projectPath, child.projectName) + '</div>' +
             this.projectPathLine(child.projectPath, 2) +
-            renderSessionDrilldownButton(this, 'project', child.projectPath, child.projectName) +
             this.renderProjectTelemetryLine(child.costState) +
             '</td>' +
             '<td class="number-cell">' + I18n.formatNumber(child.sessionCount) + '</td>' +

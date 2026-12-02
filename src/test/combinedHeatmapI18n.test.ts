@@ -26,7 +26,7 @@ function combinedCopyFields(): string[] {
   assert.ok(start >= 0 && end > start, 'CombinedHeatmapUiCopy interface must exist');
   const fields = [...WEBVIEW_TYPES_SOURCE.slice(start, end).matchAll(/^\s+(\w+): string;$/gm)]
     .map((match) => match[1]);
-  assert.equal(fields.length, 38, 'the combined presentation copy contract changed; update locale coverage');
+  assert.equal(fields.length, 41, 'the combined presentation copy contract changed; update locale coverage');
   return fields;
 }
 

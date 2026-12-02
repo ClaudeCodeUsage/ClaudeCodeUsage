@@ -149,18 +149,47 @@
 .pricing-editor-scroll td,
 .pricing-editor-scroll th {
   text-align: start;
-  padding: .2rem;
+  padding: .25rem .3rem;
+  vertical-align: middle;
 }
 
-.settings-priced-control .pricing-editor-scroll input,
-.settings-priced-control .pricing-editor-scroll select {
+.pricing-editor-scroll th {
+  white-space: nowrap;
+}
+
+.settings-panel .set-control.settings-priced-control .pricing-editor-scroll input[type="text"],
+.settings-panel .set-control.settings-priced-control .pricing-editor-scroll input[type="number"],
+.settings-panel .set-control.settings-priced-control .pricing-editor-scroll select {
   min-width: 0;
   max-width: 100%;
   width: 100%;
+  box-sizing: border-box;
+  padding: .25rem .4rem;
+  border-radius: 4px;
+  font: inherit;
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
+  background: var(--vscode-input-background, transparent);
+  border: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.35));
 }
 
-.pricing-editor-scroll [data-pricing-rate] {
-  min-width: 5rem;
+.settings-panel .set-control.settings-priced-control .pricing-editor-scroll select {
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  background: var(--vscode-dropdown-background, var(--vscode-input-background, transparent));
+  border-color: var(--vscode-dropdown-border, var(--vscode-input-border, rgba(127, 127, 127, 0.35)));
+}
+
+.settings-panel .set-control.settings-priced-control .pricing-editor-scroll [data-pricing-field="model"] {
+  min-width: 10.5rem;
+}
+
+.settings-panel .set-control.settings-priced-control .pricing-editor-scroll [data-pricing-field="mode"] {
+  min-width: 7.5rem;
+  width: auto;
+}
+
+.settings-panel .set-control.settings-priced-control .pricing-editor-scroll [data-pricing-rate] > input {
+  min-width: 4.75rem;
+  width: 4.75rem;
 }
 
 .settings-search-controls :focus-visible,

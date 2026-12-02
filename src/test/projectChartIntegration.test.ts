@@ -103,3 +103,27 @@ test('area transitions from confirmed zero to known positive remain connected',(
  const html=p.renderProjectUsageMatrix('codex');
  assert.match(html,/<polygon class="project-matrix-area-0" points="[\d.]+,145 [\d.]+,145 [\d.]+,15 [\d.]+,145"/);
 });
+
+test('project matrix stays full 30-day window regardless of globalTimeRange and spaces day labels', () => {
+ const days = Array.from({ length: 30 }, (_, index) => {
+  const dayNum = index + 1;
+  const iso = `2026-11-${String(dayNum).padStart(2, '0')}`;
+  return { projectKey: 'proj-a', projectName: 'Alpha', day: iso, tokens: (dayNum + 1) * 100, coverage: 'complete' as const };
+ });
+ const p = owner();
+ p.codexView.projectUsageMatrix = buildProjectUsageMatrixSnapshot('codex', days, { asOfDay: '2026-11-30', timeZone: 'UTC', coverage: 'complete' });
+ for (const globalTimeRange of ['today', { kind: 'custom', startDate: '2026-09-01', endDate: '2026-09-10' }]) {
+  p.globalTimeRange = globalTimeRange;
+  const html = p.renderProjectUsageMatrix('codex');
+  const firstPanel = html.split('data-project-matrix-range-panel="90"')[0];
+  const dayPanel = firstPanel.split('data-project-scale-panel="week"')[0];
+  const firstRow = dayPanel.match(/<tr class="project-matrix-row">[\s\S]*?<\/tr>/)?.[0] ?? '';
+  assert.equal((firstRow.match(/<td class="project-matrix-cell/g) || []).length, 30);
+  const headMatches = [...dayPanel.matchAll(/<th scope="col" class="project-matrix-col-head"[^>]*>([\s\S]*?)<\/th>/g)];
+  assert.equal(headMatches.length, 30);
+  const labeledIndices = headMatches.flatMap((m, idx) => m[1].includes('project-matrix-date-label') ? [idx] : []);
+  for (let i = 1; i < labeledIndices.length; i++) {
+   assert.ok(labeledIndices[i] - labeledIndices[i - 1] >= 3);
+  }
+ }
+});

@@ -30,7 +30,7 @@
 .session-drawer-body {
   min-inline-size: 0;
   padding: clamp(.75rem, 3vw, 1.5rem);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .session-drawer-heading,
@@ -61,7 +61,7 @@
   background: transparent;
   color: inherit;
   text-align: start;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .session-drawer-open:not(.session-action):hover {
@@ -113,6 +113,13 @@
   flex: 1 1 8rem;
   min-inline-size: 0;
   max-inline-size: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font: inherit;
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
+  background: var(--vscode-input-background, transparent);
+  border: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.35));
 }
 
 .session-drawer-status {

@@ -36,6 +36,19 @@
 .session-toolbar-controls select {
   inline-size: 100%;
   min-inline-size: 0;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font: inherit;
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
+  background: var(--vscode-input-background, transparent);
+  border: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.35));
+}
+
+.session-toolbar-controls select {
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  background: var(--vscode-dropdown-background, var(--vscode-input-background, transparent));
+  border-color: var(--vscode-dropdown-border, var(--vscode-input-border, rgba(127, 127, 127, 0.35)));
 }
 
 .session-filter-pills button,

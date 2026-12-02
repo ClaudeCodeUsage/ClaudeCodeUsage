@@ -129,3 +129,15 @@ for (const width of [320, 360]) {
     expect(result.violations.filter(({ impact }) => impact === 'critical' || impact === 'serious')).toEqual([]);
   });
 }
+
+test('Visual pricing editor keeps readable dropdown width and horizontal headers', async ({ page }) => {
+  await openSettings(page, openClaude, { width: 1280, theme: 'dark' });
+  const editor = page.locator('[data-pricing-editor]');
+  await editor.locator('summary').click();
+  await editor.getByRole('button', { name: /Add model rule/ }).click();
+  const modeSelect = editor.locator('[data-pricing-field="mode"]').first();
+  const selectBox = await modeSelect.boundingBox();
+  expect(selectBox.width).toBeGreaterThanOrEqual(96);
+  const headerHeights = await editor.locator('th').evaluateAll(els => els.map(el => el.getBoundingClientRect().height));
+  expect(Math.max(...headerHeights)).toBeLessThanOrEqual(36);
+});

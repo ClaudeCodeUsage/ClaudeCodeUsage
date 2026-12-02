@@ -3543,7 +3543,8 @@ export class UsageWebviewProvider {
     presentationInput: unknown = 'standard',
   ): ApiHeatmapConfig {
     const copy = combinedHeatmapUiCopy(I18n.getLocale());
-    const title = sanitizeCombinedHeatmapTitle(titleInput, copy.defaultTitle);
+    const fallbackTitle = providerInput === 'all' ? copy.allProvidersTitle : copy.defaultTitle;
+    const title = sanitizeCombinedHeatmapTitle(titleInput, fallbackTitle);
     const timeZone = resolveTimeZone(I18n.getTimezone());
     const endDateISO = dayKeyInZone(new Date(), timeZone);
     const options: ApiHeatmapOptions = {
@@ -5569,8 +5570,8 @@ export class UsageWebviewProvider {
   }
 
   /** A table cell showing the project's friendly name with its full path beneath. */
-  private renderProjectCell(name: string, fullPath: string, extraHtml: string = ''): string {
-    return workspacesPanel.renderProjectCell.call(this.host(), name, fullPath, extraHtml);
+  private renderProjectCell(name: string, fullPath: string, extraHtml: string = '', titleActionHtml: string = ''): string {
+    return workspacesPanel.renderProjectCell.call(this.host(), name, fullPath, extraHtml, titleActionHtml);
   }
 
   private renderProjectTelemetryLine(costState?: ClaudeSessionCostState): string {

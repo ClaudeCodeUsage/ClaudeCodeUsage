@@ -101,6 +101,7 @@ export interface ClaudeDiagnosticsCopy {
   subagentTreeTitle: string;
   mainThreadLabel: string;
   subagentCountBadge: string;
+  subagentsLabel: string;
   agentTypeLabel: string;
   sessionShareLabel: string;
   subagentTaskLabel: string;
@@ -241,6 +242,7 @@ const EN_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: 'Parent / subagent tree',
   mainThreadLabel: 'Main thread',
   subagentCountBadge: 'subagents',
+  subagentsLabel: 'Subagents',
   agentTypeLabel: 'Agent type',
   sessionShareLabel: 'Share',
   subagentTaskLabel: 'Task',
@@ -355,6 +357,7 @@ const ZH_CN_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: '主会话 / 子智能体树',
   mainThreadLabel: '主对话',
   subagentCountBadge: '个子智能体',
+  subagentsLabel: '子智能体',
   agentTypeLabel: '类型',
   sessionShareLabel: '占会话费用',
   subagentTaskLabel: '任务',
@@ -468,6 +471,7 @@ const ZH_TW_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: '主會話 / 子代理樹',
   mainThreadLabel: '主對話',
   subagentCountBadge: '個子代理',
+  subagentsLabel: '子代理',
   agentTypeLabel: '類型',
   sessionShareLabel: '佔比',
   subagentTaskLabel: '任務',
@@ -536,6 +540,7 @@ const JA_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: '親セッション / サブエージェント',
   mainThreadLabel: 'メイン',
   subagentCountBadge: 'サブエージェント',
+  subagentsLabel: 'サブエージェント',
   sessionSignalAll: 'すべて',
   sessionSignalSubagent: 'サブエージェントあり',
   sessionSignalCompact: '圧縮あり',
@@ -601,6 +606,7 @@ const KO_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: '상위 / 하위 에이전트 트리',
   mainThreadLabel: '메인',
   subagentCountBadge: '하위 에이전트',
+  subagentsLabel: '하위 에이전트',
   sessionSignalAll: '전체',
   sessionSignalSubagent: '하위 에이전트 포함',
   sessionSignalCompact: '압축 포함',
@@ -652,6 +658,7 @@ const DE_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: 'Hauptthread / Unteragenten',
   mainThreadLabel: 'Hauptthread',
   subagentCountBadge: 'Unteragenten',
+  subagentsLabel: 'Unteragenten',
   sessionSignalAll: 'Alle',
   sessionSignalSubagent: 'Mit Unteragenten',
   sessionSignalCompact: 'Mit Komprimierung',
@@ -703,6 +710,7 @@ const PT_BR_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: 'Thread principal / Subagentes',
   mainThreadLabel: 'Principal',
   subagentCountBadge: 'subagentes',
+  subagentsLabel: 'Subagentes',
   sessionSignalAll: 'Todos',
   sessionSignalSubagent: 'Com subagentes',
   sessionSignalCompact: 'Com compactação',
@@ -754,6 +762,7 @@ const ID_DIAGNOSTICS: ClaudeDiagnosticsCopy = {
   subagentTreeTitle: 'Utas utama / Subagen',
   mainThreadLabel: 'Utas utama',
   subagentCountBadge: 'subagen',
+  subagentsLabel: 'Subagen',
   sessionSignalAll: 'Semua',
   sessionSignalSubagent: 'Dengan subagen',
   sessionSignalCompact: 'Dengan kompaksi',

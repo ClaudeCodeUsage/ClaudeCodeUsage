@@ -303,6 +303,8 @@ export interface CombinedHeatmapUiCopy {
   privateBadge: string;
   settingsLabel: string;
   defaultTitle: string;
+  allProvidersLabel: string;
+  allProvidersTitle: string;
   titleLabel: string;
   rangeLabel: string;
   last30: string;
@@ -321,6 +323,7 @@ export interface CombinedHeatmapUiCopy {
   customAccent: string;
   privacyToggle: string;
   privacyIncludes: string;
+  privacyIncludesAll: string;
   privacyExcludes: string;
   updatePreview: string;
   exportSvg: string;
@@ -635,7 +638,7 @@ export interface WebviewHost {
   usageSortAttrs(d: UsageData): string;
   formatDuration(start: Date, end: Date): string;
   formatDurationMs(ms: number): string;
-  renderProjectCell(name: string, fullPath: string, extraHtml?: string): string;
+  renderProjectCell(name: string, fullPath: string, extraHtml?: string, titleActionHtml?: string): string;
   renderProjectTelemetryLine(costState?: ClaudeSessionCostState): string;
   projectPathLine(fullPath: string, indent?: number): string;
   projectMatrixCoverageLabel(

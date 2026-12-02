@@ -82,11 +82,12 @@ export function renderSharingWorkspace(this: WebviewHost): string {
     let artifact: (ApiHeatmapArtifact & { title: string; range: CombinedHeatmapRange; endDateISO: string; hasData: boolean }) | undefined;
     let previewFailure = false;
     if (selected === 'combinedHeatmap') {
-      try { artifact = this.buildCombinedHeatmapArtifact('year',copy.defaultTitle,
+      const initialTitle = defaultProvider === 'all' ? copy.allProvidersTitle : copy.defaultTitle;
+      try { artifact = this.buildCombinedHeatmapArtifact('year', initialTitle,
         'academicViolet','#4f2f87','quantile',defaultProvider); }
       catch {
         previewFailure = true;
-        const config = this.apiHeatmapConfigFor('year',copy.defaultTitle,'academicViolet','#4f2f87','quantile',defaultProvider);
+        const config = this.apiHeatmapConfigFor('year', initialTitle,'academicViolet','#4f2f87','quantile',defaultProvider);
         artifact = {config,title:config.title,range:config.range,endDateISO:config.endDateISO,
           svg:'',filename:'',markdown:'',summary:'',cacheKey:'',dataQualitySignature:'',hasData:false};
       }
@@ -154,7 +155,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
           (value === 'both' && !(claudeAvailable && codexAvailable)) ||
           (value === 'all' && availableCount < 2);
         const optionLabel = value === 'all'
-          ? I18n.t.providers.compare
+          ? copy.allProvidersLabel
           : value === 'both'
             ? apiCopy.bothProviders
             : value === 'claude'
@@ -200,7 +201,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '<label class="sc-check combined-privacy-toggle"><input type="checkbox" id="combinedHeatmapPrivacy" checked data-change="toggleCombinedHeatmapPrivacy"> ' +
       this.escapeHtml(copy.privacyToggle) + '</label>' +
       '<div id="combinedHeatmapPrivacyPreview" class="combined-privacy-preview" role="note">' +
-      '<p id="combinedHeatmapPrivacyIncludes" data-token-copy="' + this.escapeHtml(copy.privacyIncludes) + '">✓ ' + this.escapeHtml(copy.privacyIncludes) + '</p>' +
+      '<p id="combinedHeatmapPrivacyIncludes" data-token-copy="' + this.escapeHtml(copy.privacyIncludes) + '" data-token-copy-all="' + this.escapeHtml(copy.privacyIncludesAll) + '">✓ ' + this.escapeHtml(defaultProvider === 'all' ? copy.privacyIncludesAll : copy.privacyIncludes) + '</p>' +
       '<p>✓ ' + this.escapeHtml(copy.privacyExcludes) + '</p></div>' +
       '<div class="share-actions combined-share-actions">' +
       '<button class="btn-primary btn-small" data-action="generateCombinedHeatmapPreview">' + this.escapeHtml(copy.updatePreview) + '</button>' +
@@ -305,27 +306,57 @@ function renderTrendSvg(
   format: (value: number) => string,
   escape: (text: string) => string,
 ): string {
-  const bins = new Map<number, number>();
+  const safeMax = scaleMax > 0 && Number.isFinite(scaleMax) ? scaleMax : 1;
+  const rows: Array<{ day: string; time: number; value: number }> = [];
   let peak = -1;
   for (const row of projection.daily) {
     const value = row[metric];
     if (value === undefined || !Number.isFinite(value) || value < 0) continue;
     const observedTime = Date.parse(row.day + 'T00:00:00Z');
     if (!Number.isFinite(observedTime)) continue;
-    const position = startTime === endTime ? 0.5 : (observedTime - startTime) / (endTime - startTime);
-    const x = Math.round(1 + Math.max(0, Math.min(1, position)) * (TREND_WIDTH - 2));
-    bins.set(x, Math.max(bins.get(x) ?? 0, value));
+    rows.push({ day: row.day, time: observedTime, value });
     peak = Math.max(peak, value);
   }
-  if (!bins.size) return '<span>—</span>';
-  const path = [...bins].map(([x, value]) => {
-    const height = 1 + Math.round(value / scaleMax * (TREND_HEIGHT - 2));
-    return `M${x} ${TREND_HEIGHT}v-${height}`;
-  }).join(' ');
+  if (!rows.length) return '<span>—</span>';
+  const aria = escape(label + ' · ' + SHARE_CARD_ARTIFACT_TRANSLATIONS[artifactLocale(I18n.getLocale())].peak + ' ' + format(peak));
+  if (startTime === endTime) {
+    const latest = rows[rows.length - 1];
+    const barW = peak <= 0 ? 0 : Math.max(6, Math.round((peak / safeMax) * TREND_WIDTH));
+    return '<svg viewBox="0 0 ' + TREND_WIDTH + ' ' + TREND_HEIGHT +
+      '" preserveAspectRatio="none" role="img" aria-label="' + aria + '">' +
+      '<rect class="compare-trend-track" x="0" y="18" width="' + TREND_WIDTH + '" height="12" rx="6" />' +
+      (barW > 0 ? '<rect class="compare-trend-bar" x="0" y="18" width="' + barW + '" height="12" rx="6"><title>' +
+        escape(latest.day + ': ' + format(peak)) + '</title></rect>' : '') +
+      '</svg>';
+  }
+  const dayMs = 86_400_000;
+  const spanDays = Math.max(1, Math.round((endTime - startTime) / dayMs) + 1);
+  const bucketCount = Math.min(40, spanDays);
+  const buckets = new Map<number, { value: number; day: string }>();
+  for (const item of rows) {
+    const pos = Math.max(0, Math.min(0.999999, (item.time - startTime) / (endTime - startTime + dayMs)));
+    const bucket = Math.min(bucketCount - 1, Math.floor(pos * bucketCount));
+    const prev = buckets.get(bucket);
+    if (!prev || item.value >= prev.value) {
+      buckets.set(bucket, { value: item.value, day: item.day });
+    }
+  }
+  const pitch = TREND_WIDTH / bucketCount;
+  const gap = pitch >= 12 ? 3 : pitch >= 7 ? 2 : 1;
+  const barW = Math.max(2, +(pitch - gap).toFixed(2));
+  const bars = [...buckets.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([bucket, item]) => {
+      const x = +(bucket * pitch + gap / 2).toFixed(2);
+      const height = item.value <= 0 ? 0 : Math.max(3, Math.round((item.value / safeMax) * (TREND_HEIGHT - 4)));
+      const y = TREND_HEIGHT - height;
+      return height > 0
+        ? '<rect class="compare-trend-bar" x="' + x + '" y="' + y + '" width="' + barW + '" height="' + height + '" rx="1.5"><title>' +
+          escape(item.day + ': ' + format(item.value)) + '</title></rect>'
+        : '';
+    }).join('');
   return '<svg viewBox="0 0 ' + TREND_WIDTH + ' ' + TREND_HEIGHT +
-    '" preserveAspectRatio="none" role="img" aria-label="' +
-    escape(label + ' · ' + SHARE_CARD_ARTIFACT_TRANSLATIONS[artifactLocale(I18n.getLocale())].peak + ' ' + format(peak)) + '">' +
-    '<path d="' + path + '" vector-effect="non-scaling-stroke" /></svg>';
+    '" preserveAspectRatio="none" role="img" aria-label="' + aria + '">' + bars + '</svg>';
 }
 
 export function renderCompareUsage(this: WebviewHost): string {

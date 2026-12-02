@@ -269,3 +269,19 @@ test('first project scroll binds its source scope and retires on a source change
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('__ccu-vscode-state')).projectUsageMatrix.codex.scrolls)).toEqual({});
  await expect.poll(()=>scroller.evaluate(el=>Math.abs(el.scrollWidth-el.clientWidth-el.scrollLeft))).toBeLessThan(2);
 });
+
+test('Project matrix shows full 30-day grid on Today range with uniform columns and non-overlapping headers', async ({ page }) => {
+ await openCodex(page, { locale: 'zh-CN', theme: 'dark', width: 1280 });
+ await openProjects(page);
+ const dayPanel = page.locator('[data-project-matrix="codex"] [data-project-matrix-range-panel="30"] [data-project-scale-panel="day"]');
+ await expect(dayPanel.locator('.project-matrix-row').first().locator('td.project-matrix-cell')).toHaveCount(30);
+ const widths = await dayPanel.locator('th.project-matrix-col-head').evaluateAll(els => els.map(el => Math.round(el.getBoundingClientRect().width)));
+ expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(2);
+ const labelBoxes = await dayPanel.locator('.project-matrix-date-label').evaluateAll(els => els.map(el => {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, right: r.right, text: el.textContent };
+ }));
+ for (let i = 1; i < labelBoxes.length; i++) {
+  expect(labelBoxes[i].left).toBeGreaterThanOrEqual(labelBoxes[i - 1].right - 0.5);
+ }
+});

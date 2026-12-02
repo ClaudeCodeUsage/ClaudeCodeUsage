@@ -24,7 +24,7 @@ export const bundle: LocaleBundle = {
       tokensHigh: 'Token 从高到低',
       tokensLow: 'Token 从低到高',
       cacheMisses: '缓存未命中（未缓存输入 Token）',
-      hasSubagents: '包含子代理',
+      hasSubagents: '含子智能体',
       resultCount: '显示 {count} 个会话，共 {total} 个',
       clearAll: '清除全部',
       removeFilter: '移除 {filter}',
