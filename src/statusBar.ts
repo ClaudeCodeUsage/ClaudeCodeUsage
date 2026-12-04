@@ -261,7 +261,10 @@ export class StatusBarManager {
       };
       const actions = [
         link(`↻ ${popup.refresh}`, HOVER_COMMANDS.refresh),
-        ...providers.map(({ name, provider }) => link(name, HOVER_COMMANDS.switchProvider, provider)),
+        ...providers.map(({ name, provider }) => {
+          const action = link(name, HOVER_COMMANDS.switchProvider, provider);
+          return provider === this.provider ? `**${action}**` : action;
+        }),
         link(`⚡ ${copy.refreshQuota}`, HOVER_COMMANDS.refreshQuotas),
         link(`⚙ ${popup.settings}`, HOVER_COMMANDS.settings),
       ];

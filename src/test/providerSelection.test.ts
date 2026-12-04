@@ -207,7 +207,7 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     // compact Claude fixture has no quota observations and therefore does not
     // render that optional surface. Keep the parity gate strict for every
     // unconditional class while acknowledging this data-dependent shared one.
-    const conditionalShared = new Set(['weekly-value-details']);
+    const conditionalShared = new Set(['weekly-value-details', 'weekly-value-chart']);
     const codexOnly = [...codexClasses]
       .filter((className) => !claudeClasses.has(className) && !conditionalShared.has(className))
       .sort();

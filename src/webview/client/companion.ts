@@ -34,7 +34,8 @@ function utilization(label: string, value: number, locale: string, estimated = f
   const bounded = Math.max(0, Math.min(value, 100));
   const text = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(bounded / 100);
   const row = element('div', '', 'companion-meter');
-  const bar = element('meter');
+  const severity = bounded >= 95 ? 'meter-critical' : bounded >= 80 ? 'meter-warning' : '';
+  const bar = element('meter', '', severity);
   bar.max = 100;
   bar.value = bounded;
   bar.setAttribute('aria-label', label);

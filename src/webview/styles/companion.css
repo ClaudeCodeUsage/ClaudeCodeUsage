@@ -1,3 +1,16 @@
+:root {
+  color-scheme: light dark;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast {
+  color-scheme: dark;
+}
+
+body.vscode-light {
+  color-scheme: light;
+}
+
 body {
   margin: 0;
   padding: 0.75rem;
@@ -115,4 +128,12 @@ meter::-webkit-meter-bar {
 
 meter::-webkit-meter-optimum-value {
   background: var(--vscode-progressBar-background);
+}
+
+meter.meter-warning::-webkit-meter-optimum-value {
+  background: var(--vscode-charts-orange, #e67e22);
+}
+
+meter.meter-critical::-webkit-meter-optimum-value {
+  background: var(--vscode-errorForeground, #f14c4c);
 }

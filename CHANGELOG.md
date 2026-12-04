@@ -27,6 +27,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.
 
 ### Fixed
+- **Dashboard and Companion polish** — aligns heatmap columns and month labels, preserves tri-provider sharing settings, gives sharing fields and Weekly Value dates more room, improves dark-theme controls and Compare trend bars, widens the time range on session drill-down, and refines session filters, drawer search, and Companion utilization indicators.
 - **Codex paginated rollout reconciliation** — recognizes `history_mode: "paginated"` + `history_base` continuation segments in deduplication and achievement proofs so full Codex history reconciles without being held as ambiguous duplicates or forcing a full disk rescan.
 
 ## [2.5.2] - 2026-11-30

@@ -104,6 +104,7 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
   let requestSequence = 0;
   let matches: HTMLElement[] = [];
   let nextMatch = 0;
+  let searchTimer: number | undefined;
   let turnRows: { node: HTMLLIElement; body: HTMLElement; text: string; searchText: string }[] = [];
   const formatNumber = new Intl.NumberFormat(options.locale);
   const seconds = new Intl.NumberFormat(options.locale, {
@@ -117,14 +118,21 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
   };
 
   function jumpToMatch(): void {
+    if (searchTimer !== undefined) filterTurns();
     if (!matches.length || !drawer?.search.value.trim()) return;
     const target = matches[nextMatch++ % matches.length];
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'nearest' });
   }
 
+  function cancelTurnSearch(): void {
+    window.clearTimeout(searchTimer);
+    searchTimer = undefined;
+  }
+
   function filterTurns(): void {
-    if (!drawer) return;
+    cancelTurnSearch();
+    if (!drawer?.dialog.open) return;
     const query = drawer.search.value.trim();
     // Treat search as literal text, including punctuation from pasted prompts.
     const match = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : undefined;
@@ -145,6 +153,7 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
 
   function finishClose(): void {
     if (!active || !drawer || drawer.dialog.open) return;
+    cancelTurnSearch();
     const closed = active;
     active = undefined;
     // Remove transcript, highlights and the search string from the DOM and
@@ -173,8 +182,7 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
   }
 
   function closeDrawer(): void {
-    if (!drawer?.dialog.open) return;
-    drawer.dialog.close();
+    if (drawer?.dialog.open) drawer.dialog.close();
     finishClose();
   }
 
@@ -199,9 +207,16 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
         beganOutside = false;
       });
     }
-    search.addEventListener('input', filterTurns);
+    search.addEventListener('input', () => {
+      if (!search.value.trim()) {
+        filterTurns();
+        return;
+      }
+      cancelTurnSearch();
+      searchTimer = window.setTimeout(filterTurns, 75);
+    });
     search.addEventListener('keydown', event => {
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
         jumpToMatch();
       }

@@ -514,6 +514,14 @@
         display: flex;
         gap: 6px;
       }
+      .session-filter-bar .sess-filter {
+        max-width: 100%;
+        flex-wrap: wrap;
+      }
+      .session-filter-bar .sess-filter[data-group="signal"] {
+        border-inline-start: 1px solid var(--ccu-border);
+        padding-inline-start: 10px;
+      }
       .sess-filter-btn {
         background: none;
         border: 1px solid var(--vscode-panel-border);
@@ -1616,7 +1624,16 @@
       .project-path-text {
         word-break: break-all;
       }
-      /* Small copy-path icon, revealed on row hover. */
+      #sessionList .project-path-text {
+        word-break: normal;
+        overflow-wrap: anywhere;
+      }
+      @media (min-width: 768px) {
+        #sessionList .project-cell {
+          min-width: 140px;
+        }
+      }
+      /* Small copy-path icon, revealed on row hover or keyboard focus. */
       .copy-path {
         flex-shrink: 0;
         background: none;
@@ -1634,7 +1651,8 @@
       .copy-path.copied {
         opacity: 0.7;
       }
-      .copy-path:hover {
+      .copy-path:hover,
+      .copy-path:focus-visible {
         opacity: 1 !important;
         color: var(--vscode-foreground);
       }
@@ -2331,9 +2349,12 @@
       .combined-config-card .table-hint { color: var(--vscode-foreground); font-size: 11px; margin: 4px 0; }
       .combined-heatmap-controls {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
         gap: var(--ccu-space-2) var(--ccu-space-3);
         margin-bottom: var(--ccu-space-3);
+      }
+      .combined-heatmap-controls .sc-field {
+        min-width: 0;
       }
       .combined-heatmap-controls .sc-field input,
       .combined-heatmap-controls .sc-field select {
@@ -2920,6 +2941,13 @@
         text-align: center;
         font-size: 10px;
         color: var(--vscode-descriptionForeground);
+      }
+      .weekly-value-chart :is(.hc-col, .hc-xlabel) {
+        width: 4.5rem;
+      }
+      .weekly-value-chart .hc-xlabel span {
+        display: inline-block;
+        white-space: nowrap;
       }
 
       [data-codex-time-series],

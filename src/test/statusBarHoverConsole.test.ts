@@ -143,6 +143,21 @@ test('the side-by-side summary is independent, includes only supplied providers,
   assert.equal(tooltip(), md, 'an unchanged projection should not redraw the hover');
 });
 
+test('quick actions distinguish the active provider as it changes', () => {
+  const statusBar = manager();
+  statusBar.setMultiProviderSummary([
+    { provider: 'claude', name: 'Claude' },
+    { provider: 'codex', name: 'Codex' },
+  ]);
+  statusBar.setHoverOptions({ quickActions: true, multiProvider: false });
+  assert.match(tooltip().value, /\*\*\[Claude\]\(command:[^)]+\)\*\*/);
+  assert.doesNotMatch(tooltip().value, /\*\*\[Codex\]/);
+
+  statusBar.setProvider('codex');
+  assert.match(tooltip().value, /\*\*\[Codex\]\(command:[^)]+\)\*\*/);
+  assert.doesNotMatch(tooltip().value, /\*\*\[Claude\]/);
+});
+
 test('trusted tooltip escapes errors, model names and scoped quota names', () => {
   const statusBar = manager();
   statusBar.setHoverOptions({ quickActions: true, multiProvider: false });

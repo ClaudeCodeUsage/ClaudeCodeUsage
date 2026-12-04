@@ -86,3 +86,48 @@ test('Compare renders filled trend bars and tri-provider sharing select label an
   await page.reload();
   await expect(page.locator('#combinedHeatmapProvider')).toHaveValue('antigravity');
 });
+
+test('desktop sharing fields fit the full localized tri-provider text', async ({ page }) => {
+  await openCompare(page, { fixture: 'three-provider', locale: 'zh-CN', width: 1280 });
+  await expect(page.locator('#combinedHeatmapProvider')).toHaveValue('all');
+  await expect(page.locator('#combinedHeatmapTitle')).toHaveValue('Claude + Codex + Antigravity 本地活动');
+  for (const selector of ['#combinedHeatmapProvider', '#combinedHeatmapTitle']) {
+    const availableSpace = await page.locator(selector).evaluate(element => {
+      const style = getComputedStyle(element);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = style.font;
+      const text = element.selectedOptions?.[0].textContent ?? element.value;
+      const arrowSpace = element instanceof HTMLSelectElement ? 20 : 0;
+      return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) -
+        arrowSpace - context.measureText(text).width;
+    });
+    expect(availableSpace, selector).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test('Chinese Weekly Value range captions fit within two aligned lines', async ({ page }) => {
+  await openCompare(page, { fixture: 'three-provider', locale: 'zh-CN', width: 1280 });
+  const caption = page.locator('#provider-panel .daily-breakdown')
+    .filter({ has: page.locator('.weekly-value-details') })
+    .locator('.hc-xlabel').filter({ hasText: /月\d+日.*月\d+日/ }).first();
+  await expect(caption).toBeVisible();
+  const layout = await caption.evaluate(element => {
+    const range = document.createRange();
+    const textNodes = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const lines = new Set();
+    for (let node = textNodes.nextNode(); node; node = textNodes.nextNode()) {
+      if (!node.textContent.trim()) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) lines.add(rect.top);
+    }
+    return {
+      lines: lines.size,
+      width: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      barWidth: element.closest('.composition-chart').querySelector('.hc-col').clientWidth,
+    };
+  });
+  expect(layout.lines).toBeLessThanOrEqual(2);
+  expect(layout.scrollWidth).toBe(layout.width);
+  expect(layout.width).toBe(layout.barWidth);
+});

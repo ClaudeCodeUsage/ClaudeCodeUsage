@@ -377,7 +377,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       .map((m) => '<option value="' + this.escapeHtml(m.toLowerCase()) + '">' + this.escapeHtml(m) + '</option>')
       .join('');
     const filterBar =
-      '<div class="sess-filters">' +
+      '<div class="sess-filters session-filter-bar">' +
       '<div class="sess-filter" data-group="range">' +
         '<button class="sess-filter-btn active" data-range="all" data-action="sessionRange">' + this.escapeHtml(t.sessionFilterAll) + '</button>' +
         '<button class="sess-filter-btn" data-range="today" data-action="sessionRange">' + this.escapeHtml(t.sessionRangeToday) + '</button>' +

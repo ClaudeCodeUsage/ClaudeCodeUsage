@@ -259,6 +259,20 @@ test('companion client renders meter telemetry and delegates controls without in
   assert.equal(posted[posted.length - 1]?.provider, 'codex');
 
   const data = JSON.parse(bootstrap.textContent);
+  const quotaWindows = [79.9, 80, 94.9, 95, 120].map(utilization => ({ label: '5h', utilization }));
+  message.fire({ data: { ...data, type: 'state', snapshot: {
+    activeProvider: 'claude',
+    providers: snapshot.providers.map(provider => provider.id === 'claude'
+      ? { ...provider, quotaWindows, session: { contextPercent: 95, contextEstimated: true } }
+      : provider),
+  } } });
+  const updatedMeters = main.find(el => el.tagName === 'meter');
+  assert.deepEqual(updatedMeters.map(el => el.value), [79.9, 80, 94.9, 95, 100, 95]);
+  assert.deepEqual(updatedMeters.map(el => el.className), [
+    '', 'meter-warning', 'meter-warning', 'meter-critical', 'meter-critical', 'meter-critical',
+  ]);
+  assert.equal(updatedMeters[5].attributes.get('aria-valuetext'), '≈95%');
+
   message.fire({ data: { ...data, type: 'state', snapshot: { ...snapshot, activeProvider: 'codex' } } });
   assert.equal(main.find(el => el.tagName === 'meter').length, 0);
   assert.ok(main.label.includes(payload));

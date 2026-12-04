@@ -1814,19 +1814,15 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
         return new Date(value).toISOString().slice(0, 10);
       }
     };
-    const periodLabel = (point: WeeklyValuePoint, short = false): string => {
+    const periodLabel = (point: WeeklyValuePoint): string => {
+      const range = dateLabel(point.windowStart, false, true) + ' – ' +
+        dateLabel(point.resetAt - 1, false, true);
       if (point.current) {
-        if (short) {
-          return copy.currentPeriodShort;
-        }
-        const range = dateLabel(point.windowStart, false, true) + ' – ' +
-          dateLabel(point.resetAt - 1, false, true);
         return point.basis === 'quota-observation'
           ? `${copy.currentPeriod} · ${range} (${copy.resetsAt} ${dateLabel(point.resetAt)})`
           : `${copy.currentPeriod} · ${range}`;
       }
-      return dateLabel(point.windowStart, short, true) + ' – ' +
-        dateLabel(point.resetAt - 1, short, true);
+      return range;
     };
     const confidenceLabel = (point: WeeklyValuePoint): string => {
       if (point.boundaryUncertain) {
@@ -1872,13 +1868,17 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
           : '') +
         '</div></div>';
     }).join('');
-    const xlabels = chartPoints.map((point) =>
-      '<div class="hc-xlabel">' + this.escapeHtml(periodLabel(point, true)) + '</div>',
-    ).join('');
+    const xlabels = chartPoints.map((point) => {
+      const label = point.current
+        ? this.escapeHtml(copy.currentPeriodShort)
+        : '<span>' + this.escapeHtml(dateLabel(point.windowStart, true)) + ' –</span> ' +
+          '<span>' + this.escapeHtml(dateLabel(point.resetAt - 1, true)) + '</span>';
+      return '<div class="hc-xlabel">' + label + '</div>';
+    }).join('');
     const legend = (cls: string, label: string): string =>
       '<span class="legend-item"><span class="legend-dot ' + cls + '"></span>' +
       this.escapeHtml(label) + '</span>';
-    const chart = '<div class="composition-chart"><div class="stack-legend">' +
+    const chart = '<div class="composition-chart weekly-value-chart"><div class="stack-legend">' +
       legend('seg-input', copy.usedValue) +
       (chartPoints.some((point) => point.unusedEquivalentUsd !== null)
         ? legend('seg-cache-read', copy.unusedValue)

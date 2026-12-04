@@ -53,6 +53,14 @@ test('Sessions searches metadata and sorts grouped rows without leaving the dash
   await openClaude(page, { fixture });
   await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
+  const path = page.locator('#sessionList .project-path[title="/fixture/Atlas"]').first();
+  await expect(path.locator('.project-path-text')).toHaveCSS('word-break', 'normal');
+  await expect(path.locator('..')).toHaveCSS('min-width', '140px');
+  await page.keyboard.press('Tab');
+  await path.locator('.copy-path').focus();
+  await expect(path.locator('.copy-path')).toBeFocused();
+  await expect(path.locator('.copy-path')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.sess-filter[data-group="signal"]')).toHaveCSS('border-inline-start-width', '1px');
   await page.locator('[data-session-search]').fill('atlas release');
   await expect(count(page)).toHaveText('1 of 3 sessions');
   await expect(sortedRows(page).first()).toContainText('Atlas release review');
@@ -101,6 +109,52 @@ for (const width of [320, 360, 1280]) {
     expect(await page.evaluate(() => localStorage.getItem('__ccu-vscode-state'))).not.toContain('Fixture slow response');
   });
 }
+
+test('drawer coalesces typing and immediately flushes Enter and clear', async ({ page }) => {
+  await openClaude(page, { fixture });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-sessions').click();
+  const trigger = page.locator('#sessions [data-action="openSessionDrawer"]').first();
+  await trigger.click();
+  const drawer = page.getByRole('dialog');
+  const search = drawer.getByRole('searchbox');
+  await expect(search).toBeEnabled();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+
+  const type = (query) => search.evaluate((input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return input.closest('dialog').querySelector('mark')?.textContent ?? null;
+  }, query);
+  expect(await type('slow')).toBeNull();
+  await page.clock.runFor(40);
+  expect(await type('slow response')).toBeNull();
+  await page.clock.runFor(40);
+  await expect(drawer.locator('mark')).toHaveCount(0);
+  await page.clock.runFor(40);
+  await expect(drawer.locator('mark')).toHaveText('slow response');
+
+  expect(await type('slow')).toBe('slow response');
+  await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(drawer.locator('mark')).toHaveText('slow response');
+  await search.press('Enter');
+  await expect(drawer.locator('mark')).toHaveText('slow');
+  await expect(drawer.locator('[data-drawer-turn]:visible')).toBeFocused();
+  expect(await type('response')).toBe('slow');
+  expect(await type('')).toBeNull();
+  await page.clock.runFor(100);
+  await expect(drawer.locator('[data-drawer-turn]:visible')).toHaveCount(2);
+
+  expect(await type('response')).toBeNull();
+  await page.keyboard.press('Escape');
+  await page.clock.runFor(100);
+  await expect(drawer).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(page.locator('#session-drawer [data-drawer-turn]')).toHaveCount(0);
+  await expect(page.locator('#session-drawer input')).toHaveValue('');
+  await expect(page.locator('#session-drawer [role="status"]')).toBeEmpty();
+});
 
 for (const [provider, open] of [['codex', openCodex], ['antigravity', openAntigravity]]) {
   test(`${provider} opens telemetry without requesting a Claude transcript`, async ({ page }) => {
