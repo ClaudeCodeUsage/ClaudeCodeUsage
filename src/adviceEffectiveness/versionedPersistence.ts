@@ -2,7 +2,6 @@ import { isAdviceIdentifier } from './contract';
 import {
   StoredComparablePair,
   parseStoredComparablePair,
-  toComparableTaskPairs,
 } from './comparisonPairing';
 import {
   AdviceComparisonResultEnvelope,

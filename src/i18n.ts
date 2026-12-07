@@ -1,11 +1,9 @@
 import { SupportedLanguage } from './types';
-import { usageDiagnosticsCopyFor } from './usageDiagnosticsCopy';
 import {
   formatUsdBaseline as formatUsdBaselineValue,
   formatUsdForDisplay,
   resolveCurrencyDisplay,
 } from './currencyDisplay';
-import { API_HEATMAP_COPY } from './apiHeatmapCopy';
 import {
   getTimezone as getSharedTimezone,
   isValidTimeZone as isSharedValidTimeZone,
@@ -99,7 +97,7 @@ function requireLocaleModule(lang: SupportedLanguage): { default?: LocaleBundle;
 
 const loadedBundles = new Map<SupportedLanguage, LocaleBundle>();
 
-function loadLocaleBundle(lang: SupportedLanguage): LocaleBundle {
+export function loadLocaleBundle(lang: string): LocaleBundle {
   const safeLang: SupportedLanguage = isSupportedLanguage(lang) ? lang : 'en';
   let cached = loadedBundles.get(safeLang);
   if (cached) {
@@ -119,7 +117,7 @@ export function getLoadedLocales(): SupportedLanguage[] {
   return [...loadedBundles.keys()];
 }
 
-function createLocaleRecordProxy<T>(
+export function createLocaleRecordProxy<T>(
   pick: (bundle: LocaleBundle) => T,
 ): Record<SupportedLanguage, T> {
   const target = {} as Record<SupportedLanguage, T>;
@@ -409,14 +407,12 @@ export class I18n {
   }
 
   static get apiHeatmap() {
-    return {
-      ...API_HEATMAP_COPY[this.currentLanguage],
-      ...loadLocaleBundle(this.currentLanguage).apiHeatmapUi,
-    };
+    const bundle = loadLocaleBundle(this.currentLanguage);
+    return { ...bundle.apiHeatmapArtifact, ...bundle.apiHeatmapUi };
   }
 
   static get usageDiagnostics() {
-    return usageDiagnosticsCopyFor(this.currentLanguage);
+    return loadLocaleBundle(this.currentLanguage).usageDiagnostics;
   }
 
   static get dashboardFeedback(): DashboardFeedbackTranslations {

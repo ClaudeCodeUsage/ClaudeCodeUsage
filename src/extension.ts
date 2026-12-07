@@ -17,9 +17,8 @@ import {
 import { ClaudeIndexClient, ClaudeWorkerError } from './claudeIndexClient';
 import {
   claudeIndexCanonicalName,
-  claudeIndexMatchesManifest,
+  adoptClaudeIndex,
   claudeIndexStoragePath,
-  loadClaudeIndex,
   restoreClaudeIndexFromDisk,
   saveClaudeIndexAtomic,
   serializeClaudeIndexV1,
@@ -649,6 +648,16 @@ export class ClaudeCodeUsageExtension {
   private claudeIndexClient?: ClaudeIndexClient;
   private multiWindowCoordinator?: MultiWindowCoordinator;
   private claudeIndexSaveChain: Promise<void> = Promise.resolve();
+  private claudeIndexLastSaveAt?: number;
+  private pendingClaudeIndexSave?: {
+    path: string;
+    salt: string;
+    index: ClaudeUsageIndex;
+    fingerprint: string | undefined;
+    current: () => boolean;
+  };
+  private claudeIndexSaveTimer?: NodeJS.Timeout;
+  private claudeIndexFlush?: Promise<void>;
   private claudeForceNextReload = false;
   private claudeDashboardHydrated = false;
   private claudeRenderSnapshot?: ReturnType<typeof claudeUsageDashboardSnapshot>;
@@ -2173,7 +2182,67 @@ export class ClaudeCodeUsageExtension {
     }
   }
 
+  private clearPendingClaudeIndexSave(): void {
+    clearTimeout(this.claudeIndexSaveTimer);
+    this.claudeIndexSaveTimer = undefined;
+    this.pendingClaudeIndexSave = undefined;
+  }
+
+  private writeClaudeIndex(indexPath: string, index: ClaudeUsageIndex, salt: string, current: () => boolean): Promise<boolean> {
+    const save = (this.claudeIndexSaveChain ?? Promise.resolve()).then(async () => {
+      if (!current()) return false;
+      await saveClaudeIndexAtomic(indexPath, serializeClaudeIndexV1(index, salt));
+      if (current()) this.claudeIndexLastSaveAt = Date.now();
+      return true;
+    }).catch(() => false);
+    this.claudeIndexSaveChain = save.then(() => undefined);
+    return save;
+  }
+
+  private scheduleClaudeIndexSave(minDelay = 0): void {
+    if (this.disposed || this.claudeIndexSaveTimer || this.claudeIndexFlush) return;
+    const due = (this.claudeIndexLastSaveAt ?? 0) + 30_000;
+    this.claudeIndexSaveTimer = setTimeout(() => {
+      this.claudeIndexSaveTimer = undefined;
+      void this.flushClaudeIndexSave();
+    }, Math.max(minDelay, due - Date.now()));
+    this.claudeIndexSaveTimer.unref();
+  }
+
+  private async flushClaudeIndexSave(): Promise<void> {
+    clearTimeout(this.claudeIndexSaveTimer);
+    this.claudeIndexSaveTimer = undefined;
+    while (this.claudeIndexFlush) await this.claudeIndexFlush;
+    const pending = this.pendingClaudeIndexSave;
+    if (!pending || !pending.current()) return;
+    const current = () => this.pendingClaudeIndexSave === pending && pending.current();
+    const flush = this.getMultiWindowCoordinator().coordinateIndexRefresh({
+      indexPath: pending.path,
+      authoritative: true,
+      shouldCancel: () => !current(),
+      tryAdopt: async () => null,
+      runLeader: async () => {
+        const disk = await readFileFingerprint(pending.path);
+        // A peer that has published since this snapshot was accepted owns the
+        // fresher disk state. Do not overwrite it with this delayed write.
+        const superseded = disk?.fingerprint !== pending.fingerprint;
+        const savedToDisk = !superseded &&
+          await this.writeClaudeIndex(pending.path, pending.index, pending.salt, current);
+        if (current() && (superseded || savedToDisk)) this.clearPendingClaudeIndexSave();
+        return { result: undefined, verified: savedToDisk, savedToDisk };
+      },
+    }).then(() => undefined).catch(() => undefined);
+    this.claudeIndexFlush = flush;
+    await flush;
+    this.claudeIndexFlush = undefined;
+    if (this.pendingClaudeIndexSave) {
+      this.scheduleClaudeIndexSave(this.pendingClaudeIndexSave === pending ? 30_000 : 0);
+    }
+  }
+
   private async clearClaudeDerivedIndex(rebuild: boolean): Promise<void> {
+    this.claudeIndexGeneration = (this.claudeIndexGeneration ?? 0) + 1;
+    this.clearPendingClaudeIndexSave();
     this.claudeIndexClient?.cancel();
     if (this.claudeIndexClient) {
       await this.claudeIndexClient.whenIdle();
@@ -2295,6 +2364,7 @@ export class ClaudeCodeUsageExtension {
     // immutable. Fail closed after any clear-all attempt until a reload creates
     // fresh runtime objects from the now-empty stores.
     this.localDataClearedRequiresReload = true;
+    this.clearPendingClaudeIndexSave();
     try {
       await this.drainInitializationWritesForClear();
       this.stopQuotaColdRetry('settings-change');
@@ -4633,6 +4703,8 @@ export class ClaudeCodeUsageExtension {
    */
   private invalidateClaudeUsagePricingCache(): void {
     this.claudeIndexGeneration = (this.claudeIndexGeneration ?? 0) + 1;
+    this.clearPendingClaudeIndexSave();
+    this.claudeIndexLastSaveAt = undefined;
     this.claudeRenderSnapshot = undefined;
     if (!this.cache) return;
     this.cache.claudeIndex = createClaudeUsageIndex();
@@ -6237,11 +6309,12 @@ export class ClaudeCodeUsageExtension {
       const achievementGeneration = this.achievementCalibrationGeneration ?? 0;
       const source = this.claudeUsageSource;
       let indexGeneration = this.claudeIndexGeneration ?? 0;
-      const indexSourceCurrent = () => !this.disposed && !this.clearingAllLocalData &&
+      const indexPersistenceCurrent = () => !this.clearingAllLocalData &&
         !this.localDataClearedRequiresReload && indexGeneration === (this.claudeIndexGeneration ?? 0) &&
         source === this.claudeUsageSourceKey(this.getConfiguration().dataDirectory) &&
         (!request.calibration || (achievementGeneration === (this.achievementCalibrationGeneration ?? 0) &&
           this.getConfiguration().enableAchievements !== false));
+      const indexSourceCurrent = () => !this.disposed && indexPersistenceCurrent();
       indexCurrent = () => indexSourceCurrent() && (!request.calibration || request.calibration.current());
       current = () => indexCurrent() && generation === this.configurationGeneration;
       const snapshotNow = new Date(Date.now());
@@ -6342,6 +6415,10 @@ export class ClaudeCodeUsageExtension {
       };
 
       if (!needFullRefresh) {
+        if (this.pendingClaudeIndexSave && isAuthoritativeRefreshTrigger(request.trigger)) {
+          await this.flushClaudeIndexSave();
+          if (!current()) return;
+        }
         failureStage = 'materialize';
         const materialized = this.materializeClaudeDashboard(this.cache.claudeIndex, config, snapshotNow);
         this.statusBar.updateContext(materialized.context);
@@ -6482,7 +6559,7 @@ export class ClaudeCodeUsageExtension {
         });
         try {
           failureStage = 'read-parse';
-          const workerResult = await client!.refresh({
+          const workerResult = await client!.refreshUnderLease({
             dataDirectory,
             indexPath,
             salt,
@@ -6492,7 +6569,6 @@ export class ClaudeCodeUsageExtension {
             pricingBackend: config.pricingBackend,
             customModelPricing: config.customModelPricing,
             forceReload,
-            skipMultiWindowCoordination: true,
             manifestEntries: [...manifest.entries.entries()],
             achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
           });
@@ -6533,63 +6609,43 @@ export class ClaudeCodeUsageExtension {
       };
 
       let loaded: ClaudeUsageIndexUpdateResult;
+      let deferredSave: typeof this.pendingClaudeIndexSave;
       try {
         if (workerIndexPath && claudeSalt && !request.calibration) {
           this.claudeForceNextReload = false;
+          const authoritative = forceReload || isAuthoritativeRefreshTrigger(request.trigger);
+          const live = request.trigger === 'poll' || request.trigger === 'watch';
+          let dirty = false;
           const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh<ClaudeUsageIndexUpdateResult>({
             indexPath: workerIndexPath,
-            authoritative: forceReload || isAuthoritativeRefreshTrigger(request.trigger),
+            authoritative,
             shouldCancel: () => !indexCurrent(),
             tryAdopt: async () => {
               if (!indexCurrent()) return null;
-              const diskIndex = await loadClaudeIndex(workerIndexPath);
-              if (
-                !diskIndex ||
-                diskIndex.salt !== claudeSalt ||
-                diskIndex.timeZone !== timeZone ||
-                diskIndex.analyzeContent !== config.enableContentAnalysis ||
-                diskIndex.windowDays !== config.advicePromptWindowDays ||
-                !claudeIndexMatchesManifest(diskIndex, manifest.entries.values())
-              ) {
-                return null;
-              }
-              const restored = await restoreClaudeIndexFromDisk(diskIndex, manifest, claudeSalt, {
-                probeMetadata: true,
-              });
-              if (!indexCurrent() || restored.matchedFiles !== manifest.entries.size) {
-                return null;
-              }
-              const hydratedRecords = [...restored.index.visibleRecords.values()];
-              registerClaudeRecordTelemetry(
-                hydratedRecords,
-                collectClaudeIndexTelemetry(restored.index),
-              );
+              const adopted = await adoptClaudeIndex({
+                indexPath: workerIndexPath, salt: claudeSalt, timeZone, dataDirectory,
+                analyzeContent: config.enableContentAnalysis, windowDays: config.advicePromptWindowDays,
+              }, manifest);
+              if (!adopted || !indexCurrent()) return null;
+              const records = [...adopted.index.visibleRecords.values()];
+              registerClaudeRecordTelemetry(records, collectClaudeIndexTelemetry(adopted.index));
               this.outputChannel.appendLine(
-                `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] claude worker: adopted shared disk index (${restored.matchedFiles}/${manifest.entries.size})`,
+                `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] claude worker: adopted shared disk index (${adopted.matchedFiles}/${manifest.entries.size})`,
               );
               return {
-                index: restored.index,
-                records: hydratedRecords,
-                contentAnalysis: restored.index.contentAnalysis,
-                diagnostics: {
-                  filesDiscovered: manifest.entries.size,
-                  filesChanged: 0,
-                  filesReused: restored.matchedFiles,
-                  filesRemoved: 0,
-                  filesFailed: 0,
-                  bytesRead: 0,
-                  linesParsed: 0,
-                  bodyReads: 0,
-                  aggregateMutations: 0,
-                  readParseMs: 0,
-                  changed: { append: 0, rebuild: 0, move: 0, delete: 0 },
-                },
+                index: adopted.index, records, contentAnalysis: adopted.index.contentAnalysis,
+                diagnostics: adopted.diagnostics,
               };
             },
             runLeader: async () => {
               if (canUseWorker) {
                 try {
-                  return await runWorker(workerIndexPath, claudeSalt);
+                  const worker = await runWorker(workerIndexPath, claudeSalt);
+                  if (worker.verified && indexCurrent()) {
+                    this.clearPendingClaudeIndexSave();
+                    this.claudeIndexLastSaveAt = Date.now();
+                  }
+                  return worker;
                 } catch (error) {
                   if (error instanceof ClaudeWorkerError &&
                     (error.code === 'cancelled' || error.code === 'disposed')) throw error;
@@ -6599,27 +6655,30 @@ export class ClaudeCodeUsageExtension {
               const result = await loadInProcess();
               const verified = result.diagnostics.filesFailed === 0 && indexCurrent() &&
                 !this.clearingAllLocalData && !this.localDataClearedRequiresReload;
-              let savedToDisk = false;
-              if (verified && (
-                result.diagnostics.bodyReads > 0 ||
-                result.diagnostics.changed.delete > 0 ||
-                result.diagnostics.changed.move > 0
-              )) {
-                const save = this.claudeIndexSaveChain
-                  .catch(() => undefined)
-                  .then(async () => {
-                    if (!indexCurrent()) return;
-                    await saveClaudeIndexAtomic(workerIndexPath, serializeClaudeIndexV1(result.index, claudeSalt));
-                    savedToDisk = true;
-                  })
-                  .catch(() => undefined);
-                this.claudeIndexSaveChain = save;
-                await save;
+              const structural = result.diagnostics.changed.delete > 0 || result.diagnostics.changed.move > 0;
+              const firstSave = this.claudeIndexLastSaveAt === undefined;
+              dirty = verified && (firstSave || forceReload || structural || result.diagnostics.bodyReads > 0 ||
+                this.pendingClaudeIndexSave?.path === workerIndexPath);
+              const savedToDisk = dirty && (firstSave || authoritative || structural || !live) &&
+                await this.writeClaudeIndex(workerIndexPath, result.index, claudeSalt, indexCurrent);
+              if (savedToDisk && indexCurrent()) {
+                dirty = false;
+                this.clearPendingClaudeIndexSave();
               }
               return { result, verified: verified && savedToDisk, savedToDisk };
             },
           });
           loaded = coordinated.result;
+          if (coordinated.adopted && indexCurrent()) {
+            this.clearPendingClaudeIndexSave();
+            this.claudeIndexLastSaveAt ??= Date.now();
+          }
+          if (dirty) {
+            deferredSave = {
+              path: workerIndexPath, salt: claudeSalt, index: loaded.index,
+              fingerprint: coordinated.fingerprint?.fingerprint, current: indexPersistenceCurrent,
+            };
+          }
         } else {
           loaded = await loadInProcess();
         }
@@ -6647,6 +6706,10 @@ export class ClaudeCodeUsageExtension {
           this.cache.manifest = nextManifest;
           this.cache.dataDirectory = dataDirectory;
           this.cache.lastUpdate = new Date(snapshotNow.getTime());
+          if (deferredSave) {
+            this.pendingClaudeIndexSave = deferredSave;
+            this.scheduleClaudeIndexSave();
+          }
         }
       );
       if (!current()) {
@@ -6820,6 +6883,7 @@ export class ClaudeCodeUsageExtension {
         this.antigravityProvider ? this.antigravityProvider.dispose() : Promise.resolve(),
         this.claudeIndexClient ? this.claudeIndexClient.dispose() : Promise.resolve(),
       ]));
+      await capture(this.flushClaudeIndexSave());
       await capture(this.claudeIndexSaveChain ?? Promise.resolve());
       while (this.activeCodexRefreshes.size > 0) {
         await Promise.allSettled([...this.activeCodexRefreshes]);

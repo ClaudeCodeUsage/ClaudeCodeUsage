@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads';
 
-import { claudeIndexMatchesManifest, loadClaudeIndex } from './claudeIndexStorage';
+import { adoptClaudeIndex, collectClaudeRuntimeHints } from './claudeIndexStorage';
 import { MultiWindowCoordinator } from './multiWindowCoordinator';
 import { CodexIndexLeaseCancelledError } from './providers/codex/codexIndexLease';
 import { resolveWorkerScript } from './workerPath';
@@ -56,26 +56,22 @@ export class ClaudeIndexClient {
   ) {}
 
   refresh(input: ClaudeWorkerRefreshInput): Promise<ClaudeWorkerResult> {
+    const shouldCoordinate = input.indexPath && !input.forceReload && !input.achievementUsageWindow;
+    return this.startRefresh(() => shouldCoordinate ? this.refreshCoordinated(input) : this.refreshInWorker(input));
+  }
+
+  /** The extension host already owns the shared index lease for this refresh. */
+  refreshUnderLease(input: ClaudeWorkerRefreshInput): Promise<ClaudeWorkerResult> {
+    return this.startRefresh(() => this.refreshInWorker(input));
+  }
+
+  private startRefresh(run: () => Promise<ClaudeWorkerResult>): Promise<ClaudeWorkerResult> {
     if (this.disposed) {
-      return Promise.reject(
-        new ClaudeWorkerError('disposed', 'Claude index client is disposed'),
-      );
+      return Promise.reject(new ClaudeWorkerError('disposed', 'Claude index client is disposed'));
     }
-    if (this.activeOperation) {
-      return this.activeOperation;
-    }
-
+    if (this.activeOperation) return this.activeOperation;
     this.activeCancelled = false;
-    const shouldCoordinate =
-      Boolean(input.indexPath) &&
-      !input.forceReload &&
-      !input.skipMultiWindowCoordination &&
-      !input.achievementUsageWindow;
-
-    const op = (shouldCoordinate
-      ? this.refreshCoordinated(input)
-      : this.refreshInWorker(input)
-    ).finally(() => {
+    const op = run().finally(() => {
       if (this.activeOperation === op) {
         this.activeOperation = null;
       }
@@ -91,41 +87,19 @@ export class ClaudeIndexClient {
       shouldCancel: () => this.disposed || this.activeCancelled,
       tryAdopt: async () => {
         if (this.disposed || this.activeCancelled) return null;
-        const diskIndex = await loadClaudeIndex(input.indexPath);
-        if (
-          !diskIndex ||
-          diskIndex.salt !== input.salt ||
-          diskIndex.timeZone !== input.timeZone ||
-          diskIndex.analyzeContent !== input.analyzeContent ||
-          diskIndex.windowDays !== input.windowDays
-        ) {
-          return null;
-        }
-        const fileCount = Object.keys(diskIndex.files).length;
-        if (input.manifestEntries &&
-            !claudeIndexMatchesManifest(diskIndex, input.manifestEntries.map(([, entry]) => entry))) {
-          return null;
-        }
+        const manifest = input.manifestEntries && {
+          entries: new Map(input.manifestEntries), scannedAtMs: Date.now(), scanDurationMs: 0,
+        };
+        const adopted = await adoptClaudeIndex(input, manifest);
+        if (!adopted) return null;
         return {
-          persistedIndex: diskIndex,
-          manifestEntries: input.manifestEntries ?? [],
-          manifestScannedAtMs: Date.now(),
-          manifestScanDurationMs: 0,
-          runtimeHints: { cwdByEncodedDir: [], titlesByPath: [], taskByPath: [] },
-          diagnostics: {
-            filesDiscovered: fileCount,
-            filesChanged: 0,
-            filesReused: fileCount,
-            filesRemoved: 0,
-            filesFailed: 0,
-            bytesRead: 0,
-            linesParsed: 0,
-            bodyReads: 0,
-            aggregateMutations: 0,
-            readParseMs: 0,
-            changed: { append: 0, rebuild: 0, move: 0, delete: 0 },
-          },
-          matchedFromDisk: fileCount,
+          persistedIndex: adopted.persistedIndex,
+          manifestEntries: [...adopted.manifest.entries],
+          manifestScannedAtMs: adopted.manifest.scannedAtMs,
+          manifestScanDurationMs: adopted.manifest.scanDurationMs,
+          runtimeHints: collectClaudeRuntimeHints(adopted.index.files.values()),
+          diagnostics: adopted.diagnostics,
+          matchedFromDisk: adopted.matchedFiles,
           savedToDisk: false,
         };
       },

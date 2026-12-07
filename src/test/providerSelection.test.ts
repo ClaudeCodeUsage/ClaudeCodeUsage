@@ -21,7 +21,7 @@ function webviewSourceFixture(): string {
     path.join(root, 'src', 'webview', 'types.ts'),
     path.join(root, 'src', 'webview', 'routing.ts'),
     path.join(root, 'src', 'webview', 'htmlShell.ts'),
-    path.join(root, 'src', 'webview', 'sharingCopy.ts'),
+    path.join(root, 'src', 'i18n', 'locales', 'en.ts'),
     path.join(root, 'src', 'webview', 'panels', 'charts.ts'),
     path.join(root, 'src', 'webview', 'panels', 'antigravityPanels.ts'),
     path.join(root, 'src', 'webview', 'panels', 'settingsPanel.ts'),
@@ -540,10 +540,10 @@ test('Codex settings and charts use the shared dashboard renderers', () => {
 
   assert.match(settings, /key:\s*'codex\.optimization\.enabled'[\s\S]*?default:\s*true/);
   assert.match(webview, /this\.renderSettingsPanel\(provider\)/);
-  assert.match(webview, /private renderTodayData\(provider: SettingProvider/);
-  assert.match(webview, /private renderSessionData\(provider: SettingProvider/);
-  assert.match(webview, /private renderProjectData\(provider: SettingProvider/);
-  assert.match(webview, /private renderCompositionChart\([\s\S]*provider: SettingProvider/);
+  assert.match(webview, /^  (?:private )?renderTodayData\(provider: SettingProvider/m);
+  assert.match(webview, /^  (?:private )?renderSessionData\(provider: SettingProvider/m);
+  assert.match(webview, /^  (?:private )?renderProjectData\(provider: SettingProvider/m);
+  assert.match(webview, /^  (?:private )?renderCompositionChart\([\s\S]*provider: SettingProvider/m);
   assert.match(
     webview,
     /snap\.filter\(\(setting\)\s*=>\s*setting\.visible\s*!==\s*false\s*&&\s*settingAppliesToProvider\(setting, provider\),?\s*\)/,

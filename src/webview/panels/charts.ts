@@ -1,45 +1,18 @@
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n } from '../../i18n';
 import {
-  SETTINGS,
-  SettingsStore,
   SettingProvider,
-  SettingView,
-  settingAppliesToProvider,
 } from '../../settings';
 import { formatUsageDate, shortUsageDate } from '../../usageDateLabels';
 import {
-  buildWeeklyValueTimeline,
-  claudeWeeklyEquivalentUsage,
   EquivalentCostBreakdown,
-  equivalentUsageFromProviderTokens,
-  summarizeEquivalentUsage,
-  WeeklyQuotaObservation,
-  WeeklyValuePoint,
 } from '../../weeklyValue';
 import {
-  CodexDailyUsageView,
   CodexMetricTotals,
   CodexHourlyUsageView,
-  CodexProjectUsageView,
-  CodexThreadUsageView,
-  CodexUsageScopeView,
-  CodexUsageView,
   tokenComposition,
 } from '../../providers/codex/codexUsage';
 import {
-  AttributionScope,
-  BranchUsage,
-  ClaudeSessionCostState,
-  CostlyMessage,
-  ClaudeApiUsageResponse,
-  ContentAnalysis,
-  ProjectGroup,
-  ProjectUsage,
-  SessionData,
-  SessionUsage,
-  UsageAttribution,
   UsageData,
-  WorkflowUsage,
 } from '../../types';
 import type { WebviewHost } from '../types';
 

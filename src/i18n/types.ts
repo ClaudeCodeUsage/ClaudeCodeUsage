@@ -1,3 +1,9 @@
+import type { AchievementMoneyArtifactCopy } from '../achievementMoneyCopy';
+import type { AchievementRollingCopy } from '../achievementRollingCopy';
+import type { ApiHeatmapCopy } from '../apiHeatmapCopy';
+import type { ClaudeDiagnosticsCopy, ClaudeQuotaCopy } from '../claudeUiCopy';
+import type { UsageDiagnosticsCopy } from '../usageDiagnosticsCopy';
+import type { CombinedHeatmapUiCopy, LocalDataUiCopy, ProjectMatrixUiCopy } from '../webview/types';
 import type { SupportedLanguage } from '../types';
 import type { CodexViewCopy } from '../codexView';
 import type { AntigravityViewCopy } from '../antigravityView';
@@ -813,4 +819,13 @@ export interface LocaleBundle {
   readonly codexCompressionRuntimeUnsupported: string;
   readonly projectChartControls: ProjectChartControlTranslations;
   readonly visualization: VisualizationCopyTranslations;
+  readonly claudeDiagnostics: ClaudeDiagnosticsCopy;
+  readonly claudeQuota: ClaudeQuotaCopy;
+  readonly apiHeatmapArtifact: ApiHeatmapCopy;
+  readonly usageDiagnostics: UsageDiagnosticsCopy;
+  readonly achievementMoney: AchievementMoneyArtifactCopy;
+  readonly achievementRolling: AchievementRollingCopy;
+  readonly combinedHeatmap: CombinedHeatmapUiCopy;
+  readonly projectMatrix: ProjectMatrixUiCopy;
+  readonly localData: LocalDataUiCopy;
 }

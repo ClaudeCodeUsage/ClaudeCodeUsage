@@ -3,66 +3,29 @@ import { dayKeyInRange, resolveGlobalTimeRange } from '../../globalTimeRange';
 import { getPricingRevision } from '../../pricing';
 import { behaviorView } from '../../providers/codex/codexUsage';
 import {adaptClaudeDiagnosticDays, diagnosticThroughput, diagnosticChange, diagnosticSevenDayPeak, type DiagnosticDay} from '../../usageDiagnostics';
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n } from '../../i18n';
 import {
-  SETTINGS,
-  SettingsStore,
   SettingProvider,
-  SettingView,
-  settingAppliesToProvider,
 } from '../../settings';
-import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from '../../claudeUiCopy';
+import { claudeDiagnosticsCopyFor } from '../../claudeUiCopy';
 import {
   CodexInsight,
-  CodexScopedInsights,
   buildCodexInsights,
-  emptyCodexScopedInsights,
 } from '../../providers/codex/codexInsights';
 import {
   AdviceEffectivenessProvider,
-  AdviceEffectivenessProviderState,
-  AdviceEffectivenessProviderStates,
-  PreparedAdviceSnapshot,
-  prepareAdviceSnapshot,
 } from '../../adviceEffectiveness/integration';
-import { AdviceRecommendation, createAdviceContract } from '../../adviceEffectiveness/contract';
+import { AdviceRecommendation } from '../../adviceEffectiveness/contract';
 import {
-  AdviceLocalState,
-  AdviceLocalStateStorage,
-  StoredComparablePair,
-  appendAdviceComparisonResult,
-  appendStoredComparablePair,
-  createClearedAdviceLocalState,
-  createClosedAdviceLocalState,
-  loadAndMigrateAdviceLocalState,
   adviceRecommendationSnoozedUntil,
-  ADVICE_SNOOZE_DURATION_MS,
-  ADVICE_LOCAL_STATE_KEY,
-  resumeAdviceRecommendation,
-  saveAdviceLocalState,
-  snoozeAdviceRecommendation,
-  upsertAdviceLocalFeedback,
 } from '../../adviceEffectiveness/versionedPersistence';
 import {
-  AttributionScope,
-  BranchUsage,
-  ClaudeSessionCostState,
   CostlyMessage,
-  ClaudeApiUsageResponse,
-  ContentAnalysis,
-  ProjectGroup,
-  ProjectUsage,
-  SessionData,
-  SessionUsage,
   UsageAttribution,
-  UsageData,
-  WorkflowUsage,
 } from '../../types';
 import {
   dayKeyInZone,
-  formatHourLabel,
   resolveTimeZone,
-  rollingDayKeys,
   rollingDayKeysFromDayKey,
 } from '../../dateKeys';
 import type { WebviewHost } from '../types';

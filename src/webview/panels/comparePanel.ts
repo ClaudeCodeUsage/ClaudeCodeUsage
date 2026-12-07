@@ -1,42 +1,21 @@
 import * as vscode from 'vscode';
-import { I18n, artifactLocale, SHARE_CARD_ARTIFACT_TRANSLATIONS, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n, artifactLocale, SHARE_CARD_ARTIFACT_TRANSLATIONS, achievementCopyFor } from '../../i18n';
 import { renderHeatmapSvg } from '../../heatmapSvg';
-import { buildApiHeatmapArtifact, normalizeApiHeatmapConfig, type ApiHeatmapArtifact,
-  type ApiHeatmapConfig, type ApiHeatmapOptions, type ApiHeatmapProvider } from '../../apiHeatmap';
+import {
+  type ApiHeatmapArtifact,
+  type ApiHeatmapProvider,
+} from '../../apiHeatmap';
 import {
   CombinedHeatmapRange,
-  claudeDailyPointsFromUsage,
-  codexDailyPointsFromUsage,
-  combinedHeatmapFilename,
-  combinedHeatmapMarkdown,
-  mergeCombinedDailyUsage,
-  normalizeCombinedHeatmapRange,
-  sanitizeCombinedHeatmapTitle,
-  selectCombinedHeatmapWindow,
 } from '../../combinedHeatmap';
-import { renderShareCardSvg, ShareCardTheme } from '../../shareCardSvg';
+import { ShareCardTheme } from '../../shareCardSvg';
 import {
-  SharingCommandIntentLedger,
   SharingTemplate,
 } from '../../sharingCommandIntent';
-import {
-  CodexDailyUsageView,
-  CodexMetricTotals,
-  CodexHourlyUsageView,
-  CodexProjectUsageView,
-  CodexThreadUsageView,
-  CodexUsageScopeView,
-  CodexUsageView,
-  tokenComposition,
-} from '../../providers/codex/codexUsage';
 import { createCodexLocalizedFormatters } from '../../codexFormat';
 import { createHash, randomBytes } from 'crypto';
 import {
   dayKeyInZone,
-  formatHourLabel,
-  resolveTimeZone,
-  rollingDayKeys,
-  rollingDayKeysFromDayKey,
 } from '../../dateKeys';
 import {
   projectComparison, resolveGlobalTimeRange, type ComparisonProjection,

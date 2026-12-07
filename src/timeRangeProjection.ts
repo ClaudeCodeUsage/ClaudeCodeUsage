@@ -4,8 +4,9 @@ import { dayKeyInZone, hourKeyInZone, resolveTimeZone, rollingDayKeysFromDayKey 
 import { dayKeyInRange, resolveGlobalTimeRange, sliceDailyPoints, type GlobalTimeRange, type CivilDayRange } from './globalTimeRange';
 import type { CodexDailyUsageView, CodexUsageRange, CodexUsageScopeView, CodexUsageView } from './providers/codex/codexUsage';
 import {
-  emptyAntigravityTotals, priceAntigravityModelTokens,
-  type AntigravityUsageRange, type AntigravityUsageView,
+  emptyAntigravityTotals,
+  type AntigravityUsageRange,
+  type AntigravityUsageView,
 } from './providers/antigravity/antigravityUsage';
 import { equivalentCostBreakdownFromProviderTokens, summarizeEquivalentCostBreakdowns, type EquivalentCostBreakdown } from './weeklyValue';
 import type { BranchUsage, ClaudeUsageRecord, ProjectGroup, SessionUsage, UsageData, WorkflowUsage } from './types';

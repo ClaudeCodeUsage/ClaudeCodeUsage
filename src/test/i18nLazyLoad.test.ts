@@ -10,6 +10,7 @@ import {
   DASHBOARD_FEEDBACK_TRANSLATIONS,
   HEATMAP_ARTIFACT_TRANSLATIONS,
   I18n,
+  loadLocaleBundle,
   PROJECT_CHART_CONTROLS,
   SHARE_BADGE_IDS,
   SHARE_BADGE_TRANSLATIONS,
@@ -86,6 +87,23 @@ test('i18n loads only active locale (and en fallback when requested) on startup'
   assert.deepEqual(probe.afterZhCn, ['zh-CN']);
   assert.deepEqual(probe.afterFallback, ['zh-CN', 'en']);
   assert.deepEqual(probe.cachedLocaleFiles, ['en.js', 'zh-CN.js']);
+});
+
+test('explicit locale copy helpers load only the requested chunk', () => {
+  const probe = runFreshNode(`
+    const { I18n, getLoadedLocales } = require('./i18n.js');
+    const { claudeDiagnosticsCopyFor } = require('./claudeUiCopy.js');
+    const { combinedHeatmapUiCopy } = require('./webview/sharingCopy.js');
+    const { API_HEATMAP_COPY } = require('./apiHeatmapCopy.js');
+    const { achievementMoneyCopyFor } = require('./achievementMoneyCopy.js');
+    const { usageDiagnosticsCopyFor } = require('./usageDiagnosticsCopy.js');
+    const before = getLoadedLocales();
+    I18n.setLanguage('en');
+    const copy = [claudeDiagnosticsCopyFor('ja'), combinedHeatmapUiCopy('ja'), API_HEATMAP_COPY.ja,
+      achievementMoneyCopyFor('ja'), usageDiagnosticsCopyFor('ja')];
+    console.log(JSON.stringify({ before, loaded: getLoadedLocales(), populated: copy.every(x => Object.keys(x).length > 0) }));
+  `);
+  assert.deepEqual(probe, { before: [], loaded: ['ja'], populated: true });
 });
 
 test('claudeIndexWorker never loads i18n or any locale bundle', () => {
@@ -168,11 +186,19 @@ test('all 8 locales have structural key parity and zero Codex Beta copy', () => 
       );
       assert.equal(I18n.t.providers.codexBeta, 'Codex', `${lang} codexBeta must be Codex`);
 
+      const bundle = loadLocaleBundle(lang);
+      const extras = ['claudeDiagnostics', 'claudeQuota', 'apiHeatmapArtifact', 'usageDiagnostics',
+        'achievementMoney', 'achievementRolling', 'combinedHeatmap', 'projectMatrix', 'localData'] as const;
+      for (const key of extras) {
+        assert.deepEqual(Object.keys(bundle[key]).sort(), Object.keys(loadLocaleBundle('en')[key]).sort(), lang + ':' + key);
+      }
+
       const { releaseAnnouncement: _historicalReleaseNotes, ...activeTranslations } = I18n.t;
       const serialized = JSON.stringify({
         activeTranslations,
         achievementCopy: ACHIEVEMENT_COPY[lang],
         sharingWorkspace: SHARING_WORKSPACE_TRANSLATIONS[lang],
+        extras: extras.map(key => bundle[key]),
       });
       assert.doesNotMatch(serialized, /Codex Beta/, `${lang} must not contain Codex Beta`);
     }

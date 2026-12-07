@@ -1,14 +1,10 @@
 import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
-import {adaptClaudeQuotaPace,adaptCodexQuotaPace,QUOTA_PACE_MAX_WINDOWS,type QuotaPaceAdapterSnapshot} from '../../quotaPaceAdapters';
+import { I18n, achievementCopyFor, weeklyQuotaPaceCopy } from '../../i18n';
+import {adaptClaudeQuotaPace, adaptCodexQuotaPace, QUOTA_PACE_MAX_WINDOWS} from '../../quotaPaceAdapters';
 import {matchesClaudeQuotaPaceWindow,projectCodexQuotaPaceSource} from '../../quotaPaceSource';
-import { classifyClaudeLogModel, getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from '../../pricing';
+import { classifyClaudeLogModel, getModelRatesPerMillion, getPricingBackend, getPricingLastFetched } from '../../pricing';
 import {
-  SETTINGS,
-  SettingsStore,
   SettingProvider,
-  SettingView,
-  settingAppliesToProvider,
 } from '../../settings';
 import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from '../../claudeUiCopy';
 import {
@@ -18,9 +14,6 @@ import {
   visibleQuotaWindows,
 } from '../../quotaWindows';
 import {
-  CUSTOM_QUOTA_STATUS_TEMPLATE,
-  FIVE_HOUR_QUOTA_STATUS_TEMPLATE,
-  WEEKLY_QUOTA_STATUS_TEMPLATE,
   formatMonthlyReset,
   formatResetCell,
   formatSharePercent,
@@ -28,46 +21,27 @@ import {
 import {
   buildWeeklyValueTimeline,
   claudeWeeklyEquivalentUsage,
-  EquivalentCostBreakdown,
   equivalentUsageFromProviderTokens,
   summarizeEquivalentUsage,
-  WeeklyQuotaObservation,
   WeeklyValuePoint,
 } from '../../weeklyValue';
 import {
   CodexDailyUsageView,
   CodexMetricTotals,
   CodexHourlyUsageView,
-  CodexProjectUsageView,
-  CodexThreadUsageView,
   CodexUsageScopeView,
   CodexUsageView,
   tokenComposition,
 } from '../../providers/codex/codexUsage';
 import { buildAntigravityWeeklyValue } from '../../providers/antigravity/antigravityQuota';
 import { createCodexLocalizedFormatters } from '../../codexFormat';
-import * as path from 'path';
 import {
-  AttributionScope,
-  BranchUsage,
-  ClaudeSessionCostState,
-  CostlyMessage,
-  ClaudeApiUsageResponse,
-  ContentAnalysis,
-  ProjectGroup,
-  ProjectUsage,
-  SessionData,
-  SessionUsage,
-  UsageAttribution,
   UsageData,
-  WorkflowUsage,
 } from '../../types';
 import {
-  dayKeyInZone,
   formatHourLabel,
   resolveTimeZone,
   rollingDayKeys,
-  rollingDayKeysFromDayKey,
 } from '../../dateKeys';
 import { clockHourKeys, completeDisplayRange } from '../../displayRange';
 import type { WebviewHost } from '../types';

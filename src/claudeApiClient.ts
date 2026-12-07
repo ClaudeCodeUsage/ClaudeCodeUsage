@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process';
+import { execFile } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -9,6 +9,19 @@ import { ClaudeApiUsageResponse, ClaudeCredentials } from './types';
 
 // Public native-client identifier, not a credential or client secret.
 const CLAUDE_CODE_OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
+
+function runKeychainCommand(args: string[], input?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error('macOS Keychain command failed'));
+    const child = execFile('/usr/bin/security', args, { encoding: 'utf8', timeout: 5000 },
+      (error, stdout, stderr) => {
+        if (error || (input !== undefined && stderr.trim())) fail();
+        else resolve(stdout);
+      });
+    child.stdin?.on('error', fail);
+    child.stdin?.end(input);
+  });
+}
 
 export interface ResolvedClaudeProfile {
   configDirectory: string;
@@ -133,7 +146,7 @@ export class ClaudeApiClient {
       if (!fs.existsSync(this.credentialsPath)) {
         this.log(`credentials: missing at ${this.credentialsPath}`);
         return this.allowKeychainFallback
-          ? this.loadCredentialsFromKeychain()
+          ? await this.loadCredentialsFromKeychain()
           : null;
       }
       const content = await fs.promises.readFile(this.credentialsPath, 'utf-8');
@@ -190,17 +203,17 @@ export class ClaudeApiClient {
     };
   }
 
-  private loadCredentialsFromKeychain(): ClaudeCredentials | null {
+  private async loadCredentialsFromKeychain(): Promise<ClaudeCredentials | null> {
     if (process.platform !== 'darwin') {
       return null;
     }
     try {
-      const content = execFileSync('/usr/bin/security', [
+      const content = (await runKeychainCommand([
         'find-generic-password',
         '-s',
         'Claude Code-credentials',
-        '-w'
-      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+        '-w',
+      ])).trim();
       const parsed = JSON.parse(content) as ClaudeCredentials;
       if (!parsed || !parsed.claudeAiOauth || !parsed.claudeAiOauth.accessToken) {
         this.log('credentials: keychain item present but no claudeAiOauth.accessToken');
@@ -210,8 +223,8 @@ export class ClaudeApiClient {
       this.credentials = parsed;
       this.credentialsSource = 'keychain';
       return parsed;
-    } catch (e) {
-      this.log(`credentials: keychain read failed: ${(e as Error).message}`);
+    } catch {
+      this.log('credentials: keychain read failed');
       return null;
     }
   }
@@ -222,22 +235,21 @@ export class ClaudeApiClient {
   ): Promise<void> {
     if (source === 'keychain' && process.platform === 'darwin') {
       try {
-        execFileSync('/usr/bin/security', [
-          'add-generic-password',
-          '-a',
-          os.userInfo().username,
-          '-s',
-          'Claude Code-credentials',
-          '-w',
-          JSON.stringify(credentials),
-          '-U'
-        ], { stdio: ['ignore', 'ignore', 'pipe'] });
+        const account = os.userInfo().username;
+        if (/[\r\n\0]/.test(account)) throw new Error('Invalid Keychain account');
+        const quotedAccount = account.replace(/["\\]/g, '\\$&');
+        const payload = Buffer.from(JSON.stringify(credentials), 'utf8').toString('hex');
+        const command = 'add-generic-password -a "' + quotedAccount +
+          '" -s "Claude Code-credentials" -X ' + payload + ' -U\n';
+        // shortcut: security -i bounds input lines to 4096 bytes. Use a native
+        // Keychain API if credential payloads ever outgrow the CLI.
+        if (Buffer.byteLength(command) >= 4096) throw new Error('Keychain command too long');
+        await runKeychainCommand(['-i'], command);
         this.credentials = credentials;
         this.credentialsSource = 'keychain';
         this.log('credentials: refreshed in macOS Keychain');
         return;
       } catch {
-        // exec errors can contain the command arguments, including credentials.
         // A failed Keychain write must not spill its payload into a profile file.
         throw new Error('Credential refresh could not be saved to macOS Keychain');
       }

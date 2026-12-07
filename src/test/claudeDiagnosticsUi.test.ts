@@ -18,6 +18,7 @@ const originalLoad = (Module as unknown as { _load: Function })._load;
   return originalLoad.call(this, request, parent, isMain);
 };
 
+import { getPricingBackend, getPricingRevision, setPricingBackend } from '../pricing';
 import { I18n } from '../i18n';
 import { SETTINGS } from '../settings';
 import { claudeDiagnosticsCopyFor } from '../claudeUiCopy';
@@ -368,6 +369,9 @@ test('External proxy models badge cleanly and Content merges global Cache Warmth
     (provider as unknown as { allRecords: unknown[] }).allRecords = [{}];
     (provider as unknown as { analysisCache: unknown }).analysisCache = {
       at: Date.now(),
+      records: (provider as any).allRecords,
+      timeZone: I18n.getTimezone(),
+      pricingRevision: getPricingRevision(),
       ttl: { sampleN: 42, estimateMin: 18, coldFromMin: 30 },
       churn: null,
       byModel: [
@@ -390,5 +394,31 @@ test('External proxy models badge cleanly and Content merges global Cache Warmth
     assert.ok(fallbackWarmthHtml.includes(dc.cacheWarmthTitle));
   } finally {
     I18n.setLanguage(prevLang);
+  }
+});
+
+
+test('Claude analysis invalidates when records load, timezone or pricing changes, and on disposal', () => {
+  const provider = new UsageWebviewProvider(
+    { extensionUri: { fsPath: path.resolve(__dirname, '../..') } } as never,
+  ) as any;
+  const previousZone = I18n.getTimezone();
+  const previousPricing = getPricingBackend();
+  try {
+    const empty = provider.getAnalysis();
+    assert.strictEqual(provider.getAnalysis(), empty);
+    provider.allRecords = [{ timestamp: new Date().toISOString(), type: 'assistant', message: {} }];
+    const loaded = provider.getAnalysis();
+    assert.notStrictEqual(loaded, empty);
+    I18n.setTimezone(previousZone === 'Asia/Tokyo' ? 'UTC' : 'Asia/Tokyo');
+    const rezoned = provider.getAnalysis();
+    assert.notStrictEqual(rezoned, loaded);
+    setPricingBackend(previousPricing === 'anthropic' ? 'aws-bedrock-in-region' : 'anthropic');
+    assert.notStrictEqual(provider.getAnalysis(), rezoned);
+    provider.dispose();
+    assert.equal(provider.analysisCache, undefined);
+  } finally {
+    I18n.setTimezone(previousZone);
+    setPricingBackend(previousPricing);
   }
 });

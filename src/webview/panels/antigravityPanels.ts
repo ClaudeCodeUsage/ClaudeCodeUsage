@@ -1,35 +1,20 @@
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n } from '../../i18n';
 import {
-  buildWeeklyValueTimeline,
-  claudeWeeklyEquivalentUsage,
   EquivalentCostBreakdown,
-  equivalentUsageFromProviderTokens,
-  summarizeEquivalentUsage,
-  WeeklyQuotaObservation,
-  WeeklyValuePoint,
 } from '../../weeklyValue';
 import {
-  CodexDailyUsageView,
   CodexMetricTotals,
   CodexHourlyUsageView,
-  CodexProjectUsageView,
-  CodexThreadUsageView,
-  CodexUsageScopeView,
-  CodexUsageView,
-  tokenComposition,
 } from '../../providers/codex/codexUsage';
 import {
   AntigravityDailyUsageView,
   AntigravityHourlyUsageView,
   AntigravityMetricTotals,
-  AntigravityProviderSnapshot,
   AntigravityScopeView,
   AntigravityUsageView,
-  buildAntigravityMonthDailyView,
 } from '../../providers/antigravity/antigravityUsage';
-import { AntigravityIndexProgress, AntigravityIndexV1 } from '../../providers/antigravity/antigravityIndex';
+import { AntigravityIndexProgress } from '../../providers/antigravity/antigravityIndex';
 import { createCodexLocalizedFormatters } from '../../codexFormat';
-import * as path from 'path';
 import { clockHourKeys, completeDisplayRange } from '../../displayRange';
 import type { WebviewHost } from '../types';
 import {
@@ -328,7 +313,6 @@ export function renderAntigravityDailyTable(this: WebviewHost,
     detailIdPrefix: 'codex-hourly-detail-' | 'codex-alltime-hourly-detail-',
     partial: boolean,
   ): string {
-    const copy = I18n.t.providers.antigravity;
     return rows.map((row) => {
       const hourly = hourlyByDay[row.day];
       const canExpand = hourly !== undefined;

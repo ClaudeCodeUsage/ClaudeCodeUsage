@@ -1,51 +1,28 @@
 import * as vscode from 'vscode';
 import { ClaudeDataLoader } from '../../dataLoader';
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n } from '../../i18n';
 import {
-  SETTINGS,
-  SettingsStore,
   SettingProvider,
-  SettingView,
-  settingAppliesToProvider,
 } from '../../settings';
-import { buildResumeCommand, isUsableCwd, isValidSessionId, isUnderDir } from '../../sessionResume';
-import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from '../../claudeUiCopy';
+import { isValidSessionId, isUnderDir } from '../../sessionResume';
+import { claudeDiagnosticsCopyFor } from '../../claudeUiCopy';
 import {
-  CodexDailyUsageView,
-  CodexMetricTotals,
-  CodexHourlyUsageView,
-  CodexProjectUsageView,
   CodexThreadUsageView,
-  CodexUsageScopeView,
-  CodexUsageView,
-  tokenComposition,
 } from '../../providers/codex/codexUsage';
 import { createCodexLocalizedFormatters } from '../../codexFormat';
 import {
-  AttributionScope,
-  BranchUsage,
-  ClaudeSessionCostState,
-  CostlyMessage,
-  ClaudeApiUsageResponse,
-  ContentAnalysis,
-  ProjectGroup,
-  ProjectUsage,
-  SessionData,
   SessionUsage,
-  UsageAttribution,
   UsageData,
-  WorkflowUsage,
 } from '../../types';
 import {
-  dayKeyInZone,
-  formatHourLabel,
   resolveTimeZone,
-  rollingDayKeys,
   rollingDayKeysFromDayKey,
 } from '../../dateKeys';
 import type { WebviewHost } from '../types';
 import { renderEnhancedSessionToolbar, sessionDrilldownLabels, sessionDrilldownKey, sessionRowMetadata } from '../sessionDrilldownMarkup';
 import { renderSessionDrawerTrigger } from './sessionDrawer';
+
+const activeDurations = new WeakMap<readonly unknown[], ReturnType<typeof ClaudeDataLoader.activeDurationBySession>>();
 
 export function renderSessionData(this: WebviewHost, provider: SettingProvider = 'claude'): string {
     if (provider === 'antigravity') {
@@ -182,7 +159,11 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     const showViewer = this.setting<boolean>('showConversationViewer', true);
     // Active (hands-on) time per session — idle-capped, so it's not the raw
     // first→last span. Computed once for the whole table.
-    const activeMap = ClaudeDataLoader.activeDurationBySession(this.allRecords);
+    let activeMap = activeDurations.get(this.allRecords);
+    if (!activeMap) {
+      activeMap = ClaudeDataLoader.activeDurationBySession(this.allRecords);
+      activeDurations.set(this.allRecords, activeMap);
+    }
     let rows = '';
     // Distinct short model names across all sessions → the model filter dropdown.
     const modelSet = new Set<string>();
@@ -342,7 +323,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         // Copy id / resume / delete actions; id re-validated host-side.
         '<td class="actions-cell">' +
         '<button class="session-action" title="' + this.escapeHtml(t.copySessionId) +
-        '" data-session-id="' + this.escapeHtml(s.sessionId) + '" data-action="copySession">⧉</button>' +
+        '" aria-label="' + this.escapeHtml(t.copySessionId) + '" data-session-id="' + this.escapeHtml(s.sessionId) + '" data-action="copySession">⧉</button>' +
         (showViewer && isValidSessionId(s.sessionId)
           ? renderSessionDrawerTrigger(this, { provider: 'claude', session: s, title: fullName, className: 'session-action', icon: true })
           : '') +

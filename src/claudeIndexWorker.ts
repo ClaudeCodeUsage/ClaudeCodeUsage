@@ -1,6 +1,7 @@
 import { parentPort } from 'node:worker_threads';
 
 import {
+  collectClaudeRuntimeHints,
   loadClaudeIndex,
   restoreClaudeIndexFromDisk,
   saveClaudeIndexAtomic,
@@ -15,9 +16,7 @@ import {
   ClaudeWorkerMessage,
   ClaudeWorkerRequest,
   ClaudeWorkerResult,
-  ClaudeWorkerRuntimeHints,
 } from './claudeWorkerProtocol';
-import { ClaudeDataLoader } from './dataLoader';
 import { setTimezone } from './timeZoneState';
 import { setCustomModelPricing, setPricingBackend } from './pricing';
 
@@ -25,48 +24,6 @@ const cancelled = new Set<string>();
 
 function post(message: ClaudeWorkerMessage): void {
   parentPort?.postMessage(message);
-}
-
-function collectRuntimeHints(
-  files: Iterable<{
-    path: string;
-    aiTitle?: { text: string; endOffset: number };
-    customTitle?: { text: string; endOffset: number };
-    agentTask?: string;
-    usage: Map<string, { record: { _projectPath?: string } }>;
-  }>,
-): ClaudeWorkerRuntimeHints {
-  const cwdMap = new Map<string, string>();
-  const titleMap = new Map<
-    string,
-    { aiTitle?: { text: string; endOffset: number }; customTitle?: { text: string; endOffset: number } }
-  >();
-  const taskMap = new Map<string, string>();
-
-  for (const file of files) {
-    const info = ClaudeDataLoader.parseSessionInfo(file.path);
-    if (!cwdMap.has(info.projectPath)) {
-      const firstUsage = file.usage.values().next().value;
-      const projectPath = firstUsage?.record._projectPath;
-      if (projectPath && projectPath !== info.projectPath) {
-        cwdMap.set(info.projectPath, projectPath);
-      }
-    }
-    if (file.aiTitle || file.customTitle) {
-      titleMap.set(file.path, {
-        ...(file.aiTitle ? { aiTitle: file.aiTitle } : {}),
-        ...(file.customTitle ? { customTitle: file.customTitle } : {}),
-      });
-    }
-    if (file.agentTask) {
-      taskMap.set(file.path, file.agentTask);
-    }
-  }
-  return {
-    cwdByEncodedDir: [...cwdMap.entries()],
-    titlesByPath: [...titleMap.entries()],
-    taskByPath: [...taskMap.entries()],
-  };
 }
 
 export async function runClaudeWorkerRefresh(
@@ -169,7 +126,7 @@ export async function runClaudeWorkerRefresh(
       manifestEntries: [...manifest.entries.entries()],
       manifestScannedAtMs: manifest.scannedAtMs,
       manifestScanDurationMs: manifest.scanDurationMs,
-      runtimeHints: collectRuntimeHints(updated.index.files.values()),
+      runtimeHints: collectClaudeRuntimeHints(updated.index.files.values()),
       diagnostics: updated.diagnostics,
       ...(updated.achievementUsageDelta
         ? { achievementUsageDelta: updated.achievementUsageDelta }

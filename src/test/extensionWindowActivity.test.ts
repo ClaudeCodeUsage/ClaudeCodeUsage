@@ -11,6 +11,7 @@ import {
   WindowActivityGate,
 } from '../refreshPolicy';
 import { createClaudeUsageIndex } from '../claudeIncrementalIndex';
+import { claudeIndexStoragePath, loadClaudeIndex } from '../claudeIndexStorage';
 import {
   beginBackgroundWork,
   createBackgroundWorkState,
@@ -1299,6 +1300,57 @@ test('coordinator Claude pause keeps append indexing and status active while man
   assert.deepEqual(deliveries.filter(value => ['provider', 'progress', 'claude', 'loading'].includes(value.kind)), []);
   await extension.refreshData(false, 'manual');
   assert.equal(deliveries.filter(value => value.kind === 'claude').slice(-1)[0]?.value.allTime.totalInputTokens, 20);
+});
+
+test('Claude live refresh coalesces disk saves and deactivation flushes the latest accepted index', async (t) => {
+  const { extension, config, deliveries } = coordinatorHarness(true);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccu-claude-save-throttle-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => extension.clearPendingClaudeIndexSave());
+  const project = path.join(root, 'projects', 'fixture');
+  fs.mkdirSync(project, { recursive: true });
+  const file = path.join(project, 'session.jsonl');
+  const append = (id: string) => fs.appendFileSync(file, JSON.stringify({
+    type: 'assistant', timestamp: new Date().toISOString(), requestId: id,
+    message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 1 } },
+  }) + '\n');
+  config.dataDirectory = root;
+  extension.claudeSalt = 'throttle-test-salt';
+  const storage = path.join(root, 'isolated-storage');
+  extension.context.globalStorageUri = { fsPath: storage };
+  extension.refreshCodexData = async () => undefined;
+  extension.stopFileWatching = () => undefined;
+  extension.stopCodexWatching = () => undefined;
+  extension.stopAntigravityWatching = () => undefined;
+  extension.stopCredentialsWatching = () => undefined;
+  extension.codexProvider.dispose = async () => undefined;
+  extension.statusBar.dispose = () => undefined;
+  extension.webviewProvider.dispose = () => undefined;
+  const indexPath = claudeIndexStoragePath(storage, root, extension.claudeSalt);
+  const persistedCount = async () => {
+    const index = await loadClaudeIndex(indexPath);
+    assert.ok(index);
+    return Object.values(index.files)[0]?.usage.length;
+  };
+
+  append('cold');
+  await extension.refreshData(true, 'manual');
+  assert.equal(await persistedCount(), 1);
+  append('tail-1');
+  await extension.refreshData(false, 'watch');
+  const timer = extension.claudeIndexSaveTimer;
+  assert.ok(timer, 'live refresh schedules persistence');
+  append('tail-2');
+  await extension.refreshData(false, 'poll');
+  assert.equal(extension.claudeIndexSaveTimer, timer, 'live changes share a save deadline');
+  assert.equal(extension.cache.records.length, 3);
+  assert.equal(deliveries.filter(value => value.kind === 'claude').slice(-1)[0]?.value.allTime.totalInputTokens, 30);
+  assert.equal(await persistedCount(), 1);
+
+  await extension.dispose(); // The exported deactivate() awaits this shutdown path.
+  assert.equal(await persistedCount(), 3);
+  assert.equal(extension.claudeIndexSaveTimer, undefined);
+  assert.equal(extension.pendingClaudeIndexSave, undefined);
 });
 
 test('Claude unchanged-manifest diagnostics report proven zero body I/O and aggregate mutations', async (t) => {

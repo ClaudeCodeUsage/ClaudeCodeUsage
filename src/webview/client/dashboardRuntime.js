@@ -320,21 +320,34 @@ document.addEventListener('scroll',function(event){
   __ccuProjectScrollTimer=setTimeout(flushProjectScrollPositions,180);
 },true);
 document.addEventListener('click', function(event) {
-  var control = event.target && event.target.closest
-    ? event.target.closest('[data-project-matrix-range],[data-project-matrix-view],[data-project-matrix-expand]')
-    : null;
-  if (!control) { return; }
-  var root = control.closest('[data-project-matrix]');
-  if (!root) { return; }
-  event.preventDefault();
-  var state = ccuProjectMatrixState(root);
-  var range = control.getAttribute('data-project-matrix-range');
-  var view = control.getAttribute('data-project-matrix-view');
-  if (range === '30' || range === '90') { state.range = range; }
-  if (view === 'heatmap' || view === 'trend' || view === 'area') { state.view = view; }
-  if (control.hasAttribute('data-project-matrix-expand')) { state.expanded = !state.expanded; }
-  ccuApplyProjectMatrixState(root, state);
-  ccuSaveProjectMatrixState(root, state);
+  const target = event.target;
+  const viewControl = target.closest?.('[data-project-matrix-range],[data-project-matrix-view],[data-project-matrix-expand]');
+  const matrix = viewControl?.closest('[data-project-matrix]');
+  if (matrix) {
+    event.preventDefault();
+    const state = ccuProjectMatrixState(matrix);
+    const range = viewControl.getAttribute('data-project-matrix-range');
+    const view = viewControl.getAttribute('data-project-matrix-view');
+    if (range === '30' || range === '90') state.range = range;
+    if (view === 'heatmap' || view === 'trend' || view === 'area') state.view = view;
+    if (viewControl.hasAttribute('data-project-matrix-expand')) state.expanded = !state.expanded;
+    ccuApplyProjectMatrixState(matrix, state);
+    ccuSaveProjectMatrixState(matrix, state);
+  }
+
+  const filterControl = target.closest?.('[data-project-filter-all],[data-project-filter-none],[data-project-inspect]');
+  const root = filterControl?.closest('[data-project-matrix]');
+  if (!root) return;
+  if (filterControl.hasAttribute('data-project-inspect')) {
+    const state = ccuProjectMatrixState(root);
+    state.selection = filterControl.getAttribute('data-project-selection-key') || '';
+    ccuSaveProjectMatrixState(root, state);
+    ccuApplyProjectMatrixState(root, state);
+    return;
+  }
+  const all = filterControl.hasAttribute('data-project-filter-all');
+  root.querySelectorAll('[data-project-filter]').forEach(input => { input.checked = all; });
+  ccuProjectFilterSend(root, all);
 });
 
 document.addEventListener('change', function(event) {
@@ -350,12 +363,7 @@ function ccuProjectFilterSend(root, all) {
   state.filters=all?null:handles;state.filterScope=scope;ccuSaveProjectMatrixState(root,state);
   vscode.postMessage({command:'projectChartFilter',documentId:__ccuDocumentId,provider:root.getAttribute('data-project-matrix'),scope:scope,handles:handles,all:all});
 }
-document.addEventListener('click', function(event) {
-  var control=event.target.closest?event.target.closest('[data-project-filter-all],[data-project-filter-none],[data-project-inspect]'):null;
-  if(!control)return;var root=control.closest('[data-project-matrix]');if(!root)return;
-  if(control.hasAttribute('data-project-inspect')){var state=ccuProjectMatrixState(root);state.selection=control.getAttribute('data-project-selection-key') || '';ccuSaveProjectMatrixState(root,state);ccuApplyProjectMatrixState(root,state);return;}
-  var all=control.hasAttribute('data-project-filter-all');root.querySelectorAll('[data-project-filter]').forEach(function(n){n.checked=all;});ccuProjectFilterSend(root,all);
-});
+
 document.addEventListener('keydown', function(event){if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-project-inspect]')){event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('mouseover', function(event) {
   var t = event.target;
@@ -2166,21 +2174,23 @@ function dismissQuotaWarn() {
 }
 
 // Session row actions.
-function copySession(btn) {
-  if (!btn) { return; }
-  var id = btn.getAttribute('data-session-id') || '';
-  if (!id) { return; }
-  var orig = btn.textContent;
-  var done = function() {
+const copyFeedback = new WeakMap();
+function copyWithFeedback(btn, text, stopPropagation) {
+  stopPropagation?.();
+  if (!text || !navigator.clipboard?.writeText) return;
+  navigator.clipboard.writeText(text).then(() => {
+    const previous = copyFeedback.get(btn);
+    clearTimeout(previous?.timer);
+    const original = previous?.original ?? btn.textContent;
     btn.classList.add('copied');
     btn.textContent = '✓';
-    setTimeout(function() { btn.classList.remove('copied'); btn.textContent = orig; }, 1200);
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(id).then(done, done);
-  } else {
-    done();
-  }
+    const timer = setTimeout(() => {
+      btn.classList.remove('copied');
+      btn.textContent = original;
+      copyFeedback.delete(btn);
+    }, 1200);
+    copyFeedback.set(btn, { original, timer });
+  }, () => {});
 }
 
 function resumeSession(btn) {
@@ -2626,22 +2636,6 @@ function restoreSessionFilter() {
     }
   } catch (e) {}
   applySessionFilters();
-}
-
-function copyPath(btn, e) {
-  if (e) { e.stopPropagation(); }
-  if (!btn) { return; }
-  var p = btn.getAttribute('data-path') || '';
-  if (!p) { return; }
-  var orig = btn.textContent;
-  var done = function() {
-    btn.classList.add('copied');
-    btn.textContent = '✓';
-    setTimeout(function() { btn.classList.remove('copied'); btn.textContent = orig; }, 1200);
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(p).then(done, done);
-  } else { done(); }
 }
 
 function attrSetScope(kind) {
@@ -4936,7 +4930,7 @@ attachDashboardDelegation({
   sessionSignal,
   toggleSessionDetails,
   toggleSessionColumns,
-  copySession,
+  copyWithFeedback,
   viewConversation,
   resumeSession,
   deleteSession,
@@ -4946,7 +4940,6 @@ attachDashboardDelegation({
   exportShareCardConfigured,
   exportHeatmap,
   publishHeatmap,
-  copyPath,
   toggleProjectGroup,
   attrSetScope,
   getAdvice,

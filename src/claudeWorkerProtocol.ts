@@ -21,7 +21,6 @@ export interface ClaudeWorkerRefreshInput {
   pricingBackend: 'anthropic' | 'aws-bedrock-in-region';
   customModelPricing?: string;
   forceReload?: boolean;
-  skipMultiWindowCoordination?: boolean;
   manifestEntries?: Array<[string, UsageFileFingerprint]>;
   achievementUsageWindow?: { after: number; through: number };
 }

@@ -2,66 +2,42 @@ import * as vscode from 'vscode';
 import {achievementTitleWithoutRank} from '../../achievementTitles';
 import {achievementUiIcon} from '../../achievementUiIcons';
 import {compactAchievementLevelNotes,achievementCurrentValue} from '../../achievementDetailPresentation';
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
 import {CODEX_ACHIEVEMENT_EFFORTS,EFFORT_STATISTICS_PRICEBOOK_VERSION,EFFORT_STATISTICS_REFERENCE_DATE} from '../../achievementEffortStatistics';
 import {EFFORT_PROCESSED,EFFORT_OUTPUT,EFFORT_ROOTS} from '../../achievementCollaboration';
 import { achievementConditionFor } from '../../achievementConditions';
 import { achievementUnitFor } from '../../achievementUnit';
-import {API_ACHIEVEMENT_DEFINITIONS,isAchievementMoneyId,type AchievementMoneyFacts,type AchievementMoneyId} from '../../achievementMoneyCatalog';
+import {API_ACHIEVEMENT_DEFINITIONS, isAchievementMoneyId} from '../../achievementMoneyCatalog';
 import {achievementMoneyCopyFor} from '../../achievementMoneyCopy';
 import { achievementRuleVersion, isRollingSevenDayAchievement } from '../../achievementRuleVersions';
 import {achievementRollingCopyFor} from '../../achievementRollingCopy';
 import {
-  ACHIEVEMENT_DEFINITIONS,
   ACHIEVEMENT_SERIES,
-  CALIBRATED_ACHIEVEMENT_IDS,
-  migrateCalibratedAchievementGrants,
-  achievementActiveDayKeys,
   AchievementGroup,
   AchievementId,
   AchievementResult,
-  ClaudeSessionAchievementEvidence,
-  CodexAchievementSignals,
-  claudeAchievementFamily,
-  codexModelFamily,
-  evaluateAchievements,
-  fableAchievementSignals,
-  longestActiveDayStreak,
-  notifiableAchievementIds,
-  newlyUnlockedPluginAchievements,
 } from '../../achievements';
-import { AchievementSharePreview, highestEarnedAchievements, renderAchievementShareSvg, selectShareAchievements } from '../../achievementShare';
+import { highestEarnedAchievements, selectShareAchievements } from '../../achievementShare';
 import { getAchievementMoneyPricebook } from '../../achievementMoney';
 import { ACHIEVEMENT_IMAGE_FILES, achievementImageDataUrl, renderAchievementWebviewIcon } from '../../achievementIcons';
 import { formatAchievementCompact, formatAchievementInteger } from '../../achievementFormat';
 import { nextAchievementStage } from '../../achievementStages';
-import { ACHIEVEMENT_GALLERY, achievementGalleryKey, achievementStatisticsDestination } from '../../achievementGallery';
-import { AchievementOverviewSelection, AchievementUnreadBatch, selectAchievementOverview, retainAchievementOverview, projectAchievementRecords, selectUnreadAchievementBatch, modelRainbowNextEligibility } from '../../achievementOverview';
-import { achievementEvidenceDomain, AchievementEvidenceDomain, AchievementEvidenceState, AchievementEvidenceStates,
-  AchievementNoticeBaseline, copyClaudeUsageDelta, codexTailAchievementCrossings, claudeTailAchievementCrossings } from '../../achievementEvidence';
-import { ACHIEVEMENT_RECORD_FILE, AchievementAuxiliaryProof, AchievementRecordRepository, AchievementRecordStore, AchievementRecord } from '../../achievementRecordStore';
+import { ACHIEVEMENT_GALLERY, achievementGalleryKey } from '../../achievementGallery';
+import { selectAchievementOverview, retainAchievementOverview, projectAchievementRecords, modelRainbowNextEligibility } from '../../achievementOverview';
 import {
-  AchievementActivity,
-  AchievementFeature,
-  emptyAchievementActivity,
-  isAchievementSettingKey,
-  migrateAchievementActivityV1,
-  parseAchievementActivity,
-  recordAchievementFeature,
-  recordAchievementSettingChange,
+  achievementEvidenceDomain,
+  AchievementEvidenceState,
+} from '../../achievementEvidence';
+import { AchievementRecord } from '../../achievementRecordStore';
+import {
   SAFE_EXPLORATION_FEATURES,
 } from '../../achievementActivity';
 import {
-  SharingCommandIntentLedger,
   SharingTemplate,
 } from '../../sharingCommandIntent';
 import * as path from 'path';
 import {
-  dayKeyInZone,
-  formatHourLabel,
   resolveTimeZone,
-  rollingDayKeys,
-  rollingDayKeysFromDayKey,
 } from '../../dateKeys';
 import type { WebviewHost } from '../types';
 import { combinedHeatmapUiCopy } from '../sharingCopy';

@@ -1,11 +1,59 @@
 // Pure parser for a Claude Code session .jsonl → a display-ready list of turns
-// for the read-only conversation viewer. No vscode / fs imports: it takes the
-// raw file text and returns plain data, so it is fully unit-testable.
+// for the read-only conversation viewer. The parser takes raw text and returns
+// plain data, independent of the filesystem and VS Code.
 //
 // The viewer's whole point (Carl's ask) is to let a human RE-READ a past
 // session to jog their memory WITHOUT loading it into the model context — so we
 // keep the two things that matter, user PROMPTS and substantive model TEXT,
 // front and centre, and de-emphasise the tool-call/tool-result noise.
+
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
+
+const INITIAL_TAIL_BYTES = 2 * 1024 * 1024;
+const MAX_TAIL_BYTES = 16 * 1024 * 1024;
+const HEADER_BYTES = 16 * 1024;
+
+export async function readConversationTail(filePath: string, opts: ParseOptions): Promise<ParsedConversation | undefined> {
+  const handle = await open(filePath, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
+    .catch((error: NodeJS.ErrnoException) => {
+      // Virtual/synthetic paths can still be served by the caller's VS Code FS.
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ENOSYS') return undefined;
+      throw error;
+    });
+  if (!handle) return undefined;
+  try {
+    const info = await handle.stat();
+    const { size } = info;
+    if (!info.isFile()) throw new Error('Expected a regular conversation log');
+    const head = Buffer.allocUnsafe(Math.min(HEADER_BYTES, Math.max(0, size - INITIAL_TAIL_BYTES)));
+    const headLength = head.length ? (await handle.read(head, 0, head.length, 0)).bytesRead : 0;
+    let tail: Buffer = Buffer.alloc(0);
+    for (let budget = INITIAL_TAIL_BYTES; ; budget *= 2) {
+      const length = Math.min(size, budget);
+      const offset = size - length;
+      const prefixLength = length - tail.length;
+      const buffer = Buffer.allocUnsafe(length);
+      let filled = 0;
+      while (filled < prefixLength) {
+        const { bytesRead } = await handle.read(buffer, filled, prefixLength - filled, offset + filled);
+        if (bytesRead === 0) throw new Error('Conversation log was truncated while reading');
+        filled += bytesRead;
+      }
+      tail.copy(buffer, prefixLength);
+      tail = buffer;
+      const boundary = tail.indexOf(10);
+      const start = offset === 0 ? 0 : boundary < 0 ? tail.length : boundary + 1;
+      const text = tail.toString('utf8', start);
+      // Keep title precedence even if the original title was written at the head.
+      const end = head.subarray(0, Math.min(headLength, offset)).lastIndexOf(10);
+      const parsed = parseConversation(text, opts, end < 0 ? '' : head.toString('utf8', 0, end));
+      if (offset === 0 || parsed.promptCount >= (opts.maxRounds ?? Infinity) || budget === MAX_TAIL_BYTES) return parsed;
+    }
+  } finally {
+    await handle.close();
+  }
+}
 
 export type TurnRole = 'user' | 'assistant';
 export type TurnKind = 'prompt' | 'text' | 'thinking' | 'tool_use' | 'tool_result';
@@ -181,7 +229,7 @@ function clip(text: string, max: number): { text: string; truncated: boolean } {
  * (string | block[]). Deduplicates by `uuid`. Skips meta / sidechain lines so
  * the reader sees the real conversation, not framework chatter.
  */
-export function parseConversation(jsonlText: string, opts: ParseOptions = {}): ParsedConversation {
+export function parseConversation(jsonlText: string, opts: ParseOptions = {}, header = ''): ParsedConversation {
   const maxChars = opts.maxCharsPerTurn ?? 1200;
   const includeThinking = opts.includeThinking !== false;
   const includeTools = opts.includeTools !== false;
@@ -211,9 +259,10 @@ export function parseConversation(jsonlText: string, opts: ParseOptions = {}): P
     response = undefined;
   }
 
-  const lines = jsonlText.split('\n');
-  for (const raw of lines) {
-    const line = raw.trim();
+  const headerLines = header ? header.split('\n') : [];
+  const lines = headerLines.concat(jsonlText.split('\n'));
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
     if (!line) {
       continue;
     }
@@ -240,6 +289,7 @@ export function parseConversation(jsonlText: string, opts: ParseOptions = {}): P
       summary = parsed.summary;
       continue;
     }
+    if (i < headerLines.length) continue;
 
     // These numeric records can be marked as metadata but carry no
     // transcript entries of their own.

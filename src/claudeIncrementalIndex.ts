@@ -1538,8 +1538,8 @@ async function parsePlan(
       linesParsed += 1;
       try {
         const parsed = JSON.parse(line) as Record<string, unknown>;
-        const analysisRelevant = analyzeContent && (typeof parsed.uuid === 'string' ||
-          (parsed.message !== null && typeof parsed.message === 'object'));
+        const analysisRelevant = typeof parsed.uuid === 'string' ||
+          (parsed.message !== null && typeof parsed.message === 'object');
         const analysisTimestampMs = typeof parsed.timestamp === 'string'
             ? Date.parse(parsed.timestamp)
             : NaN;

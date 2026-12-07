@@ -39,6 +39,9 @@ byte offsets, numeric usage and timing, structural analysis, and selected
 sanitized labels such as model and branch names. Prompt markers retain offsets,
 timestamps, and optional branch labels. Raw file paths, working directories,
 conversation titles, and prompt and response bodies stay out of this file.
+Archived logs older than 35 days omit analysis UUID arrays when their events
+are outside the active analysis window. Live appends update in memory and
+checkpoint at most once per 30 seconds, with a final flush on host shutdown.
 The Worker checks the checkpoint against the live source manifest and analysis
 configuration before reuse. Rebuild and Clear All operate on extension-owned
 derived data and leave the provider logs in place.
@@ -52,8 +55,8 @@ raw project paths, display labels, keyword searches, or conversation text.
 VS Code Webview state also stores the validated drill-down selections for
 restoration. The host releases its mirror when the dashboard is disposed.
 
-Opening a Claude session drawer reads the selected local conversation on
-demand. The host returns bounded turns to the active dashboard document and
+Opening a Claude session drawer reads up to 16 MiB from the tail of the
+selected local conversation on demand. The host returns bounded turns to the active dashboard document and
 request. Transcript text, search text, and matches are held in memory. Closing
 the drawer clears the displayed turns and search, and no transcript body is
 written to Webview state or extension storage. Codex and Antigravity drawers

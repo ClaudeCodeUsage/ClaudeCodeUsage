@@ -148,7 +148,7 @@ export function buildCodexInsights(
     });
   }
 
-  const { patchCalls, toolCalls, postPatchToolCalls, compactCount, taskCompleteCount } = scope.structural;
+  const { patchCalls, toolCalls, postPatchToolCalls, compactCount } = scope.structural;
   const toolCallsPerPatch = patchCalls > 0 ? toolCalls / patchCalls : 0;
   const postPatchPerPatch = patchCalls > 0 ? postPatchToolCalls / patchCalls : 0;
   if (

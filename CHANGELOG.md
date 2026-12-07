@@ -6,6 +6,12 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Fixed
+- Large Claude conversation logs load the most recent ten prompt rounds using a bounded tail read.
+- Live Claude usage refreshes publish the dashboard before deferred index saves. The extension flushes pending writes on shutdown.
+- Claude diagnostic analyses refresh when usage records, pricing, or the time zone changes.
+- macOS Keychain access times out after five seconds and sends refreshed credentials through standard input.
+
 ## [2.6.0] - 2026-12-02
 
 ### Added

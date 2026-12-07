@@ -7,7 +7,7 @@ import { createCodexParserState } from './providers/codex/codexParser';
 import type { ProviderTokenCounts } from './providers/providerTypes';
 import type { UsageData } from './types';
 import { dayKeyInZone } from './dateKeys';
-import { verifiedCodexAchievementFiles, verifiedCodexAchievementFilesWithCoverage } from './codexAchievementProof';
+import { verifiedCodexAchievementFilesWithCoverage } from './codexAchievementProof';
 import { codexAchievementProofRevision, isImmutableCodexAchievementFiles } from './codexAchievementRevision';
 
 /** Numeric, already-materialized calendar evidence; no source-log I/O. */

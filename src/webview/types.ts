@@ -8,7 +8,7 @@ import type { AdviceLocalState } from '../adviceEffectiveness/versionedPersisten
 import type { AchievementActivity } from '../achievementActivity';
 import type { AchievementEvidenceStates } from '../achievementEvidence';
 import type { AchievementHistoryDate } from '../achievementHistoryDates';
-import type { AchievementMoneyFacts, AchievementMoneyId } from '../achievementMoneyCatalog';
+import type { AchievementMoneyFacts } from '../achievementMoneyCatalog';
 import type { AchievementMoneyScopes } from '../achievementMoneyScopes';
 import type { AchievementOverviewSelection, AchievementUnreadBatch } from '../achievementOverview';
 import type { AchievementRecordStore } from '../achievementRecordStore';
@@ -563,7 +563,6 @@ export interface WebviewHost {
   renderWorkflowData(now?: Date): string;
   renderAchievementData(): string;
   renderSettingsPanel(provider: SettingProvider): string;
-  renderLocalDataControls(): string;
   renderQuotaFormatSettingRow(it: SettingView): string;
   renderSettingRow(it: SettingView): string;
   renderCodexCompare(): string;

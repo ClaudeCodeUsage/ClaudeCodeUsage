@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -204,4 +204,62 @@ test('ClaudeIndexClient executes cold and warm refreshes in background worker th
     await client.dispose();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test('archived Claude UUID arrays are omitted and restored without changing usage', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-claude-archived-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const project = path.join(root, 'projects', 'archive-test');
+  await mkdir(project, { recursive: true });
+  const day = 24 * 60 * 60_000;
+  const now = Date.now();
+  const rows = [
+    { uuid: 'archived', age: 40 },
+    { uuid: 'recent', age: 10 },
+    { uuid: 'active-file', age: 40 },
+    { uuid: 'edge', age: 35 },
+  ];
+  for (const { uuid, age } of rows) {
+    const file = path.join(project, uuid + '.jsonl');
+    const date = new Date(now - age * day);
+    await writeFile(file, JSON.stringify({
+      type: 'assistant', timestamp: date.toISOString(), uuid, sessionId: uuid, requestId: uuid,
+      message: { id: uuid, model: 'claude-sonnet-4-5', usage: { input_tokens: 10, output_tokens: 2 } },
+    }) + '\n');
+    await utimes(file, date, uuid === 'active-file' || uuid === 'edge' ? new Date(now) : date);
+  }
+  for (const analyzeContent of [false, true]) {
+    const updated = await updateClaudeUsageIndex(createClaudeUsageIndex(), root, { analyzeContent });
+    const disk = serializeClaudeIndexV1(updated.index, 'archive-test-salt');
+    assert.equal(Object.values(disk.files).filter(file => file.analysisAllUuids === undefined).length, 1);
+    const archived = Object.values(disk.files).find(file => file.analysisAllUuids === undefined);
+    assert.equal(archived?.analysis?.seenUuids, undefined);
+    const restored = await restoreClaudeIndexFromDisk(disk, await scanUsageManifest([root]), disk.salt);
+    const files = [...restored.index.files.values()];
+    assert.equal(files.find(file => file.path.endsWith('/archived.jsonl'))?.analysisAllUuids.size, 0);
+    assert.equal(files.find(file => file.path.endsWith('/recent.jsonl'))?.analysisAllUuids.size, 1);
+    assert.equal(restored.index.aggregates.allTime.totalInputTokens, updated.index.aggregates.allTime.totalInputTokens);
+  }
+});
+
+test('quarantine cleanup removes only owned artifacts aged over 30 days', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-corrupt-cleanup-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const day = 24 * 60 * 60_000;
+  const now = Date.now();
+  const old = new Date(now - 31 * day);
+  const quarantined = (time: number) => 'codex-index-v1.corrupt-' + time + '-123.json';
+  const expired = quarantined(old.getTime());
+  const kept = [quarantined(now - 29 * day), quarantined(now - 30 * day),
+    'codex-index-v1.json', 'unrelated.corrupt-' + old.getTime() + '-123.json'];
+  for (const name of [expired, ...kept]) {
+    const file = path.join(root, name);
+    await writeFile(file, 'fixture');
+    await utimes(file, old, old);
+  }
+  assert.deepEqual(await sweepOrphanedStorageArtifacts(root, { now, minAgeMs: 0 }), {
+    removedFiles: 1, removedDirs: 0,
+  });
+  assert.deepEqual((await readdir(root)).sort(), kept.sort());
 });

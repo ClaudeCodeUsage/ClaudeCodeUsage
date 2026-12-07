@@ -1,55 +1,27 @@
 import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
 import { projectChartProjection as computeProjectChartProjection, ProjectChartScale } from '../../projectChartProjection';
-import * as vscode from 'vscode';
 import { ClaudeDataLoader } from '../../dataLoader';
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
-import { classifyClaudeLogModel, getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from '../../pricing';
+import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS } from '../../i18n';
+import { getPricingBackend, getPricingLastFetched } from '../../pricing';
 import {
-  SETTINGS,
-  SettingsStore,
   SettingProvider,
-  SettingView,
-  settingAppliesToProvider,
 } from '../../settings';
-import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from '../../claudeUiCopy';
+import { claudeDiagnosticsCopyFor } from '../../claudeUiCopy';
 import {
-  CodexDailyUsageView,
-  CodexMetricTotals,
-  CodexHourlyUsageView,
   CodexProjectUsageView,
-  CodexThreadUsageView,
-  CodexUsageScopeView,
-  CodexUsageView,
-  tokenComposition,
 } from '../../providers/codex/codexUsage';
 import { createCodexLocalizedFormatters } from '../../codexFormat';
 import {
   ProjectUsageMatrixSnapshot,
-  projectHeatmap,
-  projectTrend,
 } from '../../projectUsageMatrix';
-import * as path from 'path';
 import {
-  AttributionScope,
-  BranchUsage,
   ClaudeSessionCostState,
-  CostlyMessage,
-  ClaudeApiUsageResponse,
-  ContentAnalysis,
-  ProjectGroup,
-  ProjectUsage,
-  SessionData,
-  SessionUsage,
   UsageAttribution,
   UsageData,
-  WorkflowUsage,
 } from '../../types';
 import {
   dayKeyInZone,
-  formatHourLabel,
-  resolveTimeZone,
   rollingDayKeys,
-  rollingDayKeysFromDayKey,
 } from '../../dateKeys';
 import type { WebviewHost } from '../types';
 import { ProjectMatrixUiCopy } from '../types';
@@ -85,10 +57,11 @@ export function projectPathLine(this: WebviewHost, fullPath: string, indent: num
     if (!fullPath) { return ''; }
     const safe = this.escapeHtml(fullPath);
     const pad = '&nbsp;'.repeat(indent);
+    const copyLabel = this.escapeHtml(I18n.t.popup.copyPath);
     return '<div class="project-path" title="' + safe + '">' +
       '<span class="project-path-text">' + pad + safe + '</span>' +
       '<button class="copy-path" data-path="' + safe + '" title="' +
-      this.escapeHtml(I18n.t.popup.copyPath) + '" data-action="copyPath">⧉</button>' +
+      copyLabel + '" aria-label="' + copyLabel + '" data-action="copyPath">⧉</button>' +
       '</div>';
   }
 

@@ -1,3 +1,4 @@
+import { parseConversation } from '../conversationLog';
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import Module = require('node:module');
@@ -63,7 +64,7 @@ test('drawer transcript request stays outside UI state and stale replies are dro
     currentTab: 'sessions',
     readSessionConversation: async (id: string) => {
       reads.push(id);
-      return new Promise<string>(resolve => { finishRead = resolve; });
+      return parseConversation(await new Promise<string>(resolve => { finishRead = resolve; }));
     },
     getClaudeRange: () => ({ sessions: [{ sessionId }] }),
     uiStateMirror: mirror,

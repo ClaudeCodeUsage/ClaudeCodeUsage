@@ -85,7 +85,6 @@ export interface CodexMoneyScopesInput {
 
 const SCALE = 10n ** 18n;
 const MAX = BigInt(Number.MAX_SAFE_INTEGER);
-const DAY_MS = 86_400_000;
 const INVALID = Object.freeze({ status: 'invalid' as const });
 const PENDING = Object.freeze({ status: 'scopepending' as const });
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -216,7 +215,6 @@ function dayOrdinal(day: string): number {
   if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== day) throw new RangeError('Invalid date');
   return time;
 }
-function monday(day: number): number { return day - ((new Date(day).getUTCDay() + 6) % 7) * DAY_MS; }
 interface Peak { value?: number; coverage: MoneyScopeCoverage; window?: AchievementRollingWindow }
 function peak(parts: Iterable<MoneyEvidence>, provider: UsageProvider, book: AchievementMoneyPricebook): Peak {
   let selected: MoneyEvidence | undefined;

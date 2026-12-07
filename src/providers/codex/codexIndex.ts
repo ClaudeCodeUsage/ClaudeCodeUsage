@@ -62,7 +62,6 @@ import {
   scanCodexJsonlLines,
 } from './codexJsonlScanner';
 import {
-  CodexDeduplication,
   classifyCodexSessionDuplicates,
 } from './codexDedup';
 import {

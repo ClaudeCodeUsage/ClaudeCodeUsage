@@ -3,6 +3,8 @@ import * as path from 'node:path';
 
 const DEFAULT_MIN_AGE_MS = 5 * 60_000;
 const DEFAULT_THROTTLE_MS = 10 * 60_000;
+const QUARANTINE_MIN_AGE_MS = 30 * 24 * 60 * 60_000;
+const QUARANTINE_PATTERN = /^codex-index-v1(?:-[a-f0-9]{64})?\.corrupt-(\d+)-\d+\.json$/;
 const DEFAULT_PENDING_LOCK_STALE_MS = 30 * 60_000;
 
 const PID_TEMP_PATTERNS: readonly RegExp[] = [
@@ -137,7 +139,8 @@ export async function sweepOrphanedStorageArtifacts(
     const pid = matchedTempPid(name);
     const isPendingLock = pid === undefined && LOCK_PENDING_PATTERN.test(name);
     const isCoordinationLock = COORDINATION_LOCK_PATTERN.test(name);
-    if (pid === undefined && !isPendingLock && !isCoordinationLock) continue;
+    const quarantine = QUARANTINE_PATTERN.exec(name);
+    if (pid === undefined && !isPendingLock && !isCoordinationLock && !quarantine) continue;
 
     const fullPath = path.join(resolved, name);
     let info;
@@ -150,8 +153,9 @@ export async function sweepOrphanedStorageArtifacts(
     const ageMs = now - info.mtimeMs;
     if (!Number.isFinite(ageMs) || ageMs < minAgeMs) continue;
 
-    if (pid !== undefined) {
-      if (!info.isFile() || isProcessAlive(pid)) continue;
+    if (pid !== undefined || quarantine) {
+      if (!info.isFile() || (pid !== undefined && isProcessAlive(pid)) ||
+          (quarantine && now - Math.max(info.mtimeMs, Number(quarantine[1])) <= QUARANTINE_MIN_AGE_MS)) continue;
       try {
         await unlink(fullPath);
         removedFiles += 1;

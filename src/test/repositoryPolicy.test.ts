@@ -1401,7 +1401,7 @@ test('Codex production rendering is owned by the provider-aware webview function
     'renderContentData',
     'renderCompositionChart',
   ]) {
-    assert.match(webview, new RegExp(`private ${renderer}\\([\\s\\S]*?provider: SettingProvider`));
+    assert.match(webview, new RegExp(`^  (?:private )?${renderer}\\([\\s\\S]*?provider: SettingProvider`, 'm'));
   }
   assert.match(webview, /renderSettingsPanel\(provider: SettingProvider\)/);
   assert.doesNotMatch(webview, /renderCodexView|getCodexViewStyles|getCodexClientScript/);
@@ -1503,7 +1503,7 @@ test('git and VSIX ignores exclude private and development-only material', () =>
   }
 
   const vscodeIgnore = activePatterns('.vscodeignore');
-  for (const pattern of ['.github/**', 'src/**', 'out/test/**', 'AGENTS.md', 'AGENTS.zh-CN.md', 'CLAUDE.md', 'CLAUDE.local.md', 'CONTRIBUTING.md', 'docs/**', '.claude/**', '.agents/**', '.codex/**', '.worktrees/**', '.env', '**/.env', '**/.env.*', '**/secrets.json', '**/*.pem', '**/*.key', '**/*.p12', '**/*.pfx']) {
+  for (const pattern of ['.github/**', 'src/**', 'out/test/**', 'AGENTS.md', 'AGENTS.zh-CN.md', 'CLAUDE.md', 'CLAUDE.local.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'ARCHITECTURE-zh-CN.md', 'LOCAL-DATA.md', 'LOCAL-DATA.zh-CN.md', 'docs/**', '.claude/**', '.agents/**', '.codex/**', '.worktrees/**', '.env', '**/.env', '**/.env.*', '**/secrets.json', '**/*.pem', '**/*.key', '**/*.p12', '**/*.pfx']) {
     assert.ok(vscodeIgnore.has(pattern), `.vscodeignore missing ${pattern}`);
   }
 });

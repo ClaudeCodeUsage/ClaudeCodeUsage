@@ -607,7 +607,8 @@ test('concurrent ClaudeIndexClient instances spawn only 1 background Worker and 
   assert.equal(Number(resA.savedToDisk) + Number(resB.savedToDisk), 1);
   const follower = resA.savedToDisk ? resB : resA;
   assert.equal(follower.diagnostics.bodyReads, 0);
-  assert.equal(follower.manifestScanDurationMs, 0);
+  assert.equal(follower.manifestEntries.length, 1);
+  assert.equal(follower.runtimeHints.cwdByEncodedDir[0]?.[1], '/tmp/demo');
   t.diagnostic('Claude: 2 independent windows, 1 Worker launched, 0 follower body reads');
   assert.deepEqual(
     (await fsp.readdir(storageDir)).sort(),

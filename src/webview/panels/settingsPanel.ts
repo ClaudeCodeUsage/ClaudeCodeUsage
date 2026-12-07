@@ -1,7 +1,5 @@
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from '../../i18n';
+import { I18n } from '../../i18n';
 import {
-  SETTINGS,
-  SettingsStore,
   SettingProvider,
   SettingView,
   settingAppliesToProvider,
@@ -10,9 +8,6 @@ import {
   CUSTOM_QUOTA_STATUS_TEMPLATE,
   FIVE_HOUR_QUOTA_STATUS_TEMPLATE,
   WEEKLY_QUOTA_STATUS_TEMPLATE,
-  formatMonthlyReset,
-  formatResetCell,
-  formatSharePercent,
 } from '../../quotaFormat';
 import type { WebviewHost } from '../types';
 import { localDataUiCopy } from '../sharingCopy';

@@ -3,7 +3,11 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 
-import { parseConversation } from '../conversationLog';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+
+import { parseConversation, readConversationTail } from '../conversationLog';
 
 const line = (o: unknown): string => JSON.stringify(o);
 
@@ -197,4 +201,36 @@ test('uses finalized metering from split response lines and native split cache w
   assert.equal(r.turns[1].durationMs, undefined);
   assert.deepEqual(r.turns[2].cacheBreak, ['write-spike', 'read-drop']);
   assert.equal(r.turns[2].durationMs, 11_000);
+});
+
+
+test('grows the bounded tail across prompt rounds and discards a partial first line', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'conversation-tail-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'session.jsonl');
+  const prompt = (content: string) => line({ type: 'user', message: { content } });
+  const filler = line({ type: 'progress', data: 'x'.repeat(3 * 1024 * 1024) });
+  await writeFile(file, [
+    line({ type: 'custom-title', customTitle: 'Header title' }),
+    filler, filler, prompt('Earlier prompt'), filler, prompt('最新 prompt'),
+    line({ type: 'ai-title', aiTitle: 'Lower priority tail title' }),
+  ].join('\n'));
+
+  const parsed = await readConversationTail(file, { maxRounds: 2 });
+  assert.equal(parsed?.title, 'Header title');
+  assert.deepEqual(parsed?.turns.map(({ text }) => text), ['Earlier prompt', '最新 prompt']);
+});
+
+test('ignores a JSON-looking suffix of an oversized partial line at the cap', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'conversation-cap-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'session.jsonl');
+  const phantom = line({ type: 'user', message: { content: 'Phantom prompt' } });
+  const real = line({ type: 'user', message: { content: 'Real prompt' } });
+  const suffix = phantom + '\n' + real + '\n';
+  const filler = line({ type: 'progress', data: '' });
+  const padding = 16 * 1024 * 1024 - Buffer.byteLength(suffix + filler);
+  await writeFile(file, 'x'.repeat(1024 * 1024) + suffix + filler + ' '.repeat(padding));
+  const parsed = await readConversationTail(file, { maxRounds: 2 });
+  assert.deepEqual(parsed?.turns.map(({ text }) => text), ['Real prompt']);
 });

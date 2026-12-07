@@ -1,30 +1,18 @@
-import {isValidCodexUsageFormat} from './codexStatus';
 import { projectChartProjection, ProjectChartScale } from './projectChartProjection';
 import * as vscode from 'vscode';
 import { ClaudeDataLoader } from './dataLoader';
-import {adaptClaudeDiagnosticDays, diagnosticThroughput, diagnosticChange, diagnosticSevenDayPeak, type DiagnosticDay} from './usageDiagnostics';
 import type { ClaudeUsageRecord } from './types';
-import {achievementTitleWithoutRank} from './achievementTitles';
-import {achievementUiIcon} from './achievementUiIcons';
-import {compactAchievementLevelNotes,achievementCurrentValue} from './achievementDetailPresentation';
 import {achievementHistoryDates,achievementHistoryCatalogSignature,antigravityAchievementHistoryEvidence,
   antigravityAchievementSessionHistory,claudeAchievementHistoryEvidence,
   claudeAchievementSessionHistory,type AchievementHistoryDate} from './achievementHistoryDates';
 import type { ClaudeAchievementUsageDelta } from './claudeIncrementalIndex';
-import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS, achievementCopyFor, achievementAppearanceCopyFor, achievementEffortCopyFor, weeklyQuotaPaceCopy, achievementRecordStatusCopyFor, achievementEvidenceHintCopyFor } from './i18n';
-import {CODEX_ACHIEVEMENT_EFFORTS,EFFORT_STATISTICS_PRICEBOOK_VERSION,EFFORT_STATISTICS_REFERENCE_DATE} from './achievementEffortStatistics';
-import {EFFORT_PROCESSED,EFFORT_OUTPUT,EFFORT_ROOTS} from './achievementCollaboration';
-import {adaptClaudeQuotaPace,adaptCodexQuotaPace,QUOTA_PACE_MAX_WINDOWS,type QuotaPaceAdapterSnapshot} from './quotaPaceAdapters';
-import {matchesClaudeQuotaPaceWindow,projectCodexQuotaPaceSource} from './quotaPaceSource';
-import { achievementConditionFor } from './achievementConditions';
-import { achievementUnitFor } from './achievementUnit';
+import { I18n, achievementCopyFor } from './i18n';
+import {type QuotaPaceAdapterSnapshot} from './quotaPaceAdapters';
 import {API_ACHIEVEMENT_DEFINITIONS,isAchievementMoneyId,type AchievementMoneyFacts,type AchievementMoneyId} from './achievementMoneyCatalog';
 import {cumulativeCrossings} from './achievementMoneyOrigin';
 import {antigravityAchievementMoneyScopes,type AchievementMoneyScopes} from './achievementMoneyScopes';
-import {achievementMoneyCopyFor} from './achievementMoneyCopy';
 import { achievementRuleVersion, isRollingSevenDayAchievement } from './achievementRuleVersions';
-import {achievementRollingCopyFor} from './achievementRollingCopy';
-import {ANTIGRAVITY_ACHIEVEMENT_FAMILIES,antigravityAchievementFamily,type AntigravityModelFamily} from './achievementModels';
+import {antigravityAchievementFamily, type AntigravityModelFamily} from './achievementModels';
 import {
   ACHIEVEMENT_DEFINITIONS,
   ACHIEVEMENT_SERIES,
@@ -47,50 +35,43 @@ import {
 import { achievementCalendarSignals, antigravityAchievementDayEvidence, claudeAchievementDayEvidence, AchievementDayEvidence,
   CalendarPeakEvidence, calendarPeakContext, parseCalendarPeakEvidence,
   readCalendarPeakEvidence, updateCalendarPeakEvidence } from './achievementCalendar';
-import { classifyClaudeLogModel, getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
+import { getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
 import {
   SETTINGS,
   SettingsStore,
   SettingProvider,
   SettingView,
-  settingAppliesToProvider,
 } from './settings';
 import { buildResumeCommand, isUsableCwd, isValidSessionId, isUnderDir } from './sessionResume';
-import { renderHeatmapSvg } from './heatmapSvg';
-import { buildApiHeatmapArtifact, normalizeApiHeatmapConfig, type ApiHeatmapArtifact,
-  type ApiHeatmapConfig, type ApiHeatmapOptions, type ApiHeatmapProvider } from './apiHeatmap';
+import {
+  buildApiHeatmapArtifact,
+  normalizeApiHeatmapConfig,
+  type ApiHeatmapArtifact,
+  type ApiHeatmapConfig,
+  type ApiHeatmapOptions,
+} from './apiHeatmap';
 import { buildApiHeatmapDaily } from './apiHeatmapDaily';
 import {
   CombinedHeatmapRange,
-  claudeDailyPointsFromUsage,
-  codexDailyPointsFromUsage,
-  combinedHeatmapFilename,
-  combinedHeatmapMarkdown,
-  mergeCombinedDailyUsage,
   normalizeCombinedHeatmapRange,
   sanitizeCombinedHeatmapTitle,
-  selectCombinedHeatmapWindow,
 } from './combinedHeatmap';
 import {
   normalizeCombinedHeatmapAccent,
   normalizeCombinedHeatmapIntensityMode,
   normalizeCombinedHeatmapPalette,
-  renderCombinedHeatmapSvg,
 } from './combinedHeatmapSvg';
 import { DEFAULT_SECTIONS, ShareSections, buildShareCardData, shareCardFilename } from './shareCard';
 import { renderShareCardSvg, ShareCardTheme } from './shareCardSvg';
 import { AchievementSharePreview, highestEarnedAchievements, renderAchievementShareSvg, selectShareAchievements } from './achievementShare';
-import { getAchievementMoneyPricebook } from './achievementMoney';
-import { ACHIEVEMENT_IMAGE_FILES, achievementImageDataUrl, renderAchievementWebviewIcon } from './achievementIcons';
-import { formatAchievementCompact, formatAchievementInteger } from './achievementFormat';
-import { nextAchievementStage } from './achievementStages';
+import { ACHIEVEMENT_IMAGE_FILES } from './achievementIcons';
 import { ACHIEVEMENT_GALLERY, achievementGalleryKey, achievementStatisticsDestination } from './achievementGallery';
-import { AchievementOverviewSelection, AchievementUnreadBatch, selectAchievementOverview, retainAchievementOverview, projectAchievementRecords, selectUnreadAchievementBatch, modelRainbowNextEligibility } from './achievementOverview';
+import { AchievementOverviewSelection, AchievementUnreadBatch, selectUnreadAchievementBatch } from './achievementOverview';
 import { achievementEvidenceDomain, AchievementEvidenceDomain, AchievementEvidenceState, AchievementEvidenceStates,
   AchievementNoticeBaseline, copyClaudeUsageDelta, codexTailAchievementCrossings, claudeTailAchievementCrossings } from './achievementEvidence';
 import { CodexAchievementUsageWindow, CodexAchievementUsageDelta, copyCodexUsageWindow,
   copyCodexUsageDelta } from './providers/codex/codexAchievementOrigin';
-import { ACHIEVEMENT_RECORD_FILE, AchievementAuxiliaryProof, AchievementRecordRepository, AchievementRecordStore, AchievementRecord } from './achievementRecordStore';
+import { ACHIEVEMENT_RECORD_FILE, AchievementAuxiliaryProof, AchievementRecordRepository, AchievementRecordStore } from './achievementRecordStore';
 import {
   AchievementActivity,
   AchievementFeature,
@@ -100,7 +81,6 @@ import {
   parseAchievementActivity,
   recordAchievementFeature,
   recordAchievementSettingChange,
-  SAFE_EXPLORATION_FEATURES,
 } from './achievementActivity';
 import {
   collectAntigravityOutputHours,
@@ -115,33 +95,18 @@ import {
 import {
   SharingCommandIntentLedger,
 } from './sharingCommandIntent';
-import { parseConversation } from './conversationLog';
+import { parseConversation, readConversationTail, type ParsedConversation } from './conversationLog';
 import { isSessionSort, sanitizeSessionDrilldown } from './sessionDrilldown';
 import { renderConversationViewer } from './conversationViewerHtml';
-import { claudeDiagnosticsCopyFor, claudeQuotaCopyFor } from './claudeUiCopy';
+import { claudeDiagnosticsCopyFor } from './claudeUiCopy';
 import type { ClaudeCredentialStatus } from './claudeApiClient';
 import type { ClaudeFiveHourBurnEstimate } from './claudeQuotaBurn';
-import { formatUsageDate, shortUsageDate } from './usageDateLabels';
 import {
-  creditsFromUsage,
-  liveQuotaWindows,
   normalizeQuotaWindows,
-  visibleQuotaWindows,
 } from './quotaWindows';
 import {
-  CUSTOM_QUOTA_STATUS_TEMPLATE,
-  FIVE_HOUR_QUOTA_STATUS_TEMPLATE,
-  WEEKLY_QUOTA_STATUS_TEMPLATE,
-  formatMonthlyReset,
-  formatResetCell,
-  formatSharePercent,
-} from './quotaFormat';
-import {
-  buildWeeklyValueTimeline,
   claudeWeeklyEquivalentUsage,
   EquivalentCostBreakdown,
-  equivalentUsageFromProviderTokens,
-  summarizeEquivalentUsage,
   WeeklyQuotaObservation,
   WeeklyValuePoint,
 } from './weeklyValue';
@@ -149,7 +114,6 @@ import {
   defaultDashboardProvider,
 } from './codexView';
 import {
-  CodexInsight,
   CodexScopedInsights,
   emptyCodexScopedInsights,
 } from './providers/codex/codexInsights';
@@ -157,11 +121,8 @@ import {
   CodexDailyUsageView,
   CodexMetricTotals,
   CodexHourlyUsageView,
-  CodexProjectUsageView,
-  CodexThreadUsageView,
   CodexUsageScopeView,
   CodexUsageView,
-  tokenComposition,
 } from './providers/codex/codexUsage';
 import {
   AntigravityDailyUsageView,
@@ -173,15 +134,8 @@ import {
   buildAntigravityMonthDailyView,
 } from './providers/antigravity/antigravityUsage';
 import { AntigravityIndexProgress, AntigravityIndexV1 } from './providers/antigravity/antigravityIndex';
-import { buildAntigravityWeeklyValue } from './providers/antigravity/antigravityQuota';
-import { createCodexLocalizedFormatters } from './codexFormat';
-import { getProviderNavClientScript } from './providerNavClient';
-import { getDashboardRefreshClientScript } from './dashboardRefreshClient';
-import { getChartAccessibilityClientScript } from './chartAccessibilityClient';
 import {
   ProjectUsageMatrixSnapshot,
-  projectHeatmap,
-  projectTrend,
 } from './projectUsageMatrix';
 import * as os from 'os';
 import * as path from 'path';
@@ -199,9 +153,8 @@ import type {
   StructuredAdviceRequestResult,
 } from './adviceEffectiveness/remoteAdvice';
 import type { StructuredAdviceReferences } from './adviceEffectiveness/structuredOutput';
-import { AdviceRecommendation, createAdviceContract } from './adviceEffectiveness/contract';
+import { createAdviceContract } from './adviceEffectiveness/contract';
 import type { PreparedOptimizerResult } from './optimizerRequest';
-import type { BackgroundWorkReason, BackgroundWorkStatus, BackgroundWorkPausedReason } from './backgroundWorkState';
 import {
   AdviceLocalState,
   AdviceLocalStateStorage,
@@ -235,7 +188,6 @@ import {
   ClaudeApiUsageResponse,
   ContentAnalysis,
   ProjectGroup,
-  ProjectUsage,
   SessionData,
   SessionUsage,
   UsageAttribution,
@@ -244,12 +196,8 @@ import {
 } from './types';
 import {
   dayKeyInZone,
-  formatHourLabel,
   resolveTimeZone,
-  rollingDayKeys,
-  rollingDayKeysFromDayKey,
 } from './dateKeys';
-import { clockHourKeys, completeDisplayRange } from './displayRange';
 import {
   LocalDataAction,
   LocalDataActionResult,
@@ -282,7 +230,6 @@ import {
   OPTIMIZER_FEEDBACK_RECOMMENDATION_ID,
   PendingDashboardLivePatch,
   ProjectMatrixUiCopy,
-  ShareCardConfig,
   SharingTemplate,
   WebviewHost,
   WebviewUiStateMirror,
@@ -318,9 +265,9 @@ export class UsageWebviewProvider {
   private hydratedTabs = new Set<string>();
   private pendingUpdateWhileHidden = false;
   private uiStateMirror: WebviewUiStateMirror | undefined;
-  private requestedActiveTab: string | undefined;
-  private compareSnapshotRenderKey: string | undefined;
-  private compareSnapshotUpdatedAt = 0;
+  requestedActiveTab: string | undefined;
+  compareSnapshotRenderKey: string | undefined;
+  compareSnapshotUpdatedAt = 0;
   private currentSessionData: SessionData | null = null;
   private todayData: UsageData | null = null;
   private rolling30DayData: UsageData | null = null;
@@ -341,7 +288,7 @@ export class UsageWebviewProvider {
   private workspaceTab: WorkspaceTab = 'projects';
   private projectChartSelection: Partial<Record<SettingProvider, string[]>> = {};
   private projectChartHandles?: Map<string, string>;
-  private projectChartCache?: WeakMap<ProjectUsageMatrixSnapshot, Map<string, ReturnType<typeof projectChartProjection>>>;
+  projectChartCache?: WeakMap<ProjectUsageMatrixSnapshot, Map<string, ReturnType<typeof projectChartProjection>>>;
   private projectChartHandleScopes?: Partial<Record<SettingProvider,string>>;
   private projectChartEpochs: Partial<Record<SettingProvider,string>> = {};
   private currentProvider: 'claude' | 'codex' | 'antigravity' | 'compare' = 'claude';
@@ -394,7 +341,7 @@ export class UsageWebviewProvider {
   // Display-only positive proofs from independently validated provider calendars.
   // Keep the combined notice latch closed until the complete domain recovers.
   private achievementCalendarLowerBounds = new Set<AchievementId>();
-  private achievementHistoryAnnotations:Readonly<Partial<Record<AchievementId,AchievementHistoryDate>>> = {};
+  achievementHistoryAnnotations:Readonly<Partial<Record<AchievementId,AchievementHistoryDate>>> = {};
   private achievementHistoryCache?: {claude:AchievementDayEvidence;codex:CodexAchievementSignals['historyDayEvidence'];
     antigravity:AntigravityIndexV1 | undefined;
     days:UsageWebviewProvider['dailyDataForEveryDay'];sessions?:ReturnType<typeof claudeAchievementSessionHistory>;
@@ -406,9 +353,9 @@ export class UsageWebviewProvider {
   private achievementCalibrationGuard?:()=>boolean;
   private achievementCalibrationCompleted=false;
   private achievementCalibrationPartial=false;
-  private achievementOverviewSelection?: AchievementOverviewSelection;
-  private achievementOverviewProvider?: 'claude' | 'codex' | 'antigravity' | 'compare';
-  private achievementOverviewPinsSignature?: string;
+  achievementOverviewSelection?: AchievementOverviewSelection;
+  achievementOverviewProvider?: 'claude' | 'codex' | 'antigravity' | 'compare';
+  achievementOverviewPinsSignature?: string;
   private clearingAchievements = false;
   private achievementWrite: Promise<unknown> = Promise.resolve();
   private achievementRecordRepository?: AchievementRecordRepository;
@@ -481,7 +428,7 @@ export class UsageWebviewProvider {
   private codexLoading = false;
   private codexProgress: CodexRenderProgress | null = null;
   private providerSelectionInitialized = false;
-  private configuredDateTimeFormatter?: {
+  configuredDateTimeFormatter?: {
     configuredTimeZone: string;
     formatter: Intl.DateTimeFormat;
   };
@@ -496,10 +443,11 @@ export class UsageWebviewProvider {
   private branchBreakdown: BranchUsage[] = [];
   private workflowBreakdown: WorkflowUsage[] = [];
   private costliestMessages: CostlyMessage[] = [];
-  // Cache the (slow-moving) cache analyses so they recompute at most weekly, not
-  // every render — Carl: a weekly refresh is plenty for these estimates.
   private analysisCache?: {
     at: number;
+    records: readonly unknown[];
+    timeZone: string;
+    pricingRevision: number;
     ttl: ReturnType<typeof ClaudeDataLoader.estimateCacheTtl>;
     churn: ReturnType<typeof ClaudeDataLoader.estimateCacheChurnCost>;
     byModel: ReturnType<typeof ClaudeDataLoader.cacheStatsByModel>;
@@ -522,13 +470,13 @@ export class UsageWebviewProvider {
   private readonly dataPanelCache = new Map<string, { refs: unknown[]; displayKey: string; html: string }>();
   // Attribution is day-sensitive, not minute-sensitive like Today's countdowns.
   // Retain one numeric result, while labels and quota presentation remain live.
-  private todayAttributionCache?: {
+  todayAttributionCache?: {
     records: any[]; analysis: ContentAnalysis | null; day: string; timeZone: string;
     pricing: unknown; backend: string; attribution: UsageAttribution;
   };
-  private weeklyUsageCache?: { records: any[]; pricing: unknown; backend: string; usage: ReturnType<typeof claudeWeeklyEquivalentUsage> };
+  weeklyUsageCache?: { records: any[]; pricing: unknown; backend: string; usage: ReturnType<typeof claudeWeeklyEquivalentUsage> };
   private readonly refreshStates: Partial<Record<SettingProvider, { failed: boolean; lastSuccessfulAt?: number }>> = {};
-  private claudeHeatmapPreviewCache?: {
+  claudeHeatmapPreviewCache?: {
     dailyRows: { date: string; data: UsageData }[];
     day: string;
     timeZone: string;
@@ -568,7 +516,7 @@ export class UsageWebviewProvider {
   private claudeQuotaPaceSnapshot: QuotaPaceAdapterSnapshot | null = null;
   private lastWeeklyQuotaPaceHtml: string | undefined;
   private claudeWeeklyQuotaHistory: WeeklyQuotaObservation[] = [];
-  private quotaWarnDismissed: boolean = false;
+  quotaWarnDismissed: boolean = false;
   // Extension-host hooks make the optimizer use the same prepare -> preview ->
   // explicit send boundary as advice, without exposing keys to the webview.
   public onPrepareOptimizerInvocation?: (
@@ -874,7 +822,7 @@ export class UsageWebviewProvider {
     return this as unknown as WebviewHost;
   }
 
-  private escapeHtml(text: string): string {
+  escapeHtml(text: string): string {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
@@ -1908,6 +1856,7 @@ export class UsageWebviewProvider {
       this.requestedActiveTab = undefined;
       this.dataPanelCache.clear();
       this.weeklyUsageCache = undefined;
+      this.analysisCache = undefined;
       this.invalidateSharingCaches();
       for (const requestId of [...this.localDataClientActionRequests.keys()]) {
         this.settleLocalDataClientAction(requestId, false);
@@ -2797,6 +2746,7 @@ export class UsageWebviewProvider {
     this.isLoading = false;
     if (allRecords) {
       if (this.allRecords !== allRecords) {
+        this.analysisCache = undefined;
         this.weeklyUsageCache = undefined;
         this.invalidateSharingCaches();
       }
@@ -3021,7 +2971,7 @@ export class UsageWebviewProvider {
     return overviewPanel.refreshStateText.call(this.host(), provider);
   }
 
-  private renderRefreshState(): string {
+  renderRefreshState(): string {
     return overviewPanel.renderRefreshState.call(this.host());
   }
 
@@ -3209,15 +3159,15 @@ export class UsageWebviewProvider {
     }, this.getTimeRangeBounds(), I18n.getTimezone(), section);
   }
 
-  private getCodexRange(section: RangeSection) {
+  getCodexRange(section: RangeSection) {
     return this.codexView ? projectCodexRange(this.codexView, this.getTimeRangeBounds(), section) : undefined;
   }
 
-  private getAntigravityRange(section: RangeSection) {
+  getAntigravityRange(section: RangeSection) {
     return this.antigravityView ? projectAntigravityRange(this.antigravityView, this.getTimeRangeBounds(), section) : undefined;
   }
 
-  private renderSelectedRangeOverview(provider: SettingProvider): string {
+  renderSelectedRangeOverview(provider: SettingProvider): string {
     return overviewPanel.renderMonthData.call(this.host(), provider, true);
   }
 
@@ -3529,7 +3479,7 @@ export class UsageWebviewProvider {
     return htmlShell.getNoDataContent.call(this.host());
   }
 
-  private renderProviderTabs(): string {
+  renderProviderTabs(): string {
     return htmlShell.renderProviderTabs.call(this.host());
   }
 
@@ -3630,11 +3580,11 @@ export class UsageWebviewProvider {
     return JSON.stringify(config) === JSON.stringify(accepted.artifact.config) ? accepted : undefined;
   }
 
-  private renderSharingWorkspace(): string {
+  renderSharingWorkspace(): string {
     return comparePanel.renderSharingWorkspace.call(this.host());
   }
 
-  private renderSharingPresentationPlaceholder(
+  renderSharingPresentationPlaceholder(
     template: SharingTemplate,
     title: string,
     description: string,
@@ -3650,7 +3600,7 @@ export class UsageWebviewProvider {
     return comparePanel.renderCodexCompare.call(this.host());
   }
 
-  private getAlternateProviderContent(): string {
+  getAlternateProviderContent(): string {
     return htmlShell.getAlternateProviderContent.call(this.host());
   }
 
@@ -3658,7 +3608,7 @@ export class UsageWebviewProvider {
     return htmlShell.getMainContent.call(this.host());
   }
 
-  private cachedDataPanel(name: string, provider: SettingProvider, render: () => string): string {
+  cachedDataPanel(name: string, provider: SettingProvider, render: () => string): string {
     if (name === 'settings') {
       const refs: unknown[] = [this.settings, getPricingRevision()];
       const displayKey = JSON.stringify([
@@ -4749,7 +4699,7 @@ export class UsageWebviewProvider {
     return !!rule && this.achievementGroupOrComboVisible(id, rule.group);
   }
 
-  private unreadAchievementPacket(visibleIds: string[]): NonNullable<UsageWebviewProvider['achievementUnreadPacket']> | undefined {
+  unreadAchievementPacket(visibleIds: string[]): NonNullable<UsageWebviewProvider['achievementUnreadPacket']> | undefined {
     const state = this.achievementRecordState;
     if (!state || this.clearingAchievements || !this.setting<boolean>('enableAchievements', true)) {
       this.achievementUnreadPacket = undefined; return undefined;
@@ -5117,7 +5067,7 @@ export class UsageWebviewProvider {
       this.pendingAchievementActivity ?? this.achievementActivity, feature));
   }
 
-  private achievementStatisticsSectionsMap(): Record<string, 'models' | 'tokens'> {
+  achievementStatisticsSectionsMap(): Record<string, 'models' | 'tokens'> {
     const map: Record<string, 'models' | 'tokens'> = {};
     for (const entry of ACHIEVEMENT_GALLERY) {
       const section = this.achievementStatisticsSection(entry.key);
@@ -5148,7 +5098,7 @@ export class UsageWebviewProvider {
     return destination.section;
   }
 
-  private renderAchievementEffortStatistics(tierInput: number): string {
+  renderAchievementEffortStatistics(tierInput: number): string {
     return achievementsPanel.renderAchievementEffortStatistics.call(this.host(), tierInput);
   }
 
@@ -5156,12 +5106,12 @@ export class UsageWebviewProvider {
     return achievementsPanel.achievementWebviewIconSrc.call(this.host(), id);
   }
 
-  private renderAchievementData(): string {
+  renderAchievementData(): string {
     return achievementsPanel.renderAchievementData.call(this.host());
   }
 
   /** One common disclosure; historical books keep their exact award association. */
-  private renderAchievementMoneyReferences(): string {
+  renderAchievementMoneyReferences(): string {
     return achievementsPanel.renderAchievementMoneyReferences.call(this.host());
   }
 
@@ -5195,7 +5145,7 @@ export class UsageWebviewProvider {
     });
   }
 
-  private renderAchievementSharePresentation(selected: SharingTemplate): string {
+  renderAchievementSharePresentation(selected: SharingTemplate): string {
     return achievementsPanel.renderAchievementSharePresentation.call(this.host(), selected);
   }
 
@@ -5205,34 +5155,31 @@ export class UsageWebviewProvider {
    * go to SecretStorage and the rest use the dashboard-managed store. Setting
    * labels/help are English (technical); group headers + chrome are localised.
    */
-  private renderSettingsPanel(provider: SettingProvider): string {
+  renderSettingsPanel(provider: SettingProvider): string {
     return settingsPanel.renderSettingsPanel.call(this.host(), provider);
   }
 
-  private renderLocalDataControls(): string {
-    return settingsPanel.renderLocalDataControls.call(this.host());
-  }
 
   /** One row in the settings panel: label + help + the right input control. The
    * label / help follow the plugin language (I18n.settingText), falling back to
    * the catalog English for the English UI. */
-  private renderQuotaFormatSettingRow(it: SettingView): string {
+  renderQuotaFormatSettingRow(it: SettingView): string {
     return settingsPanel.renderQuotaFormatSettingRow.call(this.host(), it);
   }
 
-  private renderSettingRow(it: SettingView): string {
+  renderSettingRow(it: SettingView): string {
     return settingsPanel.renderSettingRow.call(this.host(), it);
   }
 
-  private antigravityAsCodexTotals(totals: AntigravityMetricTotals): CodexMetricTotals {
+  antigravityAsCodexTotals(totals: AntigravityMetricTotals): CodexMetricTotals {
     return antigravityPanels.antigravityAsCodexTotals.call(this.host(), totals);
   }
 
-  private antigravityCostHelp(cost: EquivalentCostBreakdown): string {
+  antigravityCostHelp(cost: EquivalentCostBreakdown): string {
     return antigravityPanels.antigravityCostHelp.call(this.host(), cost);
   }
 
-  private antigravityCostLabel(cost: EquivalentCostBreakdown, processedTokens: number): string {
+  antigravityCostLabel(cost: EquivalentCostBreakdown, processedTokens: number): string {
     return antigravityPanels.antigravityCostLabel.call(this.host(), cost, processedTokens);
   }
 
@@ -5240,19 +5187,19 @@ export class UsageWebviewProvider {
     return antigravityPanels.antigravityProgressText.call(this.host(), progress);
   }
 
-  private renderAntigravityEmptyState(): string {
+  renderAntigravityEmptyState(): string {
     return antigravityPanels.renderAntigravityEmptyState.call(this.host());
   }
 
-  private renderAntigravityScopeSummary(scope: AntigravityScopeView): string {
+  renderAntigravityScopeSummary(scope: AntigravityScopeView): string {
     return antigravityPanels.renderAntigravityScopeSummary.call(this.host(), scope);
   }
 
-  private renderAntigravityHourlyChart(rows: AntigravityHourlyUsageView[]): string {
+  renderAntigravityHourlyChart(rows: AntigravityHourlyUsageView[]): string {
     return antigravityPanels.renderAntigravityHourlyChart.call(this.host(), rows);
   }
 
-  private renderAntigravityHourlyBreakdown(
+  renderAntigravityHourlyBreakdown(
     rows: AntigravityHourlyUsageView[],
     partial: boolean,
     day?: string,
@@ -5260,11 +5207,11 @@ export class UsageWebviewProvider {
     return antigravityPanels.renderAntigravityHourlyBreakdown.call(this.host(), rows, partial, day);
   }
 
-  private renderAntigravityTodayData(): string {
+  renderAntigravityTodayData(): string {
     return antigravityPanels.renderAntigravityTodayData.call(this.host());
   }
 
-  private renderAntigravityDailyTable(
+  renderAntigravityDailyTable(
     rows: AntigravityDailyUsageView[],
     hourlyByDay: Record<string, AntigravityHourlyUsageView[]>,
     detailIdPrefix: 'codex-hourly-detail-' | 'codex-alltime-hourly-detail-',
@@ -5273,7 +5220,7 @@ export class UsageWebviewProvider {
     return antigravityPanels.renderAntigravityDailyTable.call(this.host(), rows, hourlyByDay, detailIdPrefix, partial);
   }
 
-  private renderAntigravityMonthData(selectedRange = false): string {
+  renderAntigravityMonthData(selectedRange = false): string {
     return antigravityPanels.renderAntigravityMonthData.call(this.host(), selectedRange);
   }
 
@@ -5285,31 +5232,31 @@ export class UsageWebviewProvider {
     return antigravityPanels.renderAntigravityMonthDailyDetail.call(this.host(), month, rows, hourlyByDay);
   }
 
-  private renderAntigravityAllTimeData(): string {
+  renderAntigravityAllTimeData(): string {
     return antigravityPanels.renderAntigravityAllTimeData.call(this.host());
   }
 
-  private renderAntigravitySessionData(): string {
+  renderAntigravitySessionData(): string {
     return antigravityPanels.renderAntigravitySessionData.call(this.host());
   }
 
-  private renderAntigravityProjectData(): string {
+  renderAntigravityProjectData(): string {
     return antigravityPanels.renderAntigravityProjectData.call(this.host());
   }
 
-  private renderTodayData(provider: SettingProvider = 'claude'): string {
+  renderTodayData(provider: SettingProvider = 'claude'): string {
     return overviewPanel.renderTodayData.call(this.host(), provider);
   }
 
-  private renderClaudeQuotaCard(): string {
+  renderClaudeQuotaCard(): string {
     return overviewPanel.renderClaudeQuotaCard.call(this.host());
   }
 
-  private renderCodexTodayHourly(view: CodexUsageView): string {
+  renderCodexTodayHourly(view: CodexUsageView): string {
     return overviewPanel.renderCodexTodayHourly.call(this.host(), view);
   }
 
-  private renderCodexHourlyBreakdown(
+  renderCodexHourlyBreakdown(
     rows: CodexHourlyUsageView[],
     coverage: {
       indexedFiles: number;
@@ -5325,27 +5272,27 @@ export class UsageWebviewProvider {
    * cost per message (exact: cost ÷ messages) and realised cache savings
    * (cacheRead tokens × the input−cacheRead price gap, per model). Off by
    * default — not everyone wants cost-efficiency framing. */
-  private renderEfficiencyChipItems(data: UsageData): string[] {
+  renderEfficiencyChipItems(data: UsageData): string[] {
     return overviewPanel.renderEfficiencyChipItems.call(this.host(), data);
   }
 
-  private renderEfficiencyChips(data: UsageData): string {
+  renderEfficiencyChips(data: UsageData): string {
     return overviewPanel.renderEfficiencyChips.call(this.host(), data);
   }
 
-  private renderClaudeNativeTelemetry(data: UsageData, leadingPills: string[] = []): string {
+  renderClaudeNativeTelemetry(data: UsageData, leadingPills: string[] = []): string {
     return overviewPanel.renderClaudeNativeTelemetry.call(this.host(), data, leadingPills);
   }
 
-  private renderCodexIndexedSubtotal(indexedSubtotal?: boolean): string {
+  renderCodexIndexedSubtotal(indexedSubtotal?: boolean): string {
     return overviewPanel.renderCodexIndexedSubtotal.call(this.host(), indexedSubtotal);
   }
 
-  private renderCodexEmptyState(): string {
+  renderCodexEmptyState(): string {
     return overviewPanel.renderCodexEmptyState.call(this.host());
   }
 
-  private renderCodexProgressText(progress: CodexRenderProgress): string {
+  renderCodexProgressText(progress: CodexRenderProgress): string {
     return overviewPanel.renderCodexProgressText.call(this.host(), progress);
   }
 
@@ -5353,7 +5300,7 @@ export class UsageWebviewProvider {
     return overviewPanel.codexProgressText.call(this.host(), progress);
   }
 
-  private renderUsageData(
+  renderUsageData(
     data: UsageData | null,
     provider: SettingProvider = 'claude',
     codexScope: CodexUsageScopeView | null = null,
@@ -5361,7 +5308,7 @@ export class UsageWebviewProvider {
     return overviewPanel.renderUsageData.call(this.host(), data, provider, codexScope);
   }
 
-  private renderMonthData(provider: SettingProvider = 'claude'): string {
+  renderMonthData(provider: SettingProvider = 'claude'): string {
     return overviewPanel.renderMonthData.call(this.host(), provider);
   }
 
@@ -5372,35 +5319,35 @@ export class UsageWebviewProvider {
     return overviewPanel.renderCodexMonthDailyDetail.call(this.host(), month, rows);
   }
 
-  private renderAllTimeData(provider: SettingProvider = 'claude'): string {
+  renderAllTimeData(provider: SettingProvider = 'claude'): string {
     return overviewPanel.renderAllTimeData.call(this.host(), provider);
   }
 
-  private weeklyValuePoints(provider: SettingProvider): WeeklyValuePoint[] {
+  weeklyValuePoints(provider: SettingProvider): WeeklyValuePoint[] {
     return overviewPanel.weeklyValuePoints.call(this.host(), provider);
   }
 
   /** Shared reset-aligned allowance-value renderer for Claude and Codex. The
    * chart deliberately reuses the dashboard's existing stacked-bar classes:
    * blue is observed use, green is the inferred unused share. */
-  private renderWeeklyValuePanel(provider: SettingProvider): string {
+  renderWeeklyValuePanel(provider: SettingProvider): string {
     return overviewPanel.renderWeeklyValuePanel.call(this.host(), provider);
   }
 
   /** Claude's legacy Share Card remains a provider-truthful presentation inside
    * the one sharing workspace. Its complete preview precedes every control. */
-  private renderShareCardPanel(selected: SharingTemplate): string {
+  renderShareCardPanel(selected: SharingTemplate): string {
     return comparePanel.renderShareCardPanel.call(this.host(), selected);
   }
 
-  private renderClaudeHeatmapPresentation(selected: SharingTemplate): string {
+  renderClaudeHeatmapPresentation(selected: SharingTemplate): string {
     return comparePanel.renderClaudeHeatmapPresentation.call(this.host(), selected);
   }
 
   /** The Compare and Claude heatmaps consume the same per-day projection.
    * Share it across Webview renders; a changed record array is invalidated by
    * updateData, and the timezone remains part of the cache identity. */
-  private getClaudeDailyUsageMap(timeZone: string): ReturnType<typeof ClaudeDataLoader.getDailyUsageMap> {
+  getClaudeDailyUsageMap(timeZone: string): ReturnType<typeof ClaudeDataLoader.getDailyUsageMap> {
     const cached = this.claudeDailyUsageCache;
     if (cached?.dailyRows === this.dailyDataForEveryDay && cached.timeZone === timeZone) {
       return cached.daily;
@@ -5445,37 +5392,37 @@ export class UsageWebviewProvider {
     });
   }
 
-  private renderSessionData(provider: SettingProvider = 'claude'): string {
+  renderSessionData(provider: SettingProvider = 'claude'): string {
     return sessionsPanel.renderSessionData.call(this.host(), provider);
   }
 
-  private renderClaudeSessionTelemetryDetail(
+  renderClaudeSessionTelemetryDetail(
     session: SessionUsage,
     dc: ReturnType<typeof claudeDiagnosticsCopyFor>,
   ): string {
     return sessionsPanel.renderClaudeSessionTelemetryDetail.call(this.host(), session, dc);
   }
 
-  private formatAdviceSnoozeDate(value: number): string {
+  formatAdviceSnoozeDate(value: number): string {
     return insightsPanel.formatAdviceSnoozeDate.call(this.host(), value);
   }
 
   /** Reading-friendly date/time: "Today HH:MM", "Yesterday HH:MM", "MM-DD HH:MM" or "YYYY-MM-DD". */
-  private formatDateTime(date: Date, now: Date = new Date()): string {
+  formatDateTime(date: Date, now: Date = new Date()): string {
     return sessionsPanel.formatDateTime.call(this.host(), date, now);
   }
 
-  private configuredDateTimeParts(date: Date): { dayKey: string; hm: string } {
+  configuredDateTimeParts(date: Date): { dayKey: string; hm: string } {
     return sessionsPanel.configuredDateTimeParts.call(this.host(), date);
   }
 
   /** USD per-1M-token rate, trimmed of trailing zeros for compact display. */
-  private formatRate(n: number): string {
+  formatRate(n: number): string {
     return sessionsPanel.formatRate.call(this.host(), n);
   }
 
   /** data-sort-* attributes for the token/cost columns shared by both tables. */
-  private usageSortAttrs(d: UsageData): string {
+  usageSortAttrs(d: UsageData): string {
     return sessionsPanel.usageSortAttrs.call(this.host(), d);
   }
 
@@ -5484,8 +5431,8 @@ export class UsageWebviewProvider {
    * loaded back into any model context (that's the whole point vs. resume).
    * Reads on every click, so an ongoing session shows its latest turns. */
   private async openConversationViewer(sessionId: string, title: string): Promise<void> {
-    const text = await this.readSessionConversation(sessionId, this.dataDirectory);
-    if (text === undefined) {
+    const parsed = await this.readSessionConversation(sessionId, this.dataDirectory, 2500);
+    if (!parsed) {
       vscode.window.showWarningMessage(I18n.t.popup.deleteSessionNotFound);
       return;
     }
@@ -5493,7 +5440,6 @@ export class UsageWebviewProvider {
     // by dozens of tool turns, so a raw-turn cap starves the prompt list. Keep
     // the last 10 rounds (all rendered flat + all in the nav), with a raw-turn
     // safety ceiling so a pathological round can't bloat the DOM.
-    const parsed = parseConversation(text, { maxRounds: 10, maxTurns: 2500, maxCharsPerTurn: 4000 });
     const panelTitle = (parsed.title || title || sessionId).slice(0, 60);
     const html = renderConversationViewer(parsed, { sessionId, timezone: I18n.getTimezone() });
     // Reuse the single viewer panel (refresh it) if it's still open; else make one.
@@ -5516,12 +5462,18 @@ export class UsageWebviewProvider {
     }
   }
 
-  private async readSessionConversation(sessionId: string, dataDirectory: string | null): Promise<string | undefined> {
+  private async readSessionConversation(
+    sessionId: string, dataDirectory: string | null, maxTurns: number,
+  ): Promise<ParsedConversation | undefined> {
     const files = await ClaudeDataLoader.findSessionFiles(sessionId, dataDirectory);
     const main = files.find((file) => path.basename(file).toLowerCase() === sessionId.toLowerCase() + '.jsonl') ?? files[0];
     if (!main) return undefined;
     try {
-      return Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(main))).toString('utf8');
+      const options = { maxRounds: 10, maxTurns, maxCharsPerTurn: 4000 };
+      const local = await readConversationTail(main, options);
+      if (local) return local;
+      const text = Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(main))).toString('utf8');
+      return parseConversation(text, options);
     } catch {
       return undefined;
     }
@@ -5543,9 +5495,9 @@ export class UsageWebviewProvider {
     const request = { documentId: this.dashboardDocumentId, requestId };
     const dataDirectory = this.dataDirectory;
     this.activeConversationDrawer = request;
-    let text: string | undefined;
+    let parsed: ParsedConversation | undefined;
     try {
-      text = await this.readSessionConversation(sessionId, dataDirectory);
+      parsed = await this.readSessionConversation(sessionId, dataDirectory, 500);
     } catch {
       // A local log can disappear or become unreadable between listing and reading.
     }
@@ -5554,36 +5506,34 @@ export class UsageWebviewProvider {
         this.currentProvider !== 'claude' || this.currentTab !== 'sessions' ||
         this.dataDirectory !== dataDirectory || !this.setting<boolean>('showConversationViewer', true)) return;
 
-    const result = text === undefined
-      ? { error: true }
-      : { turns: parseConversation(text, { maxRounds: 10, maxTurns: 500, maxCharsPerTurn: 4000 }).turns };
+    const result = parsed ? { turns: parsed.turns } : { error: true };
     await panel.webview.postMessage({ command: 'conversationDrawerData', ...request, ...result });
   }
 
-  private formatDuration(start: Date, end: Date): string {
+  formatDuration(start: Date, end: Date): string {
     return sessionsPanel.formatDuration.call(this.host(), start, end);
   }
 
   /** Same formatting as formatDuration but from a raw millisecond span. */
-  private formatDurationMs(ms: number): string {
+  formatDurationMs(ms: number): string {
     return sessionsPanel.formatDurationMs.call(this.host(), ms);
   }
 
   /** A table cell showing the project's friendly name with its full path beneath. */
-  private renderProjectCell(name: string, fullPath: string, extraHtml: string = '', titleActionHtml: string = ''): string {
+  renderProjectCell(name: string, fullPath: string, extraHtml: string = '', titleActionHtml: string = ''): string {
     return workspacesPanel.renderProjectCell.call(this.host(), name, fullPath, extraHtml, titleActionHtml);
   }
 
-  private renderProjectTelemetryLine(costState?: ClaudeSessionCostState): string {
+  renderProjectTelemetryLine(costState?: ClaudeSessionCostState): string {
     return workspacesPanel.renderProjectTelemetryLine.call(this.host(), costState);
   }
 
   /** A project directory line with a small copy-to-clipboard icon. */
-  private projectPathLine(fullPath: string, indent: number = 0): string {
+  projectPathLine(fullPath: string, indent: number = 0): string {
     return workspacesPanel.projectPathLine.call(this.host(), fullPath, indent);
   }
 
-  private projectMatrixCoverageLabel(
+  projectMatrixCoverageLabel(
     coverage: ProjectUsageMatrixSnapshot['coverage'],
     copy: ProjectMatrixUiCopy,
   ): string {
@@ -5602,7 +5552,7 @@ export class UsageWebviewProvider {
     else { this.projectChartHandleScopes = undefined; this.dataPanelCache?.delete('claude:projects'); this.dataPanelCache?.delete('codex:projects'); }
   }
 
-  private projectChartHandle(provider: string, key: string): string {
+  projectChartHandle(provider: string, key: string): string {
     return createHash('sha256').update(String(vscode.env?.machineId ?? 'test-host') + '|project-filter-v1|' + provider + '|' + key).digest('hex').slice(0,32);
   }
 
@@ -5622,29 +5572,29 @@ export class UsageWebviewProvider {
           this.updateWebview();
   }
 
-  private projectChartProjection(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90, scale: ProjectChartScale = 'day') {
+  projectChartProjection(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90, scale: ProjectChartScale = 'day') {
     return workspacesPanel.projectChartProjection.call(this.host(), snapshot, range, scale);
   }
 
-  private renderProjectMatrixHeatmap(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90,
+  renderProjectMatrixHeatmap(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90,
     copy: ProjectMatrixUiCopy, scale: ProjectChartScale = 'day'): string {
     return workspacesPanel.renderProjectMatrixHeatmap.call(this.host(), snapshot, range, copy, scale);
   }
 
-  private renderProjectMatrixTrend(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90,
+  renderProjectMatrixTrend(snapshot: ProjectUsageMatrixSnapshot, range: 30 | 90,
     copy: ProjectMatrixUiCopy, scale: ProjectChartScale = 'day'): string {
     return workspacesPanel.renderProjectMatrixTrend.call(this.host(), snapshot, range, copy, scale);
   }
 
-  private renderProjectUsageMatrix(provider: SettingProvider): string {
+  renderProjectUsageMatrix(provider: SettingProvider): string {
     return workspacesPanel.renderProjectUsageMatrix.call(this.host(), provider);
   }
 
-  private renderProjectData(provider: SettingProvider = 'claude'): string {
+  renderProjectData(provider: SettingProvider = 'claude'): string {
     return workspacesPanel.renderProjectData.call(this.host(), provider);
   }
 
-  private renderBranchData(): string {
+  renderBranchData(): string {
     return workspacesPanel.renderBranchData.call(this.host());
   }
 
@@ -5655,30 +5605,30 @@ export class UsageWebviewProvider {
    * text-length thinking estimate is deliberately excluded here (it lives on
    * the Sessions tab, clearly marked as an estimate). Hidden on light days.
    */
-  private renderTodayInsights(provider: SettingProvider = 'claude'): string {
+  renderTodayInsights(provider: SettingProvider = 'claude'): string {
     return workspacesPanel.renderTodayInsights.call(this.host(), provider);
   }
 
-  private getTodayAttribution(): UsageAttribution {
+  getTodayAttribution(): UsageAttribution {
     return workspacesPanel.getTodayAttribution.call(this.host());
   }
 
   /** Cache hit rate of input-side tokens: cacheRead / (input + cacheWrite + cacheRead). */
-  private cacheHitRate(d: UsageData): number | null {
+  cacheHitRate(d: UsageData): number | null {
     return workspacesPanel.cacheHitRate.call(this.host(), d);
   }
 
-  private formatPercent(value: number | null): string {
+  formatPercent(value: number | null): string {
     return workspacesPanel.formatPercent.call(this.host(), value);
   }
 
   /** Compact model label: "claude-sonnet-4-5-20250929[1m]" → "sonnet-4-5". */
-  private shortModelName(model: string): string {
+  shortModelName(model: string): string {
     return workspacesPanel.shortModelName.call(this.host(), model);
   }
 
   /** Distinct models in a usage aggregate, most expensive first, shortened. */
-  private modelList(d: UsageData): { short: string; full: string } {
+  modelList(d: UsageData): { short: string; full: string } {
     return workspacesPanel.modelList.call(this.host(), d);
   }
 
@@ -5688,13 +5638,13 @@ export class UsageWebviewProvider {
    * diagnostic — it tells whether the provider reuses the prompt cache across
    * a workflow's agents (see the hint line / V2.1-WORKFLOW-SPEC §Phase 2).
    */
-  private renderWorkflowData(now: Date = new Date()): string {
+  renderWorkflowData(now: Date = new Date()): string {
     return workspacesPanel.renderWorkflowData.call(this.host(), now);
   }
 
   /** Sum two UsageData (run sub-agents + main-session orchestration), merging
    * the per-model breakdowns. Used for the Workflows headline row (Phase 7c). */
-  private mergeUsage(a: UsageData, b?: UsageData): UsageData {
+  mergeUsage(a: UsageData, b?: UsageData): UsageData {
     return workspacesPanel.mergeUsage.call(this.host(), a, b);
   }
 
@@ -5707,11 +5657,11 @@ export class UsageWebviewProvider {
 
   /** Usage-attribution section for the Content tab: scope selector (Day /
    * Week / Month / one session / one project) + the panel, default Week. */
-  private renderAttributionSection(): string {
+  renderAttributionSection(): string {
     return insightsPanel.renderAttributionSection.call(this.host());
   }
 
-  private renderAttributionSectionData(): string {
+  renderAttributionSectionData(): string {
     return insightsPanel.renderAttributionSectionData.call(this.host());
   }
 
@@ -6032,7 +5982,7 @@ export class UsageWebviewProvider {
       });
   }
 
-  private adviceComparison(
+  adviceComparison(
     state: AdviceEffectivenessProviderState,
     recommendationId: string | undefined,
   ): {
@@ -6088,7 +6038,7 @@ export class UsageWebviewProvider {
    * Recommendations cards instead of creating a third experience. Machine
    * summaries and prompt samples are intentionally never rendered here.
    */
-  private renderAdviceEffectivenessBody(provider: AdviceEffectivenessProvider): string {
+  renderAdviceEffectivenessBody(provider: AdviceEffectivenessProvider): string {
     return insightsPanel.renderAdviceEffectivenessBody.call(this.host(), provider);
   }
 
@@ -6097,7 +6047,7 @@ export class UsageWebviewProvider {
    * advice button used to live in the content-analysis header; this gives it a
    * proper home with a one-line explanation of what gets sent.
    */
-  private renderAdviceCard(): string {
+  renderAdviceCard(): string {
     return insightsPanel.renderAdviceCard.call(this.host());
   }
 
@@ -6108,7 +6058,7 @@ export class UsageWebviewProvider {
    * the same sealed-request hooks as advice. The result skeleton is baked
    * in (hidden) so the webview JS only fills text — no labels passed to JS.
    */
-  private renderOptimizerCard(): string {
+  renderOptimizerCard(): string {
     return insightsPanel.renderOptimizerCard.call(this.host());
   }
 
@@ -6127,53 +6077,59 @@ export class UsageWebviewProvider {
    * off by default, no prompts. First card: the cache-churn bill. Styled to the
    * plugin's existing card language (theme vars), with a small "estimate" tag
    * as the honest signature. */
-  /** The cache analyses, recomputed at most once a week (they move slowly). */
-  private getAnalysis(): NonNullable<UsageWebviewProvider['analysisCache']> {
-    const WEEK = 7 * 24 * 60 * 60 * 1000;
-    if (!this.analysisCache || Date.now() - this.analysisCache.at > WEEK) {
+  getAnalysis(): NonNullable<UsageWebviewProvider['analysisCache']> {
+    const timeZone = I18n.getTimezone();
+    const pricingRevision = getPricingRevision();
+    const now = Date.now();
+    if (!this.analysisCache || this.analysisCache.records !== this.allRecords ||
+        this.analysisCache.timeZone !== timeZone || this.analysisCache.pricingRevision !== pricingRevision ||
+        now - this.analysisCache.at > 7 * 24 * 60 * 60 * 1000) {
       this.analysisCache = {
-        at: Date.now(),
+        at: now,
+        records: this.allRecords,
+        timeZone,
+        pricingRevision,
         ttl: ClaudeDataLoader.estimateCacheTtl(this.allRecords),
         churn: ClaudeDataLoader.estimateCacheChurnCost(this.allRecords, 30),
         byModel: ClaudeDataLoader.cacheStatsByModel(this.allRecords, 30),
         rightsizing: ClaudeDataLoader.modelRightsizing(this.allRecords, 30),
         health: ClaudeDataLoader.sessionHealth(this.allRecords, 30),
-        hours: ClaudeDataLoader.activeHours(this.allRecords, 30, I18n.getTimezone()),
+        hours: ClaudeDataLoader.activeHours(this.allRecords, 30, timeZone),
         skillRoi: ClaudeDataLoader.skillRoi(this.allRecords, 30),
       };
     }
     return this.analysisCache;
   }
 
-  private renderInsights(): string {
+  renderInsights(): string {
     return insightsPanel.renderInsights.call(this.host());
   }
 
-  private canMergeCacheWarmthIntoInsights(): boolean {
+  canMergeCacheWarmthIntoInsights(): boolean {
     return insightsPanel.canMergeCacheWarmthIntoInsights.call(this.host());
   }
 
   /** "cache warmth" insight: an estimate of how long the prompt cache stays
    * warm while idle, measured from the user's own turns. Aggregate only. */
-  private renderCacheWarmth(): string {
+  renderCacheWarmth(): string {
     return insightsPanel.renderCacheWarmth.call(this.host());
   }
 
-  private renderCostliestMessages(): string {
+  renderCostliestMessages(): string {
     return insightsPanel.renderCostliestMessages.call(this.host());
   }
 
-  private usageDiagnosticsRenderCache?: Partial<Record<SettingProvider, {
+  usageDiagnosticsRenderCache?: Partial<Record<SettingProvider, {
     source: unknown; diagnosticSource: unknown; key: string; html: string;
   }>>;
 
   /** Default-off, numeric-only diagnostics in the existing Content panel. The
    * lazy provider source and calendar projection are untouched while disabled. */
-  private renderUsageDiagnostics(provider: SettingProvider): string {
+  renderUsageDiagnostics(provider: SettingProvider): string {
     return insightsPanel.renderUsageDiagnostics.call(this.host(), provider);
   }
 
-  private renderContentData(provider: SettingProvider = 'claude'): string {
+  renderContentData(provider: SettingProvider = 'claude'): string {
     return insightsPanel.renderContentData.call(this.host(), provider);
   }
 
@@ -6181,7 +6137,7 @@ export class UsageWebviewProvider {
    * Static stacked-bar chart breaking each period into input / cache-read /
    * cache-write / output tokens — a finer view than the single-metric chart.
    */
-  private renderCompositionChart(
+  renderCompositionChart(
     items: { label: string; data: UsageData | CodexMetricTotals; key?: string }[],
     provider: SettingProvider = 'claude',
     drilldown: 'month' | 'codex-hour' | 'none' = items.some((item) => item.key)
@@ -6191,7 +6147,7 @@ export class UsageWebviewProvider {
     return chartsPanel.renderCompositionChart.call(this.host(), items, provider, drilldown);
   }
 
-  private renderDailyChart(
+  renderDailyChart(
     provider: SettingProvider = 'claude',
     claudeRows: { date: string; data: UsageData }[] = this.dailyDataForRolling30Days,
     claudeInteractiveDays?: ReadonlySet<string>,
@@ -6199,7 +6155,7 @@ export class UsageWebviewProvider {
     return chartsPanel.renderDailyChart.call(this.host(), provider, claudeRows, claudeInteractiveDays);
   }
 
-  private renderAllTimeChart(provider: SettingProvider = 'claude'): string {
+  renderAllTimeChart(provider: SettingProvider = 'claude'): string {
     return chartsPanel.renderAllTimeChart.call(this.host(), provider);
   }
 
@@ -6219,23 +6175,23 @@ export class UsageWebviewProvider {
    * output), heights proportional to each component's share of the bar's
    * cost. Order + colours match renderCompositionChart. Shared by the daily /
    * monthly and today-hourly cost charts. */
-  private costStackHtml(data: UsageData, barHeight: number): string {
+  costStackHtml(data: UsageData, barHeight: number): string {
     return chartsPanel.costStackHtml.call(this.host(), data, barHeight);
   }
 
-  private codexCostStackHtml(cost: EquivalentCostBreakdown, barHeight: number): string {
+  codexCostStackHtml(cost: EquivalentCostBreakdown, barHeight: number): string {
     return chartsPanel.codexCostStackHtml.call(this.host(), cost, barHeight);
   }
 
-  private codexCostHelp(cost: EquivalentCostBreakdown): string {
+  codexCostHelp(cost: EquivalentCostBreakdown): string {
     return chartsPanel.codexCostHelp.call(this.host(), cost);
   }
 
-  private codexCostLabel(cost: EquivalentCostBreakdown, processedTokens: number): string {
+  codexCostLabel(cost: EquivalentCostBreakdown, processedTokens: number): string {
     return chartsPanel.codexCostLabel.call(this.host(), cost, processedTokens);
   }
 
-  private renderMainCostChart(
+  renderMainCostChart(
     sortedData: Array<{
       date: string;
       data: UsageData | {
@@ -6256,21 +6212,21 @@ export class UsageWebviewProvider {
    * reference lines and a value label on top of every non-zero bar, so figures
    * stay readable without filling quiet hours with repeated zeroes.
    */
-  private renderCodexHourlyChart(rows: CodexHourlyUsageView[]): string {
+  renderCodexHourlyChart(rows: CodexHourlyUsageView[]): string {
     return chartsPanel.renderCodexHourlyChart.call(this.host(), rows);
   }
 
-  private renderHourlyChart(
+  renderHourlyChart(
     hourlyRows: { hour: string; data: UsageData }[] = this.hourlyDataForToday,
   ): string {
     return chartsPanel.renderHourlyChart.call(this.host(), hourlyRows);
   }
 
-  private getShortDate(dateString: string, monthly = false): string {
+  getShortDate(dateString: string, monthly = false): string {
     return chartsPanel.getShortDate.call(this.host(), dateString, monthly);
   }
 
-  private formatDate(dateString: string, monthly = false): string {
+  formatDate(dateString: string, monthly = false): string {
     return chartsPanel.formatDate.call(this.host(), dateString, monthly);
   }
 
@@ -6278,15 +6234,16 @@ export class UsageWebviewProvider {
 
   
 
-  private getStyles(): string {
+  getStyles(): string {
     return readInlineFallbackAssets(this.context?.extensionPath).cssText;
   }
 
-  private getScript(): string {
+  getScript(): string {
     return readInlineFallbackAssets(this.context?.extensionPath).jsText;
   }
 
   dispose(): void {
+    this.analysisCache = undefined;
     this.retireAchievementUsageObservations();
     this.todayAttributionCache = undefined;
     if (this.panel) {

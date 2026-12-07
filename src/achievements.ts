@@ -13,8 +13,14 @@ import { codexCollaborationEvidence, AchievementCollaborationEvidence } from './
 import { RECALIBRATED_ACHIEVEMENT_IDS_V2, isLegacyAchievementId } from './achievementRuleVersions';
 import { LONG_TERM_ACHIEVEMENT_DEFINITIONS, type LongTermAchievementId } from './achievementLongTerm';
 
-import { antigravityAchievementFamily, claudeAchievementFamily, codexModelFamily, normalizeCodexAchievementModel,
-  type AntigravityModelFamily, type CodexModelFamily, type ClaudeModelFamily } from './achievementModels';
+import {
+  claudeAchievementFamily,
+  codexModelFamily,
+  normalizeCodexAchievementModel,
+  type AntigravityModelFamily,
+  type CodexModelFamily,
+  type ClaudeModelFamily,
+} from './achievementModels';
 export { antigravityAchievementFamily, claudeAchievementFamily, codexModelFamily } from './achievementModels';
 export type { AntigravityModelFamily, CodexModelFamily, ClaudeModelFamily } from './achievementModels';
 type EffortTier = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';

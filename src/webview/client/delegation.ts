@@ -40,7 +40,7 @@ export interface DashboardDelegationHandlers {
   sessionSignal(el: HTMLElement): void;
   toggleSessionDetails(el: HTMLElement): void;
   toggleSessionColumns(el: HTMLElement): void;
-  copySession(el: HTMLElement): void;
+  copyWithFeedback(el: HTMLElement, text?: string, stopPropagation?: () => void): void;
   viewConversation(el: HTMLElement): void;
   resumeSession(el: HTMLElement): void;
   deleteSession(el: HTMLElement): void;
@@ -50,7 +50,6 @@ export interface DashboardDelegationHandlers {
   exportShareCardConfigured(): void;
   exportHeatmap(): void;
   publishHeatmap(): void;
-  copyPath(el: HTMLElement, event: Event): void;
   toggleProjectGroup(groupId: string): void;
   attrSetScope(kind: string): void;
   getAdvice(): void;
@@ -211,7 +210,7 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         handlers.toggleSessionColumns(el);
         break;
       case 'copySession':
-        handlers.copySession(el);
+        handlers.copyWithFeedback(el, el.dataset.sessionId);
         break;
       case 'viewConversation':
         handlers.viewConversation(el);
@@ -241,7 +240,7 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         handlers.publishHeatmap();
         break;
       case 'copyPath':
-        handlers.copyPath(el, event);
+        handlers.copyWithFeedback(el, el.dataset.path, () => event.stopPropagation());
         break;
       case 'toggleProjectGroup':
         if (arg) handlers.toggleProjectGroup(arg);

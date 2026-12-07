@@ -42,6 +42,7 @@ const FORBIDDEN_ENTRY_PATTERNS = [
   /^extension\/(?:src|tests|docs|scripts|\.github|\.codex|\.claude|\.agents|\.superpowers)(?:\/|$)/i,
   /^extension\/out\/test(?:\/|$)/i,
   /^extension\/tsconfig[^/]*\.json$/i,
+  /^extension\/(?:ARCHITECTURE(?:-zh-CN)?|LOCAL-DATA(?:\.zh-CN)?)\.md$/i,
   /^extension\/AGENTS(?:\.zh-CN)?\.md$/i,
   /^extension\/node_modules(?:\/|$)/i,
   /^extension\/issue87-.*\.cjs$/i,

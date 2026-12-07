@@ -30,7 +30,6 @@ import {
   AttributionEntry,
   AttributionScope,
   BranchUsage,
-  ClaudeCacheWriteSplit,
   ClaudeCompactEvent,
   ClaudeCostlyMessageCause,
   ClaudeEffortUsage,
@@ -252,7 +251,6 @@ export function recordTimestampBounds(
 const CLAUDE_CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR';
 const CLAUDE_PROJECTS_DIR_NAME = 'projects';
 const DEFAULT_CLAUDE_CODE_PATH = '.claude';
-const USAGE_DATA_GLOB_PATTERN = '**/*.jsonl';
 const USER_HOME_DIR = os.homedir();
 
 // XDG config directory

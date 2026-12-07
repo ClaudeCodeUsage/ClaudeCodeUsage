@@ -7,12 +7,15 @@ import {
   ClaudeUsageIndex,
   IndexedRecord,
   hydrateClaudeUsageIndex,
+  type ClaudeUsageIndexDiagnostics,
   stableFileId,
 } from './claudeIncrementalIndex';
-import { UsageFileFingerprint, UsageManifest } from './claudeUsageFiles';
+import { scanUsageManifest, UsageFileFingerprint, UsageManifest } from './claudeUsageFiles';
+import type { ClaudeWorkerRefreshInput, ClaudeWorkerRuntimeHints } from './claudeWorkerProtocol';
 import {
   AnalysisAcc,
   AnalysisStructuralEvent,
+  analysisWindowCutoffMs,
   ClaudeDataLoader,
   normalizeClaudeEffort,
   normalizeClaudeInferenceGeo,
@@ -83,7 +86,7 @@ export interface ClaudePersistedFileV1 {
     cat: AnalysisAcc['cat'];
     tools: AnalysisAcc['tools'];
     toolIdToName: AnalysisAcc['toolIdToName'];
-    seenUuids: string[];
+    seenUuids?: string[];
     cutoffMs: number;
     thinkingBySession: AnalysisAcc['thinkingBySession'];
     thinkingByDay: AnalysisAcc['thinkingByDay'];
@@ -96,7 +99,7 @@ export interface ClaudePersistedFileV1 {
     toolResultEstimatedTokens: number;
     structuralEvents?: AnalysisStructuralEvent[];
   } | null;
-  analysisAllUuids: string[];
+  analysisAllUuids?: string[];
   analysisRangeComplete: boolean;
   analysisFirstTimestampMs?: number;
   analysisLastTimestampMs?: number;
@@ -212,7 +215,12 @@ export function serializeClaudeIndexV1(
   salt: string,
 ): ClaudePersistedIndexV1 {
   const files: Record<string, ClaudePersistedFileV1> = Object.create(null);
+  const archiveCutoff = analysisWindowCutoffMs(Date.now(), 35);
   for (const file of index.files.values()) {
+    const lastActivity = file.analysisLastTimestampMs;
+    const archived = lastActivity !== undefined && !file.analysisHasUnboundedTimestamp &&
+      lastActivity < Math.min(archiveCutoff, file.analysis?.cutoffMs ?? Infinity) &&
+      file.fingerprint.mtimeMs < archiveCutoff && !file.analysis?.seenUuids.size;
     const fileKey = claudeFileStorageKey(file.path, salt);
     const firstUsage = file.usage.values().next().value as IndexedRecord | undefined;
     const agentType = sanitizeLabel(firstUsage?.record._agentType, 80);
@@ -251,7 +259,7 @@ export function serializeClaudeIndexV1(
               Object.entries(file.analysis.tools).map(([k, v]) => [k, { ...v }]),
             ),
             toolIdToName: { ...file.analysis.toolIdToName },
-            seenUuids: [...file.analysis.seenUuids],
+            ...(archived ? {} : { seenUuids: [...file.analysis.seenUuids] }),
             cutoffMs: file.analysis.cutoffMs,
             thinkingBySession: Object.fromEntries(
               Object.entries(file.analysis.thinkingBySession).map(([k, v]) => [k, { ...v }]),
@@ -281,7 +289,7 @@ export function serializeClaudeIndexV1(
               : {}),
           }
         : null,
-      analysisAllUuids: [...file.analysisAllUuids],
+      ...(archived ? {} : { analysisAllUuids: [...file.analysisAllUuids] }),
       analysisRangeComplete: file.analysisRangeComplete,
       ...(file.analysisFirstTimestampMs !== undefined
         ? { analysisFirstTimestampMs: file.analysisFirstTimestampMs }
@@ -335,7 +343,8 @@ export function validateClaudePersistedIndex(raw: unknown): ClaudePersistedIndex
       typeof item.acceptedValidEof !== 'boolean' ||
       typeof item.firstTimestampMs !== 'number' ||
       !Array.isArray(item.usage) ||
-      !Array.isArray(item.prompts)
+      !Array.isArray(item.prompts) ||
+      (item.analysisAllUuids !== undefined && !Array.isArray(item.analysisAllUuids))
     ) {
       return null;
     }
@@ -543,6 +552,30 @@ export function claudeIndexMatchesManifest(
   return count === Object.keys(persisted.files).length;
 }
 
+export async function adoptClaudeIndex(
+  input: Pick<ClaudeWorkerRefreshInput, 'indexPath' | 'salt' | 'timeZone' | 'analyzeContent' | 'windowDays' | 'dataDirectory'>,
+  manifest?: UsageManifest,
+) {
+  const persistedIndex = await loadClaudeIndex(input.indexPath);
+  if (!persistedIndex || persistedIndex.salt !== input.salt || persistedIndex.timeZone !== input.timeZone ||
+      persistedIndex.analyzeContent !== input.analyzeContent || persistedIndex.windowDays !== input.windowDays) return null;
+  manifest ??= await scanUsageManifest([input.dataDirectory]);
+  if (!claudeIndexMatchesManifest(persistedIndex, manifest.entries.values())) return null;
+  const { index, matchedFiles } = await restoreClaudeIndexFromDisk(persistedIndex, manifest, input.salt);
+  if (matchedFiles !== manifest.entries.size) return null;
+  const diagnostics: ClaudeUsageIndexDiagnostics = {
+    filesDiscovered: matchedFiles,
+    filesFailed: 0,
+    bytesRead: 0,
+    linesParsed: 0,
+    bodyReads: 0,
+    aggregateMutations: 0,
+    readParseMs: 0,
+    changed: { append: 0, rebuild: 0, move: 0, delete: 0 },
+  };
+  return { index, persistedIndex, manifest, matchedFiles, diagnostics };
+}
+
 /** Rehydrate a runtime ClaudeUsageIndex from a validated disk snapshot and live manifest. */
 export async function restoreClaudeIndexFromDisk(
   persisted: ClaudePersistedIndexV1,
@@ -733,7 +766,7 @@ export async function restoreClaudeIndexFromDisk(
             cat: saved.analysis.cat,
             tools: saved.analysis.tools,
             toolIdToName: saved.analysis.toolIdToName,
-            seenUuids: new Set(saved.analysis.seenUuids),
+            seenUuids: new Set(saved.analysis.seenUuids ?? []),
             cutoffMs: saved.analysis.cutoffMs,
             prompts: [],
             thinkingBySession: saved.analysis.thinkingBySession,
@@ -750,7 +783,7 @@ export async function restoreClaudeIndexFromDisk(
               : {}),
           }
         : null,
-      analysisAllUuids: new Set(saved.analysisAllUuids),
+      analysisAllUuids: new Set(saved.analysisAllUuids ?? []),
       analysisRangeComplete: saved.analysisRangeComplete,
       ...(saved.analysisFirstTimestampMs !== undefined
         ? { analysisFirstTimestampMs: saved.analysisFirstTimestampMs }
@@ -773,4 +806,46 @@ export async function restoreClaudeIndexFromDisk(
     manifestEntries: matchedManifestEntries,
   });
   return { index, matchedFiles: matched.length };
+}
+
+export function collectClaudeRuntimeHints(
+  files: Iterable<{
+    path: string;
+    aiTitle?: { text: string; endOffset: number };
+    customTitle?: { text: string; endOffset: number };
+    agentTask?: string;
+    usage: Map<string, { record: { _projectPath?: string } }>;
+  }>,
+): ClaudeWorkerRuntimeHints {
+  const cwdMap = new Map<string, string>();
+  const titleMap = new Map<
+    string,
+    { aiTitle?: { text: string; endOffset: number }; customTitle?: { text: string; endOffset: number } }
+  >();
+  const taskMap = new Map<string, string>();
+
+  for (const file of files) {
+    const info = ClaudeDataLoader.parseSessionInfo(file.path);
+    if (!cwdMap.has(info.projectPath)) {
+      const firstUsage = file.usage.values().next().value;
+      const projectPath = firstUsage?.record._projectPath;
+      if (projectPath && projectPath !== info.projectPath) {
+        cwdMap.set(info.projectPath, projectPath);
+      }
+    }
+    if (file.aiTitle || file.customTitle) {
+      titleMap.set(file.path, {
+        ...(file.aiTitle ? { aiTitle: file.aiTitle } : {}),
+        ...(file.customTitle ? { customTitle: file.customTitle } : {}),
+      });
+    }
+    if (file.agentTask) {
+      taskMap.set(file.path, file.agentTask);
+    }
+  }
+  return {
+    cwdByEncodedDir: [...cwdMap.entries()],
+    titlesByPath: [...titleMap.entries()],
+    taskByPath: [...taskMap.entries()],
+  };
 }
