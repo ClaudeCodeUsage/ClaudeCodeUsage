@@ -198,6 +198,14 @@
   outline-offset: 1px;
 }
 
+.settings-portability-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ccu-space-2);
+  margin-bottom: var(--ccu-space-3);
+}
+
 @media (max-width: 520px) {
   .settings-panel .settings-format-control {
     flex: 0 0 auto;

@@ -1,3 +1,5 @@
+import { computeBudgetProgress } from '../../budgetAlerts';
+import { renderExportButtons } from './exportButtons';
 import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
 import { I18n, achievementCopyFor, weeklyQuotaPaceCopy } from '../../i18n';
 import {adaptClaudeQuotaPace, adaptCodexQuotaPace, QUOTA_PACE_MAX_WINDOWS} from '../../quotaPaceAdapters';
@@ -39,6 +41,7 @@ import {
   UsageData,
 } from '../../types';
 import {
+  dayKeyInZone,
   formatHourLabel,
   resolveTimeZone,
   rollingDayKeys,
@@ -62,6 +65,88 @@ export function renderRefreshState(this: WebviewHost): string {
       return '<p class="table-hint" data-refresh-feedback="' + provider + '"' + (text ? '' : ' hidden') + '>' +
         this.escapeHtml(provider === 'codex' ? 'Codex · ' : 'Claude · ') + this.escapeHtml(text) + '</p>';
     }).join('') + '</div>';
+  }
+
+export function renderBudgetProgressCard(this: WebviewHost): string {
+    const dailyBudgetUsd = Math.max(0, Number(this.setting<number>('dailyBudgetUsd', 0)) || 0);
+    const monthlyBudgetUsd = Math.max(0, Number(this.setting<number>('monthlyBudgetUsd', 0)) || 0);
+    if (dailyBudgetUsd <= 0 && monthlyBudgetUsd <= 0) {
+      return '';
+    }
+    let summary = this.budgetSpendSummary;
+    if (!summary) {
+      const tz = I18n.getTimezone();
+      const now = Date.now();
+      const todayKey = dayKeyInZone(new Date(now), tz);
+      const monthPrefix = todayKey.slice(0, 7);
+      const codexOn = this.setting<boolean>('codex.enabled', true);
+      const agOn = this.setting<boolean>('antigravity.enabled', true);
+      const codexMonth = codexOn && this.codexView
+        ? (this.codexView.allTimeDaily ?? this.codexView.last30DaysDaily)
+            .filter((row) => row.day.startsWith(monthPrefix))
+            .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0)
+        : 0;
+      const agMonth = agOn && this.antigravityView
+        ? this.antigravityView.dailyForHeatmap
+            .filter((row) => row.day.startsWith(monthPrefix))
+            .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0)
+        : 0;
+      const claudeDailyRows = this.dailyDataForEveryDay.length ? this.dailyDataForEveryDay : this.dailyDataForRolling30Days;
+      const claudeMonth = claudeDailyRows
+        .filter((row) => row.date.startsWith(monthPrefix))
+        .reduce((acc, row) => acc + (row.data.totalCost || 0), 0);
+      const dailySpentUsd =
+        (this.todayData?.totalCost ?? 0) +
+        (codexOn && this.codexView
+          ? (this.codexView.last30DaysDaily.find((r) => r.day === todayKey)?.apiEquivalent.equivalentUsd ?? 0)
+          : 0) +
+        (agOn && this.antigravityView?.snapshotDay === todayKey && this.antigravityView.today.apiEquivalent.pricedTokens > 0
+          ? this.antigravityView.today.apiEquivalent.equivalentUsd
+          : 0);
+      summary = {
+        dailySpentUsd,
+        monthlySpentUsd: claudeMonth + codexMonth + agMonth,
+        includesEstimatedEquivalent: Boolean(
+          (codexOn && this.codexView) || (agOn && this.antigravityView),
+        ),
+      };
+    }
+    const items = computeBudgetProgress({
+      dailyBudgetUsd,
+      monthlyBudgetUsd,
+      dailySpentUsd: summary.dailySpentUsd,
+      monthlySpentUsd: summary.monthlySpentUsd,
+      includesEstimatedEquivalent: summary.includesEstimatedEquivalent,
+    });
+    if (items.length === 0) {
+      return '';
+    }
+    const nav = I18n.t.dashboardNavigation;
+    const esc = (text: string): string => this.escapeHtml(text);
+    const rowsHtml = items.map((item) => {
+      const label = item.kind === 'daily' ? nav.budgetDaily : nav.budgetMonthly;
+      const pctRounded = Math.max(0, Math.round(item.percent));
+      const fillPct = Math.min(100, Math.max(0, item.percent)).toFixed(1);
+      const statusBadge = item.level === 'exceeded'
+        ? '<span class="budget-status-badge is-exceeded">' + esc(nav.budgetExceeded) + '</span>'
+        : item.level === 'warn'
+          ? '<span class="budget-status-badge is-warn">' + esc(nav.budgetWarning) + '</span>'
+          : '';
+      const barClass = item.level === 'exceeded' ? ' is-exceeded' : item.level === 'warn' ? ' is-warn' : '';
+      const valuesText = I18n.formatCurrency(item.spentUsd) + ' / ' + I18n.formatCurrency(item.limitUsd) + ' (' + pctRounded + '%)';
+      return '<div class="budget-row" data-budget-kind="' + item.kind + '" data-budget-level="' + item.level + '">' +
+        '<div class="budget-row-head"><span class="budget-row-label">' + esc(label) + statusBadge + '</span>' +
+        '<span class="budget-row-values">' + esc(valuesText) + '</span></div>' +
+        '<div class="budget-bar-track" role="progressbar" aria-label="' + esc(label) + '" aria-valuenow="' + pctRounded +
+        '" aria-valuemin="0" aria-valuemax="100"><div class="budget-bar-fill' + barClass +
+        '" style="width:' + fillPct + '%"></div></div></div>';
+    }).join('');
+    const note = summary.includesEstimatedEquivalent
+      ? '<p class="table-hint budget-estimate-note">' + esc(nav.budgetEstimateNote) + '</p>'
+      : '';
+    return '<section class="usage-summary budget-progress-card" aria-label="' + esc(nav.budgetTitle) + '">' +
+      '<div class="section-header"><h3>' + esc(nav.budgetTitle) + '</h3></div>' +
+      rowsHtml + note + '</section>';
   }
 
 export function renderWeeklyQuotaPace(this: WebviewHost, provider: SettingProvider): string {
@@ -322,9 +407,9 @@ export function renderTodayData(this: WebviewHost, provider: SettingProvider = '
 
       hourlyBreakdown =
         '<div class="daily-breakdown" data-hourly-overview>' +
-        '<h3>' +
+        '<div class="section-header"><h3>' +
         I18n.t.popup.hourlyBreakdown +
-        '</h3>' +
+        '</h3>' + renderExportButtons(this, 'daily') + '</div>' +
         '<div class="chart-tabs">' +
         '<button class="chart-tab active" data-metric="cost">' +
         cost +
@@ -640,7 +725,8 @@ export function renderCodexHourlyBreakdown(this: WebviewHost,
     const heading = day
       ? '<h4>' + this.escapeHtml(this.formatDate(day)) + ' · ' +
         this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h4>'
-      : '<h3>' + this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h3>';
+      : '<div class="section-header"><h3>' + this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h3>' +
+        renderExportButtons(this, 'daily') + '</div>';
     return '<div class="' + (day ? 'hourly-breakdown' : 'daily-breakdown') +
       '" data-codex-time-series' + (day
         ? ' data-codex-materialized-hours="true" data-date="' + this.escapeHtml(day) + '"'
@@ -1295,7 +1381,8 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
       const rows = projection?.daily ?? view.last30DaysDaily;
       const breakdown = rows.length === 0
         ? '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>'
-        : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><h3>' + this.escapeHtml(copy.daily) + '</h3>' +
+        : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><div class="section-header"><h3>' +
+          this.escapeHtml(copy.daily) + '</h3>' + renderExportButtons(this, 'daily') + '</div>' +
           '<div class="chart-tabs">' +
           '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
           '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
@@ -1375,7 +1462,7 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
       dailyDisplayRows.length > 0
         ? `
       <div class="daily-breakdown" data-claude-last30-daily data-last30-daily>
-        <h3>${I18n.t.popup.dailyBreakdown}</h3>
+        <div class="section-header"><h3>${I18n.t.popup.dailyBreakdown}</h3>${renderExportButtons(this, 'daily')}</div>
 
         <!-- Chart Tabs -->
         <div class="chart-tabs">
@@ -1554,7 +1641,8 @@ export function renderAllTimeData(this: WebviewHost, provider: SettingProvider =
       const rows = view.monthly;
       const breakdown = rows.length === 0
         ? '<div class="no-data"><p>' + this.escapeHtml(copy.noMonthlyData) + '</p></div>'
-        : '<div class="daily-breakdown" data-codex-time-series><h3>' + this.escapeHtml(copy.monthly) + '</h3>' +
+        : '<div class="daily-breakdown" data-codex-time-series><div class="section-header"><h3>' +
+          this.escapeHtml(copy.monthly) + '</h3>' + renderExportButtons(this, 'daily') + '</div>' +
           '<div class="chart-tabs">' +
           '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
           '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
@@ -1621,7 +1709,7 @@ export function renderAllTimeData(this: WebviewHost, provider: SettingProvider =
       this.dailyDataForAllTime.length > 0
         ? `
       <div class="daily-breakdown">
-        <h3>${I18n.t.popup.monthlyBreakdown}</h3>
+        <div class="section-header"><h3>${I18n.t.popup.monthlyBreakdown}</h3>${renderExportButtons(this, 'daily')}</div>
 
         <!-- Chart Tabs -->
         <div class="chart-tabs">

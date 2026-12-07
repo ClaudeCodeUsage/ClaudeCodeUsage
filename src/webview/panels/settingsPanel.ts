@@ -112,7 +112,12 @@ export function renderSettingsPanel(this: WebviewHost, provider: SettingProvider
       this.escapeHtml(JSON.stringify(visible.filter((setting) => !setting.secret && setting.storage !== 'secret').map((setting) => setting.key))) +
       '">' +
       t.settingsResetAll +
-      '</button><span class="table-hint">' + this.escapeHtml(I18n.dashboardFeedback.resetPreservesKey) + '</span></div>';
+      '</button><span class="table-hint">' + this.escapeHtml(I18n.dashboardFeedback.resetPreservesKey) + '</span></div>' +
+      '<div class="settings-portability-actions">' +
+      '<button class="btn-secondary btn-small" type="button" data-action="exportSettingsJson">' + esc(ux.exportSettings) + '</button>' +
+      '<button class="btn-secondary btn-small" type="button" data-action="importSettingsJson">' + esc(ux.importSettings) + '</button>' +
+      '<span id="settingsPortabilityStatus" class="table-hint" role="status" aria-live="polite"></span>' +
+      '</div>';
     for (const g of groups) {
       const items = visible.filter((s) => s.group === g.key);
       if (items.length === 0) {

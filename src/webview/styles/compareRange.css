@@ -2,8 +2,17 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.compare-usage > h2 {
+.compare-usage > h2,
+.compare-usage > .section-header h2 {
   margin: 0 0 var(--ccu-space-2);
+}
+.compare-usage > .section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ccu-space-2);
+  margin-bottom: var(--ccu-space-2);
 }
 .compare-usage > .model-details {
   margin: 0 0 var(--ccu-space-3);
@@ -95,4 +104,8 @@
 .compare-models li strong {
   margin-inline-start: var(--ccu-space-2);
   font-variant-numeric: tabular-nums;
+}
+.compare-total-col {
+  font-weight: 600;
+  border-inline-start: 1px solid var(--vscode-panel-border);
 }

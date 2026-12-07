@@ -1,0 +1,137 @@
+import { test } from 'node:test';
+import * as assert from 'node:assert/strict';
+
+import { buildUsageExport, csvEscapeCell, sanitizeExportName } from '../usageExport';
+import type { ComparisonProjection } from '../timeRangeProjection';
+
+test('csvEscapeCell neutralizes formula injection prefixes and applies RFC 4180 quoting', () => {
+  assert.equal(csvEscapeCell('=CMD|"/C calc"!A0'), `"'=CMD|""/C calc""!A0"`);
+  assert.equal(csvEscapeCell('+1+1'), "'+1+1");
+  assert.equal(csvEscapeCell(' -2+3'), "' -2+3");
+  assert.equal(csvEscapeCell('@SUM(A1:A2)'), "'@SUM(A1:A2)");
+  assert.equal(csvEscapeCell('\tcmd'), "'\tcmd");
+  assert.equal(csvEscapeCell('alpha, "beta"'), '"alpha, ""beta"""');
+  assert.equal(csvEscapeCell(null), '');
+  assert.equal(csvEscapeCell(12.5), '12.5');
+});
+
+test('sanitizeExportName strips filesystem directory prefixes cleanly', () => {
+  assert.equal(sanitizeExportName('/Users/alice/dev/secret-repo'), 'secret-repo');
+  assert.equal(sanitizeExportName('C:\\Users\\bob\\work\\app\\'), 'app');
+  assert.equal(sanitizeExportName('   '), 'unattributed');
+});
+
+test('buildUsageExport strips OS paths across sessions/projects and keeps formula-safe CSV', () => {
+  const sessionsCsv = buildUsageExport({
+    dataset: 'sessions',
+    format: 'csv',
+    provider: 'claude',
+    range: '7d',
+    timeZone: 'UTC',
+    now: Date.UTC(2026, 6, 20, 12),
+    sessionRows: [
+      {
+        provider: 'claude',
+        sessionTitle: '=HYPERLINK("http://bad","=Fix")',
+        projectName: '/Users/alice/private-org/repo-alpha',
+        models: ['claude-sonnet-4-5'],
+        lastActiveIso: '2026-07-20T10:00:00.000Z',
+        durationMs: 90_000,
+        estimatedUsd: 1.25,
+        totalTokens: 50_000,
+        cacheHitRatePct: 80.5,
+      },
+    ],
+  });
+  assert.equal(sessionsCsv.rowCount, 1);
+  assert.ok(!sessionsCsv.content.includes('/Users/alice'));
+  assert.ok(sessionsCsv.content.includes("'=HYPERLINK("));
+  assert.ok(sessionsCsv.content.includes(',repo-alpha,'));
+
+  const projectsJson = buildUsageExport({
+    dataset: 'projects',
+    format: 'json',
+    provider: 'codex',
+    range: '30d',
+    timeZone: 'UTC',
+    now: Date.UTC(2026, 6, 20, 12),
+    projectRows: [
+      {
+        provider: 'codex',
+        projectName: '/home/dev/work/atlas',
+        sessions: 4,
+        estimatedUsd: 3.4,
+        freshTokens: 12000,
+        outputTokens: 3000,
+        cacheReadTokens: 80000,
+        totalTokens: 95000,
+      },
+    ],
+  });
+  const parsed = JSON.parse(projectsJson.content) as {
+    format: string;
+    privacyNote: string;
+    rows: Array<{ project_name: string }>;
+  };
+  assert.equal(parsed.format, 'claude-code-usage-export');
+  assert.match(parsed.privacyNote, /omitted/i);
+  assert.equal(parsed.rows[0].project_name, 'atlas');
+  assert.ok(!projectsJson.content.includes('/home/dev'));
+});
+
+test('buildUsageExport compare dataset includes aggregated total row', () => {
+  const projections: ComparisonProjection[] = [
+    {
+      provider: 'claude',
+      activeDays: 2,
+      sessions: 4,
+      freshTokens: 1000,
+      cacheReadTokens: 3000,
+      cacheWriteTokens: 500,
+      cacheDenominatorTokens: 4000,
+      cacheHitRate: 0.75,
+      estimatedUsd: 8,
+      partial: false,
+      daily: [{ day: '2026-07-19', freshTokens: 500, estimatedUsd: 4 }, { day: '2026-07-20', freshTokens: 500, estimatedUsd: 4 }],
+      models: [],
+    },
+    {
+      provider: 'codex',
+      activeDays: 1,
+      sessions: 1,
+      freshTokens: 2000,
+      cacheReadTokens: 1000,
+      cacheDenominatorTokens: 2000,
+      cacheHitRate: 0.5,
+      estimatedUsd: 2,
+      partial: false,
+      daily: [{ day: '2026-07-20', freshTokens: 2000, estimatedUsd: 2 }],
+      models: [],
+    },
+  ];
+  const exported = buildUsageExport({
+    dataset: 'compare',
+    format: 'json',
+    provider: 'compare',
+    range: '7d',
+    timeZone: 'UTC',
+    now: Date.UTC(2026, 6, 20, 12),
+    compareProjections: projections,
+  });
+  assert.equal(exported.rowCount, 3);
+  const parsed = JSON.parse(exported.content) as {
+    rows: Array<Record<string, unknown>>;
+    daily: unknown[];
+  };
+  assert.equal(parsed.daily.length, 2);
+  const totalRow = parsed.rows[2];
+  assert.equal(totalRow.provider, 'total');
+  assert.equal(totalRow.active_days, 2);
+  assert.equal(totalRow.sessions, 5);
+  assert.equal(totalRow.estimated_usd, 10);
+  assert.equal(totalRow.uncached_tokens, 3000);
+  assert.equal(totalRow.cache_read_tokens, 4000);
+  assert.equal(totalRow.cache_write_tokens, 500);
+  assert.equal(totalRow.cache_hit_rate_pct, 66.7);
+  assert.equal(totalRow.avg_cost_per_session_usd, 2);
+});

@@ -21,6 +21,7 @@ import {
 import type { WebviewHost } from '../types';
 import { renderEnhancedSessionToolbar, sessionDrilldownLabels, sessionDrilldownKey, sessionRowMetadata } from '../sessionDrilldownMarkup';
 import { renderSessionDrawerTrigger } from './sessionDrawer';
+import { renderExportButtons } from './exportButtons';
 
 const activeDurations = new WeakMap<readonly unknown[], ReturnType<typeof ClaudeDataLoader.activeDurationBySession>>();
 
@@ -122,7 +123,8 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       const th = (key: string, label: string, title?: string): string =>
         '<th class="sortable" data-sortkey="' + key + '"' +
         (title ? ' title="' + this.escapeHtml(title) + '"' : '') + '>' + this.escapeHtml(label) + '</th>';
-      return subtotal + '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
+      return subtotal + '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
+        renderExportButtons(this, 'sessions') + '</div>' +
         '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + toolbar + filterBar +
         '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
         '<table class="daily-table sortable-table" data-provider-session-table>' +
@@ -396,7 +398,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
 
     return (
       '<div class="daily-breakdown">' +
-      '<h3>' + t.sessionBreakdown + '</h3>' +
+      '<div class="section-header"><h3>' + t.sessionBreakdown + '</h3>' + renderExportButtons(this, 'sessions') + '</div>' +
       '<p class="table-hint">' + t.sortHint + '</p>' +
       toolbar + filterBar +
       '<div class="session-list" id="sessionList">' +

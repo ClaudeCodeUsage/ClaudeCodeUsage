@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: '출력 요금',
       cacheReadRate: '캐시 읽기 요금',
       cacheWriteRate: '캐시 쓰기 요금',
+      exportSettings: '설정 내보내기(JSON)',
+      importSettings: '설정 가져오기(JSON)',
+      exportSettingsDone: '설정 백업을 저장했습니다.',
+      importSettingsConfirm: '이동 가능한 설정 변경 {count}개를 적용할까요? (시크릿과 로컬 경로는 유지됩니다)',
+      importSettingsDone: '설정 {count}개를 업데이트했습니다.',
+      importSettingsNoChanges: '백업의 모든 이동 가능한 설정이 이미 일치합니다.',
+      importSettingsInvalid: '선택한 파일이 올바른 Claude Code Usage 설정 백업이 아닙니다.',
+      importSettingsSkippedNote: '제외되었거나 알 수 없는 키 {skipped}개를 건너뛰었습니다.',
     },
     dashboardNavigation: {
       overview: '개요',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: '캐시되지 않은 입력 및 출력 토큰',
       compareTopModels: '주요 모델',
       compareCostNote: '비용은 로컬 사용량을 기준으로 API 요금으로 개별 추정합니다. 요금이 없는 사용량은 제외하고 주간 구독 한도는 별도로 표시합니다.',
+      compareTotal: '합계',
+      compareCacheHitRate: '캐시 적중률',
+      compareAvgCostPerSession: '세션당 평균 비용',
+      exportCsv: 'CSV 내보내기',
+      exportJson: 'JSON 내보내기',
+      exportDone: '{rows}개 행을 {file}(으)로 내보냈습니다.',
+      exportEmpty: '현재 공급자와 기간에 일치하는 데이터가 없습니다.',
+      budgetTitle: '지출 예산',
+      budgetDaily: '일간 예산',
+      budgetMonthly: '월간 예산',
+      budgetExceeded: '초과',
+      budgetWarning: '한도 임박',
+      budgetEstimateNote: '활성 공급자의 로컬 API 환산 추정 비용을 포함합니다.',
+      alertOpenDashboard: '대시보드 열기',
+      alertDailyBudget: '오늘 사용량이 일간 예산의 {percent}%에 도달했습니다({spent} / {limit}).',
+      alertMonthlyBudget: '이번 달 사용량이 월간 예산의 {percent}%에 도달했습니다({spent} / {limit}).',
+      alertQuotaHigh: '{provider} {window} 할당량이 {percent}%에 도달했습니다.',
+      alertQuotaEta: '{provider} {window} 할당량이 초기화 전 {eta} 이내에 소진될 것으로 예상됩니다.',
     },
     companion: {
       openDashboard: '전체 대시보드 열기',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         '상태 표시줄에 마우스를 올렸을 때의 작업과 사이드바는 선택적으로 켤 수 있습니다. ' +
         '2단계 탐색, 공통 사용자 지정 기간, 세 공급자 비교로 사용량을 살펴볼 수 있습니다. ' +
         '각 보기에서 세션을 좁혀 내장 패널로 열고, 설정을 검색하거나 표에서 모델 가격을 편집할 수 있습니다. ' +
+        '일/월간 예산 및 선택 알림, CSV/JSON 내보내기, 3사 비교 합계, 설정 JSON 백업/복원도 지원합니다. ' +
         '모듈형 esbuild 번들과 활성 보기만 렌더링하는 방식으로 시작 및 새로 고침 부담을 줄였습니다.',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: '상태 표시줄 마우스 오버에 모든 제공자 표시',
       help: '활성화된 제공자의 오늘 비용, 토큰 수, 남은 할당량을 비교합니다.',
+    },
+    dailyBudgetUsd: {
+      label: '일간 지출 예산 (USD)',
+      help: '0보다 크면 개요 탭에 일간 예산 진행 막대를 표시합니다(0이면 숨김).',
+    },
+    monthlyBudgetUsd: {
+      label: '월간 지출 예산 (USD)',
+      help: '0보다 크면 개요 탭에 월간 예산 진행 막대를 표시합니다(0이면 숨김).',
+    },
+    budgetAlertNotifications: {
+      label: '예산 및 할당량 임계값 알림',
+      help: '기본 꺼짐. 일/월간 예산이 80%/100%, 실시간 할당량이 80%/95%, 또는 5시간 할당량이 초기화 전에 소진될 것으로 예상되면 주기당 한 번 알립니다.',
     },
     "advice.apiFormat": {
       label: 'API 형식',

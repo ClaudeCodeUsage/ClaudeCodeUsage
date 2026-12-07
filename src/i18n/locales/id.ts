@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: 'Tarif output',
       cacheReadRate: 'Tarif baca cache',
       cacheWriteRate: 'Tarif tulis cache',
+      exportSettings: 'Ekspor pengaturan (JSON)',
+      importSettings: 'Impor pengaturan (JSON)',
+      exportSettingsDone: 'Cadangan pengaturan disimpan.',
+      importSettingsConfirm: 'Terapkan {count} perubahan pengaturan portabel? Rahasia dan jalur mesin lokal tetap tidak tersentuh.',
+      importSettingsDone: '{count} pengaturan diperbarui.',
+      importSettingsNoChanges: 'Semua pengaturan portabel di cadangan sudah cocok.',
+      importSettingsInvalid: 'File yang dipilih bukan cadangan pengaturan Claude Code Usage yang valid.',
+      importSettingsSkippedNote: 'Melewati {skipped} kunci yang dikecualikan atau tidak dikenal.',
     },
     dashboardNavigation: {
       overview: 'Ringkasan',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: 'Token input tanpa cache dan output',
       compareTopModels: 'Model teratas',
       compareCostNote: 'Biaya adalah estimasi API terpisah dari penggunaan lokal. Penggunaan tanpa harga tidak disertakan. Kuota langganan mingguan ditampilkan secara terpisah.',
+      compareTotal: 'Total',
+      compareCacheHitRate: 'Rasio hit cache',
+      compareAvgCostPerSession: 'Rata-rata biaya / sesi',
+      exportCsv: 'Ekspor CSV',
+      exportJson: 'Ekspor JSON',
+      exportDone: 'Mengekspor {rows} baris ke {file}.',
+      exportEmpty: 'Tidak ada baris yang cocok untuk penyedia dan rentang tanggal saat ini.',
+      budgetTitle: 'Anggaran pengeluaran',
+      budgetDaily: 'Anggaran harian',
+      budgetMonthly: 'Anggaran bulanan',
+      budgetExceeded: 'Melebihi batas',
+      budgetWarning: 'Mendekati batas',
+      budgetEstimateNote: 'Mencakup estimasi setara API lokal untuk penyedia yang aktif.',
+      alertOpenDashboard: 'Buka Dasbor',
+      alertDailyBudget: 'Penggunaan hari ini mencapai {percent}% dari anggaran ({spent} / {limit}).',
+      alertMonthlyBudget: 'Penggunaan bulanan mencapai {percent}% dari anggaran ({spent} / {limit}).',
+      alertQuotaHigh: 'Kuota {window} {provider} mencapai {percent}%.',
+      alertQuotaEta: 'Kuota {window} {provider} diperkirakan habis dalam {eta} (sebelum reset).',
     },
     companion: {
       openDashboard: 'Buka dasbor lengkap',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         'Aksi saat mengarahkan kursor ke bilah status dan panel samping dapat diaktifkan sesuai kebutuhan. ' +
         'Navigasi dua tingkat, rentang tanggal kustom bersama, dan perbandingan tiga penyedia memudahkan penelusuran penggunaan. ' +
         'Telusuri sesi dari berbagai tampilan, buka panel sesi, cari pengaturan, dan edit harga model dalam tabel. ' +
+        'Pantau anggaran harian/bulanan dengan peringatan kuota opsional, ekspor laporan CSV/JSON aman, lihat total perbandingan, dan cadangkan pengaturan sebagai JSON. ' +
         'Bundel esbuild modular dan perenderan tampilan aktif mengurangi beban saat memulai dan menyegarkan dasbor.',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: 'Semua penyedia di tooltip bilah status',
       help: 'Bandingkan biaya hari ini, token, dan sisa kuota untuk penyedia yang aktif.',
+    },
+    dailyBudgetUsd: {
+      label: 'Anggaran harian (USD)',
+      help: 'Tampilkan bilah progres anggaran harian di Ringkasan bila lebih dari 0 (0 = sembunyikan).',
+    },
+    monthlyBudgetUsd: {
+      label: 'Anggaran bulanan (USD)',
+      help: 'Tampilkan bilah progres anggaran bulanan di Ringkasan bila lebih dari 0 (0 = sembunyikan).',
+    },
+    budgetAlertNotifications: {
+      label: 'Beri tahu ambang anggaran dan kuota',
+      help: 'Nonaktif secara default. Tampilkan notifikasi sekali per siklus saat anggaran mencapai 80%/100%, kuota aktif mencapai 80%/95%, atau kuota 5j diperkirakan habis sebelum reset.',
     },
     "advice.apiFormat": {
       label: 'Format API',

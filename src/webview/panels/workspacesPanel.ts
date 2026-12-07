@@ -1,4 +1,5 @@
 import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
+import { renderExportButtons } from './exportButtons';
 import { projectChartProjection as computeProjectChartProjection, ProjectChartScale } from '../../projectChartProjection';
 import { ClaudeDataLoader } from '../../dataLoader';
 import { I18n, HEATMAP_ARTIFACT_TRANSLATIONS } from '../../i18n';
@@ -291,7 +292,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
       }).join('');
       const th = (key: string, label: string): string =>
         '<th class="sortable" data-sortkey="' + key + '">' + this.escapeHtml(label) + '</th>';
-      return subtotal + matrix + '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
+      return subtotal + matrix + '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
+        renderExportButtons(this, 'projects') + '</div>' +
         '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' +
         '<div class="daily-table-container" tabindex="0"><table class="daily-table sortable-table"><thead><tr>' +
         th('name', copy.projectLabel) + th('sessions', copy.threads) + th('processed', copy.processed) +
@@ -387,7 +389,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
 
     return (
       matrix + '<div class="daily-breakdown">' +
-      '<h3>' + t.projectBreakdown + '</h3>' +
+      '<div class="section-header"><h3>' + t.projectBreakdown + '</h3>' + renderExportButtons(this, 'projects') + '</div>' +
       '<p class="table-hint">' + t.sortHint + '</p>' +
       '<div class="daily-table-container" tabindex="0">' +
       '<table class="daily-table sortable-table">' +

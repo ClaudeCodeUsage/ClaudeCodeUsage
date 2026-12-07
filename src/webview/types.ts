@@ -197,6 +197,12 @@ export function inlineScriptJson(value: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
+export interface WebviewBudgetSummary {
+  dailySpentUsd: number;
+  monthlySpentUsd: number;
+  includesEstimatedEquivalent: boolean;
+}
+
 export interface DashboardLivePatch {
   mode?: 'full' | 'active-panel' | 'compare-range';
   panelId?: string;
@@ -534,6 +540,7 @@ export interface WebviewHost {
   };
   uiStateMirror?: WebviewUiStateMirror;
   requestedActiveTab?: string;
+  budgetSpendSummary?: WebviewBudgetSummary;
   setting<T>(key: string, fallback: T): T;
   escapeHtml(text: string): string;
   canShowCompare(): boolean;
@@ -552,6 +559,7 @@ export interface WebviewHost {
   renderRefreshState(): string;
   refreshStateText(provider: SettingProvider): string;
   renderQuotaBanner(provider?: SettingProvider): string;
+  renderBudgetProgressCard(): string;
   renderWeeklyQuotaPace(provider: SettingProvider): string;
   renderTodayData(provider?: SettingProvider): string;
   renderMonthData(provider?: SettingProvider): string;

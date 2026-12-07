@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: 'Output rate',
       cacheReadRate: 'Cache read rate',
       cacheWriteRate: 'Cache write rate',
+      exportSettings: 'Export settings (JSON)',
+      importSettings: 'Import settings (JSON)',
+      exportSettingsDone: 'Settings backup saved.',
+      importSettingsConfirm: 'Apply {count} portable setting changes? Secrets and local machine paths stay untouched.',
+      importSettingsDone: 'Applied {count} setting updates.',
+      importSettingsNoChanges: 'All portable settings in the backup already match.',
+      importSettingsInvalid: 'Selected file is not a valid Claude Code Usage settings backup.',
+      importSettingsSkippedNote: 'Skipped {skipped} excluded/unknown keys.',
     },
     dashboardNavigation: {
       overview: 'Overview',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: 'Uncached input + output tokens',
       compareTopModels: 'Top models',
       compareCostNote: 'Costs are separate API estimates from local usage. Unpriced usage is omitted from estimates. Weekly subscription allowances are shown separately.',
+      compareTotal: 'Total',
+      compareCacheHitRate: 'Cache hit rate',
+      compareAvgCostPerSession: 'Avg cost / session',
+      exportCsv: 'Export CSV',
+      exportJson: 'Export JSON',
+      exportDone: 'Exported {rows} rows to {file}.',
+      exportEmpty: 'No rows match the current provider and date range.',
+      budgetTitle: 'Spending budget',
+      budgetDaily: 'Daily budget',
+      budgetMonthly: 'Monthly budget',
+      budgetExceeded: 'Exceeded',
+      budgetWarning: 'Near limit',
+      budgetEstimateNote: 'Includes local API-equivalent estimates for enabled providers.',
+      alertOpenDashboard: 'Open Dashboard',
+      alertDailyBudget: 'Daily usage reached {percent}% of budget ({spent} / {limit}).',
+      alertMonthlyBudget: 'Monthly usage reached {percent}% of budget ({spent} / {limit}).',
+      alertQuotaHigh: '{provider} {window} quota reached {percent}%.',
+      alertQuotaEta: '{provider} {window} quota is projected to cap in {eta} (before reset).',
     },
     companion: {
       openDashboard: 'Open Full Dashboard',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         'Status bar hover actions and the sidebar companion are opt-in. ' +
         'Two-level navigation, a shared custom date range, and three-provider Compare make usage easier to explore. ' +
         'Drill into sessions across views, open the session drawer, search settings, and edit model prices in a table. ' +
+        'Track daily/monthly budgets and opt-in quota alerts, export sanitized CSV/JSON reports, see tri-provider Compare totals, and back up portable settings as JSON. ' +
         'Modular esbuild bundles and active-view rendering reduce startup and refresh work.',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: 'All providers in status bar hover',
       help: 'Compare today’s cost, tokens, and remaining quota for enabled providers.',
+    },
+    dailyBudgetUsd: {
+      label: 'Daily spending budget (USD)',
+      help: 'Show a daily budget progress bar in Overview when greater than 0. Set to 0 to hide.',
+    },
+    monthlyBudgetUsd: {
+      label: 'Monthly spending budget (USD)',
+      help: 'Show a monthly budget progress bar in Overview when greater than 0. Set to 0 to hide.',
+    },
+    budgetAlertNotifications: {
+      label: 'Notify on budget and quota thresholds',
+      help: 'Off by default. Show a VS Code notification once per cycle when daily/monthly budgets reach 80%/100%, live quotas reach 80%/95%, or 5h quota is projected to cap before reset.',
     },
     "codex.statusBarUsageFormat": {
       label: 'Codex status-bar usage format',

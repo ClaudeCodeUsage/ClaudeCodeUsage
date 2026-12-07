@@ -23,6 +23,8 @@ import {
 import type { WebviewHost } from '../types';
 import { shareCardConfig } from '../types';
 import { combinedHeatmapUiCopy } from '../sharingCopy';
+import { renderExportButtons } from './exportButtons';
+import { sessionDrilldownKey } from '../sessionDrilldownMarkup';
 
 export function renderSharingWorkspace(this: WebviewHost): string {
     const copy = combinedHeatmapUiCopy(I18n.getLocale());
@@ -385,21 +387,115 @@ export function renderCompareUsage(this: WebviewHost): string {
       '</span><strong>' + number(projection.freshTokens) + '</strong></span>' +
       '</div></article>';
   }).join('');
-  const rows = [
-    { id: 'estimated-cost', label: estimatedCost, value: (p: ComparisonProjection) => currency(p.estimatedUsd) },
-    { id: 'active-days', label: copy.compareActiveDays, value: (p: ComparisonProjection) => number(p.activeDays) },
-    { id: 'sessions', label: popup.sessions, value: (p: ComparisonProjection) => number(p.sessions) },
-    { id: 'uncached-tokens', label: copy.compareFreshTokens, value: (p: ComparisonProjection) => number(p.freshTokens) },
-    { id: 'cache-read', label: cacheRead, value: (p: ComparisonProjection) => number(p.cacheReadTokens) },
-    { id: 'cache-write', label: cacheWrite, value: (p: ComparisonProjection) => number(p.cacheWriteTokens) },
+  const showTotal = projections.length >= 2;
+  const unionDays = new Set<string>();
+  let totalCost = 0;
+  let hasAnyCost = false;
+  let totalSessions = 0;
+  let hasAnySessions = false;
+  let totalFresh = 0;
+  let totalCacheRead = 0;
+  let totalCacheWrite = 0;
+  let hasAnyCacheWrite = false;
+  let totalCacheDenom = 0;
+  let avgWeightedCost = 0;
+  let avgWeightedSessions = 0;
+  for (const p of projections) {
+    for (const day of p.daily) unionDays.add(day.day);
+    if (p.estimatedUsd !== undefined && Number.isFinite(p.estimatedUsd)) {
+      totalCost += p.estimatedUsd;
+      hasAnyCost = true;
+    }
+    if (p.sessions !== undefined && Number.isFinite(p.sessions)) {
+      totalSessions += p.sessions;
+      hasAnySessions = true;
+    }
+    totalFresh += p.freshTokens;
+    totalCacheRead += p.cacheReadTokens;
+    if (p.cacheWriteTokens !== undefined && Number.isFinite(p.cacheWriteTokens)) {
+      totalCacheWrite += p.cacheWriteTokens;
+      hasAnyCacheWrite = true;
+    }
+    totalCacheDenom += p.cacheDenominatorTokens;
+    if (
+      p.estimatedUsd !== undefined &&
+      Number.isFinite(p.estimatedUsd) &&
+      p.sessions !== undefined &&
+      p.sessions > 0
+    ) {
+      avgWeightedCost += p.estimatedUsd;
+      avgWeightedSessions += p.sessions;
+    }
+  }
+  const formatAvgCost = (p: ComparisonProjection): string =>
+    p.estimatedUsd !== undefined && p.sessions !== undefined && p.sessions > 0
+      ? currency(p.estimatedUsd / p.sessions)
+      : unavailable;
+
+  const rows: Array<{
+    id: string;
+    label: string;
+    value: (p: ComparisonProjection) => string;
+    total?: () => string;
+  }> = [
+    {
+      id: 'estimated-cost',
+      label: estimatedCost,
+      value: (p) => currency(p.estimatedUsd),
+      total: () => currency(hasAnyCost ? totalCost : undefined),
+    },
+    {
+      id: 'active-days',
+      label: copy.compareActiveDays,
+      value: (p) => number(p.activeDays),
+      total: () => number(unionDays.size),
+    },
+    {
+      id: 'sessions',
+      label: popup.sessions,
+      value: (p) => number(p.sessions),
+      total: () => number(hasAnySessions ? totalSessions : undefined),
+    },
+    {
+      id: 'uncached-tokens',
+      label: copy.compareFreshTokens,
+      value: (p) => number(p.freshTokens),
+      total: () => number(totalFresh),
+    },
+    {
+      id: 'cache-read',
+      label: cacheRead,
+      value: (p) => number(p.cacheReadTokens),
+      total: () => number(totalCacheRead),
+    },
+    {
+      id: 'cache-write',
+      label: cacheWrite,
+      value: (p) => number(p.cacheWriteTokens),
+      total: () => number(hasAnyCacheWrite ? totalCacheWrite : undefined),
+    },
+    {
+      id: 'cache-hit-rate',
+      label: copy.compareCacheHitRate,
+      value: (p) => p.cacheHitRate !== undefined ? escape(this.formatPercent(p.cacheHitRate)) : unavailable,
+      total: () => totalCacheDenom > 0 ? escape(this.formatPercent(totalCacheRead / totalCacheDenom)) : unavailable,
+    },
+    {
+      id: 'avg-cost-per-session',
+      label: copy.compareAvgCostPerSession,
+      value: (p) => formatAvgCost(p),
+      total: () => avgWeightedSessions > 0 ? currency(avgWeightedCost / avgWeightedSessions) : unavailable,
+    },
   ];
   const table = '<div class="daily-table-container compare-table-scroll" role="region" tabindex="0" aria-labelledby="compare-metrics-caption">' +
     '<table class="daily-table compare-metrics" data-compare-metrics><caption id="compare-metrics-caption" class="sr-only">' +
     escape(codexCopy.insightEvidence) + '</caption><thead><tr><th scope="col">' + escape(codexCopy.insightEvidence) +
     '</th>' + projections.map(({ provider }) => '<th scope="col">' + escape(providerLabels[provider]) + '</th>').join('') +
-    '</tr></thead><tbody>' + rows.map(({ id, label, value }) => '<tr data-compare-metric="' + id +
+    (showTotal ? '<th scope="col" class="compare-total-col" data-compare-total>' + escape(copy.compareTotal) + '</th>' : '') +
+    '</tr></thead><tbody>' + rows.map(({ id, label, value, total }) => '<tr data-compare-metric="' + id +
       '"><th scope="row">' + escape(label) + '</th>' +
       projections.map((p) => '<td data-compare-provider="' + p.provider + '">' + value(p) + '</td>').join('') +
+      (showTotal && total ? '<td class="compare-total-col" data-compare-total="true">' + total() + '</td>' : '') +
       '</tr>').join('') + '</tbody></table></div>';
   let firstObserved = endDayKey;
   let peakCost = Number.EPSILON;
@@ -433,6 +529,7 @@ export function renderCompareUsage(this: WebviewHost): string {
         '<div>' + renderTrendSvg(projection, 'freshTokens', label + ' · ' + copy.compareFreshTokens,
           firstTime, lastTime, peakTokens, (value) => I18n.formatNumber(value), escape) + '</div></div>';
     }).join('') + '</div></section>';
+  const drillLabelTemplate = I18n.t.sessionUx.openSessions;
   const models = '<section class="compare-models" aria-labelledby="compare-models-title" data-compare-models>' +
     '<h3 id="compare-models-title">' + escape(copy.compareTopModels) + '</h3><div class="summary-grid">' +
     projections.map(({ provider, models }) => {
@@ -440,9 +537,19 @@ export function renderCompareUsage(this: WebviewHost): string {
         b.freshTokens - a.freshTokens || a.name.localeCompare(b.name, locale));
       return '<section data-compare-provider="' + provider + '">' +
         '<h4>' + escape(providerLabels[provider]) + '</h4>' +
-        (ranked.length ? '<ol>' + ranked.slice(0, 5).map((model) =>
-          '<li><span>' + escape(model.name) + '</span><strong title="' + escape(copy.compareFreshTokens) +
-          '">' + number(model.freshTokens) + '</strong></li>').join('') + '</ol>' : '<p>—</p>') +
+        (ranked.length ? '<ol>' + ranked.slice(0, 5).map((model) => {
+          const metricText = model.estimatedUsd !== undefined && Number.isFinite(model.estimatedUsd)
+            ? I18n.formatCurrency(model.estimatedUsd) + ' · ' + I18n.formatNumber(model.freshTokens)
+            : I18n.formatNumber(model.freshTokens);
+          const tooltip = drillLabelTemplate.replace('{value}', () => model.name);
+          const drillButton = '<button type="button" class="session-drilldown-button" data-session-drilldown="model"' +
+            ' data-drilldown-provider="' + provider + '"' +
+            ' data-drilldown-key="' + escape(sessionDrilldownKey('model', model.name)) + '"' +
+            ' data-drilldown-label="' + escape(model.name) + '"' +
+            ' title="' + escape(tooltip) + '" aria-label="' + escape(tooltip) + '">↗</button>';
+          return '<li><span>' + escape(model.name) + '</span><strong title="' + escape(copy.compareFreshTokens) +
+            '">' + escape(metricText) + '</strong>' + drillButton + '</li>';
+        }).join('') + '</ol>' : '<p>—</p>') +
         '</section>';
     }).join('') + '</div></section>';
   const body = '<div class="summary-grid">' + cards + '</div>' +
@@ -456,7 +563,8 @@ export function renderCompareUsage(this: WebviewHost): string {
   const formatters = createCodexLocalizedFormatters(locale, timeZone);
   return '<section id="compare-usage" class="usage-summary compare-usage" aria-labelledby="compare-usage-title"' +
     ' data-compare-start-day="' + firstDay + '" data-compare-end-day="' + endDayKey + '">' +
-    '<h2 id="compare-usage-title">' + escape(codexCopy.compareTitle) + '</h2>' +
+    '<div class="section-header"><h2 id="compare-usage-title">' + escape(codexCopy.compareTitle) + '</h2>' +
+    renderExportButtons(this, 'compare') + '</div>' +
     '<p class="model-details">' + dateRange + ' · ' + escape(codexCopy.updatedAt) + ': ' +
     escape(formatters.formatDateTime(this.compareSnapshotUpdatedAt)) + '</p>' + body + '</section>';
 }

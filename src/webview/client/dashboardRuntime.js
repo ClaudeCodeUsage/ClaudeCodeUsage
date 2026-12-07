@@ -2442,9 +2442,10 @@ function ccuInitializeHeatmapDrilldowns() {
 function ccuActivateSessionDrilldown(trigger) {
   let provider = ccuProviderName();
   if (provider === 'compare') {
-    const selected = trigger.closest('#claudeHeatmapPreview') ? 'claude'
-      : trigger.closest('svg[data-provider]')?.getAttribute('data-provider')
-        || document.getElementById('combinedHeatmapProvider')?.value;
+    const selected = trigger.dataset.drilldownProvider
+      || (trigger.closest('#claudeHeatmapPreview') ? 'claude'
+        : trigger.closest('svg[data-provider]')?.getAttribute('data-provider')
+          || document.getElementById('combinedHeatmapProvider')?.value);
     provider = __ccuSessionProviders.includes(selected) ? selected
       : __ccuSessionProviders.find((name) => document.getElementById('provider-tab-' + name));
   }
@@ -3897,6 +3898,13 @@ window.addEventListener('message', async function(event) {
       errEl.hidden = !message.message;
     }
   }
+  if (message.command === 'settingsPortabilityStatus') {
+    var portabilityEl = document.getElementById('settingsPortabilityStatus');
+    if (portabilityEl) {
+      portabilityEl.textContent = message.text ? String(message.text) : '';
+      portabilityEl.classList.toggle('settings-ux-error', message.isError === true);
+    }
+  }
   if (message.command === 'antigravityIndexProgress' && typeof message.text === 'string') {
     document.querySelectorAll('[data-antigravity-index-progress-text]').forEach(function(el) {
       el.textContent = message.text;
@@ -4893,10 +4901,26 @@ function renderHourlyChart(hourlyData, metric) {
   });
 }
 
+function exportUsageData(el) {
+  const dataset = el?.dataset?.exportDataset;
+  const format = el?.dataset?.exportFormat;
+  if (!dataset || !format) return;
+  vscode.postMessage({ command: 'exportUsageData', dataset, format });
+}
+function exportSettingsJson() {
+  vscode.postMessage({ command: 'exportSettingsJson' });
+}
+function importSettingsJson() {
+  vscode.postMessage({ command: 'importSettingsJson' });
+}
+
 attachDashboardDelegation({
   dismissQuotaWarn,
   refresh,
   openSettings,
+  exportUsageData,
+  exportSettingsJson,
+  importSettingsJson,
   generateCombinedHeatmapPreview,
   exportCombinedHeatmap,
   copyCombinedHeatmapMarkdown,

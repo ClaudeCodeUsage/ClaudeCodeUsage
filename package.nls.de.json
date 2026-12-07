@@ -2,5 +2,6 @@
   "ccu.companion.title": "Nutzungsübersicht",
   "ccu.command.switchStatusBarProvider": "Statusleistenanbieter wechseln",
   "ccu.command.refreshAllQuotas": "Alle Kontingente aktualisieren",
-  "ccu.command.openDashboardSettings": "Dashboard-Einstellungen öffnen"
+  "ccu.command.openDashboardSettings": "Dashboard-Einstellungen öffnen",
+  "ccu.command.exportUsageData": "Nutzungsdaten exportieren (CSV / JSON)"
 }

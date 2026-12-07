@@ -86,7 +86,11 @@ import {
   SettingsLocalDataClearError,
   SettingsStore,
 } from './settings';
-import { normalizeQuotaWindows } from './quotaWindows';
+import { evaluatePendingAlerts, type BudgetQuotaWindowInput } from './budgetAlerts';
+import { liveQuotaWindows, normalizeQuotaWindows } from './quotaWindows';
+import { codexQuotaWindowLabel, visibleCodexQuotaWindows } from './codexStatus';
+import { visibleAntigravityQuotaWindows } from './antigravityStatus';
+import type { UsageExportDataset, UsageExportFormat } from './usageExport';
 import { ClaudeQuotaPaceSource, projectCodexQuotaPaceSource } from './quotaPaceSource';
 import type { QuotaPaceAdapterSnapshot } from './quotaPaceAdapters';
 import {codexAchievementEffortStatistics} from './achievementEffortStatistics';
@@ -710,6 +714,7 @@ export class ClaudeCodeUsageExtension {
   private codexBackgroundStateWrite: Promise<void> = Promise.resolve();
   private initializationWrites: Promise<void> = Promise.resolve();
   private initializationWriteFailure: unknown = null;
+  private readonly firedBudgetQuotaAlerts = new Set<string>();
   private pendingReleaseAnnouncementVersion?: string;
   private localDataActionWrite: Promise<void> = Promise.resolve();
   private pendingClientResetReplay: Promise<void> = Promise.resolve();
@@ -1105,6 +1110,9 @@ export class ClaudeCodeUsageExtension {
       }),
       vscode.commands.registerCommand('claudeCodeUsage.exportShareCard', () => {
         this.webviewProvider.showSharingWorkspace('claudeShareCard');
+      }),
+      vscode.commands.registerCommand('claudeCodeUsage.exportUsageData', () => {
+        void this.exportUsageDataCommand();
       }),
       vscode.commands.registerCommand('claudeCodeUsage.previewWhatsNew', () => {
         this.previewWhatsNew();
@@ -2969,6 +2977,9 @@ export class ClaudeCodeUsageExtension {
       statusBarHoverQuickActions: s.get<boolean>('statusBarHoverQuickActions') === true,
       statusBarHoverMultiProvider: s.get<boolean>('statusBarHoverMultiProvider') === true,
       enableSidebarCompanion: s.get<boolean>('enableSidebarCompanion') === true,
+      dailyBudgetUsd: Math.max(0, Number(s.get<number>('dailyBudgetUsd') ?? 0) || 0),
+      monthlyBudgetUsd: Math.max(0, Number(s.get<number>('monthlyBudgetUsd') ?? 0) || 0),
+      budgetAlertNotifications: s.get<boolean>('budgetAlertNotifications') === true,
       usageLimitTracking: s.get<boolean>('usageLimitTracking'),
       // Local refresh, presentation and calibration never look up credentials.
       // Only explicit advice/optimizer preparation or sending opts in.
@@ -3224,6 +3235,193 @@ export class ClaudeCodeUsageExtension {
       }));
     }
     if (config.enableSidebarCompanion === true) this.companionView?.update();
+    const budgetSummary = this.computeBudgetSpendSummary(config);
+    this.webviewProvider.setBudgetSummary?.({
+      dailySpentUsd: budgetSummary.dailySpentUsd,
+      monthlySpentUsd: budgetSummary.monthlySpentUsd,
+      includesEstimatedEquivalent: budgetSummary.includesEstimatedEquivalent,
+    });
+    this.maybeNotifyBudgetAndQuotaAlerts(config, budgetSummary);
+  }
+
+  private computeBudgetSpendSummary(config: ExtensionConfig): {
+    dailySpentUsd: number;
+    monthlySpentUsd: number;
+    dayKey: string;
+    monthKey: string;
+    includesEstimatedEquivalent: boolean;
+  } {
+    const tz = resolveTimeZone(config.timezone);
+    const now = Date.now();
+    const dayKey = dayKeyInZone(new Date(now), tz);
+    const monthKey = dayKey.slice(0, 7);
+
+    const claudeToday = this.claudeRenderSnapshot?.today?.totalCost ?? 0;
+    const claudeMonth = (this.claudeRenderSnapshot?.dailyForAllTime ?? [])
+      .filter((row) => row.date.startsWith(monthKey))
+      .reduce((acc, row) => acc + (row.data.totalCost || 0), 0);
+
+    const codexRows = config.codexEnabled && this.codexView
+      ? (this.codexView.allTimeDaily ?? this.codexView.last30DaysDaily)
+      : [];
+    const codexTodayRow = codexRows.find((r) => r.day === dayKey);
+    const codexToday = codexTodayRow && codexTodayRow.apiEquivalent.pricedTokens > 0
+      ? codexTodayRow.apiEquivalent.equivalentUsd
+      : 0;
+    const codexMonth = codexRows
+      .filter((row) => row.day.startsWith(monthKey))
+      .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0);
+
+    const agRows = config.antigravityEnabled !== false && this.antigravityView
+      ? this.antigravityView.dailyForHeatmap
+      : [];
+    const agToday = config.antigravityEnabled !== false && this.antigravityView
+      ? (this.antigravityView.snapshotDay === dayKey && this.antigravityView.today.apiEquivalent.pricedTokens > 0
+          ? this.antigravityView.today.apiEquivalent.equivalentUsd
+          : (agRows.find((r) => r.day === dayKey)?.apiEquivalent.equivalentUsd ?? 0))
+      : 0;
+    const agMonth = agRows
+      .filter((row) => row.day.startsWith(monthKey))
+      .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0);
+
+    return {
+      dailySpentUsd: claudeToday + codexToday + agToday,
+      monthlySpentUsd: claudeMonth + codexMonth + agMonth,
+      dayKey,
+      monthKey,
+      includesEstimatedEquivalent: Boolean(
+        (config.codexEnabled && this.codexView) ||
+        (config.antigravityEnabled !== false && this.antigravityView),
+      ),
+    };
+  }
+
+  private maybeNotifyBudgetAndQuotaAlerts(
+    config: ExtensionConfig,
+    summary: { dailySpentUsd: number; monthlySpentUsd: number; dayKey: string; monthKey: string },
+  ): void {
+    if (config.budgetAlertNotifications !== true || this.disposed || !this.windowActivity.focused) {
+      return;
+    }
+    const now = Date.now();
+    const { popup, providers, dashboardNavigation: nav } = I18n.t;
+    const quotaWindows: BudgetQuotaWindowInput[] = [];
+    if (config.usageLimitTracking) {
+      for (const w of liveQuotaWindows(normalizeQuotaWindows(this.cache.usageLimits), now)) {
+        if (w.kind !== 'session' && w.kind !== 'weekly_all') continue;
+        const resetsAt = Date.parse(w.resetsAt);
+        if (!Number.isFinite(resetsAt)) continue;
+        quotaWindows.push({
+          provider: 'claude',
+          windowKey: w.kind === 'session' ? '5h' : 'wk',
+          windowLabel: w.kind === 'session' ? popup.quota5h : popup.quotaWeekly,
+          usedPercent: w.utilization,
+          resetsAt,
+        });
+      }
+      if (config.codexEnabled && this.codexView?.limit) {
+        for (const w of visibleCodexQuotaWindows(this.codexView.limit, now)) {
+          quotaWindows.push({
+            provider: 'codex',
+            windowKey: String(w.windowMinutes ?? w.label ?? 'quota'),
+            windowLabel: w.windowMinutes === 300
+              ? popup.quota5h
+              : w.windowMinutes === 10_080
+                ? popup.quotaWeekly
+                : codexQuotaWindowLabel(w.windowMinutes, w.label),
+            usedPercent: w.usedPercent,
+            resetsAt: w.resetsAt,
+          });
+        }
+      }
+    }
+    if (config.antigravityEnabled !== false && config.antigravityQuotaEnabled === true && this.antigravityView?.limits) {
+      for (const limit of this.antigravityView.limits) {
+        for (const w of visibleAntigravityQuotaWindows(limit.windows)) {
+          quotaWindows.push({
+            provider: 'antigravity',
+            windowKey: `${limit.limitName ?? 'pool'}:${w.windowMinutes ?? w.label ?? 'quota'}`,
+            windowLabel: limit.limitName ? `${limit.limitName} (${w.label ?? ''})`.trim() : (w.label ?? popup.quotaLimit),
+            usedPercent: w.usedPercent,
+            resetsAt: w.resetsAt,
+          });
+        }
+      }
+    }
+
+    const alerts = evaluatePendingAlerts(
+      {
+        dailyBudgetUsd: config.dailyBudgetUsd,
+        monthlyBudgetUsd: config.monthlyBudgetUsd,
+        notificationsEnabled: true,
+        dailySpentUsd: summary.dailySpentUsd,
+        monthlySpentUsd: summary.monthlySpentUsd,
+        dayKey: summary.dayKey,
+        monthKey: summary.monthKey,
+        now,
+        resetFormat: config.resetCountdownFormat,
+        quotaWindows,
+        claudeFiveHourBurn: this.getClaudeFiveHourBurn(),
+      },
+      this.firedBudgetQuotaAlerts,
+    );
+    const providerTitle = {
+      claude: providers.claude,
+      codex: providers.codexBeta,
+      antigravity: providers.antigravityBeta,
+    } as const;
+    for (const alert of alerts) {
+      let text = '';
+      if (alert.kind === 'daily-budget' && alert.spentUsd !== undefined && alert.limitUsd !== undefined) {
+        text = nav.alertDailyBudget
+          .replace('{percent}', String(alert.percent ?? 0))
+          .replace('{spent}', I18n.formatCurrency(alert.spentUsd))
+          .replace('{limit}', I18n.formatCurrency(alert.limitUsd));
+      } else if (alert.kind === 'monthly-budget' && alert.spentUsd !== undefined && alert.limitUsd !== undefined) {
+        text = nav.alertMonthlyBudget
+          .replace('{percent}', String(alert.percent ?? 0))
+          .replace('{spent}', I18n.formatCurrency(alert.spentUsd))
+          .replace('{limit}', I18n.formatCurrency(alert.limitUsd));
+      } else if (alert.kind === 'quota-window' && alert.provider) {
+        text = nav.alertQuotaHigh
+          .replace('{provider}', providerTitle[alert.provider])
+          .replace('{window}', alert.windowLabel ?? '')
+          .replace('{percent}', String(alert.percent ?? 0));
+      } else if (alert.kind === 'quota-eta' && alert.provider && alert.etaText) {
+        text = nav.alertQuotaEta
+          .replace('{provider}', providerTitle[alert.provider])
+          .replace('{window}', alert.windowLabel ?? '5h')
+          .replace('{eta}', alert.etaText);
+      }
+      if (!text) continue;
+      const openBtn = nav.alertOpenDashboard;
+      void vscode.window.showWarningMessage(text, openBtn).then((pick) => {
+        if (pick === openBtn) {
+          this.webviewProvider.show();
+        }
+      });
+    }
+  }
+
+  private async exportUsageDataCommand(): Promise<void> {
+    const { popup, dashboardNavigation: nav, providers } = I18n.t;
+    const datasetPick = await vscode.window.showQuickPick<
+      vscode.QuickPickItem & { value: UsageExportDataset }
+    >([
+      { label: popup.dailyBreakdown, value: 'daily' },
+      { label: popup.sessions, value: 'sessions' },
+      { label: popup.projects, value: 'projects' },
+      { label: providers.compare, value: 'compare' },
+    ]);
+    if (!datasetPick) return;
+    const formatPick = await vscode.window.showQuickPick<
+      vscode.QuickPickItem & { value: UsageExportFormat }
+    >([
+      { label: nav.exportCsv, value: 'csv' },
+      { label: nav.exportJson, value: 'json' },
+    ]);
+    if (!formatPick) return;
+    await this.webviewProvider.exportUsageDataInteractive(datasetPick.value, formatPick.value);
   }
 
   private syncProviderUi(trigger: RefreshTrigger = 'settings'): void {
@@ -4491,6 +4689,9 @@ export class ClaudeCodeUsageExtension {
     'showUsageThroughput', 'showUsageChange',
     'enableAchievements',
     'showAchievementNotices',
+    'dailyBudgetUsd',
+    'monthlyBudgetUsd',
+    'budgetAlertNotifications',
   ]);
 
   // These values only reformat already-materialized USD estimates. They must

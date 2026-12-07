@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: '出力単価',
       cacheReadRate: 'キャッシュ読み取り単価',
       cacheWriteRate: 'キャッシュ書き込み単価',
+      exportSettings: '設定をエクスポート（JSON）',
+      importSettings: '設定をインポート（JSON）',
+      exportSettingsDone: '設定のバックアップを保存しました。',
+      importSettingsConfirm: '{count} 件の移行可能な設定変更を適用しますか？（シークレットやローカルパスは変更されません）',
+      importSettingsDone: '{count} 件の設定を更新しました。',
+      importSettingsNoChanges: 'バックアップ内の移行可能な設定はすべて現在と一致しています。',
+      importSettingsInvalid: '選択されたファイルは有効な Claude Code Usage の設定バックアップではありません。',
+      importSettingsSkippedNote: '{skipped} 件の除外項目・不明なキーをスキップしました。',
     },
     dashboardNavigation: {
       overview: '概要',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: '非キャッシュ入力＋出力トークン',
       compareTopModels: '主なモデル',
       compareCostNote: '費用はローカルの利用量を基に API 料金で個別に推定します。料金不明の利用は推定対象外です。週間のサブスクリプション枠は別に表示します。',
+      compareTotal: '合計',
+      compareCacheHitRate: 'キャッシュヒット率',
+      compareAvgCostPerSession: 'セッション平均費用',
+      exportCsv: 'CSV エクスポート',
+      exportJson: 'JSON エクスポート',
+      exportDone: '{rows} 行を {file} にエクスポートしました。',
+      exportEmpty: '現在のプロバイダーと期間に該当するデータがありません。',
+      budgetTitle: '利用予算',
+      budgetDaily: '1日の予算',
+      budgetMonthly: '月間予算',
+      budgetExceeded: '超過',
+      budgetWarning: '上限接近',
+      budgetEstimateNote: '有効なプロバイダーのローカル API 換算推定費用を含みます。',
+      alertOpenDashboard: 'ダッシュボードを開く',
+      alertDailyBudget: '本日の利用額が予算の {percent}% に達しました（{spent} / {limit}）。',
+      alertMonthlyBudget: '今月の利用額が予算の {percent}% に達しました（{spent} / {limit}）。',
+      alertQuotaHigh: '{provider} の {window} クォータが {percent}% に達しました。',
+      alertQuotaEta: '{provider} の {window} クォータはリセット前に {eta} で上限到達見込みです。',
     },
     companion: {
       openDashboard: 'ダッシュボード全体を開く',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         'ステータスバーのホバー操作とサイドバーは任意で有効にできます。' +
         'ダッシュボードでは 2 階層のナビゲーション、共通のカスタム期間、3 プロバイダーの比較を利用できます。' +
         '各ビューからセッションを絞り込んで内蔵パネルで確認でき、設定の検索やモデル料金の表編集にも対応します。' +
+        '日次／月次予算と任意通知、CSV／JSON エクスポート、3 プロバイダー合計比較、設定 JSON バックアップも備えています。' +
         'esbuild のモジュール分割と表示中のビューに限った描画により、起動時と更新時の負荷を抑えます。',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: 'ホバー表示にすべてのプロバイダーを表示',
       help: '有効なプロバイダーごとに今日のコスト、トークン数、残りクォータを比較します。',
+    },
+    dailyBudgetUsd: {
+      label: '1日の利用予算 (USD)',
+      help: '0 より大きい場合、概要タブに日次予算バーを表示します（0 で非表示）。',
+    },
+    monthlyBudgetUsd: {
+      label: '月間利用予算 (USD)',
+      help: '0 より大きい場合、概要タブに月次予算バーを表示します（0 で非表示）。',
+    },
+    budgetAlertNotifications: {
+      label: '予算とクォータのしきい値通知',
+      help: '既定オフ。日／月予算が 80%／100%、ライブクォータが 80%／95%、または 5 時間枠がリセット前に枯渇予測になると周期ごとに1回通知します。',
     },
     "advice.apiFormat": {
       label: 'API 形式',

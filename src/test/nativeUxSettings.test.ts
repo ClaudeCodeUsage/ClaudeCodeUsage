@@ -114,7 +114,7 @@ test('the companion uses a gated manifest view and native contributions are tran
   assert.equal(view.type, 'webview');
   assert.equal(view.id, 'claudeCodeUsage.companionView');
   const titles = [container.title, view.name];
-  for (const id of ['switchStatusBarProvider', 'refreshAllQuotas', 'openDashboardSettings']) {
+  for (const id of ['switchStatusBarProvider', 'refreshAllQuotas', 'openDashboardSettings', 'exportUsageData']) {
     const command = contributes.commands.find(
       (entry: {command: string}) => entry.command === `claudeCodeUsage.${id}`,
     );

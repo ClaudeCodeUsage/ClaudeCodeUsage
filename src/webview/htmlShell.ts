@@ -178,13 +178,14 @@ export function renderDashboardTabContent(
   switch (route?.tab) {
     case 'overview': {
       const range = route.timeRange ?? this.globalTimeRange;
+      const budgetCard = this.renderBudgetProgressCard();
       if (range === 'today') {
-        return '<div id="weeklyQuotaPace" data-quota-pace-provider="' + provider + '">' +
+        return budgetCard + '<div id="weeklyQuotaPace" data-quota-pace-provider="' + provider + '">' +
           this.renderWeeklyQuotaPace(provider) + '</div>' +
           cached('today', () => this.renderTodayData(provider));
       }
-      if (range === '30d') return cached('month', () => this.renderMonthData(provider));
-      if (range !== 'all') return cached('selected-overview', () => this.renderSelectedRangeOverview(provider));
+      if (range === '30d') return budgetCard + cached('month', () => this.renderMonthData(provider));
+      if (range !== 'all') return budgetCard + cached('selected-overview', () => this.renderSelectedRangeOverview(provider));
       const achievementsEnabled = this.setting('enableAchievements', true);
       const statsMap = achievementsEnabled ? this.achievementStatisticsSectionsMap() : {};
       const backButton = achievementsEnabled
@@ -193,7 +194,7 @@ export function renderDashboardTabContent(
           'data-statistics-sections="' + this.escapeHtml(JSON.stringify(statsMap)) + '">' +
           this.escapeHtml(achievementCopyFor(I18n.getLocale()).backToBadge) + '</button>'
         : '';
-      return backButton + cached('all', () => this.renderAllTimeData(provider));
+      return budgetCard + backButton + cached('all', () => this.renderAllTimeData(provider));
     }
     case 'sessions':
       return cached('sessions', () => this.renderSessionData(provider));

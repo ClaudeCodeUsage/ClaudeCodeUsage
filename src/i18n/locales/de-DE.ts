@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: 'Ausgabepreis',
       cacheReadRate: 'Cache-Lesepreis',
       cacheWriteRate: 'Cache-Schreibpreis',
+      exportSettings: 'Einstellungen exportieren (JSON)',
+      importSettings: 'Einstellungen importieren (JSON)',
+      exportSettingsDone: 'Einstellungssicherung gespeichert.',
+      importSettingsConfirm: '{count} übertragbare Einstellungsänderungen übernehmen? Geheimnisse und lokale Pfade bleiben unverändert.',
+      importSettingsDone: '{count} Einstellungen aktualisiert.',
+      importSettingsNoChanges: 'Alle übertragbaren Einstellungen stimmen bereits überein.',
+      importSettingsInvalid: 'Die ausgewählte Datei ist keine gültige Claude-Code-Usage-Sicherung.',
+      importSettingsSkippedNote: '{skipped} ausgeschlossene oder unbekannte Schlüssel übersprungen.',
     },
     dashboardNavigation: {
       overview: 'Übersicht',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: 'Ungecachte Eingabe- und Ausgabetokens',
       compareTopModels: 'Häufigste Modelle',
       compareCostNote: 'Die Kosten sind separate API-Schätzungen aus der lokalen Nutzung. Nutzung ohne Preis bleibt unberücksichtigt. Wöchentliche Abonnementkontingente werden getrennt angezeigt.',
+      compareTotal: 'Gesamt',
+      compareCacheHitRate: 'Cache-Trefferquote',
+      compareAvgCostPerSession: 'Ø Kosten / Sitzung',
+      exportCsv: 'CSV exportieren',
+      exportJson: 'JSON exportieren',
+      exportDone: '{rows} Zeilen nach {file} exportiert.',
+      exportEmpty: 'Keine Einträge für aktuellen Anbieter und Zeitraum.',
+      budgetTitle: 'Ausgabenbudget',
+      budgetDaily: 'Tagesbudget',
+      budgetMonthly: 'Monatsbudget',
+      budgetExceeded: 'Überschritten',
+      budgetWarning: 'Nahe am Limit',
+      budgetEstimateNote: 'Enthält lokale API-Äquivalentschätzungen aktiver Anbieter.',
+      alertOpenDashboard: 'Dashboard öffnen',
+      alertDailyBudget: 'Heutige Nutzung hat {percent} % des Budgets erreicht ({spent} / {limit}).',
+      alertMonthlyBudget: 'Monatliche Nutzung hat {percent} % des Budgets erreicht ({spent} / {limit}).',
+      alertQuotaHigh: '{provider} {window}-Kontingent hat {percent} % erreicht.',
+      alertQuotaEta: '{provider} {window}-Kontingent ist voraussichtlich in {eta} erschöpft (vor Reset).',
     },
     companion: {
       openDashboard: 'Vollständiges Dashboard öffnen',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         'Statusleistenaktionen beim Überfahren und die Seitenleiste lassen sich optional aktivieren. ' +
         'Die zweistufige Navigation, ein gemeinsamer benutzerdefinierter Zeitraum und der Vergleich von drei Anbietern erleichtern die Auswertung. ' +
         'Ansichten führen direkt zu Sitzungen. Sitzungsdetails, Einstellungssuche und eine Tabelle für Modellpreise sind integriert. ' +
+        'Tages-/Monatsbudgets mit optionalen Kontingentwarnungen, bereinigte CSV/JSON-Exporte, Vergleichssummen und portierbare JSON-Einstellungen runden den Überblick ab. ' +
         'Modulare esbuild-Bundles und das Rendern der aktiven Ansicht entlasten Start und Aktualisierung.',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: 'Alle Anbieter im Statusleisten-Tooltip',
       help: 'Vergleicht heutige Kosten, Tokens und Restkontingente der aktivierten Anbieter.',
+    },
+    dailyBudgetUsd: {
+      label: 'Tagesbudget (USD)',
+      help: 'Zeigt in der Übersicht einen Fortschrittsbalken für das Tagesbudget, wenn größer als 0 (0 = ausblenden).',
+    },
+    monthlyBudgetUsd: {
+      label: 'Monatsbudget (USD)',
+      help: 'Zeigt in der Übersicht einen Fortschrittsbalken für das Monatsbudget, wenn größer als 0 (0 = ausblenden).',
+    },
+    budgetAlertNotifications: {
+      label: 'Bei Budget- und Kontingentschwellen benachrichtigen',
+      help: 'Standardmäßig aus. Benachrichtigt einmal pro Zyklus bei 80 % / 100 % Budget, 80 % / 95 % Kontingent oder vorzeitigem 5h-Limit.',
     },
     "advice.apiFormat": {
       label: 'API-Format',

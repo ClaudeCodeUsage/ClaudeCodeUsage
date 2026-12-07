@@ -56,6 +56,9 @@ export interface DashboardDelegationHandlers {
   copyOptPrompt(el: HTMLElement): void;
   sendOptimizer(): void;
   runOptimizer(): void;
+  exportUsageData(el: HTMLElement): void;
+  exportSettingsJson(): void;
+  importSettingsJson(): void;
   toggleCombinedCustomAccent(changed: boolean): void;
   combinedHeatmapConfigChanged(): void;
   combinedHeatmapMetricChanged(): void;
@@ -259,6 +262,15 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         break;
       case 'runOptimizer':
         handlers.runOptimizer();
+        break;
+      case 'exportUsageData':
+        handlers.exportUsageData(el);
+        break;
+      case 'exportSettingsJson':
+        handlers.exportSettingsJson();
+        break;
+      case 'importSettingsJson':
+        handlers.importSettingsJson();
         break;
       default:
         break;

@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: 'Preço de saída',
       cacheReadRate: 'Preço de leitura do cache',
       cacheWriteRate: 'Preço de gravação no cache',
+      exportSettings: 'Exportar configurações (JSON)',
+      importSettings: 'Importar configurações (JSON)',
+      exportSettingsDone: 'Backup de configurações salvo.',
+      importSettingsConfirm: 'Aplicar {count} alterações portáteis de configuração? Segredos e caminhos locais permanecem intactos.',
+      importSettingsDone: '{count} configurações atualizadas.',
+      importSettingsNoChanges: 'Todas as configurações portáteis do backup já correspondem.',
+      importSettingsInvalid: 'O arquivo selecionado não é um backup válido do Claude Code Usage.',
+      importSettingsSkippedNote: '{skipped} chaves excluídas ou desconhecidas ignoradas.',
     },
     dashboardNavigation: {
       overview: 'Visão geral',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: 'Tokens de entrada sem cache e de saída',
       compareTopModels: 'Principais modelos',
       compareCostNote: 'Os custos são estimativas de API separadas a partir do uso local. O uso sem preço fica de fora. Os limites semanais da assinatura são exibidos separadamente.',
+      compareTotal: 'Total',
+      compareCacheHitRate: 'Taxa de acerto do cache',
+      compareAvgCostPerSession: 'Custo médio / sessão',
+      exportCsv: 'Exportar CSV',
+      exportJson: 'Exportar JSON',
+      exportDone: '{rows} linhas exportadas para {file}.',
+      exportEmpty: 'Nenhum registro corresponde ao provedor e período atuais.',
+      budgetTitle: 'Orçamento de gastos',
+      budgetDaily: 'Orçamento diário',
+      budgetMonthly: 'Orçamento mensal',
+      budgetExceeded: 'Excedido',
+      budgetWarning: 'Perto do limite',
+      budgetEstimateNote: 'Inclui estimativas equivalentes de API local dos provedores ativados.',
+      alertOpenDashboard: 'Abrir painel',
+      alertDailyBudget: 'O uso de hoje atingiu {percent}% do orçamento ({spent} / {limit}).',
+      alertMonthlyBudget: 'O uso mensal atingiu {percent}% do orçamento ({spent} / {limit}).',
+      alertQuotaHigh: 'A cota {window} de {provider} atingiu {percent}%.',
+      alertQuotaEta: 'A cota {window} de {provider} deve esgotar em {eta} (antes da redefinição).',
     },
     companion: {
       openDashboard: 'Abrir painel completo',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         'As ações ao passar sobre a barra de status e o painel lateral são opcionais. ' +
         'A navegação em dois níveis, o período personalizado comum e a comparação de três provedores facilitam a análise. ' +
         'Abra sessões a partir das visualizações em um painel integrado, pesquise configurações e edite preços de modelos em uma tabela. ' +
+        'Acompanhe orçamentos diários/mensais e alertas opcionais de cota, exporte CSV/JSON limpos, veja totais no Comparar e faça backup das configurações em JSON. ' +
         'Os pacotes modulares do esbuild e a renderização da visualização ativa reduzem o trabalho de iniciar e atualizar.',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: 'Todos os provedores na dica da barra de status',
       help: 'Compare custo de hoje, tokens e cota restante dos provedores ativados.',
+    },
+    dailyBudgetUsd: {
+      label: 'Orçamento diário (USD)',
+      help: 'Mostra uma barra de orçamento diário na Visão geral quando maior que 0 (0 para ocultar).',
+    },
+    monthlyBudgetUsd: {
+      label: 'Orçamento mensal (USD)',
+      help: 'Mostra uma barra de orçamento mensal na Visão geral quando maior que 0 (0 para ocultar).',
+    },
+    budgetAlertNotifications: {
+      label: 'Notificar limites de orçamento e cota',
+      help: 'Desativado por padrão. Exibe aviso uma vez por ciclo ao atingir 80%/100% do orçamento, 80%/95% da cota ou esgotamento previsto antes do reset de 5h.',
     },
     "advice.apiFormat": {
       label: 'Formato da API',

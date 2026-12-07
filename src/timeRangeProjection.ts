@@ -232,6 +232,8 @@ export interface ComparisonProjection {
   freshTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens?: number;
+  cacheDenominatorTokens: number;
+  cacheHitRate?: number;
   estimatedUsd?: number;
   partial: boolean;
   daily: { day: string; freshTokens: number; estimatedUsd?: number }[];
@@ -277,6 +279,8 @@ export function projectComparison(
     const available = !source.timeZone || resolveTimeZone(source.timeZone) === zone || Boolean(source.records?.length);
     const active = daily.filter(({ data: row }) =>
       row.totalInputTokens + row.totalOutputTokens + row.totalCacheCreationTokens + row.totalCacheReadTokens > 0);
+    const cacheDenominatorTokens =
+      data.totalInputTokens + data.totalCacheCreationTokens + data.totalCacheReadTokens;
     comparison.push({
       provider: 'claude',
       activeDays: active.length,
@@ -284,6 +288,8 @@ export function projectComparison(
       freshTokens: data.totalInputTokens + data.totalOutputTokens,
       cacheReadTokens: data.totalCacheReadTokens,
       cacheWriteTokens: data.totalCacheCreationTokens,
+      cacheDenominatorTokens,
+      cacheHitRate: cacheDenominatorTokens > 0 ? data.totalCacheReadTokens / cacheDenominatorTokens : undefined,
       estimatedUsd: available ? data.totalCost : undefined,
       partial: !available,
       daily: active.map(({ date, data: row }) => ({
@@ -310,12 +316,16 @@ export function projectComparison(
       }),
     }));
     const cost = summarizeEquivalentCostBreakdowns(models.map(({ cost }) => cost), scope.total.processed);
+    const cacheDenominatorTokens = scope.total.input;
     comparison.push({
       provider: 'codex',
       activeDays: active.length,
       sessions: matchingZone && (view.readUsageRange || bounds.startDayKey === null) ? scope.threads : undefined,
       freshTokens: scope.total.fresh,
       cacheReadTokens: scope.total.cachedInput,
+      cacheDenominatorTokens,
+      cacheHitRate:
+        cacheDenominatorTokens > 0 ? Math.min(1, scope.total.cachedInput / cacheDenominatorTokens) : undefined,
       estimatedUsd: priced(cost) ?? (!partial && matchingZone && scope.total.processed === 0 ? 0 : undefined),
       partial: partial || !matchingZone,
       daily: active.map(({ day, total, apiEquivalent }) => ({
@@ -331,12 +341,16 @@ export function projectComparison(
     const usableBounds = matchingZone ? bounds : { startDayKey: null, endDayKey: '' };
     const { scope, daily, partial } = projectAntigravityRange(view, usableBounds);
     const active = daily.filter(({ totals }) => totals.processed > 0);
+    const cacheDenominatorTokens = scope.totals.input;
     comparison.push({
       provider: 'antigravity',
       activeDays: active.length,
       sessions: matchingZone && (view.readUsageRange || bounds.startDayKey === null) ? scope.sessions : undefined,
       freshTokens: scope.totals.fresh,
       cacheReadTokens: scope.totals.cachedInput,
+      cacheDenominatorTokens,
+      cacheHitRate:
+        cacheDenominatorTokens > 0 ? Math.min(1, scope.totals.cachedInput / cacheDenominatorTokens) : undefined,
       estimatedUsd: priced(scope.apiEquivalent) ?? (!partial && matchingZone && scope.totals.processed === 0 ? 0 : undefined),
       partial: partial || !matchingZone,
       daily: active.map(({ day, totals, apiEquivalent }) => ({

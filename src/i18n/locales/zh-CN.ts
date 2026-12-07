@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: '输出单价',
       cacheReadRate: '缓存读取单价',
       cacheWriteRate: '缓存写入单价',
+      exportSettings: '导出配置（JSON）',
+      importSettings: '导入配置（JSON）',
+      exportSettingsDone: '已保存配置备份。',
+      importSettingsConfirm: '应用 {count} 项可迁移设置更改？（密钥与本机路径保持不变）',
+      importSettingsDone: '已应用 {count} 项设置更新。',
+      importSettingsNoChanges: '备份中的所有可迁移设置均与当前一致。',
+      importSettingsInvalid: '所选文件不是有效的 Claude Code Usage 配置备份。',
+      importSettingsSkippedNote: '已跳过 {skipped} 项排除或未知字段。',
     },
     dashboardNavigation: {
       overview: '总览',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: '未缓存输入与输出 Token',
       compareTopModels: '主要模型',
       compareCostNote: '各提供方的费用依据本地用量和 API 定价分别估算。估算不含未定价用量，订阅周配额单独显示。',
+      compareTotal: '总计',
+      compareCacheHitRate: '缓存命中率',
+      compareAvgCostPerSession: '单会话均价',
+      exportCsv: '导出 CSV',
+      exportJson: '导出 JSON',
+      exportDone: '已导出 {rows} 条记录到 {file}。',
+      exportEmpty: '当前服务商和日期范围内暂无可导出记录。',
+      budgetTitle: '费用预算',
+      budgetDaily: '每日预算',
+      budgetMonthly: '每月预算',
+      budgetExceeded: '已超出',
+      budgetWarning: '接近上限',
+      budgetEstimateNote: '含已启用服务商的本地 API 等效估算费用。',
+      alertOpenDashboard: '打开仪表板',
+      alertDailyBudget: '今日用量已达预算的 {percent}%（{spent} / {limit}）。',
+      alertMonthlyBudget: '本月用量已达预算的 {percent}%（{spent} / {limit}）。',
+      alertQuotaHigh: '{provider} {window} 配额已达 {percent}%。',
+      alertQuotaEta: '{provider} {window} 配额预计将在 {eta} 后用尽（早于重置时间）。',
     },
     companion: {
       openDashboard: '打开完整仪表板',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         '状态栏悬停操作和侧边栏面板可按需启用。' +
         '仪表盘采用两级导航，支持全局自定义日期范围和三家服务的用量对比。' +
         '可从不同视图下钻至会话，在内嵌面板查看会话，搜索设置并通过表格编辑模型价格。' +
+        '支持日／月预算进度与可选配额阈值预警、脱敏 CSV／JSON 账单导出、对比页汇总与命中率指标及设置 JSON 导入导出。' +
         '模块化 esbuild 打包和仅渲染当前视图的机制，减少启动与刷新的开销。',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: '状态栏悬停显示所有服务商',
       help: '比较已启用服务商的今日费用、Token 数和剩余配额。',
+    },
+    dailyBudgetUsd: {
+      label: '每日费用预算（USD）',
+      help: '大于 0 时在总览页显示每日预算进度条；设为 0 则隐藏。',
+    },
+    monthlyBudgetUsd: {
+      label: '每月费用预算（USD）',
+      help: '大于 0 时在总览页显示每月预算进度条；设为 0 则隐藏。',
+    },
+    budgetAlertNotifications: {
+      label: '预算与配额阈值通知',
+      help: '默认关闭。当每日/每月预算达到 80%/100%、实时配额达到 80%/95% 或预计 5h 配额在重置前用尽时，每周期提醒一次。',
     },
     "advice.apiFormat": {
       label: 'API 格式',

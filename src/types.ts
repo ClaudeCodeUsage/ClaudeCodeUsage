@@ -427,6 +427,9 @@ export interface ExtensionConfig {
   statusBarHoverQuickActions: boolean;
   statusBarHoverMultiProvider: boolean;
   enableSidebarCompanion: boolean;
+  dailyBudgetUsd: number;
+  monthlyBudgetUsd: number;
+  budgetAlertNotifications: boolean;
   codexStatusMetric: 'fresh' | 'processed' | 'output';
   // Optional display-only template; empty preserves codexStatusMetric.
   codexStatusBarUsageFormat?: string;

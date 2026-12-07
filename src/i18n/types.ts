@@ -418,6 +418,14 @@ export interface Translations {
     outputRate: string;
     cacheReadRate: string;
     cacheWriteRate: string;
+    exportSettings: string;
+    importSettings: string;
+    exportSettingsDone: string;
+    importSettingsConfirm: string;
+    importSettingsDone: string;
+    importSettingsNoChanges: string;
+    importSettingsInvalid: string;
+    importSettingsSkippedNote: string;
   };
   dashboardNavigation: {
     overview: string;
@@ -435,6 +443,24 @@ export interface Translations {
     compareFreshTokens: string;
     compareTopModels: string;
     compareCostNote: string;
+    compareTotal: string;
+    compareCacheHitRate: string;
+    compareAvgCostPerSession: string;
+    exportCsv: string;
+    exportJson: string;
+    exportDone: string;
+    exportEmpty: string;
+    budgetTitle: string;
+    budgetDaily: string;
+    budgetMonthly: string;
+    budgetExceeded: string;
+    budgetWarning: string;
+    budgetEstimateNote: string;
+    alertOpenDashboard: string;
+    alertDailyBudget: string;
+    alertMonthlyBudget: string;
+    alertQuotaHigh: string;
+    alertQuotaEta: string;
   };
   companion: {
     openDashboard: string;
@@ -812,8 +838,15 @@ export interface LocaleBundle {
   readonly heatmapArtifact: HeatmapArtifactTranslations;
   readonly shareBadges: Record<string, ShareBadgeEntry>;
   readonly settingsI18n: Record<string, { label: string; help: string }> &
-    Record<'statusBarHoverQuickActions' | 'statusBarHoverMultiProvider' | 'enableSidebarCompanion',
-      { label: string; help: string }>;
+    Record<
+      | 'statusBarHoverQuickActions'
+      | 'statusBarHoverMultiProvider'
+      | 'enableSidebarCompanion'
+      | 'dailyBudgetUsd'
+      | 'monthlyBudgetUsd'
+      | 'budgetAlertNotifications',
+      { label: string; help: string }
+    >;
   readonly weeklyQuotaPace: WeeklyQuotaPaceTranslations;
   readonly apiHeatmapUi: ApiHeatmapUiTranslations;
   readonly codexCompressionRuntimeUnsupported: string;

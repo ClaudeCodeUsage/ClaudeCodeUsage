@@ -17,6 +17,7 @@ import { AntigravityIndexProgress } from '../../providers/antigravity/antigravit
 import { createCodexLocalizedFormatters } from '../../codexFormat';
 import { clockHourKeys, completeDisplayRange } from '../../displayRange';
 import type { WebviewHost } from '../types';
+import { renderExportButtons } from './exportButtons';
 import {
   renderEnhancedSessionToolbar,
   renderSessionDrilldownButton,
@@ -219,7 +220,8 @@ export function renderAntigravityHourlyBreakdown(this: WebviewHost,
     const heading = day
       ? '<h4>' + this.escapeHtml(this.formatDate(day)) + ' · ' +
         this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h4>'
-      : '<h3>' + this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h3>';
+      : '<div class="section-header"><h3>' + this.escapeHtml(I18n.t.popup.hourlyBreakdown) + '</h3>' +
+        renderExportButtons(this, 'daily') + '</div>';
     return '<div class="' + (day ? 'hourly-breakdown' : 'daily-breakdown') +
       '" data-codex-time-series' + (day
         ? ' data-codex-materialized-hours="true" data-date="' + this.escapeHtml(day) + '"'
@@ -358,7 +360,8 @@ export function renderAntigravityMonthData(this: WebviewHost, selectedRange = fa
     const scope = projection?.scope ?? view.last30Days;
     const breakdown = rows.length === 0
       ? '<div class="no-data"><p>' + this.escapeHtml(copy.noDailyData) + '</p></div>'
-      : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><h3>' + this.escapeHtml(copy.daily) + '</h3>' +
+      : '<div class="daily-breakdown" data-codex-time-series data-codex-last30-daily data-last30-daily><div class="section-header"><h3>' +
+        this.escapeHtml(copy.daily) + '</h3>' + renderExportButtons(this, 'daily') + '</div>' +
         '<div class="chart-tabs">' +
         '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
         '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
@@ -437,7 +440,8 @@ export function renderAntigravityAllTimeData(this: WebviewHost): string {
     const rows = view.allTime.monthly;
     const breakdown = rows.length === 0
       ? '<div class="no-data"><p>' + this.escapeHtml(copy.noMonthlyData) + '</p></div>'
-      : '<div class="daily-breakdown" data-codex-time-series><h3>' + this.escapeHtml(copy.monthly) + '</h3>' +
+      : '<div class="daily-breakdown" data-codex-time-series><div class="section-header"><h3>' +
+        this.escapeHtml(copy.monthly) + '</h3>' + renderExportButtons(this, 'daily') + '</div>' +
         '<div class="chart-tabs">' +
         '<button class="chart-tab active" data-metric="cost">' + this.escapeHtml(copy.apiEquivalentCost) + '</button>' +
         '<button class="chart-tab" data-metric="inputTokens">' + this.escapeHtml(copy.processed) + '</button>' +
@@ -584,7 +588,8 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
     }).join('');
     const th = (key: string, label: string): string =>
       '<th class="sortable" data-sortkey="' + key + '">' + this.escapeHtml(label) + '</th>';
-    return '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
+    return '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
+      renderExportButtons(this, 'sessions') + '</div>' +
       '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + toolbar + filterBar +
       '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
       '<table class="daily-table sortable-table"><thead><tr>' +
@@ -619,7 +624,8 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
       '<td class="number-cell">' + I18n.formatNumber(project.totals.output) + '</td>' +
       '<td class="number-cell">' + I18n.formatNumber(project.turns) + '</td></tr>',
     ).join('');
-    return '<div class="daily-breakdown"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
+    return '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
+      renderExportButtons(this, 'projects') + '</div>' +
       '<p class="table-hint">' + this.escapeHtml(copy.projectsUnattributedHint) + '</p>' +
       '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
       '<th>' + this.escapeHtml(copy.projects) + '</th>' +

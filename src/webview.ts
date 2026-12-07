@@ -106,7 +106,9 @@ import {
 } from './quotaWindows';
 import {
   claudeWeeklyEquivalentUsage,
+  equivalentCostBreakdownFromProviderTokens,
   EquivalentCostBreakdown,
+  summarizeEquivalentCostBreakdowns,
   WeeklyQuotaObservation,
   WeeklyValuePoint,
 } from './weeklyValue';
@@ -211,7 +213,13 @@ import {
 
 import { isWorkspaceTab, resolveDashboardRoute, type WorkspaceTab } from './dashboardNavigation';
 import { normalizeGlobalTimeRange, resolveGlobalTimeRange, type GlobalTimeRange } from './globalTimeRange';
-import { projectClaudeRange, projectCodexRange, projectAntigravityRange, type RangeSection } from './timeRangeProjection';
+import { projectClaudeRange, projectCodexRange, projectAntigravityRange, projectComparison, type RangeSection } from './timeRangeProjection';
+import { buildUsageExport, type UsageExportDataset, type UsageExportFormat } from './usageExport';
+import {
+  MAX_SETTINGS_IMPORT_BYTES,
+  parsePortableSettingsImport,
+  serializePortableSettings,
+} from './settingsPortability';
 import { isDeepStrictEqual } from 'node:util';
 import * as htmlShell from './webview/htmlShell';
 import {
@@ -231,6 +239,7 @@ import {
   PendingDashboardLivePatch,
   ProjectMatrixUiCopy,
   SharingTemplate,
+  WebviewBudgetSummary,
   WebviewHost,
   WebviewUiStateMirror,
   claudeHourlyDisplayDto,
@@ -265,6 +274,7 @@ export class UsageWebviewProvider {
   private hydratedTabs = new Set<string>();
   private pendingUpdateWhileHidden = false;
   private uiStateMirror: WebviewUiStateMirror | undefined;
+  private budgetSpendSummary: WebviewBudgetSummary | undefined;
   requestedActiveTab: string | undefined;
   compareSnapshotRenderKey: string | undefined;
   compareSnapshotUpdatedAt = 0;
@@ -2648,6 +2658,25 @@ export class UsageWebviewProvider {
           });
           break;
         }
+        case 'exportUsageData': {
+          const dataset = message.dataset;
+          const format = message.format;
+          if (
+            (dataset === 'daily' || dataset === 'sessions' || dataset === 'projects' || dataset === 'compare') &&
+            (format === 'csv' || format === 'json')
+          ) {
+            await this.exportUsageDataInteractive(dataset, format);
+          }
+          break;
+        }
+        case 'exportSettingsJson': {
+          await this.handleExportSettingsJson();
+          break;
+        }
+        case 'importSettingsJson': {
+          await this.handleImportSettingsJson();
+          break;
+        }
       }
     });
 
@@ -3095,6 +3124,315 @@ export class UsageWebviewProvider {
   /** Quota-guard banner: warns before starting a workflow run on a nearly
    * exhausted 5-hour window. Threshold via workflowQuotaWarnPercent (0 = off);
    * dismissible per window-session. Status bar stays untouched. */
+  setBudgetSummary(summary: WebviewBudgetSummary): void {
+    if (isDeepStrictEqual(this.budgetSpendSummary, summary)) return;
+    this.budgetSpendSummary = summary;
+    this.dataPanelCache?.clear();
+    if (this.panel && this.panel.visible !== false && this.currentTab === 'overview') {
+      this.updateWebview();
+    }
+  }
+
+  renderBudgetProgressCard(): string {
+    return overviewPanel.renderBudgetProgressCard.call(this.host());
+  }
+
+  public async exportUsageDataInteractive(
+    dataset: UsageExportDataset,
+    format: UsageExportFormat,
+  ): Promise<void> {
+    const tz = I18n.getTimezone();
+    const range = this.globalTimeRange ?? 'today';
+    const nav = I18n.t.dashboardNavigation;
+    const activeProvider = this.currentProvider;
+    const now = Date.now();
+
+    let payload;
+    if (dataset === 'compare' || activeProvider === 'compare') {
+      const daily = this.dailyDataForEveryDay.length
+        ? this.dailyDataForEveryDay
+        : this.dailyDataForRolling30Days;
+      const compareProjections = projectComparison(range, tz, {
+        claude: this.providerAvailability.claude || this.allTimeData
+          ? {
+              daily,
+              allTime: daily.length ? undefined : this.allTimeData,
+              records: this.allRecords,
+              sessions: this.sessionBreakdown,
+              timeZone: this.achievementCalendarTimeZone,
+            }
+          : undefined,
+        codex: this.codexView,
+        antigravity: this.antigravityView,
+      }, now);
+      payload = buildUsageExport({
+        dataset: 'compare',
+        format,
+        provider: 'compare',
+        range,
+        timeZone: tz,
+        now,
+        compareProjections,
+      });
+    } else if (activeProvider === 'codex') {
+      const projected = this.getCodexRange(
+        dataset === 'sessions' ? 'sessions' : dataset === 'projects' ? 'workspaces' : 'overview',
+      );
+      payload = buildUsageExport({
+        dataset,
+        format,
+        provider: 'codex',
+        range,
+        timeZone: tz,
+        now,
+        dailyRows: (projected?.daily ?? []).map((row) => ({
+          date: row.day,
+          provider: 'codex',
+          estimatedUsd: row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : null,
+          freshTokens: row.total.fresh,
+          outputTokens: row.total.output,
+          cacheReadTokens: row.total.cachedInput,
+          cacheWriteTokens: null,
+          totalTokens: row.total.processed,
+          messagesOrTurns: row.threads,
+        })),
+        sessionRows: (projected?.sessions ?? []).map((s) => ({
+          provider: 'codex',
+          sessionTitle: s.title ?? s.agentNickname ?? s.sessionKey.slice(-8),
+          projectName: s.projectName ?? I18n.t.providers.codex.unidentifiedProject,
+          models: s.models,
+          lastActiveIso: s.observedAt > 0 ? new Date(s.observedAt).toISOString() : '',
+          durationMs: s.durationMs,
+          estimatedUsd: s.apiEquivalent && s.apiEquivalent.pricedTokens > 0 ? s.apiEquivalent.equivalentUsd : null,
+          totalTokens: s.total.processed,
+          cacheHitRatePct: s.total.input > 0 ? Math.min(100, (s.total.cachedInput / s.total.input) * 100) : null,
+        })),
+        projectRows: (projected?.projects ?? []).map((p) => {
+          const projectCost = summarizeEquivalentCostBreakdowns(
+            p.scope.models.map(({ key, totals }) =>
+              equivalentCostBreakdownFromProviderTokens(key, {
+                inputTotal: totals.input,
+                cachedInput: totals.cachedInput,
+                outputTotal: totals.output,
+                reasoningOutput: totals.reasoning,
+              }),
+            ),
+            p.scope.total.processed,
+          );
+          return {
+            provider: 'codex',
+            projectName: p.name ?? I18n.t.providers.codex.unidentifiedProject,
+            sessions: p.threadCount,
+            estimatedUsd: projectCost.pricedTokens > 0 ? projectCost.equivalentUsd : null,
+            freshTokens: p.scope.total.fresh,
+            outputTokens: p.scope.total.output,
+            cacheReadTokens: p.scope.total.cachedInput,
+            totalTokens: p.scope.total.processed,
+          };
+        }),
+      });
+    } else if (activeProvider === 'antigravity') {
+      const projected = this.getAntigravityRange(
+        dataset === 'sessions' ? 'sessions' : dataset === 'projects' ? 'workspaces' : 'overview',
+      );
+      payload = buildUsageExport({
+        dataset,
+        format,
+        provider: 'antigravity',
+        range,
+        timeZone: tz,
+        now,
+        dailyRows: (projected?.daily ?? []).map((row) => ({
+          date: row.day,
+          provider: 'antigravity',
+          estimatedUsd: row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : null,
+          freshTokens: row.totals.fresh,
+          outputTokens: row.totals.output,
+          cacheReadTokens: row.totals.cachedInput,
+          cacheWriteTokens: null,
+          totalTokens: row.totals.processed,
+          messagesOrTurns: row.totals.turns,
+        })),
+        sessionRows: (projected?.sessions ?? []).map((s) => ({
+          provider: 'antigravity',
+          sessionTitle: s.shortId,
+          projectName: I18n.t.providers.antigravity.projectsUnattributedName,
+          models: s.models,
+          lastActiveIso: s.lastTimestamp > 0 ? new Date(s.lastTimestamp).toISOString() : '',
+          durationMs: s.durationMs,
+          estimatedUsd: s.apiEquivalent.pricedTokens > 0 ? s.apiEquivalent.equivalentUsd : null,
+          totalTokens: s.totals.processed,
+          cacheHitRatePct: s.totals.input > 0 ? Math.min(100, s.cacheHitRate * 100) : null,
+        })),
+        projectRows: (projected?.projects ?? []).map((p) => ({
+          provider: 'antigravity',
+          projectName: p.attributed ? p.name : I18n.t.providers.antigravity.projectsUnattributedName,
+          sessions: p.sessions,
+          estimatedUsd: p.apiEquivalent.pricedTokens > 0 ? p.apiEquivalent.equivalentUsd : null,
+          freshTokens: p.totals.fresh,
+          outputTokens: p.totals.output,
+          cacheReadTokens: p.totals.cachedInput,
+          totalTokens: p.totals.processed,
+        })),
+      });
+    } else {
+      const projected = this.getClaudeRange(
+        dataset === 'sessions' ? 'sessions' : dataset === 'projects' ? 'workspaces' : 'overview',
+      );
+      payload = buildUsageExport({
+        dataset,
+        format,
+        provider: 'claude',
+        range,
+        timeZone: tz,
+        now,
+        dailyRows: projected.daily.map((row) => ({
+          date: row.date,
+          provider: 'claude',
+          estimatedUsd: row.data.totalCost,
+          freshTokens: row.data.totalInputTokens + row.data.totalOutputTokens,
+          outputTokens: row.data.totalOutputTokens,
+          cacheReadTokens: row.data.totalCacheReadTokens,
+          cacheWriteTokens: row.data.totalCacheCreationTokens,
+          totalTokens:
+            row.data.totalInputTokens +
+            row.data.totalOutputTokens +
+            row.data.totalCacheCreationTokens +
+            row.data.totalCacheReadTokens,
+          messagesOrTurns: row.data.messageCount,
+        })),
+        sessionRows: projected.sessions.map((s) => {
+          const denom =
+            s.data.totalInputTokens + s.data.totalCacheCreationTokens + s.data.totalCacheReadTokens;
+          return {
+            provider: 'claude',
+            sessionTitle: s.title || s.sessionId.slice(0, 8),
+            projectName: s.projectName,
+            models: Object.keys(s.data.modelBreakdown),
+            lastActiveIso: s.endTime.toISOString(),
+            durationMs: Math.max(0, s.endTime.getTime() - s.startTime.getTime()),
+            estimatedUsd: s.data.totalCost,
+            totalTokens:
+              s.data.totalInputTokens +
+              s.data.totalOutputTokens +
+              s.data.totalCacheCreationTokens +
+              s.data.totalCacheReadTokens,
+            cacheHitRatePct: denom > 0 ? (s.data.totalCacheReadTokens / denom) * 100 : null,
+          };
+        }),
+        projectRows: projected.projects.map((g) => ({
+          provider: 'claude',
+          projectName: g.groupName,
+          sessions: g.sessionCount,
+          estimatedUsd: g.data.totalCost,
+          freshTokens: g.data.totalInputTokens + g.data.totalOutputTokens,
+          outputTokens: g.data.totalOutputTokens,
+          cacheReadTokens: g.data.totalCacheReadTokens,
+          totalTokens:
+            g.data.totalInputTokens +
+            g.data.totalOutputTokens +
+            g.data.totalCacheCreationTokens +
+            g.data.totalCacheReadTokens,
+        })),
+      });
+    }
+
+    if (payload.rowCount === 0) {
+      void vscode.window.showInformationMessage(nav.exportEmpty);
+      return;
+    }
+    const baseDir = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
+    const targetUri = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.file(path.join(baseDir, payload.filename)),
+      filters: format === 'csv' ? { CSV: ['csv'] } : { JSON: ['json'] },
+    });
+    if (!targetUri) return;
+    await vscode.workspace.fs.writeFile(targetUri, Buffer.from(payload.content, 'utf8'));
+    const doneText = nav.exportDone
+      .replace('{rows}', I18n.formatNumber(payload.rowCount))
+      .replace('{file}', path.basename(targetUri.fsPath));
+    void vscode.window.showInformationMessage(doneText);
+  }
+
+  private postPortabilityStatus(text: string, isError = false): void {
+    void this.panel?.webview.postMessage({
+      command: 'settingsPortabilityStatus',
+      text,
+      isError,
+    });
+  }
+
+  private async handleExportSettingsJson(): Promise<void> {
+    if (!this.settings) return;
+    const ux = I18n.t.settingsUx;
+    const json = serializePortableSettings(this.settings.snapshot());
+    const baseDir = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
+    const uri = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.file(path.join(baseDir, 'ccu-settings-backup.json')),
+      filters: { JSON: ['json'] },
+    });
+    if (!uri) return;
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(json, 'utf8'));
+    this.postPortabilityStatus(ux.exportSettingsDone);
+    void vscode.window.showInformationMessage(ux.exportSettingsDone);
+  }
+
+  private async handleImportSettingsJson(): Promise<void> {
+    if (!this.settings) return;
+    const ux = I18n.t.settingsUx;
+    const selected = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      filters: { JSON: ['json'] },
+    });
+    if (!selected?.length) return;
+    let bytes: Uint8Array;
+    try {
+      bytes = await vscode.workspace.fs.readFile(selected[0]);
+    } catch {
+      this.postPortabilityStatus(ux.importSettingsInvalid, true);
+      return;
+    }
+    if (bytes.byteLength > MAX_SETTINGS_IMPORT_BYTES) {
+      this.postPortabilityStatus(ux.importSettingsInvalid, true);
+      return;
+    }
+    const parsed = parsePortableSettingsImport(
+      Buffer.from(bytes).toString('utf8'),
+      this.settings.snapshot(),
+    );
+    if (!parsed.ok) {
+      this.postPortabilityStatus(ux.importSettingsInvalid, true);
+      return;
+    }
+    if (parsed.changes.length === 0) {
+      const skipped = parsed.excludedKeys.length + parsed.skippedKeys.length + parsed.invalidKeys.length;
+      const msg = skipped > 0
+        ? ux.importSettingsNoChanges + ' ' + ux.importSettingsSkippedNote.replace('{skipped}', String(skipped))
+        : ux.importSettingsNoChanges;
+      this.postPortabilityStatus(msg);
+      return;
+    }
+    const confirmBtn = I18n.t.dashboardNavigation.apply;
+    const prompt = ux.importSettingsConfirm.replace('{count}', String(parsed.changes.length));
+    const skipped = parsed.excludedKeys.length + parsed.skippedKeys.length + parsed.invalidKeys.length;
+    const detail = skipped > 0
+      ? ux.importSettingsSkippedNote.replace('{skipped}', String(skipped))
+      : undefined;
+    const choice = await vscode.window.showInformationMessage(
+      prompt,
+      { modal: true, ...(detail ? { detail } : {}) },
+      confirmBtn,
+    );
+    if (choice !== confirmBtn) return;
+    for (const change of parsed.changes) {
+      await this.settings.set(change.key, change.to);
+    }
+    this.onSettingsChanged?.();
+    const done = ux.importSettingsDone.replace('{count}', String(parsed.changes.length));
+    this.postPortabilityStatus(done);
+    void vscode.window.showInformationMessage(done);
+  }
+
   private renderQuotaBanner(provider: SettingProvider = 'claude'): string {
     const html = overviewPanel.renderQuotaBanner.call(this.host(), provider);
     this.lastRenderedQuotaBanner = { provider, html };

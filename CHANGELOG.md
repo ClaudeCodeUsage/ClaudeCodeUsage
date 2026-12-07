@@ -15,6 +15,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 ## [2.6.0] - 2026-12-02
 
 ### Added
+- **Budget limits, quota alerts, structured CSV/JSON export, Compare totals & portable settings** — adds optional daily/monthly USD budget progress bars and opt-in threshold notifications (`budgetAlertNotifications`), sanitized `CSV`/`JSON` export across Daily, Sessions, Projects, and Compare datasets (with formula-injection and path-privacy guards), Compare `Total` column / cache-hit rate / per-session average cost + clickable top-model drill-downs, and JSON backup/restore for portable dashboard settings (excluding secrets and machine paths).
 - **Global dashboard time range** — Today, 7 days, 30 days, All Time, and custom dates apply across the dashboard. Compare aligns the available providers on the same calendar dates and keeps local API cost estimates separate from subscription quotas.
 - **Session drill-down and conversation drawer** — open Sessions from a heatmap day, model, project, or branch. Combine removable filters with search and sorting, then open session telemetry in place. The Claude drawer reads local turns on demand and highlights slow turns and cache breaks.
 - **Settings tools** — search by setting label, key, or description, filter to modified values, and reset settings individually. Preview quota and usage templates with clickable placeholders, and edit custom model prices in a visual table synchronized with JSON.

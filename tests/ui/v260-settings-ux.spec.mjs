@@ -141,3 +141,19 @@ test('Visual pricing editor keeps readable dropdown width and horizontal headers
   const headerHeights = await editor.locator('th').evaluateAll(els => els.map(el => el.getBoundingClientRect().height));
   expect(Math.max(...headerHeights)).toBeLessThanOrEqual(36);
 });
+
+test('Settings portability buttons and budget threshold settings work and match search', async ({ page }) => {
+  await openSettings(page, openClaude);
+  await page.getByRole('button', { name: 'Export settings (JSON)' }).click();
+  await page.getByRole('button', { name: 'Import settings (JSON)' }).click();
+  await expect.poll(() =>
+    page.evaluate(() => window.__ccuPostedMessages.filter(m => m.command === 'exportSettingsJson' || m.command === 'importSettingsJson').map(m => m.command))
+  ).toEqual(['exportSettingsJson', 'importSettingsJson']);
+
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('Budget');
+  await expect(page.locator('[data-setting-row-key="dailyBudgetUsd"]')).toBeVisible();
+  await expect(page.locator('[data-setting-row-key="monthlyBudgetUsd"]')).toBeVisible();
+  await expect(page.locator('[data-setting-row-key="budgetAlertNotifications"]')).toBeVisible();
+  await expect(page.locator('[data-setting-row-key="budgetAlertNotifications"] input[type="checkbox"]')).not.toBeChecked();
+});

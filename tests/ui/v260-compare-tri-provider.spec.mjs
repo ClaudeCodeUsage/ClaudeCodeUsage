@@ -5,7 +5,7 @@ const providerNames = ['Claude', 'Codex', 'Antigravity (Beta)'];
 const providerIds = ['claude', 'codex', 'antigravity'];
 const headings = (page) => page.locator('#compare-usage .summary-item h3');
 const metricCells = (page, metric) =>
-  page.locator(`[data-compare-metrics] [data-compare-metric="${metric}"] td`);
+  page.locator(`[data-compare-metrics] [data-compare-metric="${metric}"] td[data-compare-provider]`);
 
 async function assertSharedDates(page, start, end) {
   const section = page.locator('#compare-usage');
@@ -22,6 +22,11 @@ test('Compare synchronizes date ranges and preserves the Sharing Workspace previ
   await assertSharedDates(page, '2026-07-20', '2026-07-20');
   const cacheWrites = metricCells(page, 'cache-write');
   await expect(cacheWrites).toHaveText([/^\d[\d,.]*[kMB]?$/, '—', '—']);
+  await expect(page.locator('[data-compare-metrics] thead [data-compare-total]')).toHaveText('Total');
+  await expect(page.locator('[data-compare-metrics] [data-compare-metric="cache-hit-rate"] td')).toHaveCount(4);
+  await expect(page.locator('[data-compare-metrics] [data-compare-metric="avg-cost-per-session"] td')).toHaveCount(4);
+  await expect(page.locator('#compare-usage [data-action="exportUsageData"]')).toHaveCount(2);
+  await expect(page.locator('[data-compare-models] [data-session-drilldown="model"][data-drilldown-provider="codex"]').first()).toBeVisible();
   const usageCosts = metricCells(page, 'estimated-cost');
   await expect(usageCosts).toHaveCount(3);
   for (const id of providerIds) {

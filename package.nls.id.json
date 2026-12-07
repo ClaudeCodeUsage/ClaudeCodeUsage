@@ -2,5 +2,6 @@
   "ccu.companion.title": "Ringkasan penggunaan",
   "ccu.command.switchStatusBarProvider": "Ganti penyedia bilah status",
   "ccu.command.refreshAllQuotas": "Perbarui semua kuota",
-  "ccu.command.openDashboardSettings": "Buka pengaturan dasbor"
+  "ccu.command.openDashboardSettings": "Buka pengaturan dasbor",
+  "ccu.command.exportUsageData": "Ekspor data penggunaan (CSV / JSON)"
 }

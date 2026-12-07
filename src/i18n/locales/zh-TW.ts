@@ -73,6 +73,14 @@ export const bundle: LocaleBundle = {
       outputRate: '輸出單價',
       cacheReadRate: '快取讀取單價',
       cacheWriteRate: '快取寫入單價',
+      exportSettings: '匯出設定（JSON）',
+      importSettings: '匯入設定（JSON）',
+      exportSettingsDone: '已儲存設定備份。',
+      importSettingsConfirm: '套用 {count} 項可遷移設定變更？（金鑰與本機路徑維持不變）',
+      importSettingsDone: '已套用 {count} 項設定更新。',
+      importSettingsNoChanges: '備份中的所有可遷移設定皆與目前相符。',
+      importSettingsInvalid: '所選檔案並非有效的 Claude Code Usage 設定備份。',
+      importSettingsSkippedNote: '已略過 {skipped} 項排除或未知欄位。',
     },
     dashboardNavigation: {
       overview: '總覽',
@@ -90,6 +98,24 @@ export const bundle: LocaleBundle = {
       compareFreshTokens: '未快取輸入與輸出 Token',
       compareTopModels: '主要模型',
       compareCostNote: '各提供者的費用依本機用量與 API 定價分別估算。估算不含未定價用量，訂閱週配額另行顯示。',
+      compareTotal: '總計',
+      compareCacheHitRate: '快取命中率',
+      compareAvgCostPerSession: '單工作階段均價',
+      exportCsv: '匯出 CSV',
+      exportJson: '匯出 JSON',
+      exportDone: '已匯出 {rows} 筆記錄至 {file}。',
+      exportEmpty: '目前供應商與日期範圍內沒有可匯出記錄。',
+      budgetTitle: '費用預算',
+      budgetDaily: '每日預算',
+      budgetMonthly: '每月預算',
+      budgetExceeded: '已超出',
+      budgetWarning: '接近上限',
+      budgetEstimateNote: '包含已啟用供應商的本機 API 等效估算費用。',
+      alertOpenDashboard: '開啟儀表板',
+      alertDailyBudget: '今日用量已達預算的 {percent}%（{spent} / {limit}）。',
+      alertMonthlyBudget: '本月用量已達預算的 {percent}%（{spent} / {limit}）。',
+      alertQuotaHigh: '{provider} {window} 配額已達 {percent}%。',
+      alertQuotaEta: '{provider} {window} 配額預計將於 {eta} 後用盡（早於重置時間）。',
     },
     companion: {
       openDashboard: '開啟完整儀表板',
@@ -107,6 +133,7 @@ export const bundle: LocaleBundle = {
         '可自行啟用狀態列懸停操作與側邊欄。' +
         '儀表板採用兩層導覽，支援全域自訂日期範圍與三個供應商的用量比較。' +
         '可從不同檢視深入查看工作階段，開啟內嵌工作階段面板，以及搜尋設定並以表格編輯模型價格。' +
+        '支援日／月預算進度與可選配額閾值通知、去識別 CSV／JSON 帳單匯出、比較頁總計與命中率指標及設定 JSON 備份還原。' +
         '模組化 esbuild 打包與僅呈現目前檢視的機制，減少啟動與重新整理的負擔。',
     },
     providers: {
@@ -1255,6 +1282,18 @@ export const bundle: LocaleBundle = {
     statusBarHoverMultiProvider: {
       label: '狀態列懸停顯示所有供應商',
       help: '比較已啟用供應商今天的費用、權杖數與剩餘配額。',
+    },
+    dailyBudgetUsd: {
+      label: '每日費用預算（USD）',
+      help: '大於 0 時在總覽頁顯示每日預算進度條；設為 0 則隱藏。',
+    },
+    monthlyBudgetUsd: {
+      label: '每月費用預算（USD）',
+      help: '大於 0 時在總覽頁顯示每月預算進度條；設為 0 則隱藏。',
+    },
+    budgetAlertNotifications: {
+      label: '預算與配額閾值通知',
+      help: '預設關閉。當每日/每月預算達到 80%/100%、即時配額達到 80%/95% 或預計 5h 配額在重置前用盡時，每週期通知一次。',
     },
     "advice.apiFormat": {
       label: 'API 格式',
