@@ -103,6 +103,11 @@ test('global presets apply to the active panel and custom dates persist after re
   await preset(page, 'custom').press('Enter');
   await expect(form).toBeVisible();
   await expect(preset(page, 'custom')).toHaveAttribute('aria-expanded', 'true');
+  await start.press('Escape');
+  await expect(form).toBeHidden();
+  await expect(preset(page, 'custom')).toBeFocused();
+  await preset(page, 'custom').press('Enter');
+  await expect(form).toBeVisible();
   await apply.click();
   await expect(error).toHaveText(/Enter both dates/);
   await expect(start).toHaveAttribute('aria-describedby', 'custom-range-error');
@@ -123,6 +128,7 @@ test('global presets apply to the active panel and custom dates persist after re
     (message) => message.command === 'setTimeRange',
   ))).toEqual(expect.objectContaining({ tab: 'sessions', timeRange: custom }));
   await expect(preset(page, 'custom')).toHaveAttribute('aria-pressed', 'true');
+  await expect(preset(page, 'custom')).toHaveAttribute('title', `${custom.startDate} – ${custom.endDate}`);
   await expect(page.locator('#tab-sessions')).toHaveAttribute('aria-selected', 'true');
 
   await page.locator('#sessions .sess-filter-btn[data-range="7"]').click();

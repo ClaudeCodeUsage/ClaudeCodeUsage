@@ -523,6 +523,7 @@ function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds,
   restoreProjectMatrixState(panel);
   ccuRestoreTransientControls(context, panel);
   if (typeof settingsUx !== 'undefined') settingsUx.restore();
+  if (typeof ccuRestorePortabilityStatus === 'function') ccuRestorePortabilityStatus();
   if (typeof ccuInitializeHeatmapDrilldowns === 'function') ccuInitializeHeatmapDrilldowns();
   scSyncPreviewStatus();
   // Display hydration is not a deliberate preview or export action. Reapply

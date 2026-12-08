@@ -241,9 +241,13 @@ function renderTopNavigation(host: WebviewHost): string {
   const presets = [
     ['today', today], ['7d', t.sevenDays], ['30d', t.thirtyDays], ['all', allTime], ['custom', t.custom],
   ];
-  const buttons = presets.map(([key, label]) =>
-    `<button type="button" class="btn-secondary" data-time-range="${key}" aria-pressed="${key === selected}"${key === 'custom' ? ' aria-expanded="false" aria-controls="custom-range-form"' : ''}>${host.escapeHtml(label)}</button>`,
-  ).join('');
+  const buttons = presets.map(([key, label]) => {
+    const customAttrs = key === 'custom'
+      ? ' aria-expanded="false" aria-controls="custom-range-form"' +
+        (custom ? ` title="${host.escapeHtml(custom.startDate + ' – ' + custom.endDate)}"` : '')
+      : '';
+    return `<button type="button" class="btn-secondary" data-time-range="${key}" aria-pressed="${key === selected}"${customAttrs}>${host.escapeHtml(label)}</button>`;
+  }).join('');
   const settingsActive = host.currentProvider !== 'compare' && host.currentTab === 'settings';
   return `<div class="dashboard-top-navigation">
     ${host.renderProviderTabs()}

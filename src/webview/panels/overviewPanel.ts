@@ -63,7 +63,8 @@ export function renderRefreshState(this: WebviewHost): string {
     return '<div class="dashboard-refresh-feedback" aria-live="polite">' + (['claude', 'codex', 'antigravity'] as const).map((provider) => {
       const text = this.refreshStateText(provider);
       return '<p class="table-hint" data-refresh-feedback="' + provider + '"' + (text ? '' : ' hidden') + '>' +
-        this.escapeHtml(provider === 'codex' ? 'Codex · ' : 'Claude · ') + this.escapeHtml(text) + '</p>';
+        this.escapeHtml(provider === 'codex' ? 'Codex · ' : provider === 'antigravity' ? 'Antigravity · ' : 'Claude · ') +
+        this.escapeHtml(text) + '</p>';
     }).join('') + '</div>';
   }
 
@@ -95,10 +96,13 @@ export function renderBudgetProgressCard(this: WebviewHost): string {
       const claudeMonth = claudeDailyRows
         .filter((row) => row.date.startsWith(monthPrefix))
         .reduce((acc, row) => acc + (row.data.totalCost || 0), 0);
+      const codexTodayRow = codexOn && this.codexView
+        ? this.codexView.last30DaysDaily.find((r) => r.day === todayKey)
+        : undefined;
       const dailySpentUsd =
         (this.todayData?.totalCost ?? 0) +
-        (codexOn && this.codexView
-          ? (this.codexView.last30DaysDaily.find((r) => r.day === todayKey)?.apiEquivalent.equivalentUsd ?? 0)
+        (codexTodayRow && codexTodayRow.apiEquivalent.pricedTokens > 0
+          ? codexTodayRow.apiEquivalent.equivalentUsd
           : 0) +
         (agOn && this.antigravityView?.snapshotDay === todayKey && this.antigravityView.today.apiEquivalent.pricedTokens > 0
           ? this.antigravityView.today.apiEquivalent.equivalentUsd
@@ -126,6 +130,7 @@ export function renderBudgetProgressCard(this: WebviewHost): string {
     const rowsHtml = items.map((item) => {
       const label = item.kind === 'daily' ? nav.budgetDaily : nav.budgetMonthly;
       const pctRounded = Math.max(0, Math.round(item.percent));
+      const ariaNow = Math.min(100, pctRounded);
       const fillPct = Math.min(100, Math.max(0, item.percent)).toFixed(1);
       const statusBadge = item.level === 'exceeded'
         ? '<span class="budget-status-badge is-exceeded">' + esc(nav.budgetExceeded) + '</span>'
@@ -137,8 +142,8 @@ export function renderBudgetProgressCard(this: WebviewHost): string {
       return '<div class="budget-row" data-budget-kind="' + item.kind + '" data-budget-level="' + item.level + '">' +
         '<div class="budget-row-head"><span class="budget-row-label">' + esc(label) + statusBadge + '</span>' +
         '<span class="budget-row-values">' + esc(valuesText) + '</span></div>' +
-        '<div class="budget-bar-track" role="progressbar" aria-label="' + esc(label) + '" aria-valuenow="' + pctRounded +
-        '" aria-valuemin="0" aria-valuemax="100"><div class="budget-bar-fill' + barClass +
+        '<div class="budget-bar-track" role="progressbar" aria-label="' + esc(label) + '" aria-valuenow="' + ariaNow +
+        '" aria-valuemin="0" aria-valuemax="100" aria-valuetext="' + esc(valuesText) + '"><div class="budget-bar-fill' + barClass +
         '" style="width:' + fillPct + '%"></div></div></div>';
     }).join('');
     const note = summary.includesEstimatedEquivalent

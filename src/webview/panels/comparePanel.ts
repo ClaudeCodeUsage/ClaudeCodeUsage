@@ -538,16 +538,20 @@ export function renderCompareUsage(this: WebviewHost): string {
       return '<section data-compare-provider="' + provider + '">' +
         '<h4>' + escape(providerLabels[provider]) + '</h4>' +
         (ranked.length ? '<ol>' + ranked.slice(0, 5).map((model) => {
-          const metricText = model.estimatedUsd !== undefined && Number.isFinite(model.estimatedUsd)
-            ? I18n.formatCurrency(model.estimatedUsd) + ' · ' + I18n.formatNumber(model.freshTokens)
+          const hasCost = model.estimatedUsd !== undefined && Number.isFinite(model.estimatedUsd);
+          const metricText = hasCost
+            ? I18n.formatCurrency(model.estimatedUsd!) + ' · ' + I18n.formatNumber(model.freshTokens)
             : I18n.formatNumber(model.freshTokens);
+          const metricTitle = hasCost
+            ? costLabel(provider) + ' · ' + copy.compareFreshTokens
+            : copy.compareFreshTokens;
           const tooltip = drillLabelTemplate.replace('{value}', () => model.name);
           const drillButton = '<button type="button" class="session-drilldown-button" data-session-drilldown="model"' +
             ' data-drilldown-provider="' + provider + '"' +
             ' data-drilldown-key="' + escape(sessionDrilldownKey('model', model.name)) + '"' +
             ' data-drilldown-label="' + escape(model.name) + '"' +
             ' title="' + escape(tooltip) + '" aria-label="' + escape(tooltip) + '">↗</button>';
-          return '<li><span>' + escape(model.name) + '</span><strong title="' + escape(copy.compareFreshTokens) +
+          return '<li><span>' + escape(model.name) + '</span><strong title="' + escape(metricTitle) +
             '">' + escape(metricText) + '</strong>' + drillButton + '</li>';
         }).join('') + '</ol>' : '<p>—</p>') +
         '</section>';

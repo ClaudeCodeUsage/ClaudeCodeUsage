@@ -2,9 +2,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.compare-usage > h2,
-.compare-usage > .section-header h2 {
+.compare-usage > h2 {
   margin: 0 0 var(--ccu-space-2);
+}
+.compare-usage > .section-header h2 {
+  margin: 0;
 }
 .compare-usage > .section-header {
   display: flex;

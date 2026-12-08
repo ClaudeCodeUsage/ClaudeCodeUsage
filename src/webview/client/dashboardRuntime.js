@@ -526,8 +526,15 @@ function ccuSharingCommandPending() {
 }
 function ccuUpdateRangeControls() {
   const selected = typeof __ccuTimeRange === 'string' ? __ccuTimeRange : 'custom';
+  const customTitle = typeof __ccuTimeRange === 'object'
+    ? __ccuTimeRange.startDate + ' – ' + __ccuTimeRange.endDate
+    : '';
   document.querySelectorAll('[data-time-range]').forEach(function(button) {
     button.setAttribute('aria-pressed', String(button.dataset.timeRange === selected));
+    if (button.dataset.timeRange === 'custom') {
+      if (customTitle) button.title = customTitle;
+      else button.removeAttribute('title');
+    }
   });
 }
 function ccuSaveNavigationState(tab) {
@@ -623,6 +630,14 @@ document.addEventListener('submit', function(event) {
 document.addEventListener('input', function(event) {
   const form = event.target.closest?.('#custom-range-form');
   if (form) ccuSetCustomRangeError(form, false);
+});
+document.addEventListener('keydown', function(event) {
+  if (event.key !== 'Escape') return;
+  const form = event.target.closest?.('#custom-range-form');
+  if (!form || form.hidden) return;
+  event.preventDefault();
+  ccuSetCustomRangeOpen(false);
+  document.querySelector('[data-time-range="custom"]')?.focus();
 });
 
 function restoreActiveTab() {
@@ -1866,6 +1881,11 @@ function ccuApplyDefaultSharingControls() {
   var intensityMode = document.getElementById('combinedHeatmapIntensityMode');
   var privacy = document.getElementById('combinedHeatmapPrivacy');
   var customAccent = document.getElementById('combinedHeatmapCustomAccent');
+  var provider = document.getElementById('combinedHeatmapProvider');
+  var metric = document.getElementById('combinedHeatmapMetric');
+  var amounts = document.getElementById('combinedHeatmapShowAmounts');
+  var presentation = document.getElementById('combinedHeatmapPresentation');
+  if (provider) { provider.value = provider.dataset.defaultValue; }
   if (title) { title.value = (provider && provider.value === 'all' && __combinedHeatmapCopy.allProvidersTitle) ? __combinedHeatmapCopy.allProvidersTitle : __combinedHeatmapCopy.defaultTitle; }
   if (range) { range.value = 'year'; }
   if (intensityMode) { intensityMode.value = 'quantile'; }
@@ -1873,11 +1893,6 @@ function ccuApplyDefaultSharingControls() {
   var defaultPalette = document.querySelector('input[name="combinedHeatmapPalette"][value="academicViolet"]');
   if (defaultPalette) { defaultPalette.checked = true; }
   if (customAccent) { customAccent.value = '#4f2f87'; }
-  var provider = document.getElementById('combinedHeatmapProvider');
-  var metric = document.getElementById('combinedHeatmapMetric');
-  var amounts = document.getElementById('combinedHeatmapShowAmounts');
-  var presentation = document.getElementById('combinedHeatmapPresentation');
-  if (provider) { provider.value = provider.dataset.defaultValue; }
   if (metric) { metric.value = 'tokens'; }
   if (amounts) { amounts.checked = false; }
   if (presentation) { presentation.value = 'standard'; }
@@ -2790,6 +2805,7 @@ function showTab(tabName, restoring, preserveAchievementDetails) {
   if (workspaceChanged) __ccuWorkspaceTab = route.subTab;
   if (!restoring && !rangeChanged && !workspaceChanged && selectedContent.classList.contains('active')) return;
   if (rangeChanged || workspaceChanged) selectedContent.setAttribute('data-panel-hydrated', 'false');
+  if (!restoring && tabName !== 'settings') __ccuPortabilityStatus = null;
 
   document.querySelectorAll('.tabs [role="tab"]').forEach(function(tab) {
     const selected = tab === selectedTab;
@@ -3899,10 +3915,21 @@ window.addEventListener('message', async function(event) {
     }
   }
   if (message.command === 'settingsPortabilityStatus') {
+    if (message.imported === true && typeof settingsUx !== 'undefined') {
+      settingsUx.clearDrafts();
+      var pricingEl = document.getElementById('set_customModelPricing');
+      if (pricingEl) {
+        pricingEl.value = pricingEl.defaultValue;
+        settingsUx.restore();
+      }
+    }
+    __ccuPortabilityStatus = message.text
+      ? { text: String(message.text), isError: message.isError === true }
+      : null;
     var portabilityEl = document.getElementById('settingsPortabilityStatus');
     if (portabilityEl) {
-      portabilityEl.textContent = message.text ? String(message.text) : '';
-      portabilityEl.classList.toggle('settings-ux-error', message.isError === true);
+      portabilityEl.textContent = __ccuPortabilityStatus ? __ccuPortabilityStatus.text : '';
+      portabilityEl.classList.toggle('settings-ux-error', Boolean(__ccuPortabilityStatus?.isError));
     }
   }
   if (message.command === 'antigravityIndexProgress' && typeof message.text === 'string') {
@@ -4901,6 +4928,13 @@ function renderHourlyChart(hourlyData, metric) {
   });
 }
 
+var __ccuPortabilityStatus = null;
+function ccuRestorePortabilityStatus() {
+  var el = document.getElementById('settingsPortabilityStatus');
+  if (!el || !__ccuPortabilityStatus) { return; }
+  el.textContent = __ccuPortabilityStatus.text;
+  el.classList.toggle('settings-ux-error', __ccuPortabilityStatus.isError === true);
+}
 function exportUsageData(el) {
   const dataset = el?.dataset?.exportDataset;
   const format = el?.dataset?.exportFormat;
@@ -4908,9 +4942,11 @@ function exportUsageData(el) {
   vscode.postMessage({ command: 'exportUsageData', dataset, format });
 }
 function exportSettingsJson() {
+  __ccuPortabilityStatus = null;
   vscode.postMessage({ command: 'exportSettingsJson' });
 }
 function importSettingsJson() {
+  __ccuPortabilityStatus = null;
   vscode.postMessage({ command: 'importSettingsJson' });
 }
 

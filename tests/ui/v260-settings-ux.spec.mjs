@@ -151,9 +151,39 @@ test('Settings portability buttons and budget threshold settings work and match 
   ).toEqual(['exportSettingsJson', 'importSettingsJson']);
 
   const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('{5h.eta}');
+  await expect(page.locator('[data-setting-row-key="statusBarQuotaFormat"]')).toBeVisible();
+
   await search.fill('Budget');
   await expect(page.locator('[data-setting-row-key="dailyBudgetUsd"]')).toBeVisible();
   await expect(page.locator('[data-setting-row-key="monthlyBudgetUsd"]')).toBeVisible();
   await expect(page.locator('[data-setting-row-key="budgetAlertNotifications"]')).toBeVisible();
   await expect(page.locator('[data-setting-row-key="budgetAlertNotifications"] input[type="checkbox"]')).not.toBeChecked();
+
+  await search.fill('');
+  const pricingJson = page.locator('#set_customModelPricing');
+  await pricingJson.fill('{"draft-model": 1.5}');
+  await expect(pricingJson).toHaveValue('{"draft-model": 1.5}');
+  await page.evaluate(async () => {
+    const documentId = window.__ccuPostedMessages.findLast((m) => m.command === 'localDataClientReady')?.documentId;
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { command: 'settingsPortabilityStatus', text: 'Imported 2 settings.', isError: false, imported: true },
+    }));
+    const payload = await window.__ccuHarnessFetchPanel(window.location.search, 'claude', 'settings');
+    window.dispatchEvent(new MessageEvent('message', {
+      data: {
+        command: 'dashboardDataPatch',
+        mode: 'active-panel',
+        documentId,
+        provider: payload.provider,
+        tab: 'settings',
+        panelId: 'settings',
+        revision: 999100,
+        html: payload.html,
+        claudeLast30HoursByDay: {},
+      },
+    }));
+  });
+  await expect(page.locator('#settingsPortabilityStatus')).toHaveText('Imported 2 settings.');
+  await expect(pricingJson).not.toHaveValue('{"draft-model": 1.5}');
 });

@@ -2,6 +2,20 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 
 import { computeBudgetProgress, evaluatePendingAlerts } from '../budgetAlerts';
+import type { WebviewHost } from '../webview/types';
+
+function loadOverviewPanel(): typeof import('../webview/panels/overviewPanel') {
+  const loader = require('node:module');
+  const original = loader._load;
+  loader._load = function (name: string, ...args: unknown[]): unknown {
+    return name === 'vscode' ? {} : original.call(this, name, ...args);
+  };
+  try {
+    return require('../webview/panels/overviewPanel');
+  } finally {
+    loader._load = original;
+  }
+}
 
 test('computeBudgetProgress classifies normal, warn (>=80%), and exceeded (>=100%) levels', () => {
   assert.deepEqual(
@@ -180,4 +194,33 @@ test('evaluatePendingAlerts bounds firedKeys cache to at most 64 entries', () =>
     );
   }
   assert.ok(fired.size <= 64, `expected <= 64 dedup entries, got ${fired.size}`);
+});
+
+test('renderBudgetProgressCard clamps aria-valuenow and renderRefreshState prefixes Antigravity', () => {
+  const { renderBudgetProgressCard, renderRefreshState } = loadOverviewPanel();
+  const escapeHtml = (value: string) =>
+    value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const host = {
+    escapeHtml,
+    setting: <T,>(key: string, fallback: T): T =>
+      key === 'dailyBudgetUsd' ? (10 as unknown as T) : key === 'monthlyBudgetUsd' ? (0 as unknown as T) : fallback,
+    budgetSpendSummary: {
+      dailySpentUsd: 15,
+      monthlySpentUsd: 15,
+      includesEstimatedEquivalent: false,
+    },
+    refreshStates: {
+      claude: undefined,
+      codex: undefined,
+      antigravity: { failed: true, lastSuccessfulAt: undefined },
+    },
+    refreshStateText: (provider: string) => (provider === 'antigravity' ? 'Refresh failed' : ''),
+  } as unknown as WebviewHost;
+
+  const budgetHtml = renderBudgetProgressCard.call(host);
+  assert.match(budgetHtml, /aria-valuenow="100"/);
+  assert.match(budgetHtml, /aria-valuetext="[^"]*\(150%\)"/);
+
+  const refreshHtml = renderRefreshState.call(host);
+  assert.match(refreshHtml, /data-refresh-feedback="antigravity">Antigravity · Refresh failed<\/p>/);
 });

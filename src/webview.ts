@@ -3347,18 +3347,26 @@ export class UsageWebviewProvider {
       filters: format === 'csv' ? { CSV: ['csv'] } : { JSON: ['json'] },
     });
     if (!targetUri) return;
-    await vscode.workspace.fs.writeFile(targetUri, Buffer.from(payload.content, 'utf8'));
+    try {
+      await vscode.workspace.fs.writeFile(targetUri, Buffer.from(payload.content, 'utf8'));
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        `${I18n.t.statusBar.error}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return;
+    }
     const doneText = nav.exportDone
       .replace('{rows}', I18n.formatNumber(payload.rowCount))
       .replace('{file}', path.basename(targetUri.fsPath));
     void vscode.window.showInformationMessage(doneText);
   }
 
-  private postPortabilityStatus(text: string, isError = false): void {
+  private postPortabilityStatus(text: string, isError = false, imported = false): void {
     void this.panel?.webview.postMessage({
       command: 'settingsPortabilityStatus',
       text,
       isError,
+      imported,
     });
   }
 
@@ -3372,7 +3380,14 @@ export class UsageWebviewProvider {
       filters: { JSON: ['json'] },
     });
     if (!uri) return;
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(json, 'utf8'));
+    try {
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(json, 'utf8'));
+    } catch (error) {
+      const msg = `${I18n.t.statusBar.error}: ${error instanceof Error ? error.message : String(error)}`;
+      this.postPortabilityStatus(msg, true);
+      void vscode.window.showErrorMessage(msg);
+      return;
+    }
     this.postPortabilityStatus(ux.exportSettingsDone);
     void vscode.window.showInformationMessage(ux.exportSettingsDone);
   }
@@ -3424,12 +3439,20 @@ export class UsageWebviewProvider {
       confirmBtn,
     );
     if (choice !== confirmBtn) return;
-    for (const change of parsed.changes) {
-      await this.settings.set(change.key, change.to);
+    try {
+      for (const change of parsed.changes) {
+        await this.settings.set(change.key, change.to);
+      }
+    } catch (error) {
+      const msg = `${I18n.t.statusBar.error}: ${error instanceof Error ? error.message : String(error)}`;
+      this.postPortabilityStatus(msg, true);
+      void vscode.window.showErrorMessage(msg);
+      return;
     }
+    this.dataPanelCache.clear();
     this.onSettingsChanged?.();
     const done = ux.importSettingsDone.replace('{count}', String(parsed.changes.length));
-    this.postPortabilityStatus(done);
+    this.postPortabilityStatus(done, false, true);
     void vscode.window.showInformationMessage(done);
   }
 
