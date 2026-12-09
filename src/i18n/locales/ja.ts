@@ -94,6 +94,7 @@ export const bundle: LocaleBundle = {
       endDate: '終了日',
       apply: '適用',
       invalidRange: '両方の日付を入力してください。開始日は終了日以前にしてください。',
+      noRangeData: '選択した期間に記録がありません。7日間・30日間・全期間に切り替えて確認してください。',
       compareActiveDays: '利用日数',
       compareFreshTokens: '非キャッシュ入力＋出力トークン',
       compareTopModels: '主なモデル',

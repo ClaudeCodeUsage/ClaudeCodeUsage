@@ -400,6 +400,7 @@ export function renderCompareUsage(this: WebviewHost): string {
   let totalCacheDenom = 0;
   let avgWeightedCost = 0;
   let avgWeightedSessions = 0;
+  let missingSessionsForPricedProvider = false;
   for (const p of projections) {
     for (const day of p.daily) unionDays.add(day.day);
     if (p.estimatedUsd !== undefined && Number.isFinite(p.estimatedUsd)) {
@@ -425,6 +426,13 @@ export function renderCompareUsage(this: WebviewHost): string {
     ) {
       avgWeightedCost += p.estimatedUsd;
       avgWeightedSessions += p.sessions;
+    } else if (
+      p.estimatedUsd !== undefined &&
+      Number.isFinite(p.estimatedUsd) &&
+      p.estimatedUsd > 0 &&
+      !(p.sessions !== undefined && p.sessions > 0)
+    ) {
+      missingSessionsForPricedProvider = true;
     }
   }
   const formatAvgCost = (p: ComparisonProjection): string =>
@@ -484,7 +492,7 @@ export function renderCompareUsage(this: WebviewHost): string {
       id: 'avg-cost-per-session',
       label: copy.compareAvgCostPerSession,
       value: (p) => formatAvgCost(p),
-      total: () => avgWeightedSessions > 0 ? currency(avgWeightedCost / avgWeightedSessions) : unavailable,
+      total: () => !missingSessionsForPricedProvider && avgWeightedSessions > 0 ? currency(avgWeightedCost / avgWeightedSessions) : unavailable,
     },
   ];
   const table = '<div class="daily-table-container compare-table-scroll" role="region" tabindex="0" aria-labelledby="compare-metrics-caption">' +

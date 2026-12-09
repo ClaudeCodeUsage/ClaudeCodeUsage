@@ -22,6 +22,7 @@ import type { WebviewHost } from '../types';
 import { renderEnhancedSessionToolbar, sessionDrilldownLabels, sessionDrilldownKey, sessionRowMetadata } from '../sessionDrilldownMarkup';
 import { renderSessionDrawerTrigger } from './sessionDrawer';
 import { renderExportButtons } from './exportButtons';
+import { claudeRangeEmptyMessage } from './workspacesPanel';
 
 const activeDurations = new WeakMap<readonly unknown[], ReturnType<typeof ClaudeDataLoader.activeDurationBySession>>();
 
@@ -66,7 +67,8 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         const title = session.title ?? session.agentNickname ?? copy.unnamedSession;
         const project = session.projectName ?? copy.unidentifiedProject;
         const model = session.models.join(', ') || copy.unavailable;
-        const effort = session.efforts.join(', ') || copy.unavailable;
+        const knownEfforts = session.efforts.filter((value) => value && value !== 'unknown');
+        const effort = knownEfforts.join(', ') || '—';
         const detailId = 'session-detail-' + session.viewKey;
         const detail = (label: string, value: string): string =>
           '<span data-session-detail-item><span class="model-stat-label">' + this.escapeHtml(label) +
@@ -128,8 +130,8 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + toolbar + filterBar +
         '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
         '<table class="daily-table sortable-table" data-provider-session-table>' +
-        '<colgroup><col style="width:14%"><col style="width:22%"><col style="width:16%"><col style="width:12%">' +
-        '<col style="width:8%"><col style="width:9%"><col style="width:8%"><col style="width:11%"></colgroup><thead><tr>' +
+        '<colgroup><col style="width:13%"><col style="width:22%"><col style="width:15%"><col style="width:13%">' +
+        '<col style="width:7%"><col style="width:10%"><col style="width:9%"><col style="width:11%"></colgroup><thead><tr>' +
         th('time', copy.lastActive) + th('session', copy.threadLabel) + th('project', copy.projectLabel) +
         '<th>' + this.escapeHtml(copy.model) + '</th><th>' + this.escapeHtml(copy.efforts) + '</th>' +
         th('processed', copy.processed) + th('output', copy.output) +
@@ -138,7 +140,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     }
     const sessions = this.getClaudeRange('sessions').sessions;
     if (sessions.length === 0) {
-      return toolbar + '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
+      return toolbar + '<div class="no-data"><p>' + claudeRangeEmptyMessage(this) + '</p></div>';
     }
 
     const t = I18n.t.popup;

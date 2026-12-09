@@ -127,3 +127,93 @@ test('project matrix stays full 30-day window regardless of globalTimeRange and 
   }
  }
 });
+
+test('renderProjectUsageMatrix hides 0-token rows when active projects exist unless explicitly filtered', () => {
+ const mixed = buildProjectUsageMatrixSnapshot('codex', [
+  { projectKey: 'active-proj', projectName: 'ActiveProj', day: '2026-10-22', tokens: 500, coverage: 'complete' },
+  { projectKey: 'zero-proj', projectName: 'ZeroProj', day: '2026-10-22', tokens: 0, coverage: 'complete' },
+ ], { asOfDay: '2026-10-23', timeZone: 'UTC', coverage: 'complete' });
+ const p = owner();
+ p.codexView.projectUsageMatrix = mixed;
+ const html = p.renderProjectUsageMatrix('codex');
+ const range30Html = html.split('data-project-matrix-range-panel="30"')[1].split('data-project-matrix-range-panel="90"')[0];
+ const firstHeatmap = range30Html.split('data-project-matrix-trend')[0];
+ assert.ok(firstHeatmap.includes('ActiveProj'));
+ assert.ok(!firstHeatmap.includes('ZeroProj'));
+ assert.ok(!html.includes('data-project-matrix-expand'));
+
+ p.projectChartSelection = { codex: ['zero-proj'] };
+ const explicitZero = p.renderProjectUsageMatrix('codex');
+ assert.ok(explicitZero.includes('ZeroProj'));
+});
+
+test('Workspaces renders Projects table before Project Activity matrix, uses range-empty copy, and shows — for 0 user prompts with spend', () => {
+ const p = owner();
+ p.currentProvider = 'codex';
+ p.globalTimeRange = 'today';
+ p.codexView = {
+  ...p.codexView,
+  allTime: { indexedSubtotal: false },
+ };
+ p.getCodexRange = () => ({
+  projects: [{
+   viewKey: 'proj-a',
+   name: 'AlphaRepo',
+   directoryName: 'alpha-repo',
+   threadCount: 2,
+   lastActiveAt: Date.parse('2026-10-23T12:00:00Z'),
+   scope: { total: { processed: 1200, fresh: 700, cachedInput: 500, input: 1000, output: 200, reasoning: 50 } },
+  }],
+ });
+ const codexWs = p.renderProjectData('codex');
+ assert.ok(codexWs.indexOf('AlphaRepo') < codexWs.indexOf('data-project-matrix="codex"'));
+
+ const pClaude: any = Object.create(Provider.prototype);
+ pClaude.setting = (_k: string, f: unknown) => f;
+ pClaude.providerAvailability = { claude: true };
+ pClaude.allRecords = [];
+ pClaude.dailyDataForEveryDay = [];
+ pClaude.allTimeData = { totalCost: 12, messageCount: 3, totalOutputTokens: 100, totalInputTokens: 50, totalCacheCreationTokens: 0, totalCacheReadTokens: 0, costBreakdown: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, modelBreakdown: {} };
+ pClaude.globalTimeRange = 'today';
+ pClaude.getClaudeRange = () => ({ projects: [], branches: [], workflows: [] });
+ const emptyWs = pClaude.renderProjectData('claude');
+ assert.ok(emptyWs.includes(I18n.t.dashboardNavigation.noRangeData));
+ assert.ok(!emptyWs.includes(I18n.t.popup.noDataMessage));
+
+ const spendData = {
+  totalCost: 2.5,
+  totalInputTokens: 1000,
+  totalOutputTokens: 400,
+  totalCacheCreationTokens: 10,
+  totalCacheReadTokens: 20,
+  messageCount: 0,
+  costBreakdown: { input: 0.5, output: 1.5, cacheWrite: 0.25, cacheRead: 0.25 },
+  modelBreakdown: {},
+ };
+ pClaude.getClaudeRange = () => ({
+  projects: [{
+   groupName: 'SubagentRepo',
+   groupPath: '/repo/subagent',
+   isGitRepo: true,
+   projectCount: 1,
+   sessionCount: 1,
+   lastSeen: new Date('2026-10-23T12:00:00Z'),
+   data: spendData,
+   children: [{ projectName: 'SubagentRepo', projectPath: '/repo/subagent', sessionCount: 1, firstSeen: new Date('2026-10-23T11:00:00Z'), lastSeen: new Date('2026-10-23T12:00:00Z'), data: spendData }],
+  }],
+  branches: [{
+   branch: 'feat/subagent-only',
+   projectName: 'SubagentRepo',
+   projectPath: '/repo/subagent',
+   sessionCount: 1,
+   lastSeen: new Date('2026-10-23T12:00:00Z'),
+   data: spendData,
+  }],
+  workflows: [],
+ });
+ const claudeProj = pClaude.renderProjectData('claude');
+ const claudeBranch = pClaude.renderBranchData();
+ assert.ok(!claudeProj.includes('<td class="number-cell">0</td>'));
+ assert.ok(!claudeBranch.includes('<td class="number-cell">0</td>'));
+ assert.ok(claudeBranch.includes('<td class="number-cell">—</td>'));
+});

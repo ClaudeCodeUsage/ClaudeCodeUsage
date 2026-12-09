@@ -125,6 +125,7 @@
       .btn-secondary {
         background: var(--vscode-button-secondaryBackground);
         color: var(--vscode-button-secondaryForeground);
+        border: 1px solid var(--ccu-border);
       }
 
       .btn-secondary:hover {
@@ -652,7 +653,16 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+      }
+
+      .project-cell .project-name > .project-name-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .project-cell .project-name > .session-drilldown-button {
+        flex: 0 0 auto;
       }
 
       .model-actions {
@@ -660,8 +670,16 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-top: 6px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px dashed var(--vscode-panel-border);
         flex-wrap: wrap;
+      }
+
+      .model-actions .model-pricing {
+        margin-top: 0;
+        padding-top: 0;
+        border-top: none;
       }
 
       #sessionList .name-cell {
@@ -769,6 +787,12 @@
 
       .summary-item .value.cost {
         color: var(--vscode-charts-green);
+      }
+
+      .summary-item .model-details {
+        margin-top: 4px;
+        font-size: 11px;
+        line-height: 1.3;
       }
 
       .project-matrix {
@@ -1011,8 +1035,9 @@
       .project-matrix-scale-legend {
         display: flex;
         align-items: center;
-        justify-content: flex-end;
+        justify-content: flex-start;
         gap: 4px;
+        margin-top: var(--ccu-space-2);
         margin-top: 6px;
         font-size: 10px;
         color: var(--vscode-descriptionForeground);
@@ -3164,6 +3189,11 @@
         overflow-y: hidden;
         overscroll-behavior-inline: contain;
         scrollbar-width: thin;
+      }
+      .dashboard-top-navigation .provider-tabs {
+        margin: 0;
+        padding-bottom: 0;
+        border-bottom: none;
       }
       .provider-tab {
         flex: 0 0 auto;

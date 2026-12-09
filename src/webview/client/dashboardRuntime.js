@@ -840,8 +840,20 @@ function ccuRollingDaySet(count) {
 
 // Define basic functions
 function showProvider(provider, tab) {
-  if (provider !== ccuProviderName()) { ccuWriteUiState('achievementStatisticsReturn', undefined); }
   var current = ccuCurrentDashboardTab();
+  var nextTab = tab || (current === 'all' ? 'overview' : current);
+  if (provider !== ccuProviderName()) {
+    ccuWriteUiState('achievementStatisticsReturn', undefined);
+    var positions = Object.assign({}, ccuReadUiState().scrollPositions || {});
+    positions[provider + ':' + ccuUiRouteKey(nextTab || 'overview')] = 0;
+    if (provider === 'compare') {
+      positions['compare:all'] = 0;
+      positions['compare:today'] = 0;
+    }
+    ccuWriteUiState('scrollPositions', positions);
+    __ccuScrollDirty = false;
+    window.scrollTo(0, 0);
+  }
   vscode.postMessage({ command: 'providerChanged', provider: provider,
     tab: tab || (current === 'all' ? 'overview' : current), timeRange: __ccuTimeRange, workspaceTab: __ccuWorkspaceTab });
 }

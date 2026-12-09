@@ -94,6 +94,7 @@ export const bundle: LocaleBundle = {
       endDate: 'Enddatum',
       apply: 'Anwenden',
       invalidRange: 'Geben Sie beide Daten ein. Das Startdatum darf nicht nach dem Enddatum liegen.',
+      noRangeData: 'Keine Aktivität im ausgewählten Zeitraum. Wechseln Sie zu 7 Tage, 30 Tage oder Gesamt.',
       compareActiveDays: 'Aktive Tage',
       compareFreshTokens: 'Ungecachte Eingabe- und Ausgabetokens',
       compareTopModels: 'Häufigste Modelle',

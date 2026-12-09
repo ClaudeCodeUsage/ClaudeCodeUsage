@@ -98,10 +98,12 @@ export function renderAntigravityScopeSummary(this: WebviewHost, scope: Antigrav
       metric(copy.output, totals.output) +
       metric(copy.cacheHitRate, this.formatPercent(scope.cacheHitRate)) +
       metric(copy.turns, totals.turns) +
-      metric(
-        copy.sessionsCount,
-        `${I18n.formatNumber(scope.sessions)} (${copy.rootSessions}: ${I18n.formatNumber(scope.rootSessions)} · ${copy.subagents}: ${I18n.formatNumber(scope.subagentSessions)})`,
-      ) +
+      '<div class="summary-item">' +
+      '<div class="label">' + this.escapeHtml(copy.sessionsCount) + '</div>' +
+      '<div class="value">' + this.escapeHtml(I18n.formatNumber(scope.sessions)) + '</div>' +
+      '<div class="model-details">' + this.escapeHtml(
+        `${copy.rootSessions} ${I18n.formatNumber(scope.rootSessions)} · ${copy.subagents} ${I18n.formatNumber(scope.subagentSessions)}`,
+      ) + '</div></div>' +
       '</div></div>';
 
     const compTotal = totals.fresh + totals.cachedInput + totals.output;
@@ -150,7 +152,9 @@ export function renderAntigravityScopeSummary(this: WebviewHost, scope: Antigrav
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.fresh) + '</span><strong>' + I18n.formatNumber(row.totals.fresh) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.cachedInput) + '</span><strong>' + I18n.formatNumber(row.totals.cachedInput) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.output) + '</span><strong>' + I18n.formatNumber(row.totals.output) + '</strong></span>' +
-            '<span><span class="model-stat-label">' + this.escapeHtml(copy.turns) + '</span><strong>' + I18n.formatNumber(row.totals.turns) + '</strong></span>' +
+            (row.totals.turns > 0
+              ? '<span><span class="model-stat-label">' + this.escapeHtml(copy.turns) + '</span><strong>' + I18n.formatNumber(row.totals.turns) + '</strong></span>'
+              : '') +
             '</div><div class="model-actions"><span class="model-pricing">' + this.escapeHtml(pricingHint) + '</span>' +
             renderSessionDrilldownButton(this, 'model', row.model, modelTitle) + '</div></details>';
         }).join('') + '</div></div>';
@@ -505,7 +509,9 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
       if (value === 'subagent') return copy.subagentRole;
       return copy.unknownRole;
     };
-    const models = [...new Set(sessions.flatMap((session) => session.models))].sort();
+    const allSessionModels = [...new Set(sessions.flatMap((session) => session.models))].sort();
+    const realSessionModels = allSessionModels.filter((model) => model !== 'checkpoint');
+    const models = realSessionModels.length > 0 ? realSessionModels : allSessionModels;
     const filterBar = '<div class="sess-filters">' +
       '<div class="sess-filter" data-group="range">' +
       '<button class="sess-filter-btn active" data-range="all" data-action="sessionRange">' + this.escapeHtml(copy.all) + '</button>' +
@@ -527,7 +533,9 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
       '</div>';
     const rows = sessions.map((session) => {
       const roleText = roleLabel(session.role);
-      const model = session.models.join(', ') || '—';
+      const realModels = session.models.filter((m) => m !== 'checkpoint');
+      const shownModels = realModels.length > 0 ? realModels : session.models;
+      const model = shownModels.join(', ') || '—';
       const detailId = 'session-detail-' + session.shortId + '-' + session.sessionKey.slice(0, 8);
       const detail = (label: string, value: string): string =>
         '<span data-session-detail-item><span class="model-stat-label">' + this.escapeHtml(label) +
@@ -537,10 +545,10 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
         : '';
       const metadata = sessionRowMetadata(this, {
         dateKeys: session.dayMembership?.length ? session.dayMembership : [activeDay],
-        modelLabels: sessionDrilldownLabels('model', session.models.map((model) => [model, model])),
+        modelLabels: sessionDrilldownLabels('model', shownModels.map((modelName) => [modelName, modelName])),
         projectLabels: sessionDrilldownLabels('project', [['unattributed', copy.projectsUnattributedName]]),
         branchLabels: {},
-        searchText: [session.shortId, copy.projectsUnattributedName, ...session.models].join(' '),
+        searchText: [session.shortId, copy.projectsUnattributedName, ...shownModels].join(' '),
         hasSubagents: session.subagentCalls > 0 || session.role === 'subagent',
         cost: session.apiEquivalent.pricedTokens > 0 ? session.apiEquivalent.equivalentUsd : null,
         tokens: session.totals.processed,
@@ -556,7 +564,7 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
         'data-sort-fresh="' + session.totals.fresh + '" ' +
         'data-sort-output="' + session.totals.output + '" ' +
         'data-sort-duration="' + session.durationMs + '" ' +
-        'data-models="' + this.escapeHtml(session.models.join('|').toLowerCase()) + '">' +
+        'data-models="' + this.escapeHtml(shownModels.join('|').toLowerCase()) + '">' +
         '<td class="date-cell">' + this.escapeHtml(session.lastTimestamp > 0 ? formatters.formatDateTime(session.lastTimestamp) : '—') + '</td>' +
         '<td class="name-cell"><div class="model-header">' +
         '<button class="session-action" data-session-detail-toggle type="button" aria-expanded="false" aria-controls="' +
@@ -606,24 +614,60 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
     if (!view) {
       return this.renderAntigravityEmptyState();
     }
-    const projects = this.getAntigravityRange('workspaces')?.projects ?? [];
+    const range = this.getAntigravityRange('workspaces');
+    const projects = range?.projects ?? [];
     if (projects.length === 0) {
       return '<div class="no-data"><p>' + this.escapeHtml(copy.noRecentData) + '</p></div>';
     }
-    const rows = projects.map((project) =>
-      '<tr class="sort-row"><td class="project-cell"><div class="project-name">' +
-      this.escapeHtml(project.attributed ? project.name : copy.projectsUnattributedName) +
-      (project.attributed ? '' : renderSessionDrilldownButton(this, 'project', 'unattributed', copy.projectsUnattributedName)) +
-      '</div></td>' +
-      '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
-      this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +
-      '<td class="number-cell">' + I18n.formatNumber(project.sessions) + '</td>' +
-      '<td class="number-cell">' + I18n.formatNumber(project.totals.processed) + '</td>' +
-      '<td class="number-cell">' + I18n.formatNumber(project.totals.fresh) + '</td>' +
-      '<td class="number-cell">' + I18n.formatNumber(project.totals.cachedInput) + '</td>' +
-      '<td class="number-cell">' + I18n.formatNumber(project.totals.output) + '</td>' +
-      '<td class="number-cell">' + I18n.formatNumber(project.turns) + '</td></tr>',
-    ).join('');
+    const rows = projects.map((project) => {
+      const projectLabel = project.attributed ? project.name : copy.projectsUnattributedName;
+      return '<tr class="sort-row"><td class="project-cell"><div class="project-name"><span class="project-name-text">' +
+        this.escapeHtml(projectLabel) + '</span>' +
+        (project.attributed ? '' : renderSessionDrilldownButton(this, 'project', 'unattributed', copy.projectsUnattributedName)) +
+        '</div></td>' +
+        '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
+        this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(project.sessions) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(project.totals.processed) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(project.totals.fresh) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(project.totals.cachedInput) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(project.totals.output) + '</td>' +
+        '<td class="number-cell">' + I18n.formatNumber(project.turns) + '</td></tr>';
+    }).join('');
+    const scope = range?.scope;
+    const roleSummary = scope
+      ? '<span class="table-hint">' + this.escapeHtml(
+          `${copy.rootSessions}: ${I18n.formatNumber(scope.rootSessions)} · ${copy.subagents}: ${I18n.formatNumber(scope.subagentSessions)}`,
+        ) + '</span>'
+      : '';
+    const rawModels = scope?.models ?? [];
+    const realModels = rawModels.filter((row) => row.model !== 'checkpoint');
+    const visibleModels = realModels.length > 0 ? realModels : rawModels;
+    const modelBreakdownHtml = visibleModels.length > 0
+      ? '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.models) + '</h3>' + roleSummary + '</div>' +
+        '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
+        '<th>' + this.escapeHtml(copy.model) + '</th>' +
+        '<th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
+        '<th>' + this.escapeHtml(copy.processed) + '</th>' +
+        '<th>' + this.escapeHtml(copy.fresh) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cachedInput) + '</th>' +
+        '<th>' + this.escapeHtml(copy.output) + '</th>' +
+        '<th>' + this.escapeHtml(copy.cacheHitRate) + '</th>' +
+        '</tr></thead><tbody>' + visibleModels.map((row) => {
+          const modelTitle = row.effort ? `${row.baseModel} · ${row.effort}` : row.model;
+          const hitRate = row.totals.input > 0 ? row.totals.cachedInput / row.totals.input : 0;
+          return '<tr class="sort-row"><td class="project-cell"><div class="project-name"><span class="project-name-text">' +
+            this.escapeHtml(modelTitle) + '</span>' +
+            renderSessionDrilldownButton(this, 'model', row.model, modelTitle) + '</div></td>' +
+            '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(row.apiEquivalent)) + '">' +
+            this.antigravityCostLabel(row.apiEquivalent, row.totals.processed) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.processed) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.fresh) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.cachedInput) + '</td>' +
+            '<td class="number-cell">' + I18n.formatNumber(row.totals.output) + '</td>' +
+            '<td class="number-cell">' + this.escapeHtml(this.formatPercent(hitRate)) + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>'
+      : '';
     return '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
       renderExportButtons(this, 'projects') + '</div>' +
       '<p class="table-hint">' + this.escapeHtml(copy.projectsUnattributedHint) + '</p>' +
@@ -636,5 +680,5 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
       '<th>' + this.escapeHtml(copy.cachedInput) + '</th>' +
       '<th>' + this.escapeHtml(copy.output) + '</th>' +
       '<th>' + this.escapeHtml(copy.turns) + '</th></tr></thead><tbody>' +
-      rows + '</tbody></table></div></div>';
+      rows + '</tbody></table></div></div>' + modelBreakdownHtml;
   }

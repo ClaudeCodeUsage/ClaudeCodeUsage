@@ -273,7 +273,11 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
   const gap = 3;
   const step = cell + gap;
   const padL = 38; // weekday labels
-  const titleH = opts.subtitle ? 43 : 24;
+  const accentColor = opts.accentColor
+    ? safeSvgColor(opts.accentColor, '')
+    : undefined;
+  const accentTopOffset = accentColor ? 8 : 0;
+  const titleH = (opts.subtitle ? 43 : 24) + accentTopOffset;
   const monthH = 18;
   const padT = titleH + monthH;
   const gridW = grid.columns * step;
@@ -288,9 +292,6 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
   const primaryText = safeSvgColor(opts.primaryText, '#24292f');
   const secondaryText = safeSvgColor(opts.secondaryText, '#57606a');
   const borderColor = safeSvgColor(opts.borderColor, 'transparent');
-  const accentColor = opts.accentColor
-    ? safeSvgColor(opts.accentColor, '')
-    : undefined;
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="${opts.promotionText ? 'group' : 'img'}" aria-label="${escapeSvgAttribute(opts.ariaLabel ?? summary)}">`
   );
@@ -298,9 +299,9 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
   if (accentColor) {
     parts.push(`<rect x="0" y="0" width="${width}" height="3" rx="2" fill="${accentColor}"/>`);
   }
-  parts.push(`<text${opts.promotionText ? ' data-heatmap-title="true"' : ''} x="${padL}" y="16" font-size="15" font-weight="600" fill="${primaryText}">${esc(renderedSummary)}</text>`);
+  parts.push(`<text${opts.promotionText ? ' data-heatmap-title="true"' : ''} x="${padL}" y="${16 + accentTopOffset}" font-size="15" font-weight="600" fill="${primaryText}">${esc(renderedSummary)}</text>`);
   if (opts.subtitle) {
-    parts.push(`<text x="${padL}" y="34" font-size="11" fill="${secondaryText}">${esc(opts.subtitle)}</text>`);
+    parts.push(`<text x="${padL}" y="${34 + accentTopOffset}" font-size="11" fill="${secondaryText}">${esc(opts.subtitle)}</text>`);
   }
 
   // Cells with GitHub-style tooltips: "1.2M tokens on June 18th".
@@ -358,6 +359,9 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
       continue;
     }
     if (cur.x < minNextX) {
+      continue;
+    }
+    if (cur.x + cur.width > width - 6) {
       continue;
     }
     parts.push(`<text x="${cur.x}" y="${titleH + 13}" font-size="12" fill="${secondaryText}">${esc(cur.label)}</text>`);

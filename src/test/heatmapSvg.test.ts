@@ -299,7 +299,7 @@ test('maximum ASCII and CJK titles are visually contained in the SVG viewBox', (
       title,
     });
     const width = Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]);
-    const renderedTitle = /<text x="38" y="16"[^>]*>(.*?)<\/text>/.exec(svg)?.[1] ?? '';
+    const renderedTitle = /<text x="38" y="\d+"[^>]*>(.*?)<\/text>/.exec(svg)?.[1] ?? '';
     assert.equal(width, 720);
     assert.ok(renderedTitle.endsWith('…'), `expected a contained title: ${renderedTitle}`);
     assert.ok(renderedTitle.length < title.length);
@@ -348,4 +348,19 @@ test('month labels never overlap and weekday labels have left padding across end
       assert.deepEqual(weekdayXs, [6, 6, 6]);
     }
   }
+});
+
+test('accented SVG adds top breathing room below accent bar and never lets trailing month label overflow card width', () => {
+  const svg = renderHeatmapSvg({}, {
+    endDateISO: '2026-12-02',
+    locale: 'zh-CN',
+    accentColor: '#4f2f87',
+  });
+  const width = Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]);
+  assert.match(svg, /<text[^>]*x="38" y="24"/);
+  const monthMatches = [...svg.matchAll(/<text x="(\d+)" y="\d+" font-size="12"[^>]*>([^<]+)<\/text>/g)]
+    .map((match) => ({ x: Number(match[1]), text: match[2] }));
+  assert.ok(monthMatches.length > 0);
+  const last = monthMatches[monthMatches.length - 1];
+  assert.ok(last.x + approximateSvgTextWidth(last.text, 12) <= width - 6);
 });

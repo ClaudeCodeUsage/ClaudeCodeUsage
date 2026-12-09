@@ -94,6 +94,7 @@ export const bundle: LocaleBundle = {
       endDate: 'Tanggal akhir',
       apply: 'Terapkan',
       invalidRange: 'Masukkan kedua tanggal. Tanggal mulai harus sama dengan atau sebelum tanggal akhir.',
+      noRangeData: 'Tidak ada aktivitas pada rentang waktu terpilih. Coba beralih ke 7h, 30h, atau Semua.',
       compareActiveDays: 'Hari aktif',
       compareFreshTokens: 'Token input tanpa cache dan output',
       compareTopModels: 'Model teratas',

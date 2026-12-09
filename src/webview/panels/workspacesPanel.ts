@@ -28,9 +28,20 @@ import type { WebviewHost } from '../types';
 import { ProjectMatrixUiCopy } from '../types';
 import { projectMatrixUiCopy } from '../sharingCopy';
 
+export function claudeRangeEmptyMessage(host: WebviewHost): string {
+    const hasAnyData = host.providerAvailability?.claude ||
+      (host.allRecords?.length ?? 0) > 0 ||
+      (host.dailyDataForEveryDay?.length ?? 0) > 0 ||
+      Boolean(host.allTimeData && (host.allTimeData.totalCost > 0 || host.allTimeData.messageCount > 0 || host.allTimeData.totalOutputTokens > 0));
+    const range = host.globalTimeRange ?? 'today';
+    return hasAnyData && range !== 'all'
+      ? host.escapeHtml(I18n.t.dashboardNavigation.noRangeData)
+      : I18n.t.popup.noDataMessage;
+  }
+
 export function renderProjectCell(this: WebviewHost, name: string, fullPath: string, extraHtml: string = '', titleActionHtml: string = ''): string {
     const safeName = this.escapeHtml(name || 'unknown');
-    return '<td class="project-cell"><div class="project-name">' + safeName + titleActionHtml + '</div>' +
+    return '<td class="project-cell"><div class="project-name"><span class="project-name-text">' + safeName + '</span>' + titleActionHtml + '</div>' +
       this.projectPathLine(fullPath || '') + extraHtml + '</td>';
   }
 
@@ -120,7 +131,11 @@ export function renderProjectMatrixHeatmap(this: WebviewHost, snapshot: ProjectU
       return '<th scope="col" class="project-matrix-col-head" data-scale="' + scale + '"' + lastAttr + ' title="' + esc(p.startDay + ' – ' + p.endDay) + '">' +
         (label ? '<span class="project-matrix-date-label">' + label + '</span>' : '') + '</th>';
     }).join('');
-    const body = data.rows.map((row, index) => '<tr class="project-matrix-row"' +
+    const selected = this.projectChartSelection?.[snapshot.provider];
+    const visibleRows = selected === undefined && data.rows.some((r) => (r.total.tokens ?? 0) > 0)
+      ? data.rows.filter((r) => r.total.tokens === null || r.total.tokens > 0)
+      : data.rows;
+    const body = visibleRows.map((row, index) => '<tr class="project-matrix-row"' +
       (index >= 12 ? ' data-project-matrix-extra="true" hidden' : '') + '><th scope="row" class="project-matrix-project"><span>' +
       esc(row.projectName || copy.project) + '</span><small>' + (row.total.tokens === null ? '—' : I18n.formatTokensCompact(row.total.tokens)) +
       ' Token</small></th>' + row.cells.map((cell, i) => {
@@ -237,6 +252,11 @@ export function renderProjectUsageMatrix(this: WebviewHost, provider: SettingPro
       (['day','week','month'] as const).map(scale => '<div data-project-scale-panel="' + scale + '"' + (scale === 'day' ? '' : ' hidden') + '>' +
         '<div class="project-matrix-view" data-project-matrix-heatmap>' + this.renderProjectMatrixHeatmap(snapshot, range, copy, scale) + '</div>' +
         '<div class="project-matrix-view" data-project-matrix-trend hidden>' + this.renderProjectMatrixTrend(snapshot, range, copy, scale) + '</div></div>').join('') + '</div>';
+    const range30Html = rangePanel(30);
+    const range90Html = rangePanel(90);
+    const hasExtraRows =
+      range30Html.includes('data-project-matrix-extra="true"') ||
+      range90Html.includes('data-project-matrix-extra="true"');
     return '<section class="project-matrix" data-project-matrix="' + provider + '" data-project-filter-scope="' + handleScope + '" data-project-filter-normalized="' + normalized + '" data-project-reset-label="' + esc(controls.reset) + '">' +
       '<div class="project-matrix-head"><div><h3>' + esc(copy.title) + '</h3></div>' +
       '<span class="project-matrix-coverage project-matrix-coverage-' + snapshot.coverage + '">' + esc(this.projectMatrixCoverageLabel(snapshot.coverage, copy)) + '</span></div>' +
@@ -250,9 +270,9 @@ export function renderProjectUsageMatrix(this: WebviewHost, provider: SettingPro
       '<details data-persist="project-filter-' + provider + '"><summary>' + esc(controls.filter) + '</summary><div class="project-matrix-filters">' + choices + '</div>' +
       '<button data-project-filter-all>' + esc(controls.all) + '</button> <button data-project-filter-none>' + esc(controls.none) + '</button>' +
       (known.size > 200 ? '<p class="table-hint">' + esc(controls.bounded) + '</p>' : '') + '</details>' +
-      rangePanel(30) + rangePanel(90) + '<p class="project-matrix-selection" data-project-selection role="status"></p>' +
+      range30Html + range90Html + '<p class="project-matrix-selection" data-project-selection role="status"></p>' +
       '<details class="project-matrix-basis" data-persist="project-basis-' + provider + '"><summary>' + esc(I18n.visualization.evidenceDetails) + '</summary><p class="table-hint">' + esc(copy.description) + '</p><p class="table-hint">' + esc(controls.legend) + '</p></details>' +
-      (known.size > 12 ? '<button class="project-matrix-expand" data-project-matrix-expand aria-expanded="false" data-show-more="' + esc(copy.showMore) + '" data-show-less="' + esc(copy.showLess) + '">' + esc(copy.showMore) + '</button>' : '') + '</section>';
+      (hasExtraRows ? '<button class="project-matrix-expand" data-project-matrix-expand aria-expanded="false" data-show-more="' + esc(copy.showMore) + '" data-show-less="' + esc(copy.showLess) + '">' + esc(copy.showMore) + '</button>' : '') + '</section>';
   }
 
 export function renderProjectData(this: WebviewHost, provider: SettingProvider = 'claude'): string {
@@ -267,7 +287,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
         this.codexView?.allTime.indexedSubtotal,
       );
       if (projects.length === 0) {
-        return subtotal + matrix + this.renderCodexEmptyState();
+        return subtotal + this.renderCodexEmptyState() + matrix;
       }
       const formatters = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone());
       const rows = projects.map((project: CodexProjectUsageView) => {
@@ -280,7 +300,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           'data-sort-sessions="' + project.threadCount + '" data-sort-lastactive="' + project.lastActiveAt + '" ' +
           'data-sort-processed="' + project.scope.total.processed + '" data-sort-fresh="' + project.scope.total.fresh + '" ' +
           'data-sort-output="' + project.scope.total.output + '" data-sort-reasoning="' + project.scope.total.reasoning + '">' +
-          '<td class="project-cell"><div class="project-name">' + this.escapeHtml(name) +
+          '<td class="project-cell"><div class="project-name"><span class="project-name-text">' + this.escapeHtml(name) + '</span>' +
           renderSessionDrilldownButton(this, 'project', project.viewKey, name) + '</div>' + directory + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.threadCount) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.scope.total.processed) + '</td>' +
@@ -292,18 +312,18 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
       }).join('');
       const th = (key: string, label: string): string =>
         '<th class="sortable" data-sortkey="' + key + '">' + this.escapeHtml(label) + '</th>';
-      return subtotal + matrix + '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
+      return subtotal + '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.projects) + '</h3>' +
         renderExportButtons(this, 'projects') + '</div>' +
         '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' +
         '<div class="daily-table-container" tabindex="0"><table class="daily-table sortable-table"><thead><tr>' +
         th('name', copy.projectLabel) + th('sessions', copy.threads) + th('processed', copy.processed) +
         th('fresh', copy.fresh) + '<th>' + this.escapeHtml(copy.cachedInput) + '</th>' +
         th('output', copy.output) + th('reasoning', copy.reasoning) + th('lastactive', copy.lastActive) +
-        '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+        '</tr></thead><tbody>' + rows + '</tbody></table></div></div>' + matrix;
     }
     const projects = this.getClaudeRange('workspaces').projects;
     if (projects.length === 0) {
-      return matrix + '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
+      return '<div class="no-data"><p>' + claudeRangeEmptyMessage(this) + '</p></div>' + matrix;
     }
 
     const t = I18n.t.popup;
@@ -316,13 +336,18 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           '</td>'
         : '';
 
+    const msgCell = (d: UsageData): string =>
+      d.messageCount === 0 && (d.totalCost > 0 || d.totalOutputTokens > 0)
+        ? '<td class="number-cell">—</td>'
+        : '<td class="number-cell">' + I18n.formatNumber(d.messageCount) + '</td>';
+
     const usageCells = (d: UsageData): string =>
       '<td class="cost-cell">' + I18n.formatCurrency(d.totalCost) + '</td>' +
       '<td class="number-cell">' + I18n.formatNumber(d.totalInputTokens) + '</td>' +
       '<td class="number-cell">' + I18n.formatNumber(d.totalOutputTokens) + '</td>' +
       '<td class="number-cell">' + I18n.formatNumber(d.totalCacheCreationTokens) + '</td>' +
       '<td class="number-cell">' + I18n.formatNumber(d.totalCacheReadTokens) + '</td>' +
-      '<td class="number-cell">' + I18n.formatNumber(d.messageCount) + '</td>' +
+      msgCell(d) +
       effCell(d);
 
     let rows = '';
@@ -353,10 +378,10 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           '<tr class="sort-row project-group-row" data-group="' + groupId + '"' + sortAttrs + '>' +
           '<td class="project-cell">' +
           '<div class="project-name">' +
-          '<span class="group-toggle" data-action="toggleProjectGroup" data-action-arg="' + groupId + '">▶</span> ' +
+          '<span class="project-name-text"><span class="group-toggle" data-action="toggleProjectGroup" data-action-arg="' + groupId + '">▶</span> ' +
           (group.isGitRepo ? '<span class="git-badge">git</span> ' : '') +
           this.escapeHtml(group.groupName) +
-          ' <span class="group-count">(' + group.projectCount + ')</span>' +
+          ' <span class="group-count">(' + group.projectCount + ')</span></span>' +
           renderSessionDrilldownButton(this, 'project', group.groupPath, group.groupName) +
           '</div>' +
           this.projectPathLine(group.groupPath) +
@@ -370,7 +395,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           rows +=
             '<tr class="sort-child project-child-row" data-group="' + groupId + '" style="display:none;">' +
             '<td class="project-cell project-child-cell">' +
-            '<div class="project-name">&nbsp;&nbsp;' + this.escapeHtml(child.projectName) +
+            '<div class="project-name"><span class="project-name-text">&nbsp;&nbsp;' + this.escapeHtml(child.projectName) + '</span>' +
             renderSessionDrilldownButton(this, 'project', child.projectPath, child.projectName) + '</div>' +
             this.projectPathLine(child.projectPath, 2) +
             this.renderProjectTelemetryLine(child.costState) +
@@ -388,7 +413,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
       '<th class="sortable" data-sortkey="' + key + '">' + label + '</th>';
 
     return (
-      matrix + '<div class="daily-breakdown">' +
+      '<div class="daily-breakdown">' +
       '<div class="section-header"><h3>' + t.projectBreakdown + '</h3>' + renderExportButtons(this, 'projects') + '</div>' +
       '<p class="table-hint">' + t.sortHint + '</p>' +
       '<div class="daily-table-container" tabindex="0">' +
@@ -408,14 +433,14 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
       '<tbody>' + rows + '</tbody>' +
       '</table>' +
       '</div>' +
-      '</div>'
+      '</div>' + matrix
     );
   }
 
 export function renderBranchData(this: WebviewHost): string {
     const branches = this.getClaudeRange('workspaces').branches;
     if (branches.length === 0) {
-      return '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
+      return '<div class="no-data"><p>' + claudeRangeEmptyMessage(this) + '</p></div>';
     }
 
     const t = I18n.t.popup;
@@ -439,7 +464,7 @@ export function renderBranchData(this: WebviewHost): string {
         '<td class="number-cell">' + I18n.formatNumber(d.totalOutputTokens) + '</td>' +
         '<td class="number-cell">' + I18n.formatNumber(d.totalCacheCreationTokens) + '</td>' +
         '<td class="number-cell">' + I18n.formatNumber(d.totalCacheReadTokens) + '</td>' +
-        '<td class="number-cell">' + I18n.formatNumber(d.messageCount) + '</td>' +
+        '<td class="number-cell">' + (d.messageCount === 0 && (d.totalCost > 0 || d.totalOutputTokens > 0) ? '—' : I18n.formatNumber(d.messageCount)) + '</td>' +
         '<td class="number-cell">' + I18n.formatNumber(b.sessionCount) + '</td>' +
         '<td class="date-cell">' + this.escapeHtml(this.formatDateTime(b.lastSeen)) + '</td>' +
         '</tr>';
@@ -570,7 +595,7 @@ export function modelList(this: WebviewHost, d: UsageData): { short: string; ful
 export function renderWorkflowData(this: WebviewHost, now: Date = new Date()): string {
     const workflows = this.getClaudeRange('workspaces').workflows;
     if (workflows.length === 0) {
-      return '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
+      return '<div class="no-data"><p>' + claudeRangeEmptyMessage(this) + '</p></div>';
     }
 
     const t = I18n.t.popup;

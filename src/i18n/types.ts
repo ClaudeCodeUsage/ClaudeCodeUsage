@@ -439,6 +439,7 @@ export interface Translations {
     endDate: string;
     apply: string;
     invalidRange: string;
+    noRangeData: string;
     compareActiveDays: string;
     compareFreshTokens: string;
     compareTopModels: string;

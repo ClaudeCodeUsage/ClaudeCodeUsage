@@ -94,6 +94,7 @@ export const bundle: LocaleBundle = {
       endDate: '結束日期',
       apply: '套用',
       invalidRange: '請輸入兩個日期。開始日期不得晚於結束日期。',
+      noRangeData: '目前時間範圍內尚無記錄，可切換到 7 天、30 天或「全部」檢視。',
       compareActiveDays: '活躍天數',
       compareFreshTokens: '未快取輸入與輸出 Token',
       compareTopModels: '主要模型',

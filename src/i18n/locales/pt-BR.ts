@@ -94,6 +94,7 @@ export const bundle: LocaleBundle = {
       endDate: 'Data final',
       apply: 'Aplicar',
       invalidRange: 'Informe as duas datas. A data inicial deve ser igual ou anterior à data final.',
+      noRangeData: 'Nenhuma atividade no período selecionado. Tente mudar para 7d, 30d ou Todo o período.',
       compareActiveDays: 'Dias ativos',
       compareFreshTokens: 'Tokens de entrada sem cache e de saída',
       compareTopModels: 'Principais modelos',

@@ -222,9 +222,9 @@ test('30d and 90d SVG windows render every date from non-Sunday starts in the co
   const ninety = renderCombinedHeatmapSvg({}, { range: '90d', endDateISO });
 
   assert.equal((thirty.match(/processed tokens<\/title>/g) ?? []).length, 30);
-  assert.match(thirty, /<rect x="38" y="91"[^>]*><title>2026-06-23 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
+  assert.match(thirty, /<rect x="38" y="99"[^>]*><title>2026-06-23 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
   assert.equal((ninety.match(/processed tokens<\/title>/g) ?? []).length, 90);
-  assert.match(ninety, /<rect x="38" y="136"[^>]*><title>2026-04-24 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
+  assert.match(ninety, /<rect x="38" y="144"[^>]*><title>2026-04-24 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
 });
 
 test('combined rendering zero-fills a date absent from both providers', () => {

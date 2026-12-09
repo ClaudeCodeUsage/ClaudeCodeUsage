@@ -213,3 +213,24 @@ for (const width of [320, 360]) {
     expect(violations.filter(({ impact }) => impact === 'critical' || impact === 'serious')).toEqual([]);
   });
 }
+
+test('secondary buttons have visible borders, top provider tabs omit orphaned bottom rule, and project drilldown icon stays inline', async ({ page }) => {
+  await openClaude(page, { fixture, theme: 'dark', width: 1280 });
+  const topStyles = await page.evaluate(() => {
+    const btn = document.querySelector('.btn-secondary');
+    const providerNav = document.querySelector('.dashboard-top-navigation .provider-tabs');
+    return {
+      btnBorderTopWidth: btn ? getComputedStyle(btn).borderTopWidth : '',
+      providerBorderBottomWidth: providerNav ? getComputedStyle(providerNav).borderBottomWidth : '',
+    };
+  });
+  expect(topStyles.btnBorderTopWidth).toBe('1px');
+  expect(topStyles.providerBorderBottomWidth).toBe('0px');
+
+  await openCodex(page, { fixture, theme: 'dark', width: 1280 });
+  await page.locator('#tab-workspaces').click();
+  await waitForPanelUpdate(page, 'workspaces');
+  const projectWrap = await page.locator('#workspaces .project-cell .project-name').first()
+    .evaluate((el) => getComputedStyle(el).flexWrap);
+  expect(projectWrap).toBe('nowrap');
+});

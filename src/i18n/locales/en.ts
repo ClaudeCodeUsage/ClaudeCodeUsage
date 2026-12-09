@@ -94,6 +94,7 @@ export const bundle: LocaleBundle = {
       endDate: 'End date',
       apply: 'Apply',
       invalidRange: 'Enter both dates. The start date must be on or before the end date.',
+      noRangeData: 'No activity in the selected time range. Try switching to 7d, 30d, or All Time.',
       compareActiveDays: 'Active days',
       compareFreshTokens: 'Uncached input + output tokens',
       compareTopModels: 'Top models',
