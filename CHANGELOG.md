@@ -15,6 +15,12 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   中文：新增土耳其语界面，可选 `tr` 或用 `auto` 跟随 VS Code。常用时区新增
   伊斯坦布尔（`Europe/Istanbul`，UTC+03:00）。
 
+- **Portable settings backup** — export dashboard preferences to local JSON and
+  import them with confirmation. Credentials, local paths, free text, and usage
+  data are excluded.
+  中文：通过本地 JSON 导出仪表板偏好，确认后导入。凭据、本地路径、自由文本
+  和用量数据不会包含在内。
+
 ### Fixed
 
 - **Historical Claude cost estimates** — apply dated reference rates to usage

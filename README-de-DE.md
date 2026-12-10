@@ -109,6 +109,8 @@ die Codex-Quote bleibt die letzte lokale Beobachtung.
 
 ## Installation und Datenschutz
 
+Im Dashboard lassen sich über **Einstellungen exportieren** und **Einstellungen importieren** übertragbare Einstellungen als JSON-Datei sichern und einlesen. Zugangsdaten, lokale Pfade, Freitext und Nutzungsdaten bleiben auf der ursprünglichen Installation.
+
 In VS Code unter **Erweiterungen** nach `Claude Code Usage` suchen oder
 `ext install GrowthJack.claude-code-usage` ausführen. Das Dashboard öffnet
 sich über die Statusleiste oder den Befehl **Show Usage Details**.

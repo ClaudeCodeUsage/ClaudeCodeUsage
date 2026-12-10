@@ -145,6 +145,8 @@ Desteklenen dil seçenekleri `auto`, `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`
 
 ## Yapılandırma
 
+Paneldeki Ayarlar sekmesinden **Ayarları dışa aktar** ve **Ayarları içe aktar** ile taşınabilir tercihleri JSON dosyasıyla aktarabilirsiniz. Kimlik bilgileri, yerel dosya yolları, serbest metin ve kullanım verileri bulunduğu kurulumda kalır.
+
 Çoğu seçenek kullanım panelinin **Ayarlar** sekmesindedir. VS Code
 ayarlarında arayüz dili ve sağlayıcıların özel veri dizinleri seçilebilir.
 

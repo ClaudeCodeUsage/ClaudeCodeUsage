@@ -164,6 +164,16 @@ Converted estimates carry `≈`; provider-native money such as actual usage
 credits remains in its reported currency. The snapshot derives currency-per-USD
 values from the [ECB euro reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
 
+## Settings transfers
+
+The dashboard uses local file pickers to export and import JSON preferences.
+Version 1 includes visible boolean, bounded numeric, and enumerated selections.
+It excludes credentials, custom paths, URLs, custom pricing text, free text,
+usage records, derived data, and consent records. Exports create a new local
+JSON file. Imports validate the complete file (up to 64 KiB) and ask for
+confirmation before replacing listed preferences. Preferences omitted from
+the file keep their current values. File contents stay local.
+
 ## Sharing workspace and exports
 
 The preview-first sharing workspace reuses materialized provider aggregates; it

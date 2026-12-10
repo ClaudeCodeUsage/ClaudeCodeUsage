@@ -2061,6 +2061,13 @@ export interface Translations {
     secretMigrationFailed: string;
     secretMigrationWorkspace: string;
     settingsResetAll: string;
+    settingsExport: string;
+    settingsImport: string;
+    settingsBackupHint: string;
+    settingsImportConfirm: string;
+    settingsExportDone: string;
+    settingsImportDone: string;
+    settingsBackupFailed: string;
     settingsGroupGeneral: string;
     settingsGroupProviders: string;
     settingsGroupFeatures: string;
@@ -3941,6 +3948,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         'A workspace-specific advice API key cannot be migrated safely into one global SecretStorage entry. Usage remains available, but AI advice is unconfigured. Copy the key, remove it from workspace settings, reload, then enter it under Dashboard Settings → Advice.',
       settingsResetAll: 'Reset all to defaults',
+      settingsExport: "Export settings",
+      settingsImport: "Import settings",
+      settingsBackupHint: "The JSON file contains portable preferences only. It excludes credentials, paths, free text and usage data.",
+      settingsImportConfirm: "Apply the preferences in this file? Matching settings will be replaced.",
+      settingsExportDone: "Settings exported.",
+      settingsImportDone: "Settings imported.",
+      settingsBackupFailed: "Settings transfer failed. Check the file format, size (64 KB maximum) and permissions. When exporting, choose a new file.",
       settingsGroupGeneral: 'General',
       settingsGroupProviders: 'Providers',
       settingsGroupFeatures: 'Optional features',
@@ -4248,6 +4262,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         "Çalışma alanına özel öneri API anahtarı tek bir genel SecretStorage kaydına güvenli biçimde taşınamadı. Kullanım verilerine erişebilirsiniz. Önerileri yapılandırmak için anahtarı kopyalayın, çalışma alanı ayarlarından kaldırın, pencereyi yeniden yükleyin ve Panel Ayarları → Öneriler bölümüne girin.",
       settingsResetAll: "Tüm ayarları varsayılanlara sıfırla",
+      settingsExport: "Ayarları dışa aktar",
+      settingsImport: "Ayarları içe aktar",
+      settingsBackupHint: "JSON dosyası yalnızca taşınabilir tercihleri içerir. Kimlik bilgileri, dosya yolları, serbest metin ve kullanım verileri dosyaya eklenmez.",
+      settingsImportConfirm: "Dosyadaki tercihler uygulansın mı? Dosyada bulunan ayarların mevcut değerleri değişir.",
+      settingsExportDone: "Ayarlar dışa aktarıldı.",
+      settingsImportDone: "Ayarlar içe aktarıldı.",
+      settingsBackupFailed: "Ayarlar aktarılamadı. Dosya biçimini, boyutunu (en fazla 64 KB) ve izinlerini kontrol edin. Dışa aktarırken yeni bir dosya seçin.",
       settingsGroupGeneral: "Genel",
       settingsGroupProviders: "Sağlayıcılar",
       settingsGroupFeatures: "İsteğe bağlı özellikler",
@@ -4555,6 +4576,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         'Ein arbeitsbereichsspezifischer API-Schlüssel kann nicht sicher in einen globalen SecretStorage-Eintrag migriert werden. Die Nutzungsanzeige bleibt verfügbar, aber die KI-Beratung ist nicht konfiguriert. Kopieren und entfernen Sie den Schlüssel aus den Arbeitsbereichseinstellungen, laden Sie neu und geben Sie ihn unter Dashboard-Einstellungen → Beratung ein.',
       settingsResetAll: "Alle zurücksetzen",
+      settingsExport: "Einstellungen exportieren",
+      settingsImport: "Einstellungen importieren",
+      settingsBackupHint: "Die JSON-Datei enthält nur übertragbare Einstellungen. Zugangsdaten, Pfade, Freitext und Nutzungsdaten bleiben außen vor.",
+      settingsImportConfirm: "Einstellungen aus dieser Datei übernehmen? Übereinstimmende Einstellungen werden ersetzt.",
+      settingsExportDone: "Einstellungen exportiert.",
+      settingsImportDone: "Einstellungen importiert.",
+      settingsBackupFailed: "Übertragung fehlgeschlagen. Prüfen Sie Format, Größe (maximal 64 KB) und Berechtigungen. Wählen Sie beim Export eine neue Datei.",
       settingsGroupGeneral: "Allgemein",
       settingsGroupProviders: "Anbieter",
       settingsGroupFeatures: "Optionale Funktionen",
@@ -4865,6 +4893,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         '工作區專用 API 金鑰無法安全遷移至單一全域 SecretStorage。用量功能仍可使用，但 AI 建議尚未設定。請先複製金鑰並從工作區設定移除，重新載入後在「儀表板設定 → 建議」輸入。',
       settingsResetAll: '全部還原為預設',
+      settingsExport: "匯出設定",
+      settingsImport: "匯入設定",
+      settingsBackupHint: "JSON 檔案僅包含可移轉的偏好設定，不含憑證、路徑、自由文字或使用資料。",
+      settingsImportConfirm: "要套用檔案中的偏好設定嗎？相符的設定將被取代。",
+      settingsExportDone: "已匯出設定。",
+      settingsImportDone: "已匯入設定。",
+      settingsBackupFailed: "設定移轉失敗。請檢查格式、檔案大小（最多 64 KB）及權限。匯出時請選擇新檔案。",
       settingsGroupGeneral: '一般',
       settingsGroupProviders: '供應商',
       settingsGroupFeatures: '選用功能',
@@ -5168,6 +5203,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         '工作区专用 API 密钥无法安全迁移到单一全局 SecretStorage。用量功能仍可使用，但 AI 建议尚未配置。请先复制密钥并从工作区设置中移除，重新加载后在“仪表板设置 → 建议”中输入。',
       settingsResetAll: '全部恢复默认',
+      settingsExport: "导出设置",
+      settingsImport: "导入设置",
+      settingsBackupHint: "JSON 文件仅包含可迁移的偏好设置，不含凭据、路径、自由文本或用量数据。",
+      settingsImportConfirm: "应用此文件中的偏好设置吗？匹配的设置将被替换。",
+      settingsExportDone: "设置已导出。",
+      settingsImportDone: "设置已导入。",
+      settingsBackupFailed: "设置传输失败。请检查格式、文件大小（最多 64 KB）及权限。导出时请选择新文件。",
       settingsGroupGeneral: '常规',
       settingsGroupProviders: '供应商',
       settingsGroupFeatures: '可选功能',
@@ -5471,6 +5513,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         'ワークスペース固有の API キーを単一のグローバル SecretStorage に安全に移行できません。使用量表示は利用できますが、AI アドバイスは未設定です。キーをコピーしてワークスペース設定から削除し、再読み込み後に「ダッシュボード設定 → アドバイス」で入力してください。',
       settingsResetAll: 'すべて既定値に戻す',
+      settingsExport: "設定をエクスポート",
+      settingsImport: "設定をインポート",
+      settingsBackupHint: "JSON ファイルには移行可能な設定のみが含まれます。認証情報、パス、自由入力のテキスト、使用量データは含まれません。",
+      settingsImportConfirm: "このファイルの設定を適用しますか？該当する設定が置き換わります。",
+      settingsExportDone: "設定をエクスポートしました。",
+      settingsImportDone: "設定をインポートしました。",
+      settingsBackupFailed: "設定の転送に失敗しました。形式、サイズ（最大 64 KB）、権限を確認してください。エクスポート先には新規ファイルを指定してください。",
       settingsGroupGeneral: '一般',
       settingsGroupProviders: 'プロバイダー',
       settingsGroupFeatures: 'オプション機能',
@@ -5779,6 +5828,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         '작업 영역별 API 키는 하나의 전역 SecretStorage 항목으로 안전하게 이전할 수 없습니다. 사용량 기능은 계속 사용할 수 있지만 AI 조언은 설정되지 않았습니다. 키를 복사해 작업 영역 설정에서 제거하고, 다시 로드한 후 대시보드 설정 → 조언에 입력하세요.',
       settingsResetAll: '모두 기본값으로',
+      settingsExport: "설정 내보내기",
+      settingsImport: "설정 가져오기",
+      settingsBackupHint: "JSON 파일에는 이전 가능한 설정만 포함됩니다. 자격 증명, 경로, 자유 입력 텍스트, 사용량 데이터는 제외됩니다.",
+      settingsImportConfirm: "이 파일의 설정을 적용할까요? 일치하는 설정이 바뀝니다.",
+      settingsExportDone: "설정을 내보냈습니다.",
+      settingsImportDone: "설정을 가져왔습니다.",
+      settingsBackupFailed: "설정을 전송하지 못했습니다. 파일 형식, 크기(최대 64 KB), 권한을 확인하세요. 내보낼 때는 새 파일을 선택하세요.",
       settingsGroupGeneral: '일반',
       settingsGroupProviders: '공급자',
       settingsGroupFeatures: '선택 기능',
@@ -6087,6 +6143,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         'Uma chave de API específica do espaço de trabalho não pode ser migrada com segurança para uma única entrada global do SecretStorage. O uso continua disponível, mas o conselho de IA não está configurado. Copie a chave, remova-a das configurações do espaço de trabalho, recarregue e informe-a em Configurações do painel → Conselho.',
       settingsResetAll: 'Restaurar tudo para os padrões',
+      settingsExport: "Exportar configurações",
+      settingsImport: "Importar configurações",
+      settingsBackupHint: "O arquivo JSON contém apenas preferências portáteis. Credenciais, caminhos, texto livre e dados de uso ficam de fora.",
+      settingsImportConfirm: "Aplicar as preferências deste arquivo? As configurações correspondentes serão substituídas.",
+      settingsExportDone: "Configurações exportadas.",
+      settingsImportDone: "Configurações importadas.",
+      settingsBackupFailed: "Falha na transferência. Verifique o formato, o tamanho (até 64 KB) e as permissões. Ao exportar, escolha um arquivo novo.",
       settingsGroupGeneral: 'Geral',
       settingsGroupProviders: 'Provedores',
       settingsGroupFeatures: 'Recursos opcionais',
@@ -6394,6 +6457,13 @@ const translations: Record<SupportedLanguage, Translations> = {
       secretMigrationWorkspace:
         'API key khusus workspace tidak dapat dimigrasikan dengan aman ke satu entri SecretStorage global. Fitur penggunaan tetap tersedia, tetapi saran AI belum dikonfigurasi. Salin key, hapus dari pengaturan workspace, muat ulang, kemudian masukkan di Pengaturan Dashboard → Saran.',
       settingsResetAll: 'Kembalikan semua ke default',
+      settingsExport: "Ekspor pengaturan",
+      settingsImport: "Impor pengaturan",
+      settingsBackupHint: "File JSON hanya berisi preferensi portabel. Kredensial, jalur, teks bebas, dan data penggunaan tidak disertakan.",
+      settingsImportConfirm: "Terapkan preferensi dari file ini? Pengaturan yang sesuai akan diganti.",
+      settingsExportDone: "Pengaturan diekspor.",
+      settingsImportDone: "Pengaturan diimpor.",
+      settingsBackupFailed: "Transfer pengaturan gagal. Periksa format, ukuran file (maksimal 64 KB), dan izin. Pilih file baru saat mengekspor.",
       settingsGroupGeneral: 'Umum',
       settingsGroupProviders: 'Penyedia',
       settingsGroupFeatures: 'Fitur opsional',

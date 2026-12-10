@@ -166,6 +166,8 @@ ext install GrowthJack.claude-code-usage
 
 ## 設定
 
+在儀表板的設定頁使用 **匯出設定** 和 **匯入設定**，以 JSON 檔案移轉可攜式偏好設定。憑證、本機路徑、自由文字與使用資料會保留在原本的安裝中。
+
 介面語言可選擇 `tr`（土耳其語），或保留 `auto` 跟隨 VS Code。常用時區包含 **(UTC+03:00) İstanbul**（`Europe/Istanbul`）。
 
 開啟設定（`Ctrl+,`）並搜尋 **`Claude Code Usage`**。所有設定皆為選用，最常用的：

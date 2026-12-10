@@ -47,6 +47,7 @@ import { achievementCalendarSignals, claudeAchievementDayEvidence, AchievementDa
 import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
 import {
   SETTINGS,
+  SETTINGS_BACKUP_MAX_BYTES,
   SettingsStore,
   SettingProvider,
   SettingView,
@@ -170,6 +171,8 @@ import {
 } from './projectUsageMatrix';
 import * as os from 'os';
 import * as path from 'path';
+import { constants as fsConstants } from 'node:fs';
+import { open, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'crypto';
 import {
   AdviceEffectivenessProvider,
@@ -2239,6 +2242,73 @@ export class UsageWebviewProvider {
     }
   }
 
+  private settingsTransferInProgress = false;
+
+  private async transferSettings(direction: 'import' | 'export'): Promise<void> {
+    const store = this.settings;
+    if (!store || this.settingsTransferInProgress) return;
+    this.settingsTransferInProgress = true;
+    const t = I18n.t.popup;
+    const filters = { JSON: ['json'] };
+    try {
+      if (direction === 'export') {
+        const uri = await vscode.window.showSaveDialog({
+          filters, saveLabel: t.settingsExport,
+          defaultUri: vscode.Uri.file(path.join(os.homedir(), 'claude-code-usage-settings.json')),
+        });
+        if (!uri) return;
+        if (uri.scheme !== 'file' || path.extname(uri.fsPath).toLowerCase() !== '.json') {
+          throw new Error('Expected local JSON');
+        }
+        await writeFile(uri.fsPath, store.exportPreferences(), { flag: 'wx', mode: 0o600 });
+        void vscode.window.showInformationMessage(t.settingsExportDone);
+        return;
+      }
+
+      const [uri] = await vscode.window.showOpenDialog({
+        filters, openLabel: t.settingsImport, canSelectMany: false,
+      }) ?? [];
+      if (!uri) return;
+      if (uri.scheme !== 'file' || path.extname(uri.fsPath).toLowerCase() !== '.json') {
+        throw new Error('Expected local JSON');
+      }
+      const file = await open(uri.fsPath, fsConstants.O_RDONLY |
+        (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+      let backup: string;
+      try {
+        const stat = await file.stat();
+        if (!stat.isFile() || stat.size > SETTINGS_BACKUP_MAX_BYTES) {
+          throw new Error('Invalid settings backup file');
+        }
+        const buffer = Buffer.alloc(SETTINGS_BACKUP_MAX_BYTES + 1);
+        let length = 0;
+        while (length < buffer.length) {
+          const { bytesRead } = await file.read(buffer, length, buffer.length - length);
+          if (!bytesRead) break;
+          length += bytesRead;
+        }
+        if (length > SETTINGS_BACKUP_MAX_BYTES) throw new Error('Settings backup exceeds size limit');
+        backup = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
+        store.validatePreferencesBackup(backup);
+      } finally {
+        await file.close();
+      }
+      if (await vscode.window.showWarningMessage(t.settingsImportConfirm, { modal: true }, t.settingsImport)
+          !== t.settingsImport) return;
+      await store.importPreferences(backup);
+      if (!store.get<boolean>('enableAchievements') || !store.get<boolean>('enableShareCard')) {
+        this.acceptedAchievementPreview.clear();
+      }
+      if (!store.get<boolean>('enableShareCard')) this.sharingWorkspaceRequested = false;
+      this.onSettingsChanged?.();
+      void vscode.window.showInformationMessage(t.settingsImportDone);
+    } catch {
+      void vscode.window.showErrorMessage(t.settingsBackupFailed);
+    } finally {
+      this.settingsTransferInProgress = false;
+    }
+  }
+
   private async handleClearAdviceLocalDataMessage(): Promise<void> {
     const ok = await this.clearAdviceLocalData();
     this.postAdviceMessage({ command: 'adviceClearResult', ok });
@@ -3154,7 +3224,14 @@ export class UsageWebviewProvider {
           await this.openConversationViewer(sessionId, String(message.title || sessionId));
           break;
         }
+        case 'exportSettings':
+          await this.transferSettings('export');
+          break;
+        case 'importSettings':
+          await this.transferSettings('import');
+          break;
         case 'updateSetting':
+          if (this.settingsTransferInProgress) break;
           if (this.settings && typeof message.key === 'string') {
             const trackSetting = isAchievementSettingKey(message.key);
             const previous = trackSetting ? this.settings.get(message.key) : undefined;
@@ -3196,6 +3273,7 @@ export class UsageWebviewProvider {
           }
           break;
         case 'resetSetting':
+          if (this.settingsTransferInProgress) break;
           if (this.settings && typeof message.key === 'string') {
             await this.settings.reset(message.key);
             // Reset re-renders fully so the control visually reverts to default.
@@ -3203,6 +3281,7 @@ export class UsageWebviewProvider {
           }
           break;
         case 'resetAllSettings':
+          if (this.settingsTransferInProgress) break;
           if (this.settings) {
             const requested = Array.isArray(message.keys)
               ? new Set(message.keys.filter((key: unknown) => typeof key === 'string'))
@@ -6655,6 +6734,14 @@ export class UsageWebviewProvider {
       ')">' +
       t.settingsResetAll +
       '</button><span class="table-hint">' + this.escapeHtml(I18n.dashboardFeedback.resetPreservesKey) + '</span></div>';
+    if (this.settings) {
+      html += '<div class="settings-toolbar">' +
+        '<button class="btn-secondary btn-small" type="button" onclick="transferSettings(\'exportSettings\')">' +
+        this.escapeHtml(t.settingsExport) + '</button> ' +
+        '<button class="btn-secondary btn-small" type="button" onclick="transferSettings(\'importSettings\')">' +
+        this.escapeHtml(t.settingsImport) + '</button>' +
+        '<p class="table-hint">' + this.escapeHtml(t.settingsBackupHint) + '</p></div>';
+    }
     for (const g of groups) {
       const items = visible.filter((s) => s.group === g.key);
       if (items.length === 0) {
@@ -17153,6 +17240,10 @@ function setQuotaFormatCustom(input) {
   if (preset && preset.value === 'custom') {
     setSetting('statusBarQuotaFormat', input.value, 'string');
   }
+}
+
+function transferSettings(command) {
+  vscode.postMessage({ command: command });
 }
 
 function resetAllSettings(keys) {

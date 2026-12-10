@@ -103,6 +103,8 @@ reduzir os totais mostrados; o limite do Codex é a última observação local.
 
 ## Instalação e privacidade
 
+Use **Exportar configurações** e **Importar configurações** na aba de configurações do painel para transferir preferências portáteis via JSON. Credenciais, caminhos locais, texto livre e dados de uso ficam na instalação original.
+
 Procure `Claude Code Usage` em **Extensões** no VS Code ou execute
 `ext install GrowthJack.claude-code-usage`. Abra o painel pela barra de status
 ou pelo comando **Show Usage Details**. Idioma, diretório de dados e opções

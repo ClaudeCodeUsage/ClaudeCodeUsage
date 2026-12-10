@@ -204,6 +204,8 @@ Also on the [Open VSX Registry](https://open-vsx.org/extension/GrowthJack/claude
 
 ## Configuration
 
+Use **Export settings** and **Import settings** in the dashboard Settings tab to move portable preferences as a JSON file. Credentials, local paths, free text, and usage data stay on the original installation.
+
 Select `tr` for Turkish or keep `auto` to follow VS Code. The Common timezone list includes **(UTC+03:00) İstanbul** (`Europe/Istanbul`).
 
 Open the dashboard's ⚙ Settings tab for most options, including the BYOK API

@@ -119,3 +119,12 @@ for (const theme of ['light', 'dark', 'highContrast']) {
     }
   });
 }
+
+test('Turkish settings can request import and export from the host', async ({ page }) => {
+  await openClaude(page, { locale: 'tr' });
+  await page.locator('#tab-settings').click();
+  await page.getByRole('button', { name: 'Ayarları dışa aktar' }).click();
+  await page.getByRole('button', { name: 'Ayarları içe aktar' }).click();
+  const commands = await page.evaluate(() => window.__ccuPostedMessages.map(({ command }) => command));
+  expect(commands).toEqual(expect.arrayContaining(['exportSettings', 'importSettings']));
+});

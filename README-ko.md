@@ -177,6 +177,8 @@ Cursor / Windsurf용으로 [Open VSX Registry](https://open-vsx.org/extension/Gr
 
 ## 설정
 
+대시보드 설정 탭의 **설정 내보내기** 및 **설정 가져오기**로 이전 가능한 설정을 JSON 파일로 옮길 수 있습니다. 자격 증명, 로컬 경로, 자유 입력 텍스트, 사용량 데이터는 기존 설치에 남습니다.
+
 튀르키예어를 사용하려면 `tr`을 선택하고 VS Code 언어를 따르려면 `auto`를 유지하세요. 일반 시간대 목록에서 **(UTC+03:00) İstanbul**(`Europe/Istanbul`)을 선택할 수 있습니다.
 
 설정(`Ctrl+,`)을 열고 **`Claude Code Usage`**를 검색하세요. 모두 선택 사항입니다. 가장 유용한 것:

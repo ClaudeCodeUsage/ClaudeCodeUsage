@@ -178,6 +178,8 @@ Cursor / Windsurf 向けに [Open VSX Registry](https://open-vsx.org/extension/G
 
 ## 設定
 
+ダッシュボードの設定タブにある **設定をエクスポート** と **設定をインポート** を使って、移行可能な設定を JSON ファイルで移行できます。認証情報、ローカルパス、自由入力のテキスト、使用量データは元の環境に残ります。
+
 トルコ語には `tr` を選択し、VS Code の言語に従うには `auto` を使います。一般的なタイムゾーンから **(UTC+03:00) İstanbul**（`Europe/Istanbul`）を選べます。
 
 設定（`Ctrl+,`）を開き **`Claude Code Usage`** を検索。すべて任意です。よく使うもの：

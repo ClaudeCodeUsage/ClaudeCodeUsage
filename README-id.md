@@ -188,6 +188,8 @@ Juga tersedia di [Open VSX Registry](https://open-vsx.org/extension/GrowthJack/c
 
 ## Konfigurasi
 
+Gunakan **Ekspor pengaturan** dan **Impor pengaturan** pada tab Pengaturan untuk memindahkan preferensi portabel melalui file JSON. Kredensial, jalur lokal, teks bebas, dan data penggunaan tetap berada di instalasi asal.
+
 Pilih `tr` untuk bahasa Turki atau biarkan `auto` mengikuti VS Code. Daftar zona waktu umum mencakup **(UTC+03:00) İstanbul** (`Europe/Istanbul`).
 
 Buka Settings (`Ctrl+,`) dan cari **`Claude Code Usage`**. Semua pengaturan bersifat opsional. Yang paling berguna:
