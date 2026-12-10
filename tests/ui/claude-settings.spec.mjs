@@ -70,7 +70,7 @@ test('quota format offers compact presets and reveals template syntax only for c
   });
 });
 
-for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id']) {
+for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr']) {
   test(`${locale} quota format remains usable at narrow width`, async ({ page }) => {
     await openClaude(page, { locale, width: 360, height: 800 });
     await page.locator('#tab-settings').click();
@@ -85,3 +85,19 @@ for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'
     expect(bounds.scroll).toBeLessThanOrEqual(bounds.client + 1);
   });
 }
+
+test('Turkish settings expose İstanbul in the common time zones', async ({ page }) => {
+  await openClaude(page, { locale: 'tr', width: 360, height: 800 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  await page.locator('#tab-settings').click();
+  await expect(page.locator('#set_language option[value="tr"]')).toHaveText('Türkçe');
+  const timezone = page.locator('#set_timezone');
+  await expect(timezone.locator('optgroup[label="Yaygın"] option[value="Europe/Istanbul"]'))
+    .toHaveText('(UTC+03:00) İstanbul');
+  await timezone.selectOption('Europe/Istanbul');
+  await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.at(-1))).toEqual({
+    command: 'updateSetting',
+    key: 'timezone',
+    value: 'Europe/Istanbul',
+  });
+});

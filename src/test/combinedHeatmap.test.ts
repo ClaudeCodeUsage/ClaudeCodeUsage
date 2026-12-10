@@ -273,9 +273,10 @@ test('title, filename, and Markdown are bounded and deterministic', () => {
   );
 });
 
-test('combined exported SVG copy is localized in all eight UI locales', () => {
+test('combined exported SVG copy is localized in all nine UI locales', () => {
   const expected = {
     en: ['Less', 'More', 'Made with Claude Code Usage'],
+    tr: ['Daha az', 'Daha çok', 'Claude Code Usage ile oluşturuldu'],
     'de-DE': ['Weniger', 'Mehr', 'Erstellt mit Claude Code Usage'],
     'zh-TW': ['較少', '較多', '由 Claude Code Usage 製作'],
     'zh-CN': ['较少', '较多', '由 Claude Code Usage 制作'],

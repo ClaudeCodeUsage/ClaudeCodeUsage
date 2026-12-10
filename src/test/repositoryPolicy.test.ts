@@ -873,7 +873,7 @@ test('AGENTS is the canonical Codex repository policy', () => {
   assert.match(agents, /Codex Beta in v2\.3\.0/);
   assert.match(agents, /2\.4-GB-class history.*worker/is);
   assert.match(agents, /no new runtime dependencies/i);
-  assert.match(agents, /all eight UI locales/i);
+  assert.match(agents, /all nine UI locales/i);
   assert.match(agents, /push, open a pull request, merge, or publish a release/i);
   assert.match(agents, /Generated with \[OpenAI Codex\]/);
   assert.match(agents, /Co-authored-by: OpenAI Codex <215057067\+openai-codex\[bot\]@users\.noreply\.github\.com>/);
@@ -1507,7 +1507,7 @@ test('git and VSIX ignores exclude private and development-only material', () =>
   }
 });
 
-test('all nine README files credit both development tools', () => {
+test('all ten README files credit both development tools', () => {
   const readmes = [
     'README.md',
     'README-en.md',
@@ -1518,6 +1518,7 @@ test('all nine README files credit both development tools', () => {
     'README-ko.md',
     'README-pt-BR.md',
     'README-id.md',
+    'README-tr.md',
   ];
   for (const readme of readmes) {
     const body = repoFile(readme);
@@ -1575,7 +1576,7 @@ test('repository homepage leads with core usage views before optional sharing', 
     'sharing should not be the homepage lead image');
 });
 
-test('all nine README files explain current Codex support without a Beta label', () => {
+test('all ten README files explain current Codex support without a Beta label', () => {
   const expectations: Record<string, RegExp[]> = {
     'README.md': [/Codex/, /processed/i, /uncached usage/i, /cached/i, /last-observed/i],
     'README-en.md': [/Codex/, /processed/i, /uncached usage/i, /cached/i, /last-observed/i],
@@ -1585,6 +1586,7 @@ test('all nine README files explain current Codex support without a Beta label',
     'README-ja.md': [/Codex/, /処理済み/, /非キャッシュ使用量/, /キャッシュ/, /最終観測/],
     'README-ko.md': [/Codex/, /처리된/, /캐시되지 않은 사용량/, /캐시/, /마지막 관측/],
     'README-pt-BR.md': [/Codex/, /processado/i, /uso sem cache/i, /cache/i, /última observação local/i],
+    'README-tr.md': [/Codex/, /işlenen/i, /önbelleksiz kullanım/i, /önbelleğ/i, /son gözlemlenen/i],
     'README-id.md': [/Codex/, /diproses/i, /penggunaan tanpa cache/i, /cache/i, /terakhir diamati/i],
   };
 
@@ -1602,7 +1604,7 @@ test('all provider tabs and settings present Codex without a Beta badge', () => 
   const i18n = repoFile('src/i18n.ts');
   const settings = repoFile('src/settings.ts');
 
-  assert.equal((i18n.match(/codexBeta: 'Codex'/g) ?? []).length, 8);
+  assert.equal((i18n.match(/codexBeta: 'Codex'/g) ?? []).length, 9);
   assert.doesNotMatch(i18n, /codexBeta: 'Codex Beta'/);
   assert.match(settings, /label: 'Enable Codex'/);
   assert.doesNotMatch(settings, /label: 'Enable Codex Beta'/);
@@ -1786,7 +1788,7 @@ test('every supported UI locale has a discoverable README edition', () => {
   };
   const locales = packageJson.contributes.configuration.properties['claudeCodeUsage.language'].enum
     ?.filter((value) => value !== 'auto') ?? [];
-  assert.equal(locales.length, 8);
+  assert.equal(locales.length, 9);
   const home = repoFile('README.md');
   for (const locale of locales) {
     const filename = `README-${locale}.md`;
@@ -1809,17 +1811,17 @@ test('every supported UI locale has a discoverable README edition', () => {
   assert.ok(repoFile('README-zh-CN.md').split('\n').length > repoFile('README-pt-BR.md').split('\n').length);
 });
 
-test('pull request checklist names the actual eight UI locales', () => {
+test('pull request checklist names the actual nine UI locales', () => {
   const packageJson = JSON.parse(repoFile('package.json')) as {
     contributes: { configuration: { properties: Record<string, { enum?: string[] }> } };
   };
   const languageValues = packageJson.contributes.configuration.properties['claudeCodeUsage.language'].enum ?? [];
-  assert.equal(languageValues.filter((value) => value !== 'auto').length, 8);
+  assert.equal(languageValues.filter((value) => value !== 'auto').length, 9);
 
   const template = repoFile('.github/PULL_REQUEST_TEMPLATE.md');
-  assert.match(template, /all eight UI locales/);
+  assert.match(template, /all nine UI locales/);
   assert.doesNotMatch(template, /all seven languages/);
-  assert.match(template, /all nine README files/);
+  assert.match(template, /all ten README files/);
 });
 
 test('issue templates route Claude and Codex reports with privacy-safe evidence', () => {

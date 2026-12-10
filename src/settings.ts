@@ -154,6 +154,7 @@ const CURATED_ZONES: { zone: string; city: string }[] = [
   { zone: 'Europe/Paris', city: 'Paris' },
   { zone: 'Europe/Berlin', city: 'Berlin' },
   { zone: 'Europe/Athens', city: 'Athens' },
+  { zone: 'Europe/Istanbul', city: 'İstanbul' },
   { zone: 'Europe/Moscow', city: 'Moscow' },
   { zone: 'Asia/Dubai', city: 'Dubai' },
   { zone: 'Asia/Karachi', city: 'Karachi' },
@@ -240,7 +241,8 @@ export const SETTINGS: SettingDef[] = [
     group: 'general',
     label: 'Display language',
     help: 'UI language. "auto" follows VS Code.',
-    enumValues: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'],
+    enumValues: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'],
+    enumLabels: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'Türkçe'],
     providers: ['claude', 'codex', 'antigravity'],
   },
   {

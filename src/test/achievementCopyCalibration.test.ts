@@ -11,6 +11,9 @@ import { LONG_TERM_ACHIEVEMENT_DEFINITIONS } from '../achievementLongTerm';
 // Semantic markers rather than whole-string snapshots: concise translations may
 // change, but the qualification and evidence boundaries must remain visible.
 const localeMarkers = {
+  tr: { closed: /tamamlanmış/, output: /sıfırdan büyük çıkış/, each: /her|başına/, monday: /pazartesi/,
+    zero: /Sıfır kullanım haftaları/, first: /ilk olay haftası/, retention: /Silinen veya döndürülen günlükler/, gaps: /boşluk/ },
+
   en: { closed: /closed/, output: /positive output/, each: /each/, monday: /Monday/,
     zero: /zero weeks/, first: /first event week/, retention: /deleted\/rotated logs/i, gaps: /gaps/ },
   'zh-CN': { closed: /已结束/, output: /正输出/, each: /各|每/, monday: /周一/,
@@ -29,12 +32,17 @@ const localeMarkers = {
     zero: /pekan nol/, first: /pekan event pertama/, retention: /log dihapus\/dirotasi/i, gaps: /celah/ },
 } as const;
 
-const million = /1M\+|100\s*万|100萬|100만\+|1 milhão\+|1 juta\+/;
+const million = /1M\+|100\s*万|100萬|100만\+|1 milhão\+|1 juta\+|1 Mn/;
 
 // Detail copy has numeric minima; card units only identify the qualified object.
 // Bind quantities to their metric as well as checking scope: swapping processed
 // and output amounts must fail even when both numbers and words remain present.
 const conditionMarkers = {
+  tr: { each: /[Hh]er/, processed: /işlenen/, output: /çıkış/, and: /ve/,
+    task: /görev/, child: /farklı alt ajan/, mainOutput: /Ana oturum da çıkış üretmeli/,
+    model: /tanınan.*farklı model/, effort: /Her düzeyde/, effortTasks: /Yalnızca o düzeyde çıkış üreten görevler/,
+    family: /Tanınan her aile/, aliases: /takma adları bir kez sayılır/, evidence: /doğrulanmış, yinelenmeyen/, excluded: /Onay inceleyicileri hariçtir/ },
+
   en: { each: /[Ee]ach|Per/, processed: /processed/, output: /output/, and: /\band\b/,
     task: /task/, child: /distinct subagents?/, mainOutput: /main session[^.]*has output/,
     model: /distinct recognized models/, effort: /effort tier/, effortTasks: /tasks with output in that tier/,
@@ -77,7 +85,7 @@ function assertMinimum(text: string, quantity: string): void {
 
 function assertMetricMinimum(locale: Locale, text: string, quantity: string, metric: RegExp): void {
   const minimum = `≥\\s*${quantity}(?![\\dA-Za-z])`;
-  const quantityFirst = ['en', 'de-DE', 'pt-BR', 'id'].includes(locale);
+  const quantityFirst = ['en', 'de-DE', 'pt-BR', 'id', 'tr'].includes(locale);
   assert.match(text, new RegExp(quantityFirst
     ? `${minimum}[^≥.;；。]*${metric.source}`
     : `${metric.source}\\s*${minimum}`), `${quantity} must qualify ${metric.source}`);
@@ -92,6 +100,8 @@ function assertTokenPair(locale: Locale, text: string, processed: string, output
 }
 
 const modelExperienceMarkers = {
+  tr: [/Görev başına model/, /Çok modelli görevler/, /Aynı oturumda/],
+
   en: [/Models in one task/, /Multi-model tasks/, /same-session/],
   'zh-CN': [/同任务模型/, /多模型任务/, /同会话/],
   'zh-TW': [/同任務模型/, /多模型任務/, /同會話/],
@@ -102,7 +112,7 @@ const modelExperienceMarkers = {
   id: [/Model dalam satu tugas/, /Tugas multimodel/, /sesi yang sama/],
 } as const;
 
-test('copy covers exactly eight public locales and the current rule and artwork identities', () => {
+test('copy covers exactly nine public locales and the current rule and artwork identities', () => {
   assert.deepEqual(Object.keys(ACHIEVEMENT_COPY).sort(), Object.keys(localeMarkers).sort());
   const legacyIds = ACHIEVEMENT_DEFINITIONS.filter(row => isLegacyAchievementId(row.id)).map(row => row.id);
   const moneyIds = API_ACHIEVEMENT_DEFINITIONS.map(row => row.id);

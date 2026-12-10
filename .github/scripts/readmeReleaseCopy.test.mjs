@@ -12,6 +12,7 @@ const editions = {
   'README-ja.md': 'v2.5 の新機能',
   'README-ko.md': 'v2.5 새로운 기능',
   'README-pt-BR.md': 'Novidades da v2.5',
+  'README-tr.md': 'v2.5 yenilikleri',
   'README-id.md': 'Yang baru di v2.5',
 };
 

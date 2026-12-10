@@ -76,7 +76,7 @@ test('compact quality stays in descriptions and tooltips without visible labels 
   assert.doesNotMatch(tinyTail.svg, /stroke-dasharray|outline: no data|dashed: partial/);
 });
 
-test('all eight locales and currencies format integers after existing local conversion', () => {
+test('all nine locales and currencies format integers after existing local conversion', () => {
   for (const locale of Object.keys(API_HEATMAP_COPY)) for (const currency of ['USD', 'EUR', 'JPY', 'CNY', 'KRW', 'IDR']) {
     const preference = resolveCurrencyDisplay(currency);
     const artifact = buildApiHeatmapArtifact({ '2026-10-13': { codex: day(1234.56) } }, { ...options, locale, currency });

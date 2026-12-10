@@ -165,9 +165,9 @@ test('API heatmap supports antigravity, all, and preserves both backward compati
   assert.match(allArtifact.svg, /data-provider="antigravity"/);
 });
 
-test('all 8 UI locales provide Antigravity view copy and Antigravity setting translations', () => {
+test('all nine UI locales provide Antigravity view copy and Antigravity setting translations', () => {
   const original = I18n.getCurrentLanguage();
-  const locales: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+  const locales: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
   const settingKeys = [
     'antigravity.enabled',
     'antigravity.dataDirectory',

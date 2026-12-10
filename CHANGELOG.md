@@ -6,6 +6,15 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+
+- **Turkish language support** — select `tr` or follow the VS Code display
+  language with `auto`. The Common timezone list includes İstanbul
+  (`Europe/Istanbul`, UTC+03:00). Thanks [@ramazansancar](https://github.com/ramazansancar)
+  for the Turkish localization contribution.
+  中文：新增土耳其语界面，可选 `tr` 或用 `auto` 跟随 VS Code。常用时区新增
+  伊斯坦布尔（`Europe/Istanbul`，UTC+03:00）。
+
 ### Fixed
 
 - **Missing model cost estimates** — expanded the reference-price catalog for

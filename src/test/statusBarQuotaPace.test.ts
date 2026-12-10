@@ -64,11 +64,11 @@ test('missing raw observation time, stale snapshots and expired synthetic zeros 
   at(START + WEEK + 60_000, () => { m.setProvider('claude'); assert.doesNotMatch(m.quotaItem.tooltip.value, /116%/); });
 }));
 
-test('tooltip local copy covers all eight locales and explains inferred account-wide cycle', () => at(T, () => {
+test('tooltip local copy covers all nine locales and explains inferred account-wide cycle', () => at(T, () => {
   const previous = I18n.getLocale() as SupportedLanguage;
-  const headings = ['Weekly quota pace', 'Wöchentliches Kontingenttempo', '週額度使用節奏', '周额度使用节奏', '週間クォータの使用ペース', '주간 할당량 사용 속도', 'Ritmo da cota semanal', 'Laju kuota mingguan'];
+  const headings = ['Weekly quota pace', 'Wöchentliches Kontingenttempo', '週額度使用節奏', '周额度使用节奏', '週間クォータの使用ペース', '주간 할당량 사용 속도', 'Ritmo da cota semanal', 'Laju kuota mingguan', 'Haftalık kota temposu'];
   try {
-    for (const [index, language] of (['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'] as SupportedLanguage[]).entries()) {
+    for (const [index, language] of (['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'] as SupportedLanguage[]).entries()) {
       I18n.setLanguage(language);
       const m = manager();
       enable(m, true);

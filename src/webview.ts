@@ -415,6 +415,36 @@ interface LocalDataUiCopy {
 }
 
 function localDataUiCopy(locale: string): LocalDataUiCopy {
+  if (locale === 'tr') {
+    return {
+      title: 'Yerel veriler ve gizlilik denetimleri',
+      intro: 'Envanter yalnızca kategorileri, hassas olmayan konum türlerini ve toplu üst verileri gösterir. Dosya yolları, hesap parmak izleri, ayar değerleri ve günlük içeriği gösterilmez.',
+      inventory: 'Yerel veri envanteri',
+      refresh: 'Envanteri yenile',
+      category: 'Kategori',
+      location: 'Konum türü',
+      schema: 'Şema',
+      sizeCount: 'Yaklaşık boyut / adet',
+      dateRange: 'En eski / en yeni',
+      network: 'Olası ağ etkileşimi',
+      clearability: 'Temizleme yöntemi',
+      actions: 'Güvenli temizleme ve yeniden oluşturma',
+      rebuildIndex: 'Codex dizinini yeniden oluştur…',
+      rebuildAntigravityIndex: 'Antigravity dizinini yeniden oluştur…',
+      quotaScope: 'Kota geçmişi kapsamı',
+      clearQuota: 'Seçili kota geçmişini temizle…',
+      clearAdvice: 'Öneri verilerini temizle…',
+      resetUi: 'Arayüz durumunu sıfırla…',
+      resetSharing: 'Paylaşım tercihlerini sıfırla…',
+      clearByok: 'BYOK anahtarını temizle…',
+      clearAll: 'Uzantının ürettiği tüm verileri temizle…',
+      loading: 'Yerel envanter okunuyor…',
+      unavailable: 'Yerel veri envanteri geçici olarak kullanılamıyor.',
+      bytes: 'bayt',
+      items: 'öğe',
+      sourceExclusions: 'Her zaman hariç tutulanlar:',
+    };
+  }
   if (locale === 'zh-CN') {
     return {
       title: '本地数据与隐私控制',
@@ -524,6 +554,7 @@ function combinedHeatmapIntensityUiCopy(locale: string): Pick<
 > {
   const copy: Record<string, [string, string, string, string]> = {
     en: ['Intensity scale', 'Quantile', 'Logarithmic', 'Linear'],
+    tr: ['Yoğunluk ölçeği', 'Kantil', 'Logaritmik', 'Doğrusal'],
     'de-DE': ['Intensitätsskala', 'Quantil', 'Logarithmisch', 'Linear'],
     'zh-TW': ['色階映射', '分位數', '對數', '線性'],
     'zh-CN': ['色阶映射', '分位数', '对数', '线性'],
@@ -538,6 +569,45 @@ function combinedHeatmapIntensityUiCopy(locale: string): Pick<
 
 function combinedHeatmapUiCopy(locale: string): CombinedHeatmapUiCopy {
   const intensity = combinedHeatmapIntensityUiCopy(locale);
+  if (locale === 'tr') {
+    return {
+      ...intensity,
+      eyebrow: 'Paylaşım alanı',
+      panelTitle: 'Birleşik etkinlik ısı haritası ve paylaşım kartı',
+      description: 'Claude ve Codex tarafından işlenen belirteçleri yerel takvim gününe göre birleştirir. Varsayılan renk yoğunluğu belirteç sayısını gösterir.',
+      previewLabel: 'Canlı önizleme',
+      privateBadge: 'Yalnızca gizliliği koruyan günlük toplamlar',
+      settingsLabel: 'Kart ayarları',
+      defaultTitle: 'Yerel Claude + Codex etkinliği',
+      titleLabel: 'Paylaşım başlığı',
+      rangeLabel: 'Tarih aralığı',
+      last30: 'Son 30 gün',
+      last90: 'Son 90 gün',
+      year: 'Son bir yıl',
+      paletteLabel: 'Isı haritası renkleri',
+      academicViolet: 'Akademik mor',
+      claudeOrange: 'Claude turuncusu',
+      codexBlue: 'Codex mavisi',
+      githubGreen: 'GitHub yeşili',
+      customPalette: 'Özel',
+      customAccent: 'Özel vurgu rengi',
+      privacyToggle: 'Gizlilik önizlemesini göster',
+      privacyIncludes: 'Dosya, özel başlığı, tarih aralığını ve Claude, Codex ve birleşik işlenen belirteçlerin günlük toplamlarını içerir.',
+      privacyExcludes: 'Hesaplar, projeler, konuşma başlıkları, yerel yollar ve günlük içeriği dahil edilmez.',
+      updatePreview: 'Önizlemeyi güncelle',
+      exportSvg: 'SVG olarak dışa aktar…',
+      copyMarkdown: 'Markdown olarak kopyala',
+      resetSharing: 'Paylaşım tercihlerini sıfırla',
+      resetComplete: 'Paylaşım tercihleri sıfırlandı.',
+      resetFailed: 'Paylaşım tercihleri tamamen sıfırlanamadı.',
+      markdownLabel: 'README / Markdown parçası',
+      noData: 'Seçili dönemde henüz yerel etkinlik yok.',
+      activityDisclaimer: 'Birleşik belirteçler yerel etkinlik hacmini gösterir. Üretkenlik, abonelik ücreti veya sağlayıcıların eşdeğerliği hakkında ölçüm yapmaz.',
+      combinedLabel: 'Birleşik',
+      processedTokensLabel: 'işlenen belirteç',
+      svgFooterNote: 'Yerel etkinlik hacmi · Üretkenlik, fatura veya sağlayıcı eşdeğerliği ölçülmez',
+    };
+  }
   if (locale === 'zh-CN') {
     return {
       ...intensity,
@@ -892,6 +962,26 @@ function projectMatrixUiCopy(locale: string): ProjectMatrixUiCopy {
       showLess: 'Show fewer projects',
       matrixAria: 'Project activity heatmap',
       trendAria: 'Daily project activity stacked trend',
+    },
+    tr: {
+      title: 'Proje etkinliği',
+      description: 'İki görünüm de projeye ve yerel güne göre dizine eklenen belirteçleri gösterir. Maliyet ve abonelik kotası dahil edilmez.',
+      rangeLabel: 'Dönem',
+      viewLabel: 'Görünüm',
+      last30: '30 gün',
+      last90: '90 gün',
+      heatmap: 'Isı haritası',
+      trend: 'Eğilim',
+      completeCoverage: 'Tam kapsam',
+      partialCoverage: 'Dizine eklenen ara toplam · Kısmi kapsam',
+      noCoverage: 'Dizine eklenen veri yok',
+      project: 'Proje',
+      activeDays: 'etkin gün',
+      otherProjects: 'Diğer projeler',
+      showMore: 'Daha fazla proje göster',
+      showLess: 'Daha az proje göster',
+      matrixAria: 'Proje etkinliği ısı haritası',
+      trendAria: 'Günlük proje etkinliğinin yığılmış eğilimi',
     },
     'de-DE': {
       title: 'Projektaktivität',
@@ -4169,6 +4259,7 @@ export class UsageWebviewProvider {
       ko: '참고 및 집계 기준',
       'pt-BR': 'Notas e metodologia',
       id: 'Catatan & metodologi',
+      tr: 'Notlar ve yöntem',
     };
     const combinedPresentation = artifact ? '<section class="sharing-presentation combined-sharing-presentation"' +
       presentationState('combinedHeatmap') + ' aria-labelledby="combinedPresentationHeading">' +
@@ -6687,11 +6778,12 @@ export class UsageWebviewProvider {
       }
       if (it.enumGroups && it.enumGroups.length > 0) {
         // Grouped <optgroup> rendering (e.g. timezone: Common / All zones).
+        const groupText = (label: string) => it.key === 'timezone' ? I18n.timezoneOptionText(label) : label;
         opts += it.enumGroups
           .map(
             (g) =>
-              '<optgroup label="' + esc(g.label) + '">' +
-              g.values.map((v, i) => option(v, g.labels[i] || (v === '' ? '(default)' : v))).join('') +
+              '<optgroup label="' + esc(groupText(g.label)) + '">' +
+              g.values.map((v, i) => option(v, groupText(g.labels[i] || (v === '' ? '(default)' : v)))).join('') +
               '</optgroup>'
           )
           .join('');
@@ -19588,7 +19680,7 @@ function compositionHtml(items) {
 
 function renderHourlyData(hourlyData, date) {
   if (!hourlyData || hourlyData.length === 0) {
-    return '<div class="no-data">${I18n.t.popup.noDataMessage}</div>';
+    return '<div class="no-data">${this.escapeHtml(I18n.t.popup.noDataMessage)}</div>';
   }
 
   const rowsByHour = new Map();
@@ -19663,7 +19755,7 @@ function renderHourlyData(hourlyData, date) {
 
 function renderDailyData(dailyData, monthDate) {
   if (!dailyData || dailyData.length === 0) {
-    return '<div class="no-data">${I18n.t.popup.noDataMessage}</div>';
+    return '<div class="no-data">${this.escapeHtml(I18n.t.popup.noDataMessage)}</div>';
   }
 
   const expandableDays = new Set(dailyData

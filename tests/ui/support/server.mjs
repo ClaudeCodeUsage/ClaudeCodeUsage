@@ -10,7 +10,7 @@ const achievementResources = new Map([...achievementResourceFiles].map(([route, 
   if (!lstatSync(filename).isFile()) throw new Error('Expected a regular packaged achievement icon');
   return [route, readFileSync(filename)];
 }));
-const locales = new Set(['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id']);
+const locales = new Set(['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr']);
 const uiTestPort = Number(process.env.CCU_UI_TEST_PORT ?? 4173);
 
 const server = createServer(async (request, response) => {

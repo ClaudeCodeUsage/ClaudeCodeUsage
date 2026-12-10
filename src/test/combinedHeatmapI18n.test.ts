@@ -9,7 +9,7 @@ import {
 } from '../i18n';
 import { SupportedLanguage } from '../types';
 
-const LOCALES: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const LOCALES: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 const NON_ENGLISH = LOCALES.filter((locale) => locale !== 'en');
 const WEBVIEW_SOURCE = fs.readFileSync(
   path.join(__dirname, '..', '..', 'src', 'webview.ts'),

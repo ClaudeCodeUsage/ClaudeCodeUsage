@@ -2068,8 +2068,8 @@ test('achievement clearing stays fail closed after partial deletion failure unti
   });
 });
 
-test('all achievement titles exist in each of the eight UI locales', () => {
-  assert.equal(Object.keys(ACHIEVEMENT_COPY).length, 8);
+test('all achievement titles exist in each of the nine UI locales', () => {
+  assert.equal(Object.keys(ACHIEVEMENT_COPY).length, 9);
   for (const copy of Object.values(ACHIEVEMENT_COPY)) {
     assert.ok(copy.lowerBoundNote.trim().includes('≥'));
     assert.deepEqual(Object.keys(copy.titles).sort(), ACHIEVEMENT_DEFINITIONS.map((entry) => entry.id).sort());

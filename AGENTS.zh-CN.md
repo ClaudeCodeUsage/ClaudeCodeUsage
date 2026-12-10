@@ -190,11 +190,11 @@ webview 更新可能整页替换，也可能使用供应商面板 live patch。�
 
 ## 本地化与审阅文档
 
-- 每个用户可见字符串都通过 `I18n` 覆盖八个 UI locale：`en`、`de-DE`、
-  `zh-TW`、`zh-CN`、`ja`、`ko`、`pt-BR`、`id`。
-- 九份 README 必须一起更新：`README.md`、`README-en.md`、`README-de-DE.md`、
+- 每个用户可见字符串都通过 `I18n` 覆盖九个 UI locale：`en`、`de-DE`、
+  `zh-TW`、`zh-CN`、`ja`、`ko`、`pt-BR`、`id`、`tr`。
+- 十份 README 必须一起更新：`README.md`、`README-en.md`、`README-de-DE.md`、
   `README-zh-CN.md`、`README-zh-TW.md`、`README-ja.md`、`README-ko.md`、
-  `README-pt-BR.md`、`README-id.md`。
+  `README-pt-BR.md`、`README-id.md`、`README-tr.md`。
 - README 版本概要沿用既有按 minor 版本组织的 What's New 格式：
   简短列出功能，不写实现日记，也不另造一份操作手册。
   详细规则、存储约定和验证证据放入所链接的文档，例如 `LOCAL-DATA.md`、
@@ -265,7 +265,7 @@ webview 更新可能整页替换，也可能使用供应商面板 live patch。�
 
 - 归因必须写实际 generator。当前 first-pass runner 默认使用 DeepSeek，不得改标 Codex。
 - trusted footer 由 wrapper 而不是模型输出负责，并且只能出现一次。
-- 在九份 README 中把 Claude Code 与 OpenAI Codex 记为开发工具；不得把工具放入
+- 在十份 README 中把 Claude Code 与 OpenAI Codex 记为开发工具；不得把工具放入
   Release Drafter 的人类 contributor 列表。主要撰写代码的 OpenAI Codex commit 必须
   带以下精确 trailer：
 

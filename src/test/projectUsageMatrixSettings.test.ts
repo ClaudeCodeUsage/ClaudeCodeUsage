@@ -7,7 +7,7 @@ import { I18n } from '../i18n';
 import { SupportedLanguage } from '../types';
 
 const TRANSLATED: SupportedLanguage[] = [
-  'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id',
+  'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr',
 ];
 
 test('project matrix is one shared default-on capability setting', () => {

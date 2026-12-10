@@ -8,8 +8,8 @@ import { ACHIEVEMENT_GALLERY } from '../achievementGallery';
 const root = resolve(__dirname, '../..');
 const read = (file: string): string => readFileSync(resolve(root, file), 'utf8');
 
-test('all nine README editions summarize 2.5 features and link to their detail references', () => {
-  for (const suffix of ['', '-en', '-de-DE', '-zh-CN', '-zh-TW', '-ja', '-ko', '-pt-BR', '-id']) {
+test('all ten README editions summarize 2.5 features and link to their detail references', () => {
+  for (const suffix of ['', '-en', '-de-DE', '-zh-CN', '-zh-TW', '-ja', '-ko', '-pt-BR', '-id', '-tr']) {
     const doc = read(`README${suffix}.md`);
     assert.match(doc, /^## .*2\.5\b/m, `README${suffix}.md must identify the minor release`);
     assert.match(doc, /\.jsonl\.zst/, `README${suffix}.md must identify compressed-log support`);

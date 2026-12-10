@@ -120,7 +120,7 @@ test('Claude date labels reuse localized Today and Yesterday copy in every UI lo
   try {
     I18n.setTimezone('Asia/Tokyo');
     withWebviewProvider((provider) => {
-      for (const language of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'] as const) {
+      for (const language of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'] as const) {
         I18n.setLanguage(language);
         assert.equal(
           provider.formatDateTime(

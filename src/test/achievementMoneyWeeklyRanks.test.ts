@@ -39,8 +39,8 @@ test('weekly money adds exactly two ordered ranks per provider, preserving old t
   assert.equal(Object.keys(ACHIEVEMENT_SERIES).filter(k=>/^(claude|codex)-api-/.test(k)).length,6);
 });
 
-test('all eight locales have localized weekly titles including Platinum and Legendary',()=>{
-  for(const locale of ['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id']){
+test('all nine locales have localized weekly titles including Platinum and Legendary',()=>{
+  for(const locale of ['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id','tr']){
     const copy=achievementCopyFor(locale);
     for(const provider of providers) for(const index of [3,4]){
       const id=(provider+'-api-week-'+ranks[index]) as AchievementId;

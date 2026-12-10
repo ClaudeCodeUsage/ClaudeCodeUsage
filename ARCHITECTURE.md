@@ -105,7 +105,7 @@ only the separate publish action can perform that network operation.
 | `statusBar.ts` / `codexStatus.ts` | Provider-specific status presentation and generic Claude quota formatting; weekly-pace tooltip additions reuse shared I18n copy without changing bar text/custom formats. |
 | `webview.ts` | Single provider-aware Claude/Codex dashboard shell, shared render functions/client behavior, provider tabs, Compare and sharing. It also currently owns in-host achievement observation/receipt/notice state; it is not a presentation-only module. |
 | `dashboardRefreshClient.ts` | Shared live-patch anchor/focus restoration, including disabled-control rejection and stable summary fallbacks; no provider I/O. |
-| `i18n.ts` | All user-facing copy for all eight UI locales. |
+| `i18n.ts` | All user-facing copy for all nine UI locales. |
 | `types.ts` | Shared extension and Claude contracts. |
 
 Existing pure modules such as `quotaFormat.ts`, `dateKeys.ts`, `shareCard.ts`,
@@ -1671,7 +1671,7 @@ use an explicit opt-in account mapping rather than attaching prices by guess.
   names, and packaging depends on both Node and aggregated UI success. This
   configuration is not evidence that a particular CI run has passed.
 - User-visible strings cover `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`,
-  `pt-BR`, and `id`; all nine README files (the main page plus eight locale
+  `pt-BR`, `id`, and `tr`; all ten README files (the main page plus nine locale
   editions) move together.
 - Dormant preparation/experiment modules and review-only v2.3.1 documents stay
   unreachable from the production command graph and are excluded from VSIX.
