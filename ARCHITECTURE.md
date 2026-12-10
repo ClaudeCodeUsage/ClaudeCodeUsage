@@ -312,6 +312,40 @@ Claude records carry Anthropic's four token buckets. The extension validates,
 deduplicates, sums, and prices them by model. Claude cost remains an estimate
 from the configured rate table; it is not an invoice.
 
+Timestamped Claude usage uses the published built-in pricing series when a
+model has a verified rate change. The same record cost feeds session,
+project, daily, and hourly rollups. Sonnet 5.5 direct and Bedrock in-region
+cache reads use the original rates before 2026-10-07 and the reduced rates
+starting that day. Date-only publications use midnight UTC as the reference
+boundary. User-defined pricing still overrides the catalog. API-equivalent
+benchmarks continue to use current reference rates, and frozen achievement
+prices remain separate.
+
+### Dated reference rates
+
+Amounts are USD per million tokens. Start is inclusive and end is exclusive.
+A blank end denotes an open period. An announced future rate starts only on
+its effective date. Dates use UTC when a publication gives no time of day.
+
+| Model and backend | Start | End | Input | Output | Cache read | 5m write | 1h write |
+|---|---|---|---:|---:|---:|---:|---:|
+| Claude Sonnet 5.5 API | 2026-09-28 | 2026-10-07 | 2 | 10 | 0.20 | 2.50 | 4.00 |
+| Claude Sonnet 5.5 API | 2026-10-07 |  | 2 | 10 | 0.10 | 2.50 | 4.00 |
+| Claude Sonnet 5.5 Bedrock in-region | 2026-09-28 | 2026-10-07 | 2.20 | 11 | 0.22 | 2.75 | 4.40 |
+| Claude Sonnet 5.5 Bedrock in-region | 2026-10-07 |  | 2.20 | 11 | 0.11 | 2.75 | 4.40 |
+| Gemini 4 Argon | 2026-10-13 | 2026-12-01 | 2 | 10 | 0.10 |  |  |
+| Gemini 4 Argon | 2026-12-01 |  | 4 | 20 | 0.20 |  |  |
+| Gemini 4 Carbon | 2026-11-10 | 2026-12-01 | 2 | 10 | 0.10 |  |  |
+| Gemini 4 Carbon | 2026-12-01 |  | 4 | 20 | 0.20 |  |  |
+| Gemini 3.6 Flash | 2026-07-21 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.6 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+| Gemini 3.7 Flash | 2026-08-13 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.7 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+| Gemini 3.8 Flash | 2026-09-02 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.8 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+
+[Anthropic launch and price change](https://www.anthropic.com/claude-haiku-5-5) · [AWS Bedrock cache rates](https://www.repost.aws/articles/ARszIS-NP_SgaZfvPK5eYDAw/find-and-explore-prompt-caching-savings-across-your-amazon-bedrock-estate) · [Google model availability](https://ai.google.dev/gemini-api/docs/changelog) · [Google Standard prices](https://ai.google.dev/gemini-api/docs/pricing)
+
 Pricing diagnostics are bounded for the entire Extension Host lifetime. A
 previously unknown model-shaped label can produce one warning, with at most 128
 retained labels (160 characters each) and one suppression summary. Malformed,

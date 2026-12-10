@@ -17,6 +17,12 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- **Historical Claude cost estimates** — apply dated reference rates to usage
+  records when a verified rate history exists. For Sonnet 5.5, cache reads before
+  October 7, 2026 retain the pre-cut direct API or Bedrock rates. User-defined
+  overrides still take precedence.
+  中文：对有已核验费率历史的型号按 Claude 记录日期估算。Sonnet 5.5 在
+  2026-10-07 前的缓存读仍采用下调前的直连 API 或 Bedrock 价格，自定义费率优先。
 - **Missing model cost estimates** — expanded the reference-price catalog for
   current and retired Codex models and updated verified rates for Claude,
   Gemini, DeepSeek, Kimi, GLM, MiniMax, Xiaomi MiMo, Qwen, Tencent and StepFun. Estimates use

@@ -233,6 +233,36 @@ client action，Webview 验证十三个 allowlist localStorage key 均已删除�
 Claude record 带 Anthropic 的四个 token bucket。扩展对其校验、去重、求和并按模型计价。
 Claude 成本仍是根据费率表的估算，不是发票。
 
+对有可核验价格变动的型号，Claude 用量按记录时间选用内置的历史费率。同一记录的
+金额用于会话、项目、按日和按小时汇总。Sonnet 5.5 直连与 Bedrock 区域内的缓存读价在
+2026-10-07 前按原价计算，从当天起按下调后的价格计算。发布方仅提供日期时，以该日
+UTC 零点作为估算切换边界。用户自定义价格仍优先。API 等价基准继续使用当前参考价，
+成就的冻结价格独立计算。
+
+### 按日期记录的参考费率
+
+金额单位为美元／百万 Token。起始日期包含当天，结束日期不包含当天。结束留空表示
+开放期间；已发布的未来费率从生效日开始。发布方未给出时刻时，日期采用 UTC。
+
+| 模型与后端 | 开始 | 结束 | 输入 | 输出 | 缓存读 | 5 分钟写 | 1 小时写 |
+|---|---|---|---:|---:|---:|---:|---:|
+| Claude Sonnet 5.5 API | 2026-09-28 | 2026-10-07 | 2 | 10 | 0.20 | 2.50 | 4.00 |
+| Claude Sonnet 5.5 API | 2026-10-07 |  | 2 | 10 | 0.10 | 2.50 | 4.00 |
+| Claude Sonnet 5.5 Bedrock 区域内 | 2026-09-28 | 2026-10-07 | 2.20 | 11 | 0.22 | 2.75 | 4.40 |
+| Claude Sonnet 5.5 Bedrock 区域内 | 2026-10-07 |  | 2.20 | 11 | 0.11 | 2.75 | 4.40 |
+| Gemini 4 Argon | 2026-10-13 | 2026-12-01 | 2 | 10 | 0.10 |  |  |
+| Gemini 4 Argon | 2026-12-01 |  | 4 | 20 | 0.20 |  |  |
+| Gemini 4 Carbon | 2026-11-10 | 2026-12-01 | 2 | 10 | 0.10 |  |  |
+| Gemini 4 Carbon | 2026-12-01 |  | 4 | 20 | 0.20 |  |  |
+| Gemini 3.6 Flash | 2026-07-21 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.6 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+| Gemini 3.7 Flash | 2026-08-13 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.7 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+| Gemini 3.8 Flash | 2026-09-02 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.8 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+
+[Anthropic 发布与降价](https://www.anthropic.com/claude-haiku-5-5) · [AWS Bedrock 缓存费率](https://www.repost.aws/articles/ARszIS-NP_SgaZfvPK5eYDAw/find-and-explore-prompt-caching-savings-across-your-amazon-bedrock-estate) · [Google 型号可用日期](https://ai.google.dev/gemini-api/docs/changelog) · [Google Standard 费率](https://ai.google.dev/gemini-api/docs/pricing)
+
 计价诊断在整个 Extension Host 生命周期内保持有界。每个此前未知、符合模型名称格式的
 标签最多提示一次；最多保留 128 个标签，每个不超过 160 个字符，另有一条停止提示的摘要。
 格式异常、过长或呈路径形式的标签共用匿名占位符。刷新与标签轮换不会重置这一上限；

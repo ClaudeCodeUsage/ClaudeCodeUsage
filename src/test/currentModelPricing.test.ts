@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { ClaudeDataLoader } from '../dataLoader';
-import { calculateCostBreakdown, getExactModelPricing, getModelPricing, setPricingBackend } from '../pricing';
+import { calculateCostBreakdown, getExactModelPricing, getModelPricing, setCustomModelPricing, setPricingBackend } from '../pricing';
 
 // Official Standard rates checked 2026-09-30. Never infer exact coverage for
 // a new dated ID merely because it contains the same model-family keyword.
@@ -151,4 +151,60 @@ test('other providers use verified standard or retained reference rates', () => 
     assert.equal(rate.cache_read_input_token_cost, cached / 1_000_000, model);
   }
   assert.equal(getExactModelPricing('claude-haiku-5-5-unverified'), null);
+});
+
+
+test('Claude keeps the applicable Sonnet cache-read rate on either side of the price cut', () => {
+  const cases = [
+    { backend: 'anthropic', model: 'claude-sonnet-5-5', before: 0.20, after: 0.10 },
+    { backend: 'aws-bedrock-in-region', model: 'us.anthropic.claude-sonnet-5-5-v1:0', before: 0.22, after: 0.11 },
+  ] as const;
+  try {
+    for (const { backend, model, before, after } of cases) {
+      setPricingBackend(backend);
+      const message = { model, usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1_000_000 } };
+      const records = [
+        { timestamp: '2026-10-07T02:59:59.999+03:00', message },
+        { timestamp: '2026-10-07T03:00:00.000+03:00', message },
+      ];
+      const days = ClaudeDataLoader.getDailyUsageMap(records, 'UTC');
+      assert.equal(days['2026-10-06'].cost, before, model);
+      assert.equal(days['2026-10-07'].cost, after, model);
+      assert.equal(ClaudeDataLoader.calculateUsageData(records).totalCost, before + after, model);
+      assert.equal(ClaudeDataLoader.getDailyUsageMap(records, 'Europe/Istanbul')['2026-10-07'].cost, before + after);
+      assert.equal(ClaudeDataLoader.calculateUsageData([{ timestamp: 'invalid', message }]).totalCost, after);
+    }
+  } finally {
+    setPricingBackend('anthropic');
+  }
+});
+
+test('dated prices leave explicit custom overrides in control', () => {
+  setCustomModelPricing('{"claude-sonnet-5-5":{"input":2,"output":10,"cacheRead":0.40}}');
+  try {
+    const message = { model: 'claude-sonnet-5-5', usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1_000_000 } };
+    assert.equal(ClaudeDataLoader.calculateUsageData([{ timestamp: '2026-10-06T12:00:00Z', message }]).totalCost, 0.40);
+  } finally {
+    setCustomModelPricing('');
+  }
+});
+
+test('Gemini Flash applies one consistent Standard tier at a time', () => {
+  for (const model of ['gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash']) {
+    const message = { model, usage: { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_read_input_tokens: 1_000_000 } };
+    const [before, after] = ['2026-12-31T23:59:59Z', '2027-01-01T00:00:00Z'].map(timestamp =>
+      ClaudeDataLoader.calculateUsageData([{ timestamp, message }]).costBreakdown,
+    );
+    assert.deepEqual(before, { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 });
+    assert.deepEqual(after, { input: 1.50, output: 7.50, cacheWrite: 0, cacheRead: 0.15 });
+  }
+});
+
+
+test('Gemini Carbon and Argon preserve introductory rates until the dated transition', () => {
+  for (const model of ['gemini-4-carbon', 'gemini-4-argon']) {
+    assert.equal(getModelPricing(model, '2026-11-30T23:59:59Z')?.input_cost_per_token, 2 / 1_000_000);
+    assert.equal(getModelPricing(model, '2026-12-01T00:00:00Z')?.input_cost_per_token, 4 / 1_000_000);
+    assert.equal(getModelPricing(model, '2028-01-01T00:00:00Z')?.input_cost_per_token, 4 / 1_000_000);
+  }
 });

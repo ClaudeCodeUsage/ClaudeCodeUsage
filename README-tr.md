@@ -168,6 +168,10 @@ ayarlarında arayüz dili ve sağlayıcıların özel veri dizinleri seçilebili
 - **API eşdeğeri maliyet**, yerelde dizine eklenen belirteçlerin yayımlanmış API fiyatlarıyla tahmin edilmesidir. Fatura veya abonelik ödemesi değildir. Fiyatı bilinmeyen modeller belirteç toplamında kalır. Karma kullanımda fiyatlandırılan ara toplam ve kapsam ayrı gösterilir.
 - Codex kotaları **son gözlemlenen** değerlerdir. Aboneliğin güncel bakiyesi için sağlayıcının kendi arayüzüne bakın. Antigravity bağlamında projeye bağlanamayan oturumlar **Projeye atanmamış** olarak görünür.
 
+Claude kullanım kayıtlarında doğrulanmış bir tarife değişikliği varsa maliyet,
+kayıt tarihindeki fiyatla hesaplanır. Örneğin, Sonnet 5.5'in 7 Ekim 2026'dan
+önceki önbellek okumaları eski fiyatını korur. [Başlangıç ve bitiş tarihleriyle referans tarifeler](ARCHITECTURE.md#dated-reference-rates)
+
 ## Yerel veri ve gizlilik
 
 Kullanım dizinleri kaynak günlükleri değiştirmez. İsteğe bağlı Claude oturum işlemleri etkinleştirilirse, kullanıcı onayıyla seçilen tek oturum günlüğü çöp kutusuna taşınabilir. Codex ve Antigravity günlükleri salt okunurdur. Öneriler ve istem iyileştirici, yalnızca açık gönderme işlemiyle ağ isteği yapar. [Yerel veri ve gizlilik ayrıntıları](LOCAL-DATA.md)

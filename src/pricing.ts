@@ -354,6 +354,12 @@ const GPT_6_LUNA = priced(0.1, 0.5, 0.01, 0.125);
 // models converted from published RMB prices at ~7.2 RMB/USD and are approximate
 // — treat these as estimates and re-verify before relying on them.
 // =====================================================================
+const GEMINI_36_FLASH_STANDARD = priced(1.50, 7.50, 0.15);
+const GEMINI_37_FLASH_STANDARD = priced(1.50, 7.50, 0.15);
+const GEMINI_38_FLASH_STANDARD = priced(1.50, 7.50, 0.15);
+const GEMINI_4_CARBON_STANDARD = priced(4, 20, 0.20);
+const GEMINI_4_ARGON_STANDARD = priced(4, 20, 0.20);
+
 const DEEPSEEK_FLASH_REFERENCE = priced(0.30, 1.20, 0.006);
 const DEEPSEEK_PRO_REFERENCE = priced(1.32, 3.96, 0.044);
 
@@ -406,11 +412,13 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   // --- Google Gemini --- https://ai.google.dev/gemini-api/docs/pricing
   // Gemini 4 models use standard list rates (Carbon/Argon intro promo $2/$10/$0.10 through 2026-11-30;
   // standard $4/$20/$0.20 from 2026-12-01) with 95% implicit context caching discount.
-  'gemini-4-carbon': priced(4, 20, 0.2),
-  'gemini-4-argon': priced(4, 20, 0.2),
+  'gemini-4-carbon': GEMINI_4_CARBON_STANDARD,
+  'gemini-4-argon': GEMINI_4_ARGON_STANDARD,
   'gemini-4-neon': priced(3, 15, 0.15),
   'gemini-4-hydrogen': priced(1.5, 7.5, 0.075),
-  'gemini-3.8-flash': priced(1.5, 7.5, 0.075),
+  'gemini-3.8-flash': GEMINI_38_FLASH_STANDARD,
+  'gemini-3.7-flash': GEMINI_37_FLASH_STANDARD,
+  'gemini-3.6-flash': GEMINI_36_FLASH_STANDARD,
   'gemini-3.1-flash-lite': priced(0.25, 1.50, 0.025),
   // <=200K context tier
   'gemini-3.1-pro-preview': priced(2, 12, 0.2),
@@ -843,13 +851,75 @@ function inferPricingByFamily(modelName: string): { pricing: ModelPricing; famil
   return null;
 }
 
+interface RatePeriod {
+  startsAt: number;
+  endsBefore: number | null;
+  price: ModelPricing;
+}
+
+// Start is inclusive, end is exclusive. A null end represents an open rate.
+// Date-only announcements are estimated at UTC midnight. See the rate
+// history table and publication links in ARCHITECTURE.md.
+const SONNET_55_LAUNCH = Date.parse('2026-09-28');
+const SONNET_55_PRICE_CUT = Date.parse('2026-10-07');
+const GEMINI_4_LIST_RATE_START = Date.parse('2026-12-01');
+const GEMINI_FLASH_LIST_RATE_START = Date.parse('2027-01-01');
+const GEMINI_FLASH_INTRODUCTORY = priced(0.75, 3.75, 0.075);
+const GEMINI_4_INTRODUCTORY = priced(2, 10, 0.10);
+
+const DATED_REFERENCE_RATES = new Map<ModelPricing, readonly RatePeriod[]>([
+  [SONNET_55, [
+    { startsAt: SONNET_55_LAUNCH, endsBefore: SONNET_55_PRICE_CUT,
+      price: { ...SONNET_55, cache_read_input_token_cost: 0.20 / MILL } },
+    { startsAt: SONNET_55_PRICE_CUT, endsBefore: null, price: SONNET_55 },
+  ]],
+  [BEDROCK_SONNET_55, [
+    { startsAt: SONNET_55_LAUNCH, endsBefore: SONNET_55_PRICE_CUT,
+      price: { ...BEDROCK_SONNET_55, cache_read_input_token_cost: 0.22 / MILL } },
+    { startsAt: SONNET_55_PRICE_CUT, endsBefore: null, price: BEDROCK_SONNET_55 },
+  ]],
+  [GEMINI_4_CARBON_STANDARD, [
+    { startsAt: Date.parse('2026-11-10'), endsBefore: GEMINI_4_LIST_RATE_START, price: GEMINI_4_INTRODUCTORY },
+    { startsAt: GEMINI_4_LIST_RATE_START, endsBefore: null, price: GEMINI_4_CARBON_STANDARD },
+  ]],
+  [GEMINI_4_ARGON_STANDARD, [
+    { startsAt: Date.parse('2026-10-13'), endsBefore: GEMINI_4_LIST_RATE_START, price: GEMINI_4_INTRODUCTORY },
+    { startsAt: GEMINI_4_LIST_RATE_START, endsBefore: null, price: GEMINI_4_ARGON_STANDARD },
+  ]],
+  [GEMINI_36_FLASH_STANDARD, [
+    { startsAt: Date.parse('2026-07-21'), endsBefore: GEMINI_FLASH_LIST_RATE_START, price: GEMINI_FLASH_INTRODUCTORY },
+    { startsAt: GEMINI_FLASH_LIST_RATE_START, endsBefore: null, price: GEMINI_36_FLASH_STANDARD },
+  ]],
+  [GEMINI_37_FLASH_STANDARD, [
+    { startsAt: Date.parse('2026-08-13'), endsBefore: GEMINI_FLASH_LIST_RATE_START, price: GEMINI_FLASH_INTRODUCTORY },
+    { startsAt: GEMINI_FLASH_LIST_RATE_START, endsBefore: null, price: GEMINI_37_FLASH_STANDARD },
+  ]],
+  [GEMINI_38_FLASH_STANDARD, [
+    { startsAt: Date.parse('2026-09-02'), endsBefore: GEMINI_FLASH_LIST_RATE_START, price: GEMINI_FLASH_INTRODUCTORY },
+    { startsAt: GEMINI_FLASH_LIST_RATE_START, endsBefore: null, price: GEMINI_38_FLASH_STANDARD },
+  ]],
+]);
+
+function priceInPeriod(periods: readonly RatePeriod[], time: number): ModelPricing | undefined {
+  return periods.find(({ startsAt, endsBefore }) =>
+    time >= startsAt && (endsBefore === null || time < endsBefore),
+  )?.price;
+}
+
+function referencePriceAt(rate: ModelPricing, usageTimestamp?: string): ModelPricing {
+  const periods = DATED_REFERENCE_RATES.get(rate);
+  if (!periods) return rate;
+  const usageTime = usageTimestamp === undefined ? NaN : Date.parse(usageTimestamp);
+  return priceInPeriod(periods, usageTime) ?? priceInPeriod(periods, Date.now()) ?? rate;
+}
+
 /**
  * Get pricing information for a model
  * @param modelName Model name
  * @returns Pricing information, or null if not found
  */
-export function getModelPricing(modelName: string | undefined): ModelPricing | null {
-  return resolveModelPricing(modelName, true, true);
+export function getModelPricing(modelName: string | undefined, usageTimestamp?: string): ModelPricing | null {
+  return resolveModelPricing(modelName, true, true, usageTimestamp);
 }
 
 /** Current floating estimate coverage: explicit runtime/built-in/family rates
@@ -861,7 +931,7 @@ export function getCurrentEstimatePricing(modelName: string | undefined): ModelP
 }
 
 function resolveModelPricing(modelName: string | undefined, genericDefault: boolean,
-  diagnostics: boolean): ModelPricing | null {
+  diagnostics: boolean, usageTimestamp?: string): ModelPricing | null {
   if (typeof modelName !== 'string' || !modelName || modelName === '<unknown>') {
     return null;
   }
@@ -888,29 +958,34 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   if (pricingBackend === 'aws-bedrock-in-region') {
     const bedrockPricing = getBedrockPricing(modelName);
     if (bedrockPricing) {
-      return bedrockPricing;
+      return referencePriceAt(bedrockPricing, usageTimestamp);
     }
   }
 
-  // Runtime overrides (fetched from LiteLLM) take precedence over the built-in table.
+  const builtinId = variations.find((id) => Object.prototype.hasOwnProperty.call(MODEL_PRICING, id));
+  const builtin = builtinId === undefined ? undefined : MODEL_PRICING[builtinId];
+
+  // A freshly downloaded price cannot establish what an earlier request cost.
+  // Use the published series for dated records when the model has one.
+  const periods = builtin === undefined ? undefined : DATED_REFERENCE_RATES.get(builtin);
+  if (periods && usageTimestamp !== undefined) {
+    const dated = priceInPeriod(periods, Date.parse(usageTimestamp));
+    if (dated) return dated;
+  }
   for (const variation of variations) {
     if (runtimePricingOverrides[variation]) {
       return runtimePricingOverrides[variation];
     }
   }
-
-  // Built-in table.
-  for (const variation of variations) {
-    if (Object.prototype.hasOwnProperty.call(MODEL_PRICING, variation)) {
-      return MODEL_PRICING[variation];
-    }
+  if (builtin) {
+    return referencePriceAt(builtin);
   }
 
   // Family-aware fallback for unrecognised (typically newer) snapshots.
   const inferred = inferPricingByFamily(modelName);
   if (inferred) {
     if (diagnostics) warnUnknownModelOnce(modelName, inferred.family);
-    return inferred.pricing;
+    return referencePriceAt(inferred.pricing, usageTimestamp);
   }
 
   // Truly unknown model (no family keyword) — fall back to Sonnet, the most common default.
@@ -971,7 +1046,7 @@ export function getExactModelPricing(modelName: string | undefined): ModelPricin
   if (pricingBackend === 'aws-bedrock-in-region') {
     const bedrockPricing = getBedrockPricing(base);
     if (bedrockPricing) {
-      return bedrockPricing;
+      return referencePriceAt(bedrockPricing);
     }
   }
   const variations = [
@@ -984,7 +1059,7 @@ export function getExactModelPricing(modelName: string | undefined): ModelPricin
   ];
   for (const variation of variations) {
     if (Object.prototype.hasOwnProperty.call(MODEL_PRICING, variation)) {
-      return MODEL_PRICING[variation];
+      return referencePriceAt(MODEL_PRICING[variation]);
     }
   }
   return null;
@@ -1007,7 +1082,7 @@ export function getStrictModelPricing(
     if (!name) return;
     const stripped = name.replace(/\[[^\]]*\]\s*$/, '').trim();
     if (!stripped) return;
-    for (const variant of [stripped, `google/${stripped}`, `anthropic/${stripped}`, `openai/${stripped}`]) {
+    for (const variant of [stripped, ...openAiModelAliases(stripped), `google/${stripped}`, `anthropic/${stripped}`, `openai/${stripped}`]) {
       if (!candidates.includes(variant)) candidates.push(variant);
     }
   };
@@ -1026,7 +1101,7 @@ export function getStrictModelPricing(
   }
   for (const candidate of candidates) {
     if (Object.prototype.hasOwnProperty.call(MODEL_PRICING, candidate)) {
-      return { pricing: MODEL_PRICING[candidate], source: 'builtin' };
+      return { pricing: referencePriceAt(MODEL_PRICING[candidate]), source: 'builtin' };
     }
   }
   return null;
@@ -1068,8 +1143,8 @@ export function calculateCostFromPricing(tokens: TokenUsage, pricing: ModelPrici
  * @param modelName Model name
  * @returns Total cost (USD), returns 0 if pricing not found
  */
-export function calculateCostFromTokens(tokens: TokenUsage, modelName: string | undefined): number {
-  const pricing = getModelPricing(modelName);
+export function calculateCostFromTokens(tokens: TokenUsage, modelName: string | undefined, usageTimestamp?: string): number {
+  const pricing = getModelPricing(modelName, usageTimestamp);
 
   if (!pricing) {
     return 0;
@@ -1084,9 +1159,10 @@ export function calculateCostFromTokens(tokens: TokenUsage, modelName: string | 
  */
 export function calculateCostBreakdown(
   tokens: TokenUsage,
-  modelName: string | undefined
+  modelName: string | undefined,
+  usageTimestamp?: string,
 ): { input: number; output: number; cacheWrite: number; cacheRead: number } {
-  const pricing = getModelPricing(modelName);
+  const pricing = getModelPricing(modelName, usageTimestamp);
   if (!pricing) {
     return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
   }
