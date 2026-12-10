@@ -101,3 +101,21 @@ test('Turkish settings expose İstanbul in the common time zones', async ({ page
     value: 'Europe/Istanbul',
   });
 });
+
+for (const theme of ['light', 'dark', 'highContrast']) {
+  test(`${theme}: settings controls have a visible field boundary`, async ({ page }) => {
+    await openCodex(page, { theme, width: 360, height: 800 });
+    await page.locator('#tab-settings').click();
+    for (const id of ['language', 'decimalPlaces', 'codex_dataDirectory']) {
+      const field = page.locator(`#set_${id}`);
+      await expect(field).toBeVisible();
+      const colors = await field.evaluate((element) => {
+        const { backgroundColor, borderTopColor, borderTopStyle } = getComputedStyle(element);
+        return { backgroundColor, borderTopColor, borderTopStyle };
+      });
+      expect(colors.borderTopStyle).toBe('solid');
+      expect(colors.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+      expect(colors.borderTopColor).not.toBe(colors.backgroundColor);
+    }
+  });
+}

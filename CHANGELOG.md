@@ -23,6 +23,9 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   overrides still take precedence.
   中文：对有已核验费率历史的型号按 Claude 记录日期估算。Sonnet 5.5 在
   2026-10-07 前的缓存读仍采用下调前的直连 API 或 Bedrock 价格，自定义费率优先。
+- **Visible settings fields in light themes** — dropdowns and input fields use
+  VS Code theme borders with a visible keyboard focus outline.
+  中文：设置下拉框和输入框使用 VS Code 主题边框，并保留可见的键盘焦点。
 - **Missing model cost estimates** — expanded the reference-price catalog for
   current and retired Codex models and updated verified rates for Claude,
   Gemini, DeepSeek, Kimi, GLM, MiniMax, Xiaomi MiMo, Qwen, Tencent and StepFun. Estimates use
