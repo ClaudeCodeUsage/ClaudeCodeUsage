@@ -42,6 +42,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 ## [2.5.2] - 2026-11-30
 
 ### Added
+
 - **Antigravity (Beta) local usage provider** — read-only incremental indexing of
   `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` and
   `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
@@ -74,6 +75,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   `Unpriced (—)`；支持 4 标签切换与三端热力图分享及全部 8 种界面语言。
 
 ### Changed
+
 - **Streamlined Share & Compare layout** — keeps the share preview first, collapses secondary
   disclaimers into a disclosure section, replaces the verbose privacy block with a compact bar,
   and maintains WCAG AA foreground contrast on subtle surfaces in light themes.
@@ -87,6 +89,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   中文：补全 Codex 30 天聚合窗口建议规则、浓缩概览条、卡片定量徽章及全 8 语种直白文案；优化项目热力图（稀疏日期表头、无边框 5 档色阶与 `Less / More` 图例、悬浮读数）及趋势/面积图（克制 6 色工程色板、顶边勾线与图例悬浮高亮）。
 
 ### Fixed
+
 - **Windows `.cmd`/`.bat` `agy` shim execution & full salted index cleanup** — safely route
   Windows `.cmd`/`.bat` wrappers through `cmd.exe /d /s /c` with metacharacter validation to avoid Node
   `EINVAL` errors, and sweep all historical salted `antigravity-index-v1-*.json` files during
@@ -100,6 +103,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 ## [2.5.1] - 2026-10-29
 
 ### Added
+
 - **Custom Codex status-bar usage (#132)** — optional `codex.statusBarUsageFormat`
   shows today’s input, output and cache usage together; empty (default) keeps
   `codex.statusMetric` as the fallback. The string accepts up to 120 characters:
@@ -145,8 +149,8 @@ there is no forced rescan, new file, timer, or change to numeric token accountin
 集中范围、小计及覆盖，保留筛选和滚动位置；分析先呈现结果，按需展开依据。小时输出
 及用量变化默认关闭。连续七天峰值奖项保留旧自然周奖项记录；实际额度周期独立。
 
-
 ### Fixed
+
 - **Claude quota token refresh (#145)** — update the OAuth token endpoint and
   include Claude Code's public client ID so expired credentials can refresh before
   requesting five-hour and weekly quota. Validate replacement credentials and
@@ -191,6 +195,7 @@ there is no forced rescan, new file, timer, or change to numeric token accountin
   for the usage endpoint.
 
 ### Changed
+
 - **Manifest scans stat files concurrently (#99)** — every refresh statted the
   whole history one file at a time; through the Windows filter stack that is
   the difference between a stalled and an invisible refresh when the system is
@@ -696,6 +701,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   dialogs and checks language before accepting an export.
 
 ### Fixed
+
 - **Source-scoped Codex caches** — different Codex homes, profile salts and
   data timezones sharing VS Code global storage no longer replace one another's
   incremental index. Proven legacy checkpoints are adopted without rereading
@@ -707,6 +713,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   history. Optional checkpoint reads are bounded and leave their inputs intact.
 
 ### Added
+
 - **Documentation in every supported UI language** — German and Brazilian
   Portuguese now have concise READMEs alongside the existing editions. The
   Marketplace README links all eight language variants; English and Chinese
@@ -727,6 +734,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   when Custom is selected.
 
 ### Changed
+
 - **Codex graduates from Beta** — after the shared interaction, accessibility,
   performance, localization, package, and installed-extension gates passed,
   current UI and documentation now present Codex as a first-class provider.
@@ -767,6 +775,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   actual expiries. The proposed hourly approximation is not applied.
 
 ### Fixed
+
 - **Quiet completed Codex history** — normal log appends and new files no longer
   flash a completed history-backfill banner. Ambiguous session identities remain
   visible as data-quality evidence, without restarting history work that cannot
@@ -1015,6 +1024,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.3.2] — 2026-09-12
 
 ### Added
+
 - **Project activity matrix (brought forward from the planned v2.3.3)** — the
   existing Projects page now gives Claude and Codex the same Token-only 30/90-day
   project × day heatmap and daily stacked trend. Exact tooltips and explicit
@@ -1039,6 +1049,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   with metric switches and remain unique across Compare.
 
 ### Changed
+
 - **Project insight schedule** — the formerly planned v2.3.3 project matrix is
   included in this v2.3.2 candidate; the later roadmap now starts after X-06
   instead of carrying a duplicate implementation phase.
@@ -1056,6 +1067,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   displays `—`.
 
 ### Fixed
+
 - **Resilient provider watchers** — failed Claude or Codex watchers re-arm with
   bounded exponential backoff while polling remains available; recovery and
   disposal cannot create a retry hot loop.
@@ -1069,6 +1081,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.3.1] — 2026-09-08
 
 ### Added
+
 - **GPT-6 Astra and Claude Fable 5.1 pricing** — exact model IDs now use their
   current official Standard API rates and context windows: `gpt-6-astra`
   (1.05M context) and `claude-fable-5-1` / `claude-mythos-5-1` (1M context).
@@ -1136,6 +1149,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   and Codex use the configured timezone and shared `HH:00` labels.
 
 ### Changed
+
 - **Refreshed release documentation** — all seven README editions now show the
   current Claude Today, Codex overview, collapsed weekly details, and vertical
   sharing studio. Captures use the production renderer with disclosed synthetic
@@ -1184,6 +1198,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   polling, credentials, or a second scanner.
 
 ### Fixed
+
 - **One-time v2.3.0 Codex token-semantics migration** — the per-file parser
   state now carries a new semantics version. Existing schema-3 indexes request
   one bounded, resumable rebuild instead of retaining pre-fix request
@@ -1269,6 +1284,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   [@Alex668866](https://github.com/Alex668866) for the precise diagnosis.
 
 ### Privacy and packaging
+
 - Disabled or unconsented advice adds no timer, watcher, worker, network request,
   log scan, or hidden Webview render relative to v2.3.0. There are no default or
   background AI requests.
@@ -1286,6 +1302,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.3.0] — 2026-08-28
 
 ### Fixed
+
 - **Codex Today is now the configured calendar day** — the first Codex tab now
   pairs its day total with exact hourly API-equivalent cost and a separate
   token-composition view. Its additive schema-3 current-day sidecar scans only
@@ -1364,6 +1381,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   Indonesian entry showed English text in the settings panel.
 
 ### Added
+
 - **Codex API-equivalent cost summary** — every Codex usage scope now begins
   with a clearly labelled approximate dollar value calculated from currently
   indexed tokens and exact known-model API prices. Unknown models stay unpriced,
@@ -1438,6 +1456,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   subset of classes already emitted by the Claude dashboard.
 
 ### Changed
+
 - **`showOpusWeekly` is now `showScopedWeekly`** — the setting no longer names a
   single model, because the API says which model is capped. Your existing choice
   carries over, and it stays opt-in and off by default.
@@ -1511,6 +1530,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   instead of retaining inflated totals.
 
 ### Fixed
+
 - **Claude response-level token counting** — regression fixtures now lock the
   observed transcript behavior: one response may emit separate `thinking` and
   `text` rows with the same `messageId`, `requestId`, and complete `usage`
@@ -1553,12 +1573,14 @@ are deferred to the next version; neither is implemented in 2.5.0.
   once base and period coverage are complete.
 
 ### Removed
+
 - **Weekly Opus naming retired** — the fixed Opus-specific surface is replaced
   by the generic, API-named `showScopedWeekly` setting. PR #38 and
   [@wheelbarrel00](https://github.com/wheelbarrel00) remain credited for the
   original contribution.
 
 ### Privacy
+
 - Codex usage-record discovery is restricted to `sessions/**/*.jsonl` and
   `archived_sessions/**/*.jsonl`. Separately, the extension streams exactly
   `$CODEX_HOME/session_index.jsonl` to map `id` to `thread_name` for truthful
@@ -1577,6 +1599,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.2.2] — Unreleased
 
 ### Fixed
+
 - **Lower multi-window energy use** — Suspend polling and file watchers in
   unfocused VS Code windows, then refresh immediately when the window regains
   focus. This avoids repeating the same local scan in every Extension Host.
@@ -1589,9 +1612,11 @@ are deferred to the next version; neither is implemented in 2.5.0.
 - **Opus 5 context window (#81, reported in #84)** — recognise the bare
   `claude-opus-5` model id as a 1M-context model and remove its spurious
   unknown-model pricing diagnostic. Thanks [@e7d](https://github.com/e7d).
+
 ## [2.2.1] — 2026-07-18
 
 ### Added
+
 - **Bahasa Indonesia (`id`) (#76)** — the extension's eighth UI language covers
   the dashboard, status bar, settings, and AI-advice demo, with a dedicated
   `README-id.md`. Thanks [@projectronic](https://github.com/projectronic).
@@ -1605,11 +1630,13 @@ are deferred to the next version; neither is implemented in 2.5.0.
   WITA, and WIT presets. Thanks [@projectronic](https://github.com/projectronic).
 
 ### Changed
+
 - **Codex maintenance handoff** — `AGENTS.md` is now the canonical repository
   policy with a Simplified-Chinese review copy. Claude Code and OpenAI Codex
   are credited as development tools, separately from human contributors.
 
 ### Fixed
+
 - **High-CPU refresh mitigation (#70)** — polling now always honors the
   configured 30–3600 second `refreshInterval`; file watching is quiet-debounce
   only and adds 60/120/300-second choices. First-timestamp reads stop after the
@@ -1624,6 +1651,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   an existing successful snapshot on later transient failures.
 
 ### Diagnostics
+
 - **Anonymous refresh timings** — Show Diagnostic Logs now reports trigger,
   file/change/reuse/removal counts, bytes, parsed lines, watcher/coalescing
   counts, and manifest/read-parse/aggregate-render/total timings. It never logs
@@ -1634,6 +1662,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 > is tracked separately.
 
 ### Security
+
 - Hardened GitHub first-pass automation with truthful per-tier provider attribution,
   one code-owned footer, fail-closed PR diff handling, and bounded base-repository file reads
   with traversal, symlink, hidden-path, and secret-path denial.
@@ -1644,6 +1673,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.2.0] — 2026-07-07
 
 ### Added
+
 - **`tokenDecimalPlaces`** (default 1, 0–2) — decimals for the *compact* token
   display (`1.2M` / `345.6K`); full integer counts are unaffected.
 - **Cache-hit-rate column** in the All-time (monthly) and This-month (daily)
@@ -1719,7 +1749,8 @@ are deferred to the next version; neither is implemented in 2.5.0.
   card fully Chinese.
 
 ### Changed
-- **`enableSessionActions`** (default off) gates the Sessions **resume _and_
+
+- **`enableSessionActions`** (default off) gates the Sessions **resume *and*
   delete** buttons together — both *act* on your Claude Code (reopen / trash a
   log), at odds with the extension being read-only, so they're opt-in as a pair.
   (Replaces the earlier `enableSessionDelete`.)
@@ -1739,6 +1770,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   `ClaudeCodeUsage` organization.
 
 ### Fixed
+
 - **Thinking share reads "hidden", not a false 0%,** for models that omit their
   reasoning text (Fable 5 / Opus 4.8 — `"thinking":""` + a signature).
 - **Quota reset countdown** in the tooltip now reads `4d 12h` (the compact
@@ -1784,10 +1816,12 @@ are deferred to the next version; neither is implemented in 2.5.0.
   define, which made the whole gradient invalid (transparent). Added a fallback.
 
 ### Removed
+
 - Dropped the unused `@types/glob` devDependency (clears a vulnerability
   advisory). Thanks @zeyutang (#63).
 
 ### Fixed
+
 - **Sonnet 5 context window** — `contextWindowFor()` only recognised the 1M
   window via a "4.6+" pattern (e.g. `sonnet-4-6`), so `claude-sonnet-5` — which
   has no `-4-` segment — fell through to the 200K legacy default. The dashboard
@@ -1796,6 +1830,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.1.1] — Unreleased
 
 ### Added
+
 - **Monthly cost in the status bar** — the `statusBarMetric` setting gains a
   new `monthly-cost` option. When selected, the first status-bar item shows the
   current calendar month's total cost ($(calendar) icon) instead of today's
@@ -1820,6 +1855,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   sample. (PR #48, @henrique-carvalho-dev.)
 
 ### Fixed
+
 - **Account switch now refreshes the quota** — switching Claude accounts no
   longer leaves the status bar stuck on the previous account's usage until a
   window reload. The OAuth credentials are re-read on every quota fetch (a
@@ -1841,6 +1877,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.1.0] — 2026-06-26
 
 ### Added
+
 - **Weekly Opus limit in the status bar** — opt-in `showOpusWeekly` (default
   off) appends `opus:NN%` after the 5h / weekly quota figures, for heavy Opus
   users who want an at-a-glance weekly Opus signal. Merged from
@@ -1967,6 +2004,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   calibrated "real thinking tokens" figure in its tooltip.
 
 ### Changed
+
 - **Header trimmed** — the apple-style auto-refresh toggle moved into the ⚙
   Settings tab (a manual ↻ refresh still appears top-right when auto-refresh is
   paused). Two shortcut buttons remain: ✨ AI advice and ⚙ Settings, each
@@ -1979,6 +2017,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   treatment (accent rail + icon badge), distinct from the data panels.
 
 ### Fixed
+
 - **"Get AI Usage Advice" hanging or failing with `terminated`** — the
   request now has a 120 s timeout with a clear error, one retry, and a
   fallback to the system `curl` (the same transport of last resort the quota
@@ -1995,6 +2034,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.0.2] — 2026-06-09
 
 ### Added
+
 - **Claude Fable 5 / Mythos 5** pricing ($10 / $50, cache write $12.50,
   cache read $1 per MTok). Model ids with a `[1m]` long-context suffix are
   now resolved to their base pricing (also fixes proxy configs like
@@ -2010,6 +2050,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   refines its surrounding behaviour.
 
 ### Fixed
+
 - **Quota indicator stale / stuck after reset** — an expired window now shows
   0% (rolled forward to the new period) and is refetched, instead of lingering
   on a stale value or vanishing. Adapted from
@@ -2045,6 +2086,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   ([PR #22](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/22), @nickearnshaw).
 
 ### Docs / project
+
 - Refreshed all language READMEs to v2 (en / zh-TW / ja / ko concise; zh-CN
   full translation); fixed the `CHANGELOG.md` link casing.
 - Added `CONTRIBUTING.md`, a PR template, and issue templates; documented
@@ -2059,6 +2101,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ## [2.0.1] — 2026-06-03
 
 ### Added
+
 - **Dashboard "Auto-refresh" toggle** — iOS-style slider in the header
   pauses automatic webview updates while the status bar continues live.
   The "Refresh Now" button appears when auto-refresh is off. State persists
@@ -2072,6 +2115,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   for diagnosing under-reported usage with third-party proxies.
 
 ### Fixed
+
 - **Dedup kept the wrong record** (issue #18, reported by @zhaoxiao9302):
   proxies such as mimo / CC Switch write a `tokens=0` placeholder first
   and then a second record with real values sharing the same `messageId`.
@@ -2093,9 +2137,11 @@ are deferred to the next version; neither is implemented in 2.5.0.
   user's local time.
 
 ### Added (models)
+
 - **Opus 4.8** added to the pricing table (same tier as 4.7/4.6/4.5).
 
 ### Changed
+
 - Quota fetch cache: 2 min (v2.0.0) → 120 s (unchanged value, restored
   from an intermediate 30 s that was too chatty).
 - Validator relaxed: only `timestamp` and numeric `input_tokens` /
@@ -2105,6 +2151,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   flat `adviceApiKey` key (fixes demo-mode never triggering).
 
 ### Docs
+
 - README intro replaced with "The Claude Code coach in your status bar"
   positioning (EN + 中文 + ja + ko + zh-TW slogan updated).
 - New Troubleshooting entries: missing history (→ `cleanupPeriodDays`),
@@ -2112,6 +2159,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   Thanks @nickearnshaw (PR #21) for the `cleanupPeriodDays` docs.
 
 ### Dev
+
 - `launch.json` `preLaunchTask` fixed so F5 works in a single-root
   checkout (PR #22, @nickearnshaw).
 
@@ -2122,6 +2170,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 ### Added
 
 #### Pricing accuracy
+
 - **Opus 4.6 / 4.7 / Sonnet 4.5 / Sonnet 4.6 / Haiku 4.5** added to the pricing
   table (verified against the official Anthropic pricing page).
 - Reference pricing for common non-Anthropic models that may appear in proxied
@@ -2138,17 +2187,19 @@ are deferred to the next version; neither is implemented in 2.5.0.
   LiteLLM's public dataset as runtime overrides.
 
 #### Quota tracking (real `/usage` data)
+
 - **5-hour and weekly limit utilisation** + reset times fetched via Claude
   Code's own OAuth session at `~/.claude/.credentials.json` →
-  `api.anthropic.com/api/oauth/usage`. Zero configuration. _Approach adapted
+  `api.anthropic.com/api/oauth/usage`. Zero configuration. *Approach adapted
   from upstream [PR #9](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/9) by
-  [@Dobidop](https://github.com/Dobidop)._
+  [@Dobidop](https://github.com/Dobidop).*
 - Dedicated, quieter status-bar item shows `5h:N% wk:N%`; warns yellow at
   ≥80%, red at ≥95%.
 - Tooltip is a Markdown table with utilisation, reset countdown and weekly
   reset weekday/time.
 
 #### Usage insights
+
 - **Sessions tab** — usage per conversation (one row per `.jsonl` file), with
   project, peak context window, duration and a session-id tooltip. Sortable.
 - **Projects tab** — usage aggregated per working directory. Paths that differ
@@ -2169,6 +2220,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   reports for a single request.
 
 #### AI advice (opt-in)
+
 - **`Get AI Usage Advice`** command + button. Sends an aggregate summary
   plus a sample of your recent user prompts (or just the aggregates if
   prompts are unavailable) to an OpenAI-compatible chat endpoint
@@ -2182,11 +2234,12 @@ are deferred to the next version; neither is implemented in 2.5.0.
   looks like — so users can decide whether to set up a key before
   configuring one. The demo file is filename-marked `…-DEMO-…`, opens
   with a prominent banner ("This file is a static demo, not real advice"
-  + 4 enable steps), and the body is **localised per UI language**
+  - 4 enable steps), and the body is **localised per UI language**
   (en / zh-CN / zh-TW / ja / ko / de-DE) so users can judge the feature
   in their own language.
 
 #### Quality-of-life
+
 - **Status-bar tooltip** is now an aligned Markdown table.
 - Status bar also shows the **current-session cost** next to today's cost.
 - **Compact number format** option (`1.2M` / `345K`).
@@ -2197,6 +2250,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   Command Palette.
 
 #### Settings (all opt-in)
+
 - `enableContentAnalysis` — toggle the Content tab + analysis pipeline.
 - `projectGroupingMode` — `git` (default), `folder` (no fs walk) or `flat`.
 - `compactNumbers` — toggle `1.2M`/`345K` formatting.
