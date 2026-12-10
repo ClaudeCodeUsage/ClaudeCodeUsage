@@ -96,6 +96,15 @@ const MILL = 1_000_000;
 // falls back to the 5-minute rate (what Claude Code writes by default).
 // =====================================================================
 
+// Standard direct API rates: https://platform.claude.com/docs/en/about-claude/pricing
+const FABLE_5_2: ModelPricing = {
+  input_cost_per_token: 8 / MILL,
+  output_cost_per_token: 40 / MILL,
+  cache_creation_input_token_cost: 10 / MILL,
+  cache_creation_1h_input_token_cost: 16 / MILL,
+  cache_read_input_token_cost: 0.20 / MILL,
+};
+
 // Fable 5.1 / Mythos 5.1 — frontier tier ($10 / $50), verified 2026-09-06.
 // Cache reads are the model-specific exception: 0.025x input ($0.25/MTok).
 // https://platform.claude.com/docs/en/models/fable-5-1/overview
@@ -162,7 +171,7 @@ const SONNET_55: ModelPricing = {
   output_cost_per_token: 10 / MILL,
   cache_creation_input_token_cost: 2.5 / MILL,
   cache_creation_1h_input_token_cost: 4 / MILL,
-  cache_read_input_token_cost: 0.2 / MILL,
+  cache_read_input_token_cost: 0.1 / MILL,
 };
 
 // Haiku 4.5 ($1 / $5)
@@ -231,7 +240,7 @@ const BEDROCK_SONNET_55: ModelPricing = {
   output_cost_per_token: 11 / MILL,
   cache_creation_input_token_cost: 2.75 / MILL,
   cache_creation_1h_input_token_cost: 4.4 / MILL,
-  cache_read_input_token_cost: 0.22 / MILL,
+  cache_read_input_token_cost: 0.11 / MILL,
 };
 
 const BEDROCK_HAIKU_45: ModelPricing = {
@@ -345,8 +354,26 @@ const GPT_6_LUNA = priced(0.1, 0.5, 0.01, 0.125);
 // models converted from published RMB prices at ~7.2 RMB/USD and are approximate
 // — treat these as estimates and re-verify before relying on them.
 // =====================================================================
+const DEEPSEEK_FLASH_REFERENCE = priced(0.30, 1.20, 0.006);
+const DEEPSEEK_PRO_REFERENCE = priced(1.32, 3.96, 0.044);
+
 const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   // --- OpenAI --- https://developers.openai.com/api/docs/pricing
+  // Standard text rates, including published rates retained for retired Codex IDs.
+  'gpt-6.2-astra': priced(8, 40, 0.4, 10),
+  'gpt-6.2-sol': priced(2, 10, 0.1, 2.5),
+  'gpt-6.1-terra': priced(1, 5, 0.05, 1.25),
+  'gpt-5.4-mini': priced(0.75, 4.5, 0.075),
+  'gpt-5.4-nano': priced(0.2, 1.25, 0.02),
+  'gpt-5.3-codex': priced(1.75, 14, 0.175),
+  'gpt-5.2-codex': priced(1.75, 14, 0.175),
+  'gpt-5.2': priced(1.75, 14, 0.175),
+  'gpt-5.1-codex': priced(1.25, 10, 0.125),
+  'gpt-5.1-codex-max': priced(1.25, 10, 0.125),
+  'gpt-5.1-codex-mini': priced(0.25, 2, 0.025),
+  'gpt-5.1': priced(1.25, 10, 0.125),
+  'gpt-5-codex': priced(1.25, 10, 0.125),
+  'codex-mini-latest': priced(1.5, 6, 0.375),
   'gpt-6-astra': GPT_6_ASTRA,
   // Common proxy-qualified spelling; the official API model id remains the
   // unprefixed `gpt-6-astra` above.
@@ -384,6 +411,7 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'gemini-4-neon': priced(3, 15, 0.15),
   'gemini-4-hydrogen': priced(1.5, 7.5, 0.075),
   'gemini-3.8-flash': priced(1.5, 7.5, 0.075),
+  'gemini-3.1-flash-lite': priced(0.25, 1.50, 0.025),
   // <=200K context tier
   'gemini-3.1-pro-preview': priced(2, 12, 0.2),
   'gemini-3.1-pro': priced(2, 12, 0.2),
@@ -393,15 +421,24 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'gemini-2.0-flash': priced(0.1, 0.4, 0.025),
 
   // --- DeepSeek --- https://api-docs.deepseek.com/quick_start/pricing/
-  // The `deepseek-chat` alias has pointed to the current V4 Pro tier since
-  // 2024-09; `deepseek-reasoner` is the matched reasoner at the same price.
-  // Don't lump them in with V4 Flash, which is the cheap tier.
+  // Legacy chat/reasoner references are retained for past logs. The current
+  // models use published peak rates as a single reference because aggregates
+  // do not identify the billing window or the applicable holiday calendar.
   'deepseek-chat': priced(0.435, 0.87, 0.003625),
   'deepseek-reasoner': priced(0.435, 0.87, 0.003625),
-  'deepseek-v4-pro': priced(0.435, 0.87, 0.003625),
-  'deepseek-v4-flash': priced(0.14, 0.28, 0.0028),
+  'deepseek-v4-pro': DEEPSEEK_PRO_REFERENCE,
+  'deepseek-v4-pro-0813': DEEPSEEK_PRO_REFERENCE,
+  'deepseek-flash': DEEPSEEK_FLASH_REFERENCE,
+  'deepseek-v4.1-flash': DEEPSEEK_FLASH_REFERENCE,
+  'deepseek-v4.1-flash-1017': DEEPSEEK_FLASH_REFERENCE,
+  'deepseek-v4-flash-vision-exp': DEEPSEEK_FLASH_REFERENCE,
+  'deepseek-v4-flash': DEEPSEEK_FLASH_REFERENCE,
+  'deepseek-v4-flash-0731': priced(0.14, 0.28, 0.0028),
 
-  // --- Moonshot / Kimi --- prices published in USD by Moonshot
+  // --- Moonshot / Kimi --- https://platform.kimi.ai/docs/pricing/chat
+  'kimi-k3.1-pro': priced(2, 10, 0.20, 2),
+  'kimi-k3.1-pro-highspeed': priced(4, 20, 0.20, 4),
+  'kimi-k3': priced(3, 15, 0.30, 3),
   'kimi-k2.7-code': priced(0.95, 4.0, 0.19),
   'kimi-k2-6': priced(0.95, 4.0, 0.16),
   'kimi-k2-5': priced(0.6, 2.5),
@@ -412,20 +449,39 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   // GLM-5.x models use official USD pricing from z.ai (the global API channel);
   // older models are approximate, converted from published RMB pricing at ~7.2 RMB/USD.
   // https://docs.z.ai/guides/overview/pricing
+  'glm-5.4': priced(1.40, 4.40, 0.26),
+  'glm-5.3': priced(1.40, 4.40, 0.26),
+  'glm-5.3-flash': priced(0.15, 0.50, 0.03),
+  'glm-5.3-flashx': priced(0.37, 1.25, 0.075),
   'glm-5.2': priced(1.40, 4.40, 0.26),
   'glm-5.1': priced(1.40, 4.40, 0.26),
-  'glm-4.6': priced(0.6, 2.2),
+  'glm-5': priced(1, 3.2, 0.20),
+  'glm-4.7': priced(0.6, 2.2, 0.11),
+  'glm-4.6': priced(0.6, 2.2, 0.11),
   'glm-4.5': priced(0.6, 2.2),
   'glm-4.5-air': priced(0.2, 1.1),
 
-  // --- MiniMax --- standard list price (launch promo was 50% off)
-  // https://platform.minimaxi.com/docs/guides/pricing-paygo
-  'minimax-m3': priced(0.60, 2.40, 0.12),
+  // --- MiniMax --- https://platform.minimax.io/subscribe/token-plan
+  // M3 uses the published standard price after the permanent reduction (≤512K).
+  'minimax-m3': priced(0.30, 1.20, 0.06),
+  'minimax-m2.7': priced(0.30, 1.20, 0.06, 0.375),
+  'minimax-m2.7-highspeed': priced(0.60, 2.40, 0.06, 0.375),
 
-  // --- Xiaomi MiMo --- post price-cut (May 2026) USD equivalent
+  // --- Xiaomi MiMo --- https://mimo.mi.com/docs/price
+  'mimo-v2.6-pro': priced(0.435, 0.87, 0.0036),
+  'mimo-v2.6-pro-ultraspeed': priced(4.35, 8.7, 0.036),
+  'mimo-v2.6-flash': priced(0.14, 0.28, 0.0028),
+  'mimo-v2.5': priced(0.14, 0.28, 0.0028),
   'mimo-v2.5-pro': priced(0.435, 0.87, 0.0036),
 
   // --- Alibaba Qwen ---
+  // Published USD Global deployment rates, using the shortest prompt tier.
+  // https://www.alibabacloud.com/help/en/model-studio/model-pricing
+  'qwen3.8-flash': priced(0.113, 0.382, 0.014, 0.177),
+  'qwen3.7-flash': priced(0.028, 0.110, 0.0056),
+  'qwen3.7-plus': priced(0.276, 1.101, 0.0552),
+  'qwen3.6-flash': priced(0.165, 0.99, 0.033),
+  'qwen3.6-plus': priced(0.276, 1.651, 0.0552),
   // Qwen 3.5 models use international region USD pricing;
   // older models are approximate, converted from RMB (DashScope, <=32K tier).
   'qwen3.5-flash': priced(0.10, 0.40),
@@ -436,9 +492,13 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'qwen-long': priced(0.069, 0.278),
 
   // --- Tencent Hy3 --- via OpenRouter (global API channel)
+  'hy4': priced(0.834, 2.501, 0.042),
+  'hy3': priced(0.0825, 0.33, 0.02063),
   'hy3-preview': priced(0.063, 0.21, 0.029),
 
   // --- StepFun / 阶跃星辰 --- global USD pricing via OpenRouter
+  'step-5': priced(1, 2.70, 0.10),
+  'step-5-preview': priced(1, 2.70, 0.10),
   'step-3.7-flash': priced(0.20, 1.15, 0.04),
   'step-3.5-flash': priced(0.10, 0.30, 0.02),
 };
@@ -447,6 +507,15 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
 // so direct lookups stay fast; anything not listed is resolved by getModelPricing()'s
 // family-aware fallback below.
 const MODEL_PRICING: Record<string, ModelPricing> = {
+  'claude-fable-5-2': FABLE_5_2,
+  'claude-mythos-5-2': FABLE_5_2,
+
+  // Haiku 5.5 Standard reference for prompts up to 100K tokens.
+  'claude-haiku-5-5': {
+    ...priced(0.10, 0.50, 0.01, 0.125),
+    cache_creation_1h_input_token_cost: 0.20 / MILL,
+  },
+
   // Claude Fable 5.1 / Mythos 5.1 (2026-09) — reduced cache-read rate.
   'claude-fable-5-1': FABLE_5_1,
   'claude-mythos-5-1': FABLE_5_1,
@@ -479,9 +548,11 @@ const MODEL_PRICING: Record<string, ModelPricing> = {
   // Claude Opus 4 (2025-05-14)
   'claude-opus-4-20250514': OPUS_LEGACY,
 
-  // Claude Sonnet 5 (same $3 / $15 Sonnet tier). Family inference already maps
-  // any "sonnet" model to SONNET, so this is an explicit anchor for clarity.
-  'claude-sonnet-5': SONNET,
+  // The introductory $2/$10 rate became the direct API standard.
+  'claude-sonnet-5': {
+    ...priced(2, 10, 0.20, 2.5),
+    cache_creation_1h_input_token_cost: 4 / MILL,
+  },
 
   // Sonnet 5.5 is a dedicated rate, not a generic Sonnet fallback.
   'claude-sonnet-5-5': SONNET_55,
@@ -802,7 +873,7 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   modelName = modelName.replace(/\[[^\]]*\]\s*$/, '');
 
   // Try different variation matches (similar to ccusage logic)
-  const variations = [modelName, `anthropic/${modelName}`, `claude-3-5-${modelName}`, `claude-3-${modelName}`, `claude-${modelName}`];
+  const variations = [modelName, ...openAiModelAliases(modelName), `anthropic/${modelName}`, `claude-3-5-${modelName}`, `claude-3-${modelName}`, `claude-${modelName}`];
 
   // Explicit user custom overrides (including Issue #151 gateway zero/ignore rules) take highest precedence.
   const customOverride = resolveCustomModelPricing(variations);
@@ -878,6 +949,11 @@ function warnUnknownModelOnce(modelName: string, family: string): void {
   console.warn(`Unknown model: ${diagnosticName}, using ${family} pricing as fallback`);
 }
 
+function openAiModelAliases(model: string): string[] {
+  const prefix = 'openai/';
+  return /^openai\/(?:gpt-|codex-|o[0-9])/.test(model) ? [model.slice(prefix.length)] : [];
+}
+
 /**
  * Resolve only a model id explicitly present in the built-in table.
  *
@@ -900,6 +976,7 @@ export function getExactModelPricing(modelName: string | undefined): ModelPricin
   }
   const variations = [
     base,
+    ...openAiModelAliases(base),
     `anthropic/${base}`,
     `claude-3-5-${base}`,
     `claude-3-${base}`,

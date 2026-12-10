@@ -6,6 +6,15 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Fixed
+
+- **Missing model cost estimates** — expanded the reference-price catalog for
+  current and retired Codex models and updated verified rates for Claude,
+  Gemini, DeepSeek, Kimi, GLM, MiniMax, Xiaomi MiMo, Qwen, Tencent and StepFun. Estimates use
+  published reference tiers and keep unrecognized models unpriced.
+  中文：补充当前与已退役 Codex 模型的参考价格并更新其他供应商已核验的价格。金额
+  按公布的参考档位估算，无法识别的模型仍不计价。
+
 ## [2.5.2] - 2026-11-30
 
 ### Added

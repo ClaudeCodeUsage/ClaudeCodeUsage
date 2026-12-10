@@ -57,7 +57,7 @@ test('Sonnet 5.5 has dedicated Standard and TTL-specific cache prices', () => {
       output_cost_per_token: 10 / 1_000_000,
       cache_creation_input_token_cost: 2.5 / 1_000_000,
       cache_creation_1h_input_token_cost: 4 / 1_000_000,
-      cache_read_input_token_cost: 0.2 / 1_000_000,
+      cache_read_input_token_cost: 0.1 / 1_000_000,
     });
   }
 });
@@ -72,7 +72,7 @@ test('Sonnet 5.5 uses the explicit Bedrock regional premium', () => {
       assert.equal(pricing.output_cost_per_token, 11 / 1_000_000, id);
       assert.equal(pricing.cache_creation_input_token_cost, 2.75 / 1_000_000, id);
       assert.equal(pricing.cache_creation_1h_input_token_cost, 4.4 / 1_000_000, id);
-      assert.equal(pricing.cache_read_input_token_cost, 0.22 / 1_000_000, id);
+      assert.equal(pricing.cache_read_input_token_cost, 0.11 / 1_000_000, id);
     }
   } finally {
     setPricingBackend('anthropic');
@@ -124,4 +124,31 @@ test('object-prototype labels cannot masquerade as known or exact pricing', () =
   } finally {
     console.warn = originalWarn;
   }
+});
+
+test('other providers use verified standard or retained reference rates', () => {
+  const cases = [
+    ['claude-fable-5-2', 8, 40, 0.2],
+    ['claude-mythos-5-2', 8, 40, 0.2],
+    ['claude-sonnet-5', 2, 10, 0.2],
+    ['claude-haiku-5-5', 0.10, 0.50, 0.01],
+    ['gemini-3.1-flash-lite', 0.25, 1.5, 0.025],
+    ['deepseek-flash', 0.30, 1.20, 0.006],
+    ['deepseek-v4-pro', 1.32, 3.96, 0.044],
+    ['kimi-k3.1-pro', 2, 10, 0.20],
+    ['glm-5.4', 1.40, 4.40, 0.26],
+    ['minimax-m2.7', 0.30, 1.20, 0.06],
+    ['mimo-v2.6-pro', 0.435, 0.87, 0.0036],
+    ['qwen3.8-flash', 0.113, 0.382, 0.014],
+    ['step-5', 1, 2.70, 0.10],
+    ['hy3', 0.0825, 0.33, 0.02063],
+  ] as const;
+  for (const [model, input, output, cached] of cases) {
+    const rate = getExactModelPricing(model);
+    assert.ok(rate, model);
+    assert.equal(rate.input_cost_per_token, input / 1_000_000, model);
+    assert.equal(rate.output_cost_per_token, output / 1_000_000, model);
+    assert.equal(rate.cache_read_input_token_cost, cached / 1_000_000, model);
+  }
+  assert.equal(getExactModelPricing('claude-haiku-5-5-unverified'), null);
 });
