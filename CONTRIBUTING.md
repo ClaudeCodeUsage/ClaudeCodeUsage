@@ -36,6 +36,11 @@ npm run compile          # tsc -> out/
 npm run watch            # recompile on change
 ```
 
+- Run `node --test .github/scripts/markdownLint.test.mjs` to check MD047.
+  Tracked Markdown files end with a single newline. This check also runs in
+  `npm test`.
+  中文审阅：MD047 检查已跟踪的 Markdown 文件以单个换行符结束。该检查包含在
+  `npm test`，也可用上述命令单独运行。
 - Press **F5** in VS Code to launch the Extension Development Host and test
   your changes manually.
 - Install build-only tools with `npm ci --prefix .github/build-tools --ignore-scripts`,
