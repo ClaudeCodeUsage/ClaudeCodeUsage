@@ -1,5 +1,11 @@
 import {test,expect,openCodex,openClaude,selectTimeRange} from './support/app.mjs';
-const locales=['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id','tr'];
+const units = {
+  en: 'Output tokens/hour', 'de-DE': 'Ausgabe-Token/Stunde',
+  'zh-TW': '輸出 Token／小時', 'zh-CN': '输出 Token／小时',
+  ja: '出力トークン/時', ko: '출력 토큰/시간', 'pt-BR': 'Tokens de saída/hora',
+  id: 'Token keluaran/jam', tr: 'Çıkış belirteci/saat',
+};
+const locales=Object.keys(units);
 const open=(page,provider,options={})=>(provider==='codex'?openCodex:openClaude)(page,{fixture:'usage-diagnostics-on',width:320,...options});
 for(const provider of ['claude','codex'])for(const locale of locales){
  test(`${provider} diagnostics ${locale}: real renderer, 320px, no raw identity`,async({page},info)=>{
@@ -7,11 +13,14 @@ for(const provider of ['claude','codex'])for(const locale of locales){
   const panel=page.locator(`[data-usage-diagnostics="${provider}"]`);await expect(panel).toBeVisible();
   await expect(panel.locator('[data-diagnostic]')).toHaveCount(2);
   await expect(panel.locator('[data-diagnostic="quota"]')).toHaveCount(0);
+  const throughput = panel.locator('[data-diagnostic="throughput"] [data-diagnostic-result]');
+  await expect(throughput).toBeVisible();
+  await expect(throughput).toContainText(units[locale]);
+  await expect(throughput.locator('strong')).toHaveText(/187[.,]5/);
+  await expect(panel).not.toContainText(/TPS|Gerçek üretim hızı/);
   if (locale === 'tr') {
-    await expect(panel).toContainText('Gerçek üretim hızı (belirteç/saniye) hesaplanamıyor.');
     await expect(panel.locator('[data-persist$=":models"] > summary')).toHaveText(/Model · [+-]?[\d.,]+ belirteç/);
   } else {
-    await expect(panel).toContainText('TPS');
     await expect(panel).toContainText('Token');
   }
   await panel.locator('details').first().locator('summary').click();
