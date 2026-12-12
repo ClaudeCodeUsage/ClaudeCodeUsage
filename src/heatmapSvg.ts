@@ -47,7 +47,7 @@ export interface HeatmapSvgOptions {
   interactiveDates?: boolean;
   tooltip?: (dateISO: string, usage: DayUsage, value: number, metric: HeatMetric) => string;
   /** Optional missing/partial-data styling; absent preserves legacy SVG bytes. */
-  cellStyle?: (dateISO: string) => { fill?: string; stroke?: string; dashed?: boolean } | undefined;
+  cellStyle?: (dateISO: string) => { fill?: string; stroke?: string } | undefined;
 }
 
 function lowerBound(sorted: readonly number[], value: number): number {
@@ -324,10 +324,9 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
     const stroke = style?.stroke === undefined
       ? ''
       : ` stroke="${safeSvgColor(style.stroke, 'transparent')}"`;
-    const dash = style?.dashed === true ? ' stroke-dasharray="2 2"' : '';
     const dayAttribute = opts.interactiveDates ? ` data-heatmap-day="${c.dateISO}"` : '';
     parts.push(
-      `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2" ry="2" fill="${fill}"${stroke}${dash}${dayAttribute}><title>${esc(tip)}</title></rect>`
+      `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2" ry="2" fill="${fill}"${stroke}${dayAttribute}><title>${esc(tip)}</title></rect>`
     );
   }
 

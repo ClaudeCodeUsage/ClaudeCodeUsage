@@ -14,7 +14,6 @@ export interface ApiHeatmapCopy {
   unpriced: string;
   subtotal: string;
   coverage: string;
-  notBill: string;
   missingLegend: string;
 }
 

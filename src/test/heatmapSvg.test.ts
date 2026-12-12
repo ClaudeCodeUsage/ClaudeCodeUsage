@@ -19,15 +19,15 @@ test('legacy default SVG stays byte-identical when no cell style hook is supplie
   );
 });
 
-test('optional cell styles are bounded colors and known stroke enums', () => {
+test('optional cell styles allow only bounded fill and solid stroke colors', () => {
   const svg = renderHeatmapSvg({}, {
     startDateISO: '2026-06-29', endDateISO: '2026-06-30', tooltip: date => date,
     cellStyle: (date: string) => date === '2026-06-29'
       ? { fill: '#d1d5db', stroke: '#6b7280', dashed: true }
       : { fill: 'url(javascript:bad)', stroke: '\" onload=\"bad', dashed: false },
   });
-  assert.match(svg, /fill="#d1d5db" stroke="#6b7280" stroke-dasharray="2 2"/);
-  assert.doesNotMatch(svg, /javascript|onload|url\(/);
+  assert.match(svg, /fill="#d1d5db" stroke="#6b7280"/);
+  assert.doesNotMatch(svg, /stroke-dasharray|javascript|onload|url\(/);
 });
 
 function fillForDate(svg: string, dateISO: string): string | undefined {

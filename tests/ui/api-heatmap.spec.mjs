@@ -185,8 +185,10 @@ test('canonical artifact distinguishes missing, unpriced, partial and real zero 
   await expect(cell('2026-07-16')).toHaveAttribute('fill', '#d1d5db');
   await expect(cell('2026-07-16')).toContainText('Unpriced');
   await expect(cell('2026-07-16')).not.toContainText('$0');
-  await expect(cell('2026-07-17')).toHaveAttribute('stroke-dasharray', '2 2');
-  await expect(cell('2026-07-17')).toContainText('Priced subtotal ≥$2.00');
+  await expect(preview(page).locator('[stroke-dasharray]')).toHaveCount(0);
+  await expect(cell('2026-07-17')).not.toHaveAttribute('stroke', /.+/);
+  await expect(preview(page)).not.toContainText('dashed: partial pricing');
+  await expect(cell('2026-07-17')).toContainText('Priced subtotal $2.00');
   await expect(cell('2026-07-17')).toContainText('Coverage 2/3');
   await expect(cell('2026-07-18')).toHaveAttribute('fill', '#ebedf0');
   await expect(cell('2026-07-18')).toContainText('$0.00');

@@ -1769,8 +1769,7 @@ export const bundle: LocaleBundle = {
     unpriced: "未定價",
     subtotal: "已定價小計",
     coverage: "覆蓋",
-    notBill: "參考估值；不是帳單或訂閱用量。",
-    missingLegend: "灰色：未定價；空框：無資料；虛線：部分定價。",
+    missingLegend: "灰色：未定價 · 空框：無資料",
     sourceIncomplete: "已索引小計；來源歷史尚未完整",
     compactRange: {
       "30d": "近 30 天",

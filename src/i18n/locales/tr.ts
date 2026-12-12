@@ -1763,8 +1763,7 @@ export const bundle: LocaleBundle = {
     unpriced: "Fiyatlandırılmamış",
     subtotal: "Fiyatlandırılan ara toplam",
     coverage: "Kapsam",
-    notBill: "Referans tahminidir. Fatura veya abonelik kullanımı değildir.",
-    missingLegend: "Gri: fiyat yok. Çerçeve: veri yok. Kesik çizgi: kısmi fiyatlandırma.",
+    missingLegend: "Gri: fiyat yok · Çerçeve: veri yok",
     sourceIncomplete: "Dizine eklenen ara toplam · Kaynak geçmişi eksik",
     compactRange: {
       "30d": "son 30 gün",

@@ -1773,8 +1773,7 @@ export const bundle: LocaleBundle = {
     unpriced: "Sem preço",
     subtotal: "Subtotal precificado",
     coverage: "Cobertura",
-    notBill: "Estimativa de referência; não é fatura nem uso da assinatura.",
-    missingLegend: "Cinza: sem preço; contorno: sem dados; tracejado: preço parcial.",
+    missingLegend: "Cinza: sem preço · Contorno: sem dados",
     sourceIncomplete: "Subtotal indexado; histórico da origem incompleto",
     compactRange: {
       "30d": "últimos 30 dias",

@@ -92,12 +92,28 @@ test('unpriced, partial, true zero and no data have different styles and truthfu
   assert.match(rect('2026-06-27'), /Unpriced/);
   assert.doesNotMatch(rect('2026-06-27'), /\$0/);
   assert.match(rect('2026-06-28'), /Priced subtotal.*\$2\.00.*Coverage.*2\/3/);
-  assert.match(rect('2026-06-28'), /stroke-dasharray="2 2"/);
+  assert.doesNotMatch(rect('2026-06-28'), /stroke/);
+  assert.doesNotMatch(artifact.svg, /stroke-dasharray|dashed: partial|not a bill/);
+  assert.match(artifact.svg, /<text[^>]*>[^<]*Priced subtotal \$2\.00/);
   assert.match(rect('2026-06-29'), /fill="#ebedf0"/);
   assert.match(rect('2026-06-29'), /\$0\.00/);
   assert.match(rect('2026-06-30'), /fill="#f6f8fa"/);
   assert.match(rect('2026-06-30'), /No data/);
   assert.match(artifact.summary, /Priced subtotal.*\$2\.00.*Coverage.*2\/4/);
+});
+
+test('missing pricing counts cannot turn a known subtotal into full coverage', () => {
+  const daily = {
+    '2026-06-29': { codex: day(100, 2) },
+    '2026-06-30': { codex: { ...day(50, null, 'unpriced'), unpricedCount: 0 } },
+  };
+  for (const presentation of ['standard', 'compact'] as const) {
+    const artifact = buildApiHeatmapArtifact(daily, { ...options, provider: 'codex', presentation });
+    assert.match(artifact.summary, /Priced subtotal \$2.*Coverage —/);
+    assert.doesNotMatch(artifact.summary, /0\/0|100%/);
+    assert.match(cell(artifact.svg, '2026-06-29'), /Coverage 2\/2 \(100%\)/);
+    assert.match(cell(artifact.svg, '2026-06-30'), /Unpriced/);
+  }
 });
 
 test('Codex rejects estimated, malformed, and inconsistent pricing as neutral missing', () => {
@@ -163,7 +179,8 @@ test('all nine locales contain compact quality and semantics copy in SVG, summar
       assert.ok(surface.includes(copy.subtotal), `${locale}: subtotal`);
       assert.ok(surface.includes(copy.coverage), `${locale}: coverage`);
     }
-    assert.ok(artifact.svg.includes(copy.notBill));
+    assert.ok(artifact.svg.includes(copy.currentPricing));
+    assert.doesNotMatch(artifact.svg, /stroke-dasharray|虚线|虛線|dashed:|破線|점선|gestrichelt|tracejado|putus-putus|Kesik çizgi/);
   }
 });
 
@@ -318,11 +335,12 @@ test('custom amount titles keep provider semantics, current-price evidence and m
     assert.doesNotMatch(artifact.markdown, /\[activity\]/);
     assert.match(artifact.markdown, /My  activity  <&>/);
     for (const evidence of ['Claude', 'Codex', copy.apiEquivalent, copy.estimated, copy.exact,
-      copy.subtotal, copy.coverage, copy.currentPricing, copy.notBill, copy.missingLegend, 'aws-bedrock-in-region', 'openai', 'FX 2026-09-09']) {
+      copy.subtotal, copy.coverage, copy.currentPricing, copy.missingLegend, 'aws-bedrock-in-region', 'openai', 'FX 2026-09-09']) {
       assert.ok(artifact.svg.includes(evidence), `${locale}: ${evidence}`);
     }
     assert.match(cell(artifact.svg, '2026-06-27'), /fill="#d1d5db".*stroke="#6b7280"/);
-    assert.match(cell(artifact.svg, '2026-06-28'), /stroke="#6b7280" stroke-dasharray="2 2"/);
+    assert.doesNotMatch(cell(artifact.svg, '2026-06-28'), /stroke/);
+    assert.ok(cell(artifact.svg, '2026-06-28').includes(copy.subtotal));
     assert.equal(fill(artifact.svg, '2026-06-29'), '#ebedf0');
     assert.equal(fill(artifact.svg, '2026-06-30'), '#f6f8fa');
   }
@@ -344,7 +362,7 @@ test('styled hidden mode never reads money fields or unrelated option getters', 
   assert.doesNotMatch(JSON.stringify(artifact), /amountUSD|pricingStatus|pricedCount|estimated|fxMultiplier|privateId/);
 });
 
-test('incomplete source history labels known money as a lower bound and missing days as unknown', () => {
+test('incomplete source history labels known money as a subtotal and missing days as unknown', () => {
   const daily: any = {
     '2026-06-30': {claude:{tokens:100,amountUSD:10,pricingStatus:'complete',estimated:true,
       pricedCount:100,unpricedCount:0,sourceComplete:false}},
@@ -352,7 +370,7 @@ test('incomplete source history labels known money as a lower bound and missing 
       pricedCount:0,unpricedCount:0,sourceComplete:false}},
   };
   const artifact=buildApiHeatmapArtifact(daily,{...options,provider:'claude'});
-  assert.match(artifact.summary,/≥\$10/);
+  assert.match(artifact.summary, /Priced subtotal \$10/);
   assert.match(artifact.svg,/Indexed subtotal; source history incomplete/);
   const unknown=artifact.svg.match(/<rect[^>]+><title>2026-06-29[^<]*<\/title><\/rect>/)?.[0];
   assert.ok(unknown); assert.match(unknown,/#d1d5db/); assert.match(unknown,/Unpriced/);

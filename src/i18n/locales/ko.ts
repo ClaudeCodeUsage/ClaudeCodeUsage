@@ -1769,8 +1769,7 @@ export const bundle: LocaleBundle = {
     unpriced: "요금 미확인",
     subtotal: "요금 확인 소계",
     coverage: "확인 범위",
-    notBill: "참고 추정치이며 청구액이나 구독 사용량이 아닙니다.",
-    missingLegend: "회색: 요금 미확인, 테두리: 데이터 없음, 점선: 일부 확인.",
+    missingLegend: "회색: 요금 미확인 · 테두리: 데이터 없음",
     sourceIncomplete: "색인된 소계이며 원본 이력이 불완전합니다",
     compactRange: {
       "30d": "최근 30일",

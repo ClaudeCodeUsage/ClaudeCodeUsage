@@ -102,7 +102,7 @@ async function expectCleanVisibleText(page, locale) {
   const visible = await page.locator('#artifact > svg text').allTextContents();
   for (const text of visible) {
     expect(text).not.toMatch(/%|Asia\/Shanghai/);
-    for (const removed of [copy.coverage, copy.subtotal, copy.sourceIncomplete,
+    for (const removed of [copy.coverage, copy.sourceIncomplete,
       copy.currentPricing, copy.missingLegend]) expect(text).not.toContain(removed);
   }
   await expect(page.locator('[data-heatmap-title]')).not.toContainText('+');
@@ -139,7 +139,7 @@ for (const locale of locales) {
         await mountArtifact(page, artifact, width);
         const geometry = await expectLayout(page, width);
         expect(geometry.title.text).toContain(provider === 'claude' ? 'Claude' : 'Codex');
-        expect(artifact.svg).toContain(API_HEATMAP_COPY[locale].notBill);
+        expect(artifact.svg).toContain(API_HEATMAP_COPY[locale].currentPricing);
         // Compact SVGs contain a real promotional link, so their root must
         // expose a labelled group rather than hiding descendants in an image.
         await expect(page.locator('#artifact > svg')).toHaveAttribute('role', 'group');
@@ -242,7 +242,7 @@ test('compact artifact large amounts and long headings fit without changing deta
     await mountArtifact(page, artifact, 843);
     const geometry = await expectLayout(page, 843);
     expect(geometry.title.text).toMatch(/\d/);
-    await expect(page.locator('#artifact > svg > desc')).toContainText(API_HEATMAP_COPY[locale].notBill);
+    await expect(page.locator('#artifact > svg > desc')).toContainText(API_HEATMAP_COPY[locale].currentPricing);
     await screenshot(page, testInfo, `compact-artifact-large-${locale}.png`, true);
   }
 });
@@ -257,9 +257,10 @@ test('compact artifact localized quality layouts retain rounded-subtotal and mis
     expect(geometry.title.text).not.toContain('+');
     expect(geometry.title.text).not.toContain('≥');
     await expectCleanVisibleText(page, locale);
+    expect(geometry.title.text).toContain(copy.subtotal);
     await expect(page.locator('#artifact > svg > desc')).toContainText(copy.subtotal);
     await expect(page.locator('#artifact > svg > desc')).toContainText('2/3');
-    await expect(page.locator('#artifact > svg > desc')).toContainText(copy.notBill);
+    await expect(page.locator('#artifact > svg > desc')).toContainText(copy.currentPricing);
     await screenshot(page, testInfo, `compact-artifact-partial-${locale}.png`, true);
     for (const [name, daily] of [
       ['subunit', { [endDateISO]: { claude: usage(0.4) } }],

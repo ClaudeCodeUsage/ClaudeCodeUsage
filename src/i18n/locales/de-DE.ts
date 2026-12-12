@@ -1769,8 +1769,7 @@ export const bundle: LocaleBundle = {
     unpriced: "Ohne Preis",
     subtotal: "Bepreiste Teilsumme",
     coverage: "Abdeckung",
-    notBill: "Referenzschätzung; keine Rechnung oder Abonutzung.",
-    missingLegend: "Grau: ohne Preis; Umriss: keine Daten; gestrichelt: Teilpreise.",
+    missingLegend: "Grau: ohne Preis · Umriss: keine Daten",
     sourceIncomplete: "Indizierte Teilsumme; Quellhistorie unvollständig",
     compactRange: {
       "30d": "letzte 30 Tage",

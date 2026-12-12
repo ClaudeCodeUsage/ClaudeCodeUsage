@@ -1769,8 +1769,7 @@ export const bundle: LocaleBundle = {
     unpriced: "料金不明",
     subtotal: "料金算出済み小計",
     coverage: "算出範囲",
-    notBill: "参考推定額。請求額やサブスク使用量ではありません。",
-    missingLegend: "灰色：料金不明、枠のみ：データなし、破線：一部算出。",
+    missingLegend: "灰色：料金不明 · 枠のみ：データなし",
     sourceIncomplete: "索引済み小計。元の履歴は未完了",
     compactRange: {
       "30d": "過去30日",

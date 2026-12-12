@@ -1769,8 +1769,7 @@ export const bundle: LocaleBundle = {
     unpriced: "Tanpa harga",
     subtotal: "Subtotal berharga",
     coverage: "Cakupan",
-    notBill: "Perkiraan referensi; bukan tagihan atau pemakaian langganan.",
-    missingLegend: "Abu-abu: tanpa harga; garis tepi: tanpa data; putus-putus: sebagian.",
+    missingLegend: "Abu-abu: tanpa harga · Garis tepi: tanpa data",
     sourceIncomplete: "Subtotal terindeks; riwayat sumber belum lengkap",
     compactRange: {
       "30d": "30 hari terakhir",

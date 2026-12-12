@@ -25,7 +25,7 @@ test('compact amounts sum precision before integer display, retain descriptions 
   assert.doesNotMatch(text(artifact.svg), /\$2|\$1\.20|Current pricing|Reference estimate|Gray:|Coverage/);
   assert.match(artifact.svg, /width="843" height="177"/);
   assert.match(artifact.svg, /role="group"/);
-  assert.match(artifact.svg, /<desc>.*Current pricing.*not a bill.*<\/desc>/);
+  assert.match(artifact.svg, /<desc>.*Current pricing.*openai.*<\/desc>/);
   assert.match(artifact.svg, /Track Claude Code \+ Codex with our VS Code extension ↗/);
   assert.match(artifact.svg, /href="https:\/\/marketplace.visualstudio.com\/items\?itemName=growthjack.claude-code-usage"/);
   assert.doesNotMatch(artifact.svg, /≥\$1/);
@@ -46,6 +46,7 @@ test('compact small, zero, unknown, no data and partial retain distinct numeric 
   assert.equal(fill(artifact.svg, '2026-10-10'), '#ebedf0');
   assert.match(cell(artifact.svg, '2026-10-11'), /Unpriced/);
   assert.doesNotMatch(cell(artifact.svg, '2026-10-11'), /\$0/);
+  assert.match(text(artifact.svg), /Priced subtotal \$2 API equivalent/);
   assert.match(cell(artifact.svg, '2026-10-12'), /Priced subtotal \$2 · Coverage/);
   assert.doesNotMatch(cell(artifact.svg, '2026-10-12'), /\$2\+|stroke/);
   for (const date of ['2026-10-10', '2026-10-11', '2026-10-12', '2026-10-13']) {
@@ -63,16 +64,17 @@ test('compact small, zero, unknown, no data and partial retain distinct numeric 
   assert.doesNotMatch(text(buildApiHeatmapArtifact({ '2026-10-13': { codex: day(0) } }, options).svg), /\$0\+/);
 });
 
-test('compact quality stays in descriptions and tooltips without visible labels or amount suffixes', () => {
+test('compact partial totals are visibly labelled while coverage stays in descriptions and tooltips', () => {
   const incomplete = buildApiHeatmapArtifact({ '2026-10-13': { codex: day(3, 'complete', false) } }, options);
-  assert.match(text(incomplete.svg), /\$3 API/);
+  assert.match(text(incomplete.svg), /Priced subtotal \$3 API/);
   assert.match(incomplete.svg, /Indexed subtotal; source history incomplete/);
-  assert.doesNotMatch(text(incomplete.svg), /priced|Coverage|%|\$3\+|UTC/);
+  assert.doesNotMatch(text(incomplete.svg), /Coverage|%|\$3\+|UTC/);
   assert.doesNotMatch(incomplete.summary + incomplete.markdown + incomplete.svg, /\$3\+|≥\$3/);
   const tinyTail = buildApiHeatmapArtifact({ '2026-10-13': { codex: { ...day(3, 'partial'), pricedCount: 9999, unpricedCount: 1 } } }, options);
-  assert.doesNotMatch(text(tinyTail.svg), /priced|Coverage|%|\$3\+/);
+  assert.doesNotMatch(text(tinyTail.svg), /Coverage|%|\$3\+/);
   assert.match(tinyTail.svg, /9999\/10000/);
-  assert.match(tinyTail.svg, /Priced subtotal \$3/);
+  assert.doesNotMatch(tinyTail.svg, /100%/);
+  assert.match(text(tinyTail.svg), /Priced subtotal \$3/);
   assert.doesNotMatch(tinyTail.svg, /stroke-dasharray|outline: no data|dashed: partial/);
 });
 
@@ -84,7 +86,7 @@ test('all nine locales and currencies format integers after existing local conve
     assert.ok(artifact.svg.includes(expected), `${locale}/${currency}: integer grouping`);
     const tiny = buildApiHeatmapArtifact({ '2026-10-13': { codex: day(.1 / preference.unitsPerUsd) } }, { ...options, locale, currency });
     assert.match(tiny.svg, /&lt;/);
-    assert.ok(tiny.svg.includes(API_HEATMAP_COPY[locale as keyof typeof API_HEATMAP_COPY].notBill));
+    assert.ok(tiny.svg.includes(API_HEATMAP_COPY[locale as keyof typeof API_HEATMAP_COPY].currentPricing));
   }
 });
 
