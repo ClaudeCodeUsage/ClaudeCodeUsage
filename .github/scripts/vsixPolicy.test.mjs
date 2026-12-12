@@ -169,6 +169,21 @@ test('VSIX policy rejects duplicate archive entries', () => {
     () => assertSafeVsixEntries([...minimalEntries, 'extension/icon.png', 'extension/icon.png']),
     /duplicate VSIX entry: extension\/icon\.png/,
   );
+  assert.throws(
+    () => assertSafeVsixEntries([...minimalEntries, 'extension/out/i18n/locales/zh-cn.js']),
+    /duplicate VSIX entry/,
+  );
+});
+
+test('required VSIX paths retain the exact case used by Linux hosts', () => {
+  for (const required of [
+    'extension/out/i18n/locales/zh-CN.js',
+    'extension/out/providers/codex/codexFilePassWorker.js',
+  ]) {
+    const wrongCase = required.toLowerCase();
+    const entries = minimalEntries.map(entry => entry === required ? wrongCase : entry);
+    assert.throws(() => assertSafeVsixEntries(entries), /missing required VSIX entry/, required);
+  }
 });
 
 test('VSIX policy requires the manifest, bundled main, 4 workers, 8 locales, webview assets, and the sidebar icon', () => {

@@ -99,21 +99,21 @@ export function assertSafeVsixEntries(entries) {
     throw new Error('VSIX entries must be an array');
   }
 
-  const seen = new Set();
+  const caseFoldedPaths = new Set();
   for (const entry of entries) {
     assertCanonicalEntry(entry);
     const collisionKey = entry.toLowerCase();
-    if (seen.has(collisionKey)) {
+    if (caseFoldedPaths.has(collisionKey)) {
       throw new Error(`duplicate VSIX entry: ${entry}`);
     }
-    seen.add(collisionKey);
+    caseFoldedPaths.add(collisionKey);
     if (FORBIDDEN_ENTRY_PATTERNS.some((pattern) => pattern.test(entry))) {
       throw new Error(`forbidden VSIX entry: ${entry}`);
     }
   }
 
   for (const required of REQUIRED_ENTRIES) {
-    if (!seen.has(required.toLowerCase())) {
+    if (!entries.includes(required)) {
       throw new Error(`missing required VSIX entry: ${required}`);
     }
   }

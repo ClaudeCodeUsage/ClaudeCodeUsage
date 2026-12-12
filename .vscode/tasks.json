@@ -7,10 +7,18 @@
       // which the default execution policy blocks ("running scripts is
       // disabled"), so F5 failed with exit code 1 every time. `type: process`
       // runs the executable with no shell, so no policy applies.
-      "label": "compile",
+      "label": "compile:typescript",
       "type": "process",
       "command": "node",
       "args": ["./node_modules/typescript/bin/tsc", "-p", "./"],
+      "problemMatcher": "$tsc"
+    },
+    {
+      "label": "compile",
+      "dependsOn": "compile:typescript",
+      "type": "process",
+      "command": "node",
+      "args": ["./scripts/build.mjs", "--assets"],
       "group": "build",
       "presentation": {
         "panel": "shared"
