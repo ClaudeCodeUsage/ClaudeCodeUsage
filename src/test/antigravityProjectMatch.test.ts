@@ -4,9 +4,10 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/pro
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { scanAntigravityManifest } from '../providers/antigravity/antigravityDiscovery';
-import { createEmptyAntigravityIndex, updateAntigravityIndex } from '../providers/antigravity/antigravityIndex';
+import { ANTIGRAVITY_BACKGROUND_MAX_FILES, createEmptyAntigravityIndex, updateAntigravityIndex } from '../providers/antigravity/antigravityIndex';
 import { AntigravityIndexClient } from '../providers/antigravity/antigravityIndexClient';
-import { validateAntigravityIndex } from '../providers/antigravity/antigravityIndexStorage';
+import { runAntigravityWorkerRefresh } from '../providers/antigravity/antigravityIndexWorker';
+import { saveAntigravityIndexAtomic, validateAntigravityIndex } from '../providers/antigravity/antigravityIndexStorage';
 import { parseAntigravityBytes } from '../providers/antigravity/antigravityParser';
 
 const parent = { path: path.resolve('fictional-workspace'), key: 'a'.repeat(64) };
@@ -161,4 +162,76 @@ test('a file operation can reveal a second project independently of the step usa
   assert.equal(corrected.files[key].projectKey, nested.key);
   await appendFile(paths[0], line({ ...row(3, first), created_at: 'invalid' }));
   assert.equal((await refresh(corrected)).files[key].projectKey, null);
+});
+
+test('one background refresh finishes a partial Antigravity index and a later catalog change', async t => {
+  const count = 2 * ANTIGRAVITY_BACKGROUND_MAX_FILES + 2;
+  const { roots, indexPath } = await fixture(t, count);
+  const input = { roots, indexPath, salt };
+  const manifest = await scanAntigravityManifest(roots, salt);
+  const partial = await updateAntigravityIndex(createEmptyAntigravityIndex(salt), manifest, { maxFiles: 1 });
+  assert.equal(partial.index.coverage.complete, false);
+  await saveAntigravityIndexAtomic(indexPath, partial.index);
+  const client = new AntigravityIndexClient();
+  t.after(() => client.dispose());
+
+  const resumed = await client.refresh(input);
+  assert.equal(resumed.index.coverage.complete, true);
+  assert.equal(resumed.bodyReads, count - 1);
+  const migrated = await client.refresh({ ...input, projectCatalog });
+  assert.equal(migrated.index.coverage.complete, true);
+  assert.equal(migrated.bodyReads, count);
+  assert.equal(migrated.index.coverage.indexedFiles, count);
+  for (const file of Object.values(migrated.index.files)) {
+    assert.equal(file.projectKey, nested.key);
+    assert.equal(file.total.inputTotal, 5);
+  }
+  const warm = await client.refresh({ ...input, projectCatalog });
+  assert.equal(warm.bodyReads, 0);
+  assert.equal(warm.indexChanged, false);
+});
+
+test('cancelling at the last Antigravity progress update preserves the previous index', async t => {
+  const { roots, indexPath } = await fixture(t);
+  const current = await updateAntigravityIndex(createEmptyAntigravityIndex(salt), await scanAntigravityManifest(roots, salt));
+  await saveAntigravityIndexAtomic(indexPath, current.index);
+  const before = await readFile(indexPath, 'utf8');
+  let cancelled = false;
+  const events: string[] = [];
+  await runAntigravityWorkerRefresh({ type: 'refresh', requestId: 'test', roots, indexPath, salt, projectCatalog }, {
+    isCancelled: () => cancelled,
+    post(message) {
+      if (message.type === 'progress') cancelled = true;
+      events.push(message.type === 'error' ? message.error.code : message.type);
+    },
+  });
+  assert.deepEqual(events, ['progress', 'cancelled']);
+  assert.equal(await readFile(indexPath, 'utf8'), before);
+});
+
+test('Antigravity byte batches yield and skip failed files without retrying or accepting partial proof', async t => {
+  const { roots } = await fixture(t, 4);
+  const manifest = await scanAntigravityManifest(roots, salt);
+  let yields = 0;
+  const options = {
+    maxBytes: 1,
+    yieldBetweenBatches: async () => { yields++; },
+  };
+  await rm(manifest.files[1].fsPath);
+  const previous = createEmptyAntigravityIndex(salt);
+  const result = await updateAntigravityIndex(previous, manifest, options);
+  assert.equal(result.bodyReads, 3);
+  assert.equal(result.failedFiles, 1);
+  assert.equal(result.index.coverage.complete, false);
+  assert.equal(result.index.coverage.indexedFiles, 3);
+  assert.equal(yields, 2);
+
+  let cancelled = false;
+  const cancelOptions = {
+    ...options,
+    shouldCancel: () => cancelled,
+    yieldBetweenBatches: async () => { cancelled = true; },
+  };
+  const pair = { ...manifest, files: manifest.files.slice(-2) };
+  await assert.rejects(updateAntigravityIndex(previous, pair, cancelOptions), { name: 'AntigravityIndexCancelledError' });
 });

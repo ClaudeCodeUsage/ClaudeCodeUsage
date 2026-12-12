@@ -86,6 +86,8 @@ export interface AntigravityIndexUpdateOptions {
   projectCatalog?: AntigravityProjectCatalog;
   maxBytes?: number;
   maxFiles?: number;
+  /** Continue this manifest after yielding. Omit for a single, resumable batch. */
+  yieldBetweenBatches?: () => Promise<void>;
   shouldCancel?: () => boolean;
   onProgress?: (progress: AntigravityIndexProgress) => void;
 }
@@ -392,9 +394,16 @@ export async function updateAntigravityIndex(
       budgetFilesUsed > 0 &&
       (budgetFilesUsed >= maxFiles || budgetBytesUsed + estimatedBytes > maxBytes)
     ) {
-      incompleteDueToBudget = true;
-      if (prev) nextFiles[file.fileKey] = unchanged ? prev : markStale(prev);
-      continue;
+      if (!options.yieldBetweenBatches) {
+        incompleteDueToBudget = true;
+        if (prev) nextFiles[file.fileKey] = unchanged ? prev : markStale(prev);
+        continue;
+      }
+      // Stay on the same file so newer writes cannot starve the oldest logs.
+      await options.yieldBetweenBatches();
+      if (shouldCancel()) throw new AntigravityIndexCancelledError();
+      budgetFilesUsed = 0;
+      budgetBytesUsed = 0;
     }
 
     try {

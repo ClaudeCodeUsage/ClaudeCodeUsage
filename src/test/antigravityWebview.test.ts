@@ -5,6 +5,9 @@ import Module = require('node:module');
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { ACHIEVEMENT_RECORD_FILE, loadAchievementRecords } from '../achievementRecordStore';
+import { scanAntigravityManifest } from '../providers/antigravity/antigravityDiscovery';
+import { createEmptyAntigravityIndex, updateAntigravityIndex } from '../providers/antigravity/antigravityIndex';
 import { I18n } from '../i18n';
 import { setCustomModelPricing } from '../pricing';
 import { AntigravityProvider } from '../providers/antigravity/antigravityProvider';
@@ -362,5 +365,93 @@ test('customModelPricing live updates Antigravity view pricing and rejects inval
     setCustomModelPricing('');
     (Module as any)._load = originalLoad;
     await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Antigravity-only achievements recover from pending on the final batch and grant only proven levels', async () => {
+  const originalLoad = (Module as any)._load;
+  const zone = I18n.getTimezone();
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ccu-ag-awards-'));
+  (Module as any)._load = function(request: string, parent: unknown, isMain: boolean) {
+    if (request === 'vscode') {
+      return { workspace: { workspaceFolders: [] }, window: { activeColorTheme: { kind: 1 } } };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    I18n.setTimezone('Asia/Shanghai');
+    const { UsageWebviewProvider } = require('../webview');
+    const state = new Map<string, unknown>();
+    const host = new UsageWebviewProvider({
+      globalStorageUri: { fsPath: directory },
+      globalState: {
+        get: (key: string) => state.get(key),
+        update: async (key: string, value: unknown) => { state.set(key, value); },
+      },
+    });
+    const file = path.join(directory, ACHIEVEMENT_RECORD_FILE);
+    host.settings = { get: (key: string) => key === 'enableAchievements' };
+    host.providerAvailability = { claude: false, codex: false, codexData: false };
+    host.currentProvider = 'antigravity';
+    host.currentTab = 'achievements';
+    host.renderAchievementData();
+    await host.achievementWrite;
+
+    // Either batch alone exceeds output bronze. All seven days require both.
+    const root = path.join(directory, 'brain');
+    for (const [session, days] of [[22, 23, 24], [25, 26, 27, 28]].entries()) {
+      const logs = path.join(root, `11111111-1111-4111-8111-11111111111${session}`, '.system_generated', 'logs');
+      await fs.mkdir(logs, { recursive: true });
+      await fs.writeFile(path.join(logs, 'transcript.jsonl'), serializeTranscriptLines(days.map((day, step_index) => ({
+        step_index, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE',
+        created_at: `2026-11-${day}T10:01:00Z`, model: 'gemini-2.5-pro', input_tokens: 10_000, output_tokens: 1_000_000,
+      }))));
+    }
+    const salt = 'ag-awards';
+    const manifest = await scanAntigravityManifest([root], salt);
+    host.panel = { visible: true, webview: { html: '', postMessage: async () => true } };
+    let liveHtml: string | undefined;
+    host.scheduleDashboardLivePatch = (patch: { panelHtml: string }) => { liveHtml = patch.panelHtml; };
+    const render = async (index: AntigravityProviderSnapshot['index']) => {
+      const snapshot: AntigravityProviderSnapshot = { provider: 'antigravity', index, limits: [], limit: null };
+      const view = buildAntigravityUsageView(snapshot, { timeZone: I18n.getTimezone() });
+      host.updateAntigravityData(view, { antigravity: true }, snapshot);
+      const html: string = liveHtml ?? host.panel.webview.html;
+      await Promise.all([host.achievementWrite, host.achievementHourWrite, host.achievementCalendarWrite]);
+      const records = (await loadAchievementRecords(file))!.records;
+      const card = (key: string) => html.match(new RegExp(`data-achievement-key="antigravity-${key}"[^>]*`))?.[0] ?? '';
+      return { card, records };
+    };
+
+    const first = await updateAntigravityIndex(createEmptyAntigravityIndex(salt), manifest, { maxFiles: 1 });
+    assert.equal(first.index.coverage.complete, false);
+    const partial = await render(first.index);
+    assert.match(partial.card('output'), /data-achievement-proof="pending"/);
+    assert.match(partial.card('gemini-pro-days'), /data-achievement-proof="pending"/);
+    assert.equal(partial.records.some(row => row.id.startsWith('antigravity-')), false);
+    assert.equal(host.achievementHistoryAnnotations['antigravity-output-bronze']?.day, undefined);
+
+    const last = await updateAntigravityIndex(first.index, manifest, { maxFiles: 1 });
+    assert.equal(last.index.coverage.complete, true);
+    host.webviewClientReady = true;
+    const complete = await render(last.index);
+    assert.ok(liveHtml, 'the already open tab receives a live update');
+    for (const key of ['output', 'gemini-pro-days']) {
+      assert.match(complete.card(key), /data-achievement-proof="ready"/);
+      assert.match(complete.card(key), /data-achievement-earned="true"/);
+      assert.equal(complete.records.find(row => row.id === `antigravity-${key}-bronze`)?.origin, 'history');
+    }
+    assert.equal(host.achievementHistoryAnnotations['antigravity-output-bronze']?.day, '2026-11-23');
+    // The last qualifying day counts once it closes.
+    assert.equal(host.achievementHistoryAnnotations['antigravity-gemini-pro-days-bronze']?.day, '2026-11-29');
+    for (const key of ['sessions', 'gemini-flash-days']) {
+      assert.match(complete.card(key), /data-achievement-proof="ready"/);
+      assert.match(complete.card(key), /data-achievement-earned="false"/);
+      assert.equal(complete.records.some(row => row.id === `antigravity-${key}-bronze`), false);
+    }
+  } finally {
+    I18n.setTimezone(zone);
+    (Module as any)._load = originalLoad;
+    await fs.rm(directory, { recursive: true, force: true });
   }
 });
