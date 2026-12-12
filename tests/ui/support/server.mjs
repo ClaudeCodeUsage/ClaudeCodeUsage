@@ -133,7 +133,7 @@ const server = createServer(async (request, response) => {
     const theme = ['dark', 'highContrast'].includes(requestedTheme) ? requestedTheme : 'light';
     const requestedFixture = url.searchParams.get('fixture') ?? (pricingCatalogDemo ? 'pricing-catalog' : 'default');
     const fixture = [
-      'pricing-catalog', 'antigravity', 'antigravity-quota', 'three-provider', 'navigation-three-provider',
+      'pricing-catalog', 'antigravity', 'antigravity-projects', 'antigravity-quota', 'three-provider', 'navigation-three-provider',
       'usage-diagnostics-on', 'usage-diagnostics-off', 'usage-diagnostics-updated',
       'default',
       'complete-index',

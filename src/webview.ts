@@ -3277,7 +3277,7 @@ export class UsageWebviewProvider {
         })),
         sessionRows: (projected?.sessions ?? []).map((s) => ({
           provider: 'antigravity',
-          projectName: I18n.t.providers.antigravity.projectsUnattributedName,
+          projectName: antigravityPanels.antigravityProjectLabel(s.projectName),
           models: s.models,
           lastActiveIso: s.lastTimestamp > 0 ? new Date(s.lastTimestamp).toISOString() : '',
           durationMs: s.durationMs,
@@ -3287,7 +3287,7 @@ export class UsageWebviewProvider {
         })),
         projectRows: (projected?.projects ?? []).map((p) => ({
           provider: 'antigravity',
-          projectName: p.attributed ? p.name : I18n.t.providers.antigravity.projectsUnattributedName,
+          projectName: antigravityPanels.antigravityProjectLabel(p.attributed ? p.name : undefined),
           sessions: p.sessions,
           estimatedUsd: p.apiEquivalent.pricedTokens > 0 ? p.apiEquivalent.equivalentUsd : null,
           freshTokens: p.totals.fresh,

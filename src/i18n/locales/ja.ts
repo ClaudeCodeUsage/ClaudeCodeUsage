@@ -383,7 +383,8 @@ export const bundle: LocaleBundle = {
         noSessionData: 'Antigravity セッションはまだ索引化されていません。',
         noRecentData: 'Antigravity トランスクリプトはまだ索引化されていません。',
         projectsUnattributedName: '未割り当て',
-        projectsUnattributedHint: '未割り当て — Antigravity トランスクリプトにはワークスペースパスが記録されません',
+        projectInferred: '推定',
+        projectsUnattributedHint: 'ファイル操作からプロジェクトを推定します。登録フォルダーに一致しない場合や複数に一致する場合は未割り当てになります。',
         usageLimits: '使用量上限',
         fiveHourWindow: '5 時間枠',
         weeklyWindow: '週間枠',
@@ -1345,6 +1346,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: 'Antigravity (Beta) を有効にする',
       help: 'ローカルの Antigravity トランスクリプトを読み取り専用で集計します。',
+    },
+    "antigravity.inferProjects": {
+      label: 'Antigravity のプロジェクトを推定',
+      help: '既定のログではファイル操作をローカルの登録フォルダーと照合します。レポートには推定したフォルダー名が含まれます。',
     },
     "antigravity.fileWatchSeconds": {
       label: 'Antigravity ライブ更新遅延',

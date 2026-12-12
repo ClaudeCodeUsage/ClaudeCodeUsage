@@ -379,6 +379,16 @@ export const SETTINGS: SettingDef[] = [
     providers: ['claude', 'codex', 'antigravity'],
   },
   {
+    key: 'antigravity.inferProjects',
+    type: 'boolean',
+    default: true,
+    storage: 'state',
+    group: 'providers',
+    label: 'Infer Antigravity projects',
+    help: 'Match file operations to registered local folders for the default log directories. Reports include inferred folder names.',
+    providers: ['antigravity'],
+  },
+  {
     key: 'antigravity.fileWatchSeconds',
     type: 'enum',
     default: '30',

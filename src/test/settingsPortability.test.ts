@@ -31,6 +31,7 @@ function makeSnapshot(overrides: Record<string, unknown> = {}): SettingView[] {
 
 const localSettings = {
   'antigravity.quota.enabled': true,
+  'antigravity.inferProjects': false,
   usageLimitTracking: false,
   showCostliestMessages: true,
   enableSessionActions: true,

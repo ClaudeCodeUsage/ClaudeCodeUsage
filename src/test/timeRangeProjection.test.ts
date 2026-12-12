@@ -293,3 +293,31 @@ test('missing Codex cache coverage suppresses provider and combined rates', () =
   assert.equal(projections[0].cacheHitRate, undefined);
   assert.equal(comparisonTotals(projections).cacheHitRate, undefined);
 });
+
+test('Antigravity groups scoped usage by matched directory without mixing IDE and CLI sessions with the same ID', () => {
+  const timeZone = 'Asia/Hong_Kong';
+  const { antigravityIndex: index } = providerFixtures(timeZone);
+  const first = index.files['file-1'];
+  index.files.second = { ...first, fileKey: 'second' };
+  index.files.third = { ...first, fileKey: 'third', sessionKey: 'another' };
+  const snapshot = {
+    provider: 'antigravity' as const, index, limits: [], limit: null,
+    projectLabels: new Map([
+      ['file-1', { key: 'p1', name: 'Atlas' }],
+      ['third', { key: 'p1', name: 'Atlas' }],
+    ]),
+  };
+  const view = buildAntigravityUsageView(snapshot, { timeZone, now });
+  for (const [preset, input] of [['all', 160], ['today', 80]] as const) {
+    const bounds = resolveGlobalTimeRange(preset, timeZone, now);
+    const { projects, scope } = projectAntigravityRange(view, bounds, 'workspaces');
+    assert.deepEqual(projects.map(row => [row.name, row.attributed, row.sessions, row.totals.input]),
+      [['Atlas', true, 2, 2 * input], ['Unattributed', false, 1, input]]);
+    assert.equal(projects.reduce((sum, row) => sum + row.turns, 0), scope.totals.turns);
+    assert.equal(projects.reduce((sum, row) => sum + row.apiEquivalent.pricedTokens, 0), scope.apiEquivalent.pricedTokens);
+    const { sessions } = projectAntigravityRange(view, bounds, 'sessions');
+    assert.equal(sessions.filter(session => 'projectName' in session && session.projectName === 'Atlas').length, 2);
+    assert.equal(scope.sessions, 3);
+    assert.equal(new Set(sessions.map(s => s.sessionKey)).size, 3);
+  }
+});

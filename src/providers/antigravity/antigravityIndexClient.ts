@@ -30,6 +30,7 @@ interface ActiveRefresh {
   reject: (error: AntigravityWorkerError) => void;
   progressListeners: Array<(progress: AntigravityIndexProgress) => void>;
   cancelSent: boolean;
+  projectCatalogRevision?: string;
   profile: 'background' | 'foreground';
 }
 
@@ -61,7 +62,10 @@ export class AntigravityIndexClient {
       );
     }
     if (this.active) {
-      if (input.profile === 'foreground' && this.active.profile !== 'foreground') {
+      if (
+        input.projectCatalog?.revision !== this.active.projectCatalogRevision ||
+        (input.profile === 'foreground' && this.active.profile !== 'foreground')
+      ) {
         return this.active.promise.then(() => this.refresh(input, onProgress));
       }
       if (onProgress) {
@@ -85,6 +89,7 @@ export class AntigravityIndexClient {
       reject,
       progressListeners: onProgress ? [onProgress] : [],
       cancelSent: false,
+      projectCatalogRevision: input.projectCatalog?.revision,
       profile: input.profile ?? 'background',
     };
     worker.postMessage({ type: 'refresh', requestId, ...input });

@@ -2,6 +2,7 @@ import type { ComparisonProjection, GlobalTimeRange } from './timeRangeProjectio
 import { comparisonTotals } from './comparisonTotals';
 import { resolveGlobalTimeRange } from './globalTimeRange';
 
+export const MAX_EXPORT_NAME_LENGTH = 120;
 export type UsageExportFormat = 'csv' | 'json';
 export type UsageExportDataset = 'daily' | 'sessions' | 'projects' | 'compare';
 export type UsageExportProvider = 'claude' | 'codex' | 'antigravity' | 'compare';
@@ -94,7 +95,7 @@ export function sanitizeExportName(value: string | undefined | null, fallback = 
   const segment = /[\\/]/.test(cleaned)
     ? cleaned.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? ''
     : cleaned;
-  const result = segment.trim().slice(0, 120);
+  const result = segment.trim().slice(0, MAX_EXPORT_NAME_LENGTH);
   return result || fallback;
 }
 

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import * as os from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import os = require('node:os');
 import * as path from 'node:path';
 import { AntigravityProvider } from '../providers/antigravity/antigravityProvider';
 import {
@@ -91,4 +92,65 @@ test('antigravityIndexCanonicalName matches unsalted, salted, and tmp index file
   );
   assert.equal(antigravityIndexCanonicalName('codex-index-v1.json'), null);
   assert.equal(antigravityIndexCanonicalName('unrelated.json'), null);
+});
+
+test('registered local folders resolve only in matching Antigravity snapshots and never persist as text', async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'ccu-ag-folders-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const configs = path.join(home, '.gemini', 'config', 'projects');
+  const dir = path.join(home, '.gemini', 'antigravity', 'brain', 'fixture', '.system_generated', 'logs');
+  await mkdir(configs, { recursive: true });
+  await mkdir(dir, { recursive: true });
+  const root = path.join(home, 'Dev', 'Atlas team');
+  const resource = (folder: string) => ({ folderUri: pathToFileURL(folder).href });
+  const writeConfig = async (other: string) => writeFile(path.join(configs, 'fixture.json'), JSON.stringify({
+    id: 'fixture', name: 'private-title',
+    projectResources: { resources: [resource(home), { gitFolder: resource(root) }, resource(other)] },
+  }));
+  await writeConfig(path.join(home, 'Other'));
+  const fake = path.join(home, 'external.json');
+  await writeFile(fake, JSON.stringify({ id: 'shadow', projectResources: { resources: [resource(path.join(root, 'src'))] } }));
+  await symlink(fake, path.join(configs, 'shadow.json'));
+  await writeFile(path.join(dir, 'transcript.jsonl'), serializeTranscriptLines([
+    { ...ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS[1], tool_calls: [
+      { name: 'read_file', args: { Path: JSON.stringify(path.join(root, 'src', 'private.ts')) } },
+    ] },
+  ]));
+  const indexPath = path.join(home, 'storage', 'antigravity-index-v1.json');
+  const options = { enabled: true, indexPath, salt: 'provider-worker-salt' };
+  const provider = new AntigravityProvider(options);
+  const reader = new AntigravityProvider(options);
+  t.after(async () => { await provider.dispose(); await reader.dispose(); });
+  const initial = await provider.refresh({ profile: 'foreground' });
+  assert.equal(initial.outcome, 'success');
+  const labels = (snapshot: unknown) => [...((snapshot as { projectLabels?: Map<string, { name: string }> })
+    ?.projectLabels?.values() ?? [])].map(value => value.name);
+  assert.deepEqual(labels(initial.snapshot), ['Atlas team']);
+  assert.deepEqual(labels(await reader.loadPersistedSnapshot()), ['Atlas team']);
+  assert.deepEqual(labels((await reader.adoptPersistedSnapshot())?.snapshot), ['Atlas team']);
+  const raw = await readFile(indexPath, 'utf8');
+  assert.doesNotMatch(raw, /private|Atlas|other|folderUri|tool_calls/i);
+  assert.ok(!raw.includes(home));
+  await writeConfig(path.join(root, 'src'));
+  assert.deepEqual(labels(await reader.loadPersistedSnapshot()), []);
+  assert.equal(await reader.adoptPersistedSnapshot(), null);
+  assert.deepEqual(labels((await reader.refresh()).snapshot), ['src']);
+  const disabled = { ...options, inferProjects: false };
+  const off = new AntigravityProvider(disabled);
+  const custom = new AntigravityProvider({ ...options, dataDirectory: path.join(home, '.gemini', 'antigravity', 'brain') });
+  t.after(async () => { await off.dispose(); await custom.dispose(); });
+  assert.deepEqual(labels(await off.loadPersistedSnapshot()), []);
+  assert.deepEqual(labels(await custom.loadPersistedSnapshot()), []);
+  const hidden = path.join(home, '.restricted');
+  await writeFile(path.join(configs, 'fixture.json'), JSON.stringify({
+    id: 'fixture', projectResources: { resources: [resource(path.dirname(root)), resource(hidden)] },
+  }));
+  await writeFile(path.join(dir, 'transcript.jsonl'), serializeTranscriptLines([
+    { ...ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS[1], tool_calls: [
+      { name: 'read_file', args: { Path: path.join(root, 'other.ts') } },
+      { name: 'read_file', args: { Path: path.join(hidden, 'index.ts') } },
+    ] },
+  ]));
+  assert.deepEqual(labels((await reader.refresh()).snapshot), []);
 });

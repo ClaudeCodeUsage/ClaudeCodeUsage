@@ -383,7 +383,8 @@ export const bundle: LocaleBundle = {
         noSessionData: 'Nenhuma sessão do Antigravity foi indexada.',
         noRecentData: 'Nenhuma transcrição do Antigravity foi indexada.',
         projectsUnattributedName: 'Não atribuído',
-        projectsUnattributedHint: 'Não atribuído — transcrições do Antigravity não registram caminhos de workspace',
+        projectInferred: 'inferido',
+        projectsUnattributedHint: 'O projeto é inferido pelas operações com arquivos. Sessões sem correspondência ou com várias pastas cadastradas ficam sem atribuição.',
         usageLimits: 'Limites de uso',
         fiveHourWindow: 'Janela de 5 horas',
         weeklyWindow: 'Janela semanal',
@@ -1345,6 +1346,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: 'Habilitar Antigravity (Beta)',
       help: 'Lê agregados de uso somente leitura das transcrições locais do Antigravity.',
+    },
+    "antigravity.inferProjects": {
+      label: 'Inferir projetos do Antigravity',
+      help: 'Nos diretórios de log padrão, compara operações com arquivos às pastas locais cadastradas. Os relatórios incluem os nomes das pastas inferidas.',
     },
     "antigravity.fileWatchSeconds": {
       label: 'Atraso de atualização ao vivo do Antigravity',

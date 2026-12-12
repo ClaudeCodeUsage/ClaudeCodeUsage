@@ -2943,6 +2943,7 @@ export class ClaudeCodeUsageExtension {
       codexOptimizationEnabled: s.get<boolean>('codex.optimization.enabled'),
       antigravityEnabled: s.get<boolean>('antigravity.enabled'),
       antigravityDataDirectory: s.get<string>('antigravity.dataDirectory'),
+      antigravityInferProjects: s.get<boolean>('antigravity.inferProjects'),
       antigravityFileWatchSeconds:
         Number(s.get<string>('antigravity.fileWatchSeconds') ?? '30') || 0,
       antigravityStatusMetric: s.get<'cost' | 'processed' | 'fresh' | 'output'>(
@@ -3023,6 +3024,7 @@ export class ClaudeCodeUsageExtension {
       {
         enabled: config.antigravityEnabled !== false,
         dataDirectory: config.antigravityDataDirectory ?? '',
+        inferProjects: config.antigravityInferProjects !== false,
         indexPath: this.antigravityIndexPath(config),
         salt: this.antigravitySalt,
         quotaEnabled: config.antigravityQuotaEnabled === true,
@@ -4811,6 +4813,13 @@ export class ClaudeCodeUsageExtension {
       retiringAntigravityProvider.cancel();
       void retiringAntigravityProvider.dispose();
       this.antigravityProvider = this.createAntigravityProvider(config);
+      if (this.antigravitySnapshot?.projectLabels &&
+          (config.antigravityInferProjects === false || config.antigravityDataDirectory?.trim())) {
+        this.antigravitySnapshot = { ...this.antigravitySnapshot, projectLabels: undefined };
+        this.antigravityView = buildAntigravityUsageView(this.antigravitySnapshot, {
+          timeZone: resolveTimeZone(config.timezone),
+        });
+      }
     }
     if (this.codexView) {
       // A replacement provider has not verified the published display data.

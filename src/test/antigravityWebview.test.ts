@@ -267,7 +267,7 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
     provider.currentTab = 'projects';
     const agProjectsHtml = provider.getMainContent();
     assert.match(agProjectsHtml, /Unattributed/);
-    assert.match(agProjectsHtml, /Antigravity transcripts do not record workspace paths/);
+    assert.match(agProjectsHtml, /multiple registered folders/);
     assert.match(agProjectsHtml, /gemini-2\.5-pro/);
     assert.match(agProjectsHtml, /class="project-name-text"/);
 

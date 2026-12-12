@@ -14,11 +14,14 @@ import {
   AntigravityProviderSnapshot,
 } from './antigravityUsage';
 import { safeAntigravityIndexErrorCode } from './antigravityWorkerProtocol';
+import { readAntigravityProjects, resolveAntigravityProjects } from './antigravityProjects';
+import type { AntigravityProjectCatalog } from './antigravityProjectMatch';
 import { ProviderLimitSnapshot } from '../providerTypes';
 
 export interface AntigravityProviderOptions {
   enabled: boolean;
   dataDirectory?: string;
+  inferProjects?: boolean;
   indexPath: string;
   salt: string;
   quotaEnabled?: boolean;
@@ -29,6 +32,7 @@ export interface AntigravityIndexClientLike {
   refresh(
     input: {
       roots: string[];
+      projectCatalog?: AntigravityProjectCatalog;
       indexPath: string;
       salt: string;
       profile?: 'background' | 'foreground';
@@ -103,13 +107,20 @@ export class AntigravityProvider {
     return isAntigravityAvailable(this.options.dataDirectory);
   }
 
+  private projectCatalog() {
+    if (this.options.inferProjects === false || this.options.dataDirectory?.trim()) return undefined;
+    return readAntigravityProjects(this.options.salt);
+  }
+
   async loadPersistedSnapshot(): Promise<AntigravityProviderSnapshot | null> {
     if (!this.options.enabled) return null;
     const loaded = await loadAntigravityIndex(this.options.indexPath);
     if (!loaded || loaded.salt !== this.options.salt) return null;
+    const catalog = await this.projectCatalog();
     const snapshot: AntigravityProviderSnapshot = {
       provider: 'antigravity',
       index: loaded,
+      projectLabels: resolveAntigravityProjects(loaded, catalog),
       limits: this.lastLimits,
       limit: this.lastPrimaryLimit,
       ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),
@@ -192,10 +203,13 @@ export class AntigravityProvider {
     if (!this.options.enabled) return null;
     const loaded = await loadAntigravityIndex(this.options.indexPath);
     if (!loaded || loaded.salt !== this.options.salt || !loaded.coverage.complete) return null;
+    const catalog = await this.projectCatalog();
+    if (Object.values(loaded.files).some(file => file.projectCatalogRevision !== catalog?.revision)) return null;
     await this.resolveQuota(options);
     const snapshot: AntigravityProviderSnapshot = {
       provider: 'antigravity',
       index: loaded,
+      projectLabels: resolveAntigravityProjects(loaded, catalog),
       limits: this.lastLimits,
       limit: this.lastPrimaryLimit,
       ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),
@@ -226,9 +240,11 @@ export class AntigravityProvider {
     let lastProgress: AntigravityIndexProgress | undefined;
 
     try {
+      const catalog = await this.projectCatalog();
       const result = await this.indexClient.refresh(
         {
           roots,
+          ...(catalog ? { projectCatalog: catalog } : {}),
           indexPath: this.options.indexPath,
           salt: this.options.salt,
           profile: options.profile ?? 'background',
@@ -244,6 +260,7 @@ export class AntigravityProvider {
       const snapshot: AntigravityProviderSnapshot = {
         provider: 'antigravity',
         index: result.index,
+        projectLabels: resolveAntigravityProjects(result.index, catalog),
         limits: this.lastLimits,
         limit: this.lastPrimaryLimit,
         ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),

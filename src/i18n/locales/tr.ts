@@ -377,7 +377,8 @@ export const bundle: LocaleBundle = {
         noSessionData: "Henüz Antigravity oturumu dizine eklenmedi.",
         noRecentData: "Henüz Antigravity konuşma kaydı dizine eklenmedi.",
         projectsUnattributedName: "Projeye atanmamış",
-        projectsUnattributedHint: "Projeye atanmamış · Antigravity kayıtları çalışma alanı yollarını içermez",
+        projectInferred: 'tahmini',
+        projectsUnattributedHint: 'Projeler dosya işlemlerinden tahmin edilir. Kayıtlı klasörlerden hiçbiriyle eşleşmeyen veya birden fazlasıyla eşleşen oturumlar atanmadan kalır.',
         usageLimits: "Kullanım sınırları",
         fiveHourWindow: "5 saatlik dönem",
         weeklyWindow: "Haftalık dönem",
@@ -1339,6 +1340,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: "Antigravity'yi (Beta) etkinleştir",
       help: "Yerel Antigravity konuşma kayıtlarından salt okunur kullanım toplamlarını çıkarır.",
+    },
+    "antigravity.inferProjects": {
+      label: 'Antigravity projelerini tahmin et',
+      help: 'Varsayılan günlük dizinlerinde dosya işlemlerini kayıtlı yerel klasörlerle eşleştirir. Raporlar tahmin edilen klasör adlarını içerir.',
     },
     "antigravity.fileWatchSeconds": {
       label: "Antigravity otomatik yenileme gecikmesi",

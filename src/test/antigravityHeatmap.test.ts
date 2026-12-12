@@ -170,6 +170,7 @@ test('all nine UI locales provide Antigravity view copy and Antigravity setting 
   const locales: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
   const settingKeys = [
     'antigravity.enabled',
+    'antigravity.inferProjects',
     'antigravity.dataDirectory',
     'antigravity.fileWatchSeconds',
     'antigravity.quota.enabled',

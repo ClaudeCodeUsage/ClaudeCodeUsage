@@ -1,4 +1,5 @@
 import { I18n } from '../../i18n';
+import { MAX_EXPORT_NAME_LENGTH } from '../../usageExport';
 import {
   EquivalentCostBreakdown,
 } from '../../weeklyValue';
@@ -492,6 +493,17 @@ export function renderAntigravityAllTimeData(this: WebviewHost): string {
       sharingWorkspace;
   }
 
+export function antigravityProjectLabel(name?: string): string {
+  const copy = I18n.t.providers.antigravity;
+  if (!name) return copy.projectsUnattributedName;
+  const suffix = ' (' + copy.projectInferred + ')';
+  // Keep the qualifier in both the table and length-limited reports.
+  const available = MAX_EXPORT_NAME_LENGTH - suffix.length;
+  const label = name.length > available
+    ? name.slice(0, available - 1).replace(/[\ud800-\udbff]$/, '') + '…' : name;
+  return label + suffix;
+}
+
 export function renderAntigravitySessionData(this: WebviewHost): string {
     const view = this.antigravityView;
     const copy = I18n.t.providers.antigravity;
@@ -533,6 +545,7 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
       '</div>';
     const rows = sessions.map((session) => {
       const roleText = roleLabel(session.role);
+      const project = antigravityProjectLabel(session.projectName);
       const realModels = session.models.filter((m) => m !== 'checkpoint');
       const shownModels = realModels.length > 0 ? realModels : session.models;
       const model = shownModels.join(', ') || '—';
@@ -546,9 +559,9 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
       const metadata = sessionRowMetadata(this, {
         dateKeys: session.dayMembership?.length ? session.dayMembership : [activeDay],
         modelLabels: sessionDrilldownLabels('model', shownModels.map((modelName) => [modelName, modelName])),
-        projectLabels: sessionDrilldownLabels('project', [['unattributed', copy.projectsUnattributedName]]),
+        projectLabels: sessionDrilldownLabels('project', [[session.projectKey ?? 'unattributed', project]]),
         branchLabels: {},
-        searchText: [session.shortId, copy.projectsUnattributedName, ...shownModels].join(' '),
+        searchText: [session.shortId, project, ...shownModels].join(' '),
         hasSubagents: session.subagentCalls > 0 || session.role === 'subagent',
         cost: session.apiEquivalent.pricedTokens > 0 ? session.apiEquivalent.equivalentUsd : null,
         tokens: session.totals.processed,
@@ -573,7 +586,7 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
         '<div class="model-name">' + renderSessionDrawerTrigger(this, {
           provider: 'antigravity', session, title: session.shortId,
         }) + '</div>' +
-        '<div class="model-details">' + this.escapeHtml(roleText) + '</div></div></div></td>' +
+        '<div class="model-details">' + this.escapeHtml(session.projectName ? roleText + ' · ' + project : roleText) + '</div></div></div></td>' +
         '<td>' + this.escapeHtml(model) + '</td>' +
         '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(session.apiEquivalent)) + '">' +
         this.antigravityCostLabel(session.apiEquivalent, session.totals.processed) + '</td>' +
@@ -599,7 +612,9 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
     return '<div class="daily-breakdown"><div class="section-header"><h3>' + this.escapeHtml(copy.sessions) + '</h3>' +
       renderExportButtons(this, 'sessions') + '</div>' +
       '<p class="table-hint">' + this.escapeHtml(I18n.t.popup.sortHint) + '</p>' + toolbar + filterBar +
-      '<div class="session-list" id="sessionList"><div class="daily-table-container" tabindex="0">' +
+      '<div class="session-list" id="sessionList"' +
+      (view.projects.some(row => row.attributed) ? '' : ' data-unattributed-only') +
+      '><div class="daily-table-container" tabindex="0">' +
       '<table class="daily-table sortable-table"><thead><tr>' +
       th('time', copy.date) + th('session', copy.sessionTitle) +
       '<th>' + this.escapeHtml(copy.model) + '</th>' +
@@ -620,10 +635,10 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
       return '<div class="no-data"><p>' + this.escapeHtml(copy.noRecentData) + '</p></div>';
     }
     const rows = projects.map((project) => {
-      const projectLabel = project.attributed ? project.name : copy.projectsUnattributedName;
+      const projectLabel = antigravityProjectLabel(project.attributed ? project.name : undefined);
       return '<tr class="sort-row"><td class="project-cell"><div class="project-name"><span class="project-name-text">' +
         this.escapeHtml(projectLabel) + '</span>' +
-        (project.attributed ? '' : renderSessionDrilldownButton(this, 'project', 'unattributed', copy.projectsUnattributedName)) +
+        renderSessionDrilldownButton(this, 'project', project.projectKey ?? 'unattributed', projectLabel) +
         '</div></td>' +
         '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
         this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +

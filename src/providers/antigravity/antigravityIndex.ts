@@ -1,4 +1,5 @@
 import { ProviderThreadRole, ProviderTokenCounts } from '../providerTypes';
+import { AntigravityProjectCatalog, isProjectDigest, mergeProjectKey } from './antigravityProjectMatch';
 import { AntigravityDiscoveredFile, AntigravityManifest } from './antigravityDiscovery';
 import { parseAntigravityBytes, readAntigravityByteRange } from './antigravityParser';
 import {
@@ -31,6 +32,8 @@ export interface AntigravityTimeBucket {
 }
 
 export interface AntigravityFileAggregate {
+  projectKey?: string | null;
+  projectCatalogRevision?: string;
   fileKey: string;
   sessionKey: string;
   shortId: string;
@@ -80,6 +83,7 @@ export interface AntigravityIndexProgress {
 }
 
 export interface AntigravityIndexUpdateOptions {
+  projectCatalog?: AntigravityProjectCatalog;
   maxBytes?: number;
   maxFiles?: number;
   shouldCancel?: () => boolean;
@@ -143,6 +147,18 @@ function cloneTokenMap(source: Record<string, ProviderTokenCounts>): Record<stri
   return out;
 }
 
+function withoutProject(
+  { projectKey, projectCatalogRevision, ...usage }: AntigravityFileAggregate,
+): AntigravityFileAggregate {
+  return usage;
+}
+
+function markStale(prev: AntigravityFileAggregate): AntigravityFileAggregate {
+  const stale = cloneAggregate(prev);
+  stale.qualityFlags['stale-file'] = 1;
+  return stale;
+}
+
 function cloneAggregate(prev: AntigravityFileAggregate): AntigravityFileAggregate {
   return {
     ...prev,
@@ -195,6 +211,11 @@ function applyParsedSteps(
     agg.qualityFlags[flag] = (agg.qualityFlags[flag] ?? 0) + count;
   }
 
+  if (parsed.projectSteps) {
+    for (const key of parsed.projectSteps.values()) {
+      if (key !== undefined) agg.projectKey = mergeProjectKey(agg.projectKey, key);
+    }
+  }
   for (const step of parsed.steps.values()) {
     addProviderTokens(agg.total, step.tokens);
     if (step.kind === 'checkpoint') {
@@ -289,6 +310,11 @@ function canSafelyMergeTail(
   tail: AntigravityFileParseResult,
 ): boolean {
   if (tail.hadDuplicateStepIndex) return false;
+  if (tail.projectSteps) {
+    for (const index of tail.projectSteps.keys()) {
+      if (index <= prev.maxStepIndex) return false;
+    }
+  }
   for (const stepIndex of tail.steps.keys()) {
     if (stepIndex <= prev.maxStepIndex) {
       return false;
@@ -299,7 +325,7 @@ function canSafelyMergeTail(
 
 /**
  * Incrementally update the Antigravity per-file aggregate index from a discovered manifest.
- * - Unchanged files perform zero body reads.
+ * - Unchanged files with a current project catalog perform zero body reads.
  * - Appended files read only the unread byte tail, falling back to a single-file
  *   full rescan if a duplicate `step_index` revises an earlier step.
  */
@@ -308,6 +334,8 @@ export async function updateAntigravityIndex(
   manifest: AntigravityManifest,
   options: AntigravityIndexUpdateOptions = {},
 ): Promise<AntigravityIndexUpdateResult> {
+  const projectCatalog = options.projectCatalog?.roots.length && isProjectDigest(options.projectCatalog.revision)
+    ? options.projectCatalog : undefined;
   const shouldCancel = options.shouldCancel ?? (() => false);
   const maxBytes = options.maxBytes ?? ANTIGRAVITY_BACKFILL_MAX_BYTES;
   const maxFiles = options.maxFiles ?? ANTIGRAVITY_BACKFILL_MAX_FILES;
@@ -334,17 +362,25 @@ export async function updateAntigravityIndex(
       throw new AntigravityIndexCancelledError();
     }
     const file = manifest.files[i];
-    const prev = Object.prototype.hasOwnProperty.call(previous.files, file.fileKey)
+    const cached = Object.prototype.hasOwnProperty.call(previous.files, file.fileKey)
       ? previous.files[file.fileKey]
       : undefined;
 
-    if (prev && prev.size === file.size && prev.mtimeMs === file.mtimeMs && prev.ino === file.ino) {
+    // Never associate cached evidence with a different set of folders. Disabling
+    // attribution strips both digests without forcing a transcript read.
+    const prev = cached?.projectCatalogRevision && cached.projectCatalogRevision !== projectCatalog?.revision
+      ? withoutProject(cached) : cached;
+    if (prev !== cached) indexChanged = true;
+    const sameCatalog = prev?.projectCatalogRevision === projectCatalog?.revision;
+    const unchanged = prev && prev.size === file.size && prev.mtimeMs === file.mtimeMs && prev.ino === file.ino;
+    if (unchanged && sameCatalog) {
       nextFiles[file.fileKey] = prev;
       continue;
     }
 
     const canAppendTail = Boolean(
       prev &&
+      sameCatalog &&
       file.ino === prev.ino &&
       file.size > prev.byteOffset &&
       prev.byteOffset > 0 &&
@@ -357,11 +393,7 @@ export async function updateAntigravityIndex(
       (budgetFilesUsed >= maxFiles || budgetBytesUsed + estimatedBytes > maxBytes)
     ) {
       incompleteDueToBudget = true;
-      if (prev) {
-        const stale = cloneAggregate(prev);
-        stale.qualityFlags['stale-file'] = 1;
-        nextFiles[file.fileKey] = stale;
-      }
+      if (prev) nextFiles[file.fileKey] = unchanged ? prev : markStale(prev);
       continue;
     }
 
@@ -372,6 +404,7 @@ export async function updateAntigravityIndex(
         bodyReads += 1;
         budgetBytesUsed += tailRead.buffer.length;
         const tailParsed = parseAntigravityBytes(tailRead.buffer, {
+          projectCatalog,
           initialState: {
             sawUserInput: prev.role === 'root',
             sawSystemHeader: prev.role === 'subagent',
@@ -403,7 +436,7 @@ export async function updateAntigravityIndex(
         const fullRead = await readAntigravityByteRange(file.fsPath, 0);
         bodyReads += 1;
         budgetBytesUsed += fullRead.buffer.length;
-        const parsed = parseAntigravityBytes(fullRead.buffer);
+        const parsed = parseAntigravityBytes(fullRead.buffer, { projectCatalog });
         updated = buildAggregateFromFullParse(
           file,
           parsed,
@@ -411,6 +444,7 @@ export async function updateAntigravityIndex(
           fullRead.mtimeMs,
           fullRead.ino,
         );
+        if (projectCatalog) updated.projectCatalogRevision = projectCatalog.revision;
       }
 
       nextFiles[file.fileKey] = updated;
@@ -418,11 +452,7 @@ export async function updateAntigravityIndex(
       budgetFilesUsed += 1;
     } catch {
       failedFiles += 1;
-      if (prev) {
-        const stale = cloneAggregate(prev);
-        stale.qualityFlags['stale-file'] = 1;
-        nextFiles[file.fileKey] = stale;
-      }
+      if (prev) nextFiles[file.fileKey] = unchanged ? prev : markStale(prev);
     }
 
     if (options.onProgress && (i === manifest.files.length - 1 || i % 10 === 0)) {

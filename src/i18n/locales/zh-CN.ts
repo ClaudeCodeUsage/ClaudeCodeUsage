@@ -383,7 +383,8 @@ export const bundle: LocaleBundle = {
         noSessionData: '尚未索引到 Antigravity 会话。',
         noRecentData: '尚未索引到 Antigravity 本地对话记录。',
         projectsUnattributedName: '未归属项目',
-        projectsUnattributedHint: '未归属项目 — Antigravity transcript 不包含工作区路径',
+        projectInferred: '推定',
+        projectsUnattributedHint: '根据文件操作推定项目。未匹配到已登记目录或匹配到多个目录的会话，归入“未归属项目”。',
         usageLimits: '用量限制',
         fiveHourWindow: '5 小时窗口',
         weeklyWindow: '每周窗口',
@@ -1345,6 +1346,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: '启用 Antigravity (Beta)',
       help: '只读扫描本地 Antigravity transcript 并汇总用量。',
+    },
+    "antigravity.inferProjects": {
+      label: '推定 Antigravity 项目',
+      help: '使用默认日志目录时，将文件操作与本机已登记的项目目录匹配。导出的报表会包含推定的目录名。',
     },
     "antigravity.fileWatchSeconds": {
       label: 'Antigravity 实时刷新延迟（秒）',

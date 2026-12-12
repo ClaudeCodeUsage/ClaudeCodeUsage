@@ -104,7 +104,7 @@ test('Sessions filters by role and model, Projects shows Unattributed, and Setti
 
   await page.locator('#tab-workspaces').click();
   await expect(page.locator('#workspaces')).toContainText('Unattributed');
-  await expect(page.locator('#workspaces')).toContainText('Antigravity transcripts do not record workspace paths');
+  await expect(page.locator('#workspaces')).toContainText('multiple registered folders');
 
   await page.locator('#tab-settings').click();
   const pricingInput = page.locator('#set_customModelPricing');
@@ -137,4 +137,39 @@ test('Share & compare includes Antigravity (Beta) and 3-provider option when thr
   await expect(page.locator('#provider-panel')).toContainText('Antigravity (Beta)');
   await expect(page.locator('#combinedHeatmapProvider option[value="all"]')).toHaveCount(1);
   await expect(page.locator('#combinedHeatmapProvider option[value="antigravity"]')).toHaveCount(1);
+});
+
+test('inferred project opens only matching Antigravity sessions and survives a reload', async ({ page }) => {
+  await openAntigravity(page, { fixture: 'antigravity-projects', locale: 'zh-CN' });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-workspaces').click();
+  const project = page.locator('#workspaces .project-name').filter({ hasText: 'Atlas & Co' });
+  await expect(project).toContainText('推定');
+  await expect(page.locator('#workspaces')).toContainText('未归属项目');
+  await project.locator('[data-session-drilldown="project"]').click();
+  const active = page.locator('#sessions [data-session-row]:visible');
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText('ag-root-1');
+  await expect(active).toContainText('Atlas & Co');
+  await expect(page.locator('#sessions')).not.toContainText('private-key');
+  await page.clock.runFor(300);
+  await page.reload();
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText('Atlas & Co');
+
+  // When matching is disabled the next panel has no inferred projects.
+  const url = new URL(page.url());
+  url.pathname = '/__harness_panel__';
+  url.searchParams.set('fixture', 'antigravity');
+  url.searchParams.set('tab', 'sessions');
+  url.searchParams.set('timeRange', 'all');
+  const response = await page.request.get(url.href);
+  expect(response.ok()).toBe(true);
+  await page.evaluate(panel => dispatchEvent(new MessageEvent('message', { data: {
+    ...panel, command: 'dashboardDataPatch', mode: 'active-panel', revision: 10,
+    documentId: window.__ccuPostedMessages.find(m => m.command === 'localDataClientReady').documentId,
+  } })), await response.json());
+  await page.clock.runFor(300);
+  await expect(active).toHaveCount(2);
+  await expect(page.locator('[data-session-remove-filter="project"]')).toHaveCount(0);
 });

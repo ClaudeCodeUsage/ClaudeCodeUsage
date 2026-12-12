@@ -64,6 +64,7 @@ export interface AntigravityViewCopy {
   noSessionData: string;
   noRecentData: string;
   projectsUnattributedName: string;
+  projectInferred: string;
   projectsUnattributedHint: string;
   usageLimits: string;
   fiveHourWindow: string;
@@ -139,8 +140,8 @@ export const ANTIGRAVITY_COPY_EN: AntigravityViewCopy = {
   noSessionData: 'No Antigravity sessions indexed yet.',
   noRecentData: 'No Antigravity transcripts indexed yet.',
   projectsUnattributedName: 'Unattributed',
-  projectsUnattributedHint:
-    'Unattributed — Antigravity transcripts do not record workspace paths',
+  projectInferred: 'inferred',
+  projectsUnattributedHint: 'Projects are inferred from file operations. Sessions matching no registered folders or multiple registered folders remain unattributed.',
   usageLimits: 'Usage Limits',
   fiveHourWindow: '5-hour window',
   weeklyWindow: 'Weekly window',

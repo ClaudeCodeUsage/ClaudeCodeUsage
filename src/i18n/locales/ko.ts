@@ -383,7 +383,8 @@ export const bundle: LocaleBundle = {
         noSessionData: 'Antigravity 세션이 아직 인덱싱되지 않았습니다.',
         noRecentData: 'Antigravity 기록이 아직 인덱싱되지 않았습니다.',
         projectsUnattributedName: '미지정',
-        projectsUnattributedHint: '미지정 — Antigravity 기록에는 작업 영역 경로가 저장되지 않습니다',
+        projectInferred: '추정',
+        projectsUnattributedHint: '파일 작업을 바탕으로 프로젝트를 추정합니다. 일치하는 등록 폴더가 없거나 여러 개면 미지정으로 남습니다.',
         usageLimits: '사용량 한도',
         fiveHourWindow: '5시간 창',
         weeklyWindow: '주간 창',
@@ -1345,6 +1346,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: 'Antigravity (Beta) 활성화',
       help: '로컬 Antigravity 기록을 읽기 전용으로 집계합니다.',
+    },
+    "antigravity.inferProjects": {
+      label: 'Antigravity 프로젝트 추정',
+      help: '기본 로그 경로에서 파일 작업을 등록된 로컬 폴더와 대조합니다. 내보낸 보고서에 추정된 폴더 이름이 포함됩니다.',
     },
     "antigravity.fileWatchSeconds": {
       label: 'Antigravity 실시간 새로고침 지연',

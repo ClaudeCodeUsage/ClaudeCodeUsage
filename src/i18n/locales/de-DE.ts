@@ -383,7 +383,8 @@ export const bundle: LocaleBundle = {
         noSessionData: 'Noch keine Antigravity-Sitzungen indexiert.',
         noRecentData: 'Noch keine Antigravity-Transkripte indexiert.',
         projectsUnattributedName: 'Nicht zugeordnet',
-        projectsUnattributedHint: 'Nicht zugeordnet — Antigravity-Transkripte enthalten keine Arbeitsbereichspfade',
+        projectInferred: 'abgeleitet',
+        projectsUnattributedHint: 'Die Zuordnung basiert auf Dateizugriffen. Sitzungen ohne eindeutigen Treffer in den registrierten Ordnern bleiben ohne Zuordnung.',
         usageLimits: 'Nutzungslimits',
         fiveHourWindow: '5-Stunden-Fenster',
         weeklyWindow: 'Wöchentliches Fenster',
@@ -1345,6 +1346,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: 'Antigravity (Beta) aktivieren',
       help: 'Schreibgeschützte Nutzungsaggregate aus lokalen Antigravity-Transkripten lesen.',
+    },
+    "antigravity.inferProjects": {
+      label: 'Antigravity-Projekte ableiten',
+      help: 'Bei Standardprotokollen werden Dateizugriffe mit registrierten lokalen Ordnern abgeglichen. Berichte enthalten die ermittelten Ordnernamen.',
     },
     "antigravity.fileWatchSeconds": {
       label: 'Antigravity-Live-Aktualisierungsverzögerung',

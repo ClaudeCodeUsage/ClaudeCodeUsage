@@ -633,6 +633,7 @@ Codex 可选状态栏格式沿既有逐文件解析检查点增加一个可选�
 ## Antigravity (Beta) 供应商补充说明
 
 - **源日志（`R3`）**：严格只读读取 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` 或 `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`（或用户配置的 `claudeCodeUsage.antigravity.dataDirectory`），绝不改写或删除源文件。
-- **派生增量索引（`P1b`）**：原子写入 `globalStorageUri/antigravity-index-v1-<hmac>.json`，仅保留 HMAC 匿名化的 `fileKey` / `sessionKey`、数值 Token 汇总、UTC 小时桶与质量标记；绝不持久化原始提示词、回复正文、thinking 文本、工具参数、会话标题或绝对路径。可通过 `claudeCodeUsage.rebuildAntigravityIndex` 或 `claudeCodeUsage.clearAllDerivedData` 清除。
+- **项目推定**（`antigravity.inferProjects`，本机默认开启）仅适用于默认日志目录。读取 `~/.gemini/config/projects/<id>.json` 的本地目录资源 `folderUri` 或 `gitFolder.folderUri`，最多检查 256 个条目、合计 4 MiB、512 个目录。只用有效规划步骤中 `read_file`、`write_file` 和 `edit_file` 的结构化 `Path` 参数做匹配，不打开所指文件。整个会话只匹配到一个目录时，仪表板及主动导出的项目和会话报表会显示目录名并标注“推定”。无匹配或匹配多个目录时仍为未归属。索引只新增本机加盐的目录与目录表版本摘要或冲突标记。关闭后隐藏推定名称，下次刷新索引时移除这些字段。该设置不随备份迁移。
+- **派生增量索引（`P1b`）**：原子写入 `globalStorageUri/antigravity-index-v1-<hmac>.json`，仅保留 HMAC 匿名化的 `fileKey` / `sessionKey`、上述项目推定字段、数值 Token 汇总、UTC 小时桶与质量标记；绝不持久化原始提示词、回复正文、thinking 文本、工具参数、会话标题或绝对路径。可通过 `claudeCodeUsage.rebuildAntigravityIndex` 或 `claudeCodeUsage.clearAllDerivedData` 清除。
 - **可选额度追踪（`antigravity.quota.enabled`，默认 `false`）**：仅当用户显式开启时，无 shell 调用官方 `agy -p /usage --output-format json` 读取模型池剩余比例与重置时间；原始输出与账号信息绝不落盘或打日志，脱敏后的数值观测记入 `quota-observations-v2.json`（`source: "antigravity-cli-usage"`），支持按 `clearQuotaHistory` / `clearAllDerivedData` 清除。
 - **可选自定义模型单价（`customModelPricing`，默认 `""`）**：仅存于扩展 `globalState`（`ccu.setting.customModelPricing`），用于本地估值，可随重置或清除全部数据一并清理。

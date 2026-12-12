@@ -418,6 +418,7 @@ export interface ExtensionConfig {
   codexOptimizationEnabled: boolean;
   antigravityEnabled?: boolean;
   antigravityDataDirectory?: string;
+  antigravityInferProjects?: boolean;
   antigravityFileWatchSeconds?: number;
   antigravityStatusMetric?: 'cost' | 'processed' | 'fresh' | 'output';
   antigravityQuotaEnabled?: boolean;

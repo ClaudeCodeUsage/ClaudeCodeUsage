@@ -383,7 +383,8 @@ export const bundle: LocaleBundle = {
         noSessionData: 'Belum ada sesi Antigravity yang diindeks.',
         noRecentData: 'Belum ada transkrip Antigravity yang diindeks.',
         projectsUnattributedName: 'Tidak terikat proyek',
-        projectsUnattributedHint: 'Tidak terikat proyek — transkrip Antigravity tidak mencatat jalur workspace',
+        projectInferred: 'perkiraan',
+        projectsUnattributedHint: 'Proyek diperkirakan dari operasi berkas. Sesi yang tidak cocok dengan tepat satu folder terdaftar tetap tanpa proyek.',
         usageLimits: 'Batas penggunaan',
         fiveHourWindow: 'Jendela 5 jam',
         weeklyWindow: 'Jendela mingguan',
@@ -1345,6 +1346,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: 'Aktifkan Antigravity (Beta)',
       help: 'Membaca ringkasan penggunaan hanya-baca dari transkrip lokal Antigravity.',
+    },
+    "antigravity.inferProjects": {
+      label: 'Perkirakan proyek Antigravity',
+      help: 'Untuk lokasi log bawaan, cocokkan operasi berkas dengan folder lokal terdaftar. Nama folder hasil perkiraan disertakan dalam laporan.',
     },
     "antigravity.fileWatchSeconds": {
       label: 'Jeda pembaruan langsung Antigravity',

@@ -2361,7 +2361,8 @@ function ccuSetSessionDrilldown(kind, key, label, provider = ccuProviderName()) 
   const state = ccuReadUiState();
   const filters = ccuSafeSessionDrilldowns(state.sessionDrilldown);
   filters[provider] = { ...filters[provider], [kind]: key };
-  __ccuSessionFilterLabels.set(provider + ':' + key, label);
+  // Inferred names can change or be disabled. Resolve them from the current rows.
+  if (provider !== 'antigravity' || kind !== 'project') __ccuSessionFilterLabels.set(provider + ':' + key, label);
   ccuWriteUiState('sessionDrilldown', filters);
   const needsAllTime = kind === 'date' && __ccuTimeRange !== 'all' &&
     !dayKeyInRange(key, resolveGlobalTimeRange(__ccuTimeRange, __tz || 'UTC'));
@@ -2542,6 +2543,14 @@ function applySessionFilters() {
   var list = document.getElementById('sessionList');
   const rows = Array.from(list?.querySelectorAll('tr.sort-row') || []);
   const filters = sanitizeSessionDrilldown(ccuReadUiState().sessionDrilldown?.[ccuProviderName()]);
+  if (filters.project && list?.hasAttribute('data-unattributed-only') &&
+      !rows.some(row => ccuSessionRowMetadata(row)?.projectLabels?.[filters.project])) {
+    delete filters.project;
+    const drilldowns = ccuSafeSessionDrilldowns(ccuReadUiState().sessionDrilldown);
+    drilldowns.antigravity = filters;
+    ccuWriteUiState('sessionDrilldown', drilldowns);
+    ccuSyncUiStateToHost();
+  }
   const hasSubagents = document.querySelector('[data-session-subagents]')?.checked === true;
   ccuRenderSessionPills(filters, rows);
   let count = 0;

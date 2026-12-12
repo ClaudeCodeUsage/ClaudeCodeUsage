@@ -231,3 +231,23 @@ test('a failed import restores existing values and clears newly created override
   assert.deepEqual([...values], [['ccu.setting.dailyBudgetUsd', 11]]);
   assert.deepEqual(status.mock.calls.at(-1)?.arguments, [I18n.t.settingsUx.importSettingsFailed, true]);
 });
+
+test('Antigravity reports label inferred folders consistently and omit internal keys', async () => {
+  const provider = host();
+  provider.currentProvider = 'antigravity';
+  const totals = { fresh: 3, output: 2, cachedInput: 1, input: 2, processed: 4 };
+  const row = { projectKey: 'secret-key', totals, apiEquivalent: { pricedTokens: 0 } };
+  provider.getAntigravityRange = () => ({
+    sessions: ['Atlas', 'a'.repeat(120)].map(projectName => ({
+      ...row, projectName, models: [], durationMs: 4, lastTimestamp: 0,
+    })),
+    projects: [{ ...row, attributed: true, name: 'Atlas', sessions: 1 }],
+  });
+  for (const dataset of ['sessions', 'projects']) {
+    await provider.exportUsageDataInteractive(dataset, 'json');
+    const content = saved[saved.length - 1];
+    assert.match(JSON.parse(content).rows[0].project_name, /Atlas.*inferred/i);
+    if (dataset === 'sessions') assert.match(JSON.parse(content).rows[1].project_name, /inferred/i);
+    assert.ok(!content.includes('secret-key'));
+  }
+});

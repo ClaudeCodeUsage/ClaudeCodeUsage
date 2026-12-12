@@ -78,6 +78,8 @@ export interface AntigravityMonthlyUsageView {
 }
 
 export interface AntigravitySessionView {
+  projectKey?: string;
+  projectName?: string;
   sessionKey: string;
   shortId: string;
   role: ProviderThreadRole;
@@ -98,6 +100,7 @@ export interface AntigravitySessionView {
 }
 
 export interface AntigravityProjectRow {
+  projectKey?: string;
   name: string;
   attributed: boolean;
   sessions: number;
@@ -159,6 +162,8 @@ export interface AntigravityUsageView {
 }
 
 export interface AntigravityProviderSnapshot {
+  /** File key → unique registered folder. Display names never enter the index. */
+  projectLabels?: ReadonlyMap<string, { key: string; name: string }>;
   provider: 'antigravity';
   index: AntigravityIndexV1;
   limits: ProviderLimitSnapshot[];
@@ -375,6 +380,41 @@ function mergeModelsInto(
   }
 }
 
+type ProjectAccumulator = {
+  label?: { key: string; name: string };
+  sessions: number;
+  totals: AntigravityMetricTotals;
+  models: Record<string, ProviderTokenCounts>;
+};
+
+function addProjectSession(
+  groups: Map<string, ProjectAccumulator>,
+  label: ProjectAccumulator['label'],
+  slots: readonly { bucket: AntigravityTimeBucket }[],
+): void {
+  const key = label?.key ?? '';
+  let group = groups.get(key);
+  if (!group) {
+    group = { label, sessions: 0, totals: emptyAntigravityTotals(), models: Object.create(null) };
+    groups.set(key, group);
+  }
+  group.sessions++;
+  for (const { bucket } of slots) {
+    addTotals(group.totals, bucket.tokens, bucket.turns, bucket.checkpoints);
+    mergeModelsInto(group.models, bucket.models);
+  }
+}
+
+function projectRows(groups: Map<string, ProjectAccumulator>): AntigravityProjectRow[] {
+  return [...groups.values()].map(({ label, sessions, totals, models }) => ({
+    ...(label ? { projectKey: label.key } : {}),
+    name: label?.name ?? 'Unattributed',
+    attributed: Boolean(label),
+    sessions, turns: totals.turns, totals, apiEquivalent: summarizeEquivalentMap(models),
+  })).sort((a, b) => Number(b.attributed) - Number(a.attributed) ||
+    b.totals.processed - a.totals.processed || a.name.localeCompare(b.name));
+}
+
 function create24HourZeroGrid(): AntigravityHourlyUsageView[] {
   const hours: AntigravityHourlyUsageView[] = [];
   for (let h = 0; h < 24; h += 1) {
@@ -454,6 +494,8 @@ export function buildAntigravityUsageView(
   const allModels: Record<string, ProviderTokenCounts> = Object.create(null);
   const qualityFlags: Record<string, number> = Object.create(null);
   const sessions: AntigravitySessionView[] = [];
+  const groups = new Map<string, ProjectAccumulator>();
+  const sessionsByFile = new Map<string, AntigravitySessionView>();
   let allRootSessions = 0;
   let allSubagentSessions = 0;
 
@@ -468,8 +510,13 @@ export function buildAntigravityUsageView(
     else if (file.role === 'subagent') allSubagentSessions += 1;
 
     const slots = extractFileZoneSlots(file, timeZone);
+    const label = snapshot.projectLabels?.get(file.fileKey);
+    addProjectSession(groups, label, slots);
     const session: AntigravitySessionView = {
-      sessionKey: file.sessionKey,
+      ...(label ? { projectKey: label.key, projectName: label.name } : {}),
+      // The IDE and CLI can use the same conversation ID in distinct roots.
+      // Use the root-qualified pseudonym for the view and its drawer.
+      sessionKey: file.fileKey,
       shortId: file.shortId,
       role: file.role,
       firstTimestamp: file.firstTimestamp,
@@ -493,6 +540,7 @@ export function buildAntigravityUsageView(
       modelUsage: { value: file.models },
     });
     sessions.push(session);
+    sessionsByFile.set(file.fileKey, session);
     for (const slot of slots) {
       addTotals(allTotals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
       mergeModelsInto(allModels, slot.bucket.models);
@@ -500,9 +548,9 @@ export function buildAntigravityUsageView(
       const dayAcc = getOrCreateDay(dayMap, slot.day);
       addTotals(dayAcc.totals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
       mergeModelsInto(dayAcc.models, slot.bucket.models);
-      dayAcc.sessions.add(file.sessionKey);
-      if (file.role === 'root') dayAcc.rootSessions.add(file.sessionKey);
-      else if (file.role === 'subagent') dayAcc.subagentSessions.add(file.sessionKey);
+      dayAcc.sessions.add(file.fileKey);
+      if (file.role === 'root') dayAcc.rootSessions.add(file.fileKey);
+      else if (file.role === 'subagent') dayAcc.subagentSessions.add(file.fileKey);
 
       if (slot.hour !== null) {
         let hourAcc = dayAcc.hours.get(slot.hour);
@@ -599,20 +647,6 @@ export function buildAntigravityUsageView(
   void rollingDaySet;
 
   const allTimeEquivalent = summarizeEquivalentMap(allModels);
-  const projects: AntigravityProjectRow[] =
-    sessions.length > 0
-      ? [
-          {
-            name: 'Unattributed',
-            attributed: false,
-            sessions: sessions.length,
-            turns: allTotals.turns,
-            totals: allTotals,
-            apiEquivalent: allTimeEquivalent,
-          },
-        ]
-      : [];
-
   const view: AntigravityUsageView = {
     provider: 'antigravity',
     snapshotDay,
@@ -653,7 +687,7 @@ export function buildAntigravityUsageView(
       partial,
     },
     sessions,
-    projects,
+    projects: projectRows(groups),
     dailyForHeatmap,
     coverage: snapshot.index.coverage,
     qualityFlags,
@@ -661,7 +695,7 @@ export function buildAntigravityUsageView(
     limit: snapshot.limit,
   };
   Object.defineProperty(view, 'readUsageRange', {
-    value: buildAntigravityRangeReader(snapshot, view), enumerable: false, configurable: true,
+    value: buildAntigravityRangeReader(snapshot, view, sessionsByFile), enumerable: false, configurable: true,
   });
   return view;
 }
@@ -669,8 +703,8 @@ export function buildAntigravityUsageView(
 function buildAntigravityRangeReader(
   snapshot: AntigravityProviderSnapshot,
   view: AntigravityUsageView,
+  sessionsByFile: ReadonlyMap<string, AntigravitySessionView>,
 ): AntigravityRangeReader {
-  const sessionsByKey = new Map(view.sessions.map((session) => [session.sessionKey, session]));
   return (acceptsDay, singleDay, section) => {
     let partial = !view.coverage.complete;
     const days = new Map<string, DayAccumulator>();
@@ -678,6 +712,7 @@ function buildAntigravityRangeReader(
     const models: Record<string, ProviderTokenCounts> = Object.create(null);
     const counts = { sessions: 0, rootSessions: 0, subagentSessions: 0 };
     const sessions: AntigravitySessionView[] = [];
+    const groups = new Map<string, ProjectAccumulator>();
     for (const file of Object.values(snapshot.index.files)) {
       const slots = extractFileZoneSlots(file, view.timeZone, (firstDay, lastDay) => {
         if (acceptsDay(firstDay) || acceptsDay(lastDay)) partial = true;
@@ -705,7 +740,8 @@ function buildAntigravityRangeReader(
           mergeModelsInto(sessionModels, bucket.models);
         }
       }
-      const session = sessionsByKey.get(file.sessionKey);
+      if (section === 'workspaces') addProjectSession(groups, snapshot.projectLabels?.get(file.fileKey), slots);
+      const session = sessionsByFile.get(file.fileKey);
       if (section === 'sessions' && session) {
         const scoped: AntigravitySessionView = {
           ...session,
@@ -732,9 +768,7 @@ function buildAntigravityRangeReader(
     };
     return {
       scope, daily, hourly: singleDay ? buildHourlyRows(days.get(singleDay)?.hours ?? new Map()) : [],
-      projects: section === 'workspaces' && counts.sessions > 0
-        ? [{ name: 'Unattributed', attributed: false, sessions: counts.sessions, turns: totals.turns, totals, apiEquivalent }]
-        : [],
+      projects: projectRows(groups),
       sessions: sessions.sort((a, b) => b.lastTimestamp - a.lastTimestamp || a.sessionKey.localeCompare(b.sessionKey)),
       partial,
     };

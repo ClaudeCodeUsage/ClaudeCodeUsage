@@ -61,6 +61,7 @@ hazırlanmıştır.
 - **Ortak tarih aralığı** — Claude, Codex ve Antigravity kullanımını aynı tarihlerde karşılaştırın. Tahmini maliyetler her sağlayıcı için ayrı gösterilir.
 - **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun.
 - **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin.
+- Codex tahminlerine GPT-6.3 Astra eklendi. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
 - **İsteğe bağlı görünümler** — durum çubuğundaki hızlı eylemleri veya yan çubuktaki kullanım görünümünü etkinleştirin.
 
 Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.

@@ -941,6 +941,9 @@ async function renderHarness({
     let agView = null;
     if (includeAntigravity) {
       agSnapshot = buildAntigravityHarnessSnapshot(antigravityQuota, now);
+      if (fixture === 'antigravity-projects') {
+        agSnapshot.projectLabels = new Map([['file-root', { key: 'private-key', name: 'Atlas & Co' }]]);
+      }
       if (pricingCatalog) expandPricingCatalogAntigravity(agSnapshot);
       agView = buildAntigravityUsageView(agSnapshot, { timeZone, now });
       provider.updateAntigravityData(

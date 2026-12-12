@@ -383,7 +383,8 @@ export const bundle: LocaleBundle = {
         noSessionData: '尚未索引到 Antigravity 工作階段。',
         noRecentData: '尚未索引到 Antigravity 對話紀錄。',
         projectsUnattributedName: '未歸屬專案',
-        projectsUnattributedHint: '未歸屬專案 — Antigravity transcript 不包含工作區路徑',
+        projectInferred: '推定',
+        projectsUnattributedHint: '根據檔案操作推定專案。沒有符合的已登記資料夾或符合多個資料夾的工作階段，列為「未歸屬專案」。',
         usageLimits: '用量限制',
         fiveHourWindow: '5 小時視窗',
         weeklyWindow: '每週視窗',
@@ -1345,6 +1346,10 @@ export const bundle: LocaleBundle = {
     "antigravity.enabled": {
       label: '啟用 Antigravity (Beta)',
       help: '唯讀讀取本機 Antigravity transcript 統計用量。',
+    },
+    "antigravity.inferProjects": {
+      label: '推定 Antigravity 專案',
+      help: '使用預設記錄目錄時，比對檔案操作與本機已登記的專案資料夾。匯出的報表會包含推定的資料夾名稱。',
     },
     "antigravity.fileWatchSeconds": {
       label: 'Antigravity 即時重新整理延遲（秒）',

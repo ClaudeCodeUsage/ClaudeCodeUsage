@@ -7,6 +7,7 @@ const LEGACY_SETTINGS_FORMAT = 'claude-code-usage-settings';
 /** Earlier v1 backups can include these, but they belong to the destination machine. */
 export const EXCLUDED_PORTABLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   'antigravity.quota.enabled',
+  'antigravity.inferProjects',
   'usageLimitTracking',
   'enableSessionActions',
   'showCostliestMessages',

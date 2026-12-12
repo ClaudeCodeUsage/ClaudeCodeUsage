@@ -32,6 +32,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
 
 #### Changed
+- Antigravity now labels inferred projects in Workspaces, Sessions and exported reports. For default log locations, file operations must match exactly one registered local folder. Missing or conflicting matches stay unattributed. Turn off **Infer Antigravity projects** in Settings to disable matching.
 - Claude quota and the burn forecast start collapsed below the usage summary and model breakdown. Expand the row for details or a manual refresh. The dashboard remembers the choice.
 - Codex API-equivalent estimates now include GPT-6.3 Astra at Standard short-context rates. Historical achievement prices stay fixed.
 - The dashboard uses provider tabs and up to five domain tabs. Settings opens from the top bar, and Projects, Branches, and Workflows are grouped under Workspaces. Existing tab routes continue to open their corresponding views.

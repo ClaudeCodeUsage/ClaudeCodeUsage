@@ -223,10 +223,8 @@ export function projectAntigravityRange(
     scope, daily,
     hourly: singleDay ? singleDay === view.snapshotDay ? view.today.hourly
       : view.last30Days.hourlyByDay[singleDay] ?? [] : [],
-    projects: section === 'workspaces' ? allTime ? view.projects : sessions.length > 0 ? [{
-      name: 'Unattributed', attributed: false, sessions: sessions.length, turns: scope.totals.turns,
-      totals: scope.totals, apiEquivalent: scope.apiEquivalent,
-    }] : [] : [],
+    // A detached daily summary has no per-file buckets for a narrower project split.
+    projects: section === 'workspaces' && allTime ? view.projects : [],
     sessions: section === 'sessions' ? sessions : [],
     partial: scope.partial,
   };

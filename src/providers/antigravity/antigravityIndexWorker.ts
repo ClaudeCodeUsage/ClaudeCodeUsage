@@ -84,6 +84,7 @@ export async function runAntigravityWorkerRefresh(
 
     const parseStarted = now();
     const updated = await updateAntigravityIndex(previous, manifest, {
+      projectCatalog: request.projectCatalog,
       maxBytes,
       maxFiles,
       shouldCancel: runtime.isCancelled,
