@@ -1,10 +1,15 @@
 import * as vscode from 'vscode';
-import { ClaudeApiUsageResponse, ContextWindowInfo, UsageData } from './types';
+import { multiProviderQuota } from './multiProviderQuota';
+import { ClaudeApiUsageResponse, ContextWindowInfo, StatusBarMultiMetric, UsageData } from './types';
+import type { ClaudeCredentialStatus } from './claudeApiClient';
+import type { ClaudeFiveHourBurnEstimate } from './claudeQuotaBurn';
+import { claudeQuotaCopyFor } from './claudeUiCopy';
 import { I18n, weeklyQuotaPaceCopy } from './i18n';
 import {
   CONTEXT_FILL_THRESHOLDS,
   QUOTA_FILL_THRESHOLDS,
   fillLevel,
+  compactReset,
   formatMonthlyReset,
   formatQuotaStatusText,
   formatResetCell,
@@ -48,6 +53,24 @@ import {
   QUOTA_PACE_MAX_WINDOWS,
 } from './quotaPaceAdapters';
 
+export interface StatusBarProviderSummary {
+  provider: UsageProvider;
+  name: string;
+  todayCost?: string;
+  coreTokens?: string;
+  remainingQuota?: string;
+  eta?: string;
+}
+
+const HOVER_COMMANDS = {
+  refresh: 'claudeCodeUsage.refresh',
+  switchProvider: 'claudeCodeUsage.switchStatusBarProvider',
+  refreshQuotas: 'claudeCodeUsage.refreshAllQuotas',
+  settings: 'claudeCodeUsage.openDashboardSettings',
+} as const;
+const ENABLED_HOVER_COMMANDS = Object.values(HOVER_COMMANDS);
+type HoverCommand = typeof HOVER_COMMANDS[keyof typeof HOVER_COMMANDS];
+
 export class StatusBarManager {
   private statusBarItem: vscode.StatusBarItem;
   private quotaItem: vscode.StatusBarItem;
@@ -66,6 +89,9 @@ export class StatusBarManager {
   private showScopedWeekly: boolean = false;
   private codexUsageFormat: string = '';
   private showWeeklyQuotaPace: boolean = false;
+  private hoverQuickActions = false;
+  private hoverMultiProvider = false;
+  private hoverProviders: readonly StatusBarProviderSummary[] = [];
   private lastClaudePace: QuotaPaceAdapterSnapshot | null = null;
   private previousClaudePace: QuotaPaceAdapterSnapshot | null = null;
   // Quota display preferences.
@@ -74,6 +100,7 @@ export class StatusBarManager {
   private resetCountdownFormat: ResetCountdownFormat = 'decimal'; // style of that countdown (#74)
   private quotaFormat: string = '';           // statusBarQuotaFormat; '' keeps the built-in layout
   private provider: UsageProvider = 'claude';
+  private combination?: {providers: readonly UsageProvider[]; metric: StatusBarMultiMetric};
   private lastClaudeUsage: {
     todayData: UsageData | null;
     workspaceTodayData: UsageData | null;
@@ -81,6 +108,8 @@ export class StatusBarManager {
     monthData: UsageData | null;
   } | null = null;
   private lastClaudeQuota: ClaudeApiUsageResponse | null = null;
+  private lastClaudeFiveHourBurn: ClaudeFiveHourBurnEstimate | null = null;
+  private lastClaudeCredentialStatus: ClaudeCredentialStatus | null = null;
   private lastClaudeContext: ContextWindowInfo | null = null;
   private lastCodex: {
     scope: CodexUsageScopeView;
@@ -118,6 +147,7 @@ export class StatusBarManager {
 
   setLoading(loading: boolean): void {
     this.isLoading = loading;
+    if (this.combination) return;
     if ((this.provider === 'codex' && this.lastCodex) ||
         (this.provider === 'antigravity' && this.lastAntigravity)) {
       return;
@@ -125,7 +155,100 @@ export class StatusBarManager {
     this.updateStatusBar();
   }
 
+  /** Reuse the three existing entries, one per enabled selection, in provider order. */
+  setMultiProviderDisplay(providers: readonly UsageProvider[], metric: StatusBarMultiMetric): void {
+    this.combination = { providers, metric };
+    this.provider = providers[0] ?? 'claude';
+    this.renderCombination();
+  }
+
+  private clearCombinedItem(item: vscode.StatusBarItem): void {
+    item.hide();
+    item.command = 'claudeCodeUsage.showDetails';
+    item.backgroundColor = undefined;
+    item.text = '';
+    item.tooltip = undefined;
+  }
+
+  private renderCombination(): void {
+    if (!this.combination) return;
+    const { providers, metric } = this.combination;
+    const enabled = metric === 'usage' ? this.showCost : this.usageLimitTracking;
+    const now = Date.now();
+    const items = [this.statusBarItem, this.quotaItem, this.contextItem];
+    items.forEach((item, index) => {
+      const provider = providers[index];
+      if (!enabled || !provider) {
+        this.clearCombinedItem(item);
+        if (!index) {
+          item.text = '$(graph)';
+          item.command = HOVER_COMMANDS.settings;
+          const preference = !provider ? 'statusBarProvider' : metric === 'usage' ? 'showCost' : 'usageLimitTracking';
+          const label = I18n.settingText(preference).label ?? (metric === 'usage'
+            ? I18n.t.popup.today : I18n.t.popup.quota5h + ' / ' + I18n.t.popup.quotaWeekly);
+          item.tooltip = this.withHoverConsole(I18n.t.popup.settings + ' · ' + label);
+          item.show();
+        }
+        return;
+      }
+      const name = provider === 'codex' ? 'Codex' : provider === 'antigravity' ? 'Antigravity' : 'Claude';
+      const prefix = provider === 'codex' ? 'CX' : provider === 'antigravity' ? 'AG' : 'CC';
+      item.command = { command: 'claudeCodeUsage.showDetails', title: name, arguments: [provider] };
+      item.backgroundColor = undefined;
+      if (metric === 'usage') {
+        item.text = this.combinedUsageText(provider, now) ?? prefix + ' —';
+        item.tooltip = this.withHoverConsole(name + ' · ' + item.text);
+      } else {
+        const quota = multiProviderQuota(provider === 'claude'
+          ? {provider, usage: this.lastClaudeQuota}
+          : provider === 'codex'
+            ? {provider, limit: this.lastCodex?.limit ?? null}
+            : {provider, limits: this.lastAntigravity?.limits ?? [], limit: this.lastAntigravity?.limit ?? null},
+          metric, now);
+        const period = metric === 'weekly' ? 'wk' : '5h';
+        const used = quota ? Math.round(quota.usedPercent) + '%' : '—';
+        const reset = quota?.resetsAt ? new Date(quota.resetsAt).toISOString() : undefined;
+        const countdown = reset && this.showResetInBar ? compactReset(reset, now, this.resetCountdownFormat) : '';
+        item.text = prefix + ' ' + period + ' ' + I18n.t.providers.codex.used + ' ' + used +
+          (countdown ? ' ↻' + countdown : '');
+        item.tooltip = this.withHoverConsole([
+          name, quota?.groupLabel, I18n.settingText('statusBarMultiMetric').options?.[metric], used,
+          reset && formatResetCell(reset, {now, format: this.resetCountdownFormat}),
+        ].filter(Boolean).join(' · '));
+        if (quota) item.backgroundColor = this.fillBackground(fillLevel(quota.usedPercent, QUOTA_FILL_THRESHOLDS));
+      }
+      item.show();
+    });
+  }
+
+  private combinedUsageText(provider: UsageProvider, now: number): string | undefined {
+    if (provider === 'codex') {
+      const cx = this.lastCodex;
+      if (!cx) return;
+      const text = formatCodexStatus(cx.scope, cx.metric, null, now, {usageFormat: this.codexUsageFormat}).text;
+      return /^(CX|Codex)\b/i.test(text) ? text : 'CX ' + text;
+    }
+    if (provider === 'antigravity') {
+      const ag = this.lastAntigravity;
+      return ag ? formatAntigravityStatus(ag.view.today, ag.metric, null, now).text : undefined;
+    }
+    const usage = this.lastClaudeUsage;
+    if (!usage?.todayData || usage.error) return;
+    if (this.metric === 'monthly-cost') {
+      return usage.monthData ? 'CC $(calendar) ' + I18n.formatCurrency(usage.monthData.totalCost) : undefined;
+    }
+    const d = usage.todayData;
+    return 'CC ' + (this.metric === 'tokens'
+      ? I18n.formatTokensCompact(d.totalInputTokens + d.totalOutputTokens + d.totalCacheCreationTokens + d.totalCacheReadTokens)
+      : I18n.formatCurrency(d.totalCost));
+  }
+
   setProvider(provider: UsageProvider): void {
+    if (this.combination) {
+      this.combination = undefined;
+      for (const item of [this.statusBarItem, this.quotaItem, this.contextItem]) this.clearCombinedItem(item);
+      if (provider === 'claude' && !this.lastClaudeUsage) this.showNoData();
+    }
     this.provider = provider;
     if (provider === 'codex') {
       this.contextItem.hide();
@@ -139,7 +262,7 @@ export class StatusBarManager {
         );
       } else {
         this.statusBarItem.text = 'CX —';
-        this.statusBarItem.tooltip = I18n.t.providers.codex.noDailyData;
+        this.statusBarItem.tooltip = this.withHoverConsole(I18n.t.providers.codex.noDailyData);
         this.statusBarItem.backgroundColor = undefined;
         this.quotaItem.hide();
         this.applyCostVisibility();
@@ -157,7 +280,7 @@ export class StatusBarManager {
         );
       } else {
         this.statusBarItem.text = 'AG —';
-        this.statusBarItem.tooltip = 'Antigravity';
+        this.statusBarItem.tooltip = this.withHoverConsole('Antigravity');
         this.statusBarItem.backgroundColor = undefined;
         this.quotaItem.hide();
         this.applyCostVisibility();
@@ -173,8 +296,80 @@ export class StatusBarManager {
         this.lastClaudeUsage.monthData,
       );
     }
-    this.updateQuota(this.lastClaudeQuota, this.lastClaudePace, this.previousClaudePace);
+    this.updateQuota(
+      this.lastClaudeQuota,
+      this.lastClaudePace,
+      this.previousClaudePace,
+      this.lastClaudeFiveHourBurn,
+      this.lastClaudeCredentialStatus,
+    );
     this.updateContext(this.lastClaudeContext);
+  }
+
+  setHoverOptions({ quickActions, multiProvider }: { quickActions: boolean; multiProvider: boolean }): void {
+    if (this.hoverQuickActions === quickActions && this.hoverMultiProvider === multiProvider) return;
+    this.hoverQuickActions = quickActions;
+    this.hoverMultiProvider = multiProvider;
+    this.renderHoverChanges();
+  }
+
+  setMultiProviderSummary(providers: readonly StatusBarProviderSummary[]): void {
+    if (providers.length === this.hoverProviders.length && providers.every((entry, index) => {
+      const previous = this.hoverProviders[index];
+      return entry.provider === previous.provider && entry.name === previous.name &&
+        entry.todayCost === previous.todayCost && entry.coreTokens === previous.coreTokens &&
+        entry.remainingQuota === previous.remainingQuota && entry.eta === previous.eta;
+    })) return;
+    this.hoverProviders = providers;
+    if (this.hoverQuickActions || this.hoverMultiProvider) this.renderHoverChanges();
+  }
+
+  private renderHoverChanges(): void {
+    if (this.combination) return this.renderCombination();
+    const wasLoading = this.isLoading;
+    this.setProvider(this.provider);
+    if (wasLoading) this.setLoading(true);
+  }
+
+  private withHoverConsole(tooltip: string | vscode.MarkdownString): string | vscode.MarkdownString {
+    if (!this.hoverQuickActions && !this.hoverMultiProvider) return tooltip;
+    const md = typeof tooltip === 'string'
+      ? new vscode.MarkdownString().appendMarkdown(this.escapeHoverText(tooltip))
+      : tooltip;
+    const providers = this.hoverProviders;
+    const popup = I18n.t.popup;
+    const copy = I18n.t.statusBar;
+
+    if (this.hoverMultiProvider && providers.length) {
+      const row = (label: string, values: readonly (string | undefined)[]): void => {
+        md.appendMarkdown(`| ${label} | ${values.map((value) => value ? this.escapeHoverText(value) : '—').join(' | ')} |\n`);
+      };
+      md.appendMarkdown('\n\n');
+      row(popup.today, providers.map((entry) => entry.name));
+      md.appendMarkdown(`|:--|${providers.map(() => '--:|').join('')}\n`);
+      row(popup.cost, providers.map((entry) => entry.todayCost));
+      row(copy.coreTokens, providers.map((entry) => entry.coreTokens));
+      row(copy.quotaRemaining, providers.map((entry) => entry.remainingQuota));
+      if (providers.some((entry) => entry.eta)) row(copy.fiveHourEta, providers.map((entry) => entry.eta));
+    }
+    if (this.hoverQuickActions) {
+      const link = (label: string, command: HoverCommand, provider?: UsageProvider): string => {
+        const args = provider ? `?${encodeURIComponent(JSON.stringify([provider]))}` : '';
+        return `[${this.escapeHoverText(label)}](command:${command}${args})`;
+      };
+      const actions = [
+        link(`↻ ${popup.refresh}`, HOVER_COMMANDS.refresh),
+        ...providers.map(({ name, provider }) => {
+          const action = link(name, HOVER_COMMANDS.switchProvider, provider);
+          return provider === this.provider ? `**${action}**` : action;
+        }),
+        link(`⚡ ${copy.refreshQuota}`, HOVER_COMMANDS.refreshQuotas),
+        link(`⚙ ${popup.settings}`, HOVER_COMMANDS.settings),
+      ];
+      md.isTrusted = { enabledCommands: ENABLED_HOVER_COMMANDS };
+      md.appendMarkdown(`\n\n${actions.join(' · ')}`);
+    }
+    return md;
   }
 
   /** Apply the showCost / showContext settings. Hiding takes effect
@@ -212,6 +407,7 @@ export class StatusBarManager {
         this.lastCodex.previousPace = null;
       }
     }
+    if (this.combination) return this.renderCombination();
     if (!showContext) {
       this.contextItem.hide();
     }
@@ -236,7 +432,13 @@ export class StatusBarManager {
         this.lastAntigravity.limit,
       );
     } else if (this.provider === 'claude' && this.lastClaudeQuota) {
-      this.updateQuota(this.lastClaudeQuota, this.lastClaudePace, this.previousClaudePace);
+      this.updateQuota(
+      this.lastClaudeQuota,
+      this.lastClaudePace,
+      this.previousClaudePace,
+      this.lastClaudeFiveHourBurn,
+      this.lastClaudeCredentialStatus,
+    );
     }
   }
 
@@ -256,7 +458,7 @@ export class StatusBarManager {
     if (!hasContextEntry && !this.usageLimitTracking) {
       // Sole remaining entry point: an icon that opens the dashboard.
       this.statusBarItem.text = '$(graph)';
-      this.statusBarItem.tooltip = I18n.t.popup.title;
+      this.statusBarItem.tooltip = this.withHoverConsole(I18n.t.popup.title);
       this.statusBarItem.backgroundColor = undefined;
       this.statusBarItem.show();
     } else {
@@ -277,6 +479,7 @@ export class StatusBarManager {
       error,
       monthData: monthData ?? null,
     };
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'claude') {
       return;
     }
@@ -306,7 +509,7 @@ export class StatusBarManager {
   private updateStatusBar(): void {
     if (this.isLoading) {
       this.statusBarItem.text = `$(sync~spin) ${I18n.t.statusBar.loading}`;
-      this.statusBarItem.tooltip = I18n.t.statusBar.loading;
+      this.statusBarItem.tooltip = this.withHoverConsole(I18n.t.statusBar.loading);
       this.applyCostVisibility();
       return;
     }
@@ -337,9 +540,9 @@ export class StatusBarManager {
     }
     this.statusBarItem.text = text;
 
-    this.statusBarItem.tooltip = this.metric === 'monthly-cost'
+    this.statusBarItem.tooltip = this.withHoverConsole(this.metric === 'monthly-cost'
       ? this.createMonthlyTooltip(monthData)
-      : this.createTooltip(todayData, ws);
+      : this.createTooltip(todayData, ws));
     this.statusBarItem.backgroundColor = undefined;
     this.applyCostVisibility();
   }
@@ -351,6 +554,7 @@ export class StatusBarManager {
    */
   updateContext(info: ContextWindowInfo | null): void {
     this.lastClaudeContext = info;
+    if (this.combination) return;
     if (this.provider !== 'claude') {
       this.contextItem.hide();
       return;
@@ -372,7 +576,7 @@ export class StatusBarManager {
     const md = new vscode.MarkdownString();
     md.supportThemeIcons = true;
     md.supportHtml = true;
-    md.appendMarkdown(`**${t.contextWindow}** — ${info.model}\n\n`);
+    md.appendMarkdown(`**${t.contextWindow}** — ${this.escapeTrustedDetail(info.model)}\n\n`);
     // One HTML table following the tooltip convention — left column is the
     // label / visual, right column is the value. So the bar sits on the left and
     // its percentage on the right, lining up with the figures below. "~" marks a
@@ -389,8 +593,16 @@ export class StatusBarManager {
     md.appendMarkdown(html + '\n\n');
     // Two short, actionable lines (the rest of the explanation lives in Settings).
     md.appendMarkdown(`*${t.contextHint}*  \n*${t.contextHintCompact}*`);
-    this.contextItem.tooltip = md;
+    this.contextItem.tooltip = this.withHoverConsole(md);
     this.contextItem.show();
+  }
+
+  setClaudeQuotaMeta(
+    fiveHourBurn: ClaudeFiveHourBurnEstimate | null,
+    credentialStatus: ClaudeCredentialStatus | null,
+  ): void {
+    this.lastClaudeFiveHourBurn = fiveHourBurn;
+    this.lastClaudeCredentialStatus = credentialStatus;
   }
 
   /**
@@ -402,10 +614,17 @@ export class StatusBarManager {
     usageLimits: ClaudeApiUsageResponse | null,
     pace: QuotaPaceAdapterSnapshot | null = null,
     previousPace: QuotaPaceAdapterSnapshot | null = null,
+    fiveHourBurn?: ClaudeFiveHourBurnEstimate | null,
+    credentialStatus?: ClaudeCredentialStatus | null,
   ): void {
     this.lastClaudeQuota = usageLimits;
+    if (fiveHourBurn !== undefined) this.lastClaudeFiveHourBurn = fiveHourBurn;
+    if (credentialStatus !== undefined) this.lastClaudeCredentialStatus = credentialStatus;
+    const activeBurn = this.lastClaudeFiveHourBurn;
+    const activeCred = this.lastClaudeCredentialStatus;
     this.lastClaudePace = this.showWeeklyQuotaPace && this.usageLimitTracking ? pace : null;
     this.previousClaudePace = this.lastClaudePace ? previousPace : null;
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'claude') {
       return;
     }
@@ -431,7 +650,10 @@ export class StatusBarManager {
       showScopedWeekly: this.showScopedWeekly,
       resetFormat: this.resetCountdownFormat,
       // When set this names the windows itself, so the toggles above no longer apply.
-      template: this.quotaFormat
+      template: this.quotaFormat,
+      fiveHourBurn: activeBurn
+        ? { status: activeBurn.status, projectedSecondsToCap: activeBurn.projectedSecondsToCap }
+        : null,
     };
     const text = formatQuotaStatusText(live, opts);
     if (!text) {
@@ -446,7 +668,7 @@ export class StatusBarManager {
     // the official Claude app does — QUOTA_FILL_THRESHOLDS).
     this.quotaItem.backgroundColor = this.fillBackground(fillLevel(worstPct, QUOTA_FILL_THRESHOLDS));
 
-    const tooltip = this.createQuotaTooltip(live, creditsFromUsage(usageLimits));
+    const tooltip = this.createQuotaTooltip(live, creditsFromUsage(usageLimits), activeBurn, activeCred);
     if (this.showWeeklyQuotaPace && this.lastClaudePace) {
       const raw = normalizeQuotaWindows(usageLimits);
       const entries = adaptClaudeQuotaPace({ enabled: true, now: Date.now(), snapshot: this.lastClaudePace, previous: this.previousClaudePace });
@@ -459,7 +681,7 @@ export class StatusBarManager {
         return this.quotaRowLabel(window);
       });
     }
-    this.quotaItem.tooltip = tooltip;
+    this.quotaItem.tooltip = this.withHoverConsole(tooltip);
     this.quotaItem.show();
   }
 
@@ -498,6 +720,7 @@ export class StatusBarManager {
   ): void {
     const retainedPace = this.showWeeklyQuotaPace && this.usageLimitTracking ? pace : null;
     this.lastCodex = { scope, metric, limit, pace: retainedPace, previousPace: retainedPace ? previousPace : null };
+    if (this.combination) return this.renderCombination();
     if (this.provider === 'codex') {
       this.renderCodex(scope, metric, limit, this.lastCodex.pace, this.lastCodex.previousPace);
     }
@@ -507,6 +730,7 @@ export class StatusBarManager {
   clearCodex(): void {
     const hadSnapshot = this.lastCodex !== null;
     this.lastCodex = null;
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'codex' || !hadSnapshot) return;
     this.quotaItem.text = '';
     this.quotaItem.tooltip = undefined;
@@ -521,6 +745,7 @@ export class StatusBarManager {
     limit: ProviderLimitSnapshot | null,
   ): void {
     this.lastAntigravity = { view, metric, limits, limit };
+    if (this.combination) return this.renderCombination();
     if (this.provider === 'antigravity') {
       this.renderAntigravity(view, metric, limits, limit);
     }
@@ -529,6 +754,7 @@ export class StatusBarManager {
   clearAntigravity(): void {
     const hadSnapshot = this.lastAntigravity !== null;
     this.lastAntigravity = null;
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'antigravity' || !hadSnapshot) return;
     this.quotaItem.text = '';
     this.quotaItem.tooltip = undefined;
@@ -567,12 +793,14 @@ export class StatusBarManager {
     if (view.today.apiEquivalent.pricedTokens > 0) {
       md.appendMarkdown(`| API-equivalent | ${I18n.formatCurrency(view.today.apiEquivalent.equivalentUsd)} |\n`);
     }
-    this.statusBarItem.tooltip = md;
+    this.statusBarItem.tooltip = this.withHoverConsole(md);
     this.applyCostVisibility();
 
     if (this.usageLimitTracking && formatted.limitText && limit) {
       this.quotaItem.text = `$(dashboard) ${formatted.limitText}`;
-      this.quotaItem.tooltip = this.createAntigravityQuotaTooltip(limits.length > 0 ? limits : [limit], now);
+      this.quotaItem.tooltip = this.withHoverConsole(
+        this.createAntigravityQuotaTooltip(limits.length > 0 ? limits : [limit], now),
+      );
       this.quotaItem.backgroundColor = this.fillBackground(
         fillLevel(antigravityQuotaWarningPercent(limit, quotaOptions), QUOTA_FILL_THRESHOLDS),
       );
@@ -594,7 +822,7 @@ export class StatusBarManager {
     md.appendMarkdown(`**Antigravity ${I18n.t.providers.codex.usageLimits}**\n\n`);
     for (const group of limits) {
       if (group.limitName) {
-        md.appendMarkdown(`**${this.escapeTooltipHtml(group.limitName)}**\n\n`);
+        md.appendMarkdown(`**${this.escapeTrustedDetail(group.limitName, true)}**\n\n`);
       }
       const windows = visibleAntigravityQuotaWindows(group.windows, {
         quotaFiveHourOnly: this.quotaFiveHourOnly,
@@ -619,7 +847,7 @@ export class StatusBarManager {
               now,
             });
         md.appendMarkdown(
-          this.quotaRowHtml(this.escapeTooltipHtml(label), `${Math.round(pct)}%`, pct, reset),
+          this.quotaRowHtml(label, `${Math.round(pct)}%`, pct, reset, true),
         );
       }
       md.appendMarkdown(`</table>\n\n`);
@@ -658,7 +886,7 @@ export class StatusBarManager {
     md.appendMarkdown(`| ${copy.output} | ${I18n.formatNumber(scope.total.output)} |\n`);
     md.appendMarkdown(`| ${copy.reasoning} | ${I18n.formatNumber(scope.total.reasoning)} |\n`);
     md.appendMarkdown(`| ${copy.childThreads} | ${I18n.formatNumber(scope.childThreads)} |\n`);
-    this.statusBarItem.tooltip = md;
+    this.statusBarItem.tooltip = this.withHoverConsole(md);
     this.applyCostVisibility();
 
     if (
@@ -668,7 +896,7 @@ export class StatusBarManager {
       limit
     ) {
       this.quotaItem.text = `$(dashboard) ${formatted.limitText}`;
-      this.quotaItem.tooltip = this.createCodexQuotaTooltip(limit, now, pace, previousPace);
+      this.quotaItem.tooltip = this.withHoverConsole(this.createCodexQuotaTooltip(limit, now, pace, previousPace));
       this.quotaItem.backgroundColor = this.fillBackground(
         fillLevel(codexQuotaWarningPercent(limit, now, quotaOptions), QUOTA_FILL_THRESHOLDS),
       );
@@ -681,14 +909,14 @@ export class StatusBarManager {
 
   private showNoData(): void {
     this.statusBarItem.text = `$(circle-slash) ${I18n.t.statusBar.noData}`;
-    this.statusBarItem.tooltip = I18n.t.statusBar.notRunning;
+    this.statusBarItem.tooltip = this.withHoverConsole(I18n.t.statusBar.notRunning);
     this.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
     this.applyCostVisibility();
   }
 
   private showError(error: string): void {
     this.statusBarItem.text = `$(error) ${I18n.t.statusBar.error}`;
-    this.statusBarItem.tooltip = error;
+    this.statusBarItem.tooltip = this.withHoverConsole(error);
     this.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
     this.applyCostVisibility();
   }
@@ -766,8 +994,14 @@ export class StatusBarManager {
    * still leaves the figure one hover away — which matters, because a scoped cap
    * can be the binding one.
    */
-  private createQuotaTooltip(windows: QuotaWindow[], credits: QuotaCredits | null): vscode.MarkdownString {
+  private createQuotaTooltip(
+    windows: QuotaWindow[],
+    credits: QuotaCredits | null,
+    fiveHourBurn: ClaudeFiveHourBurnEstimate | null = null,
+    credentialStatus: ClaudeCredentialStatus | null = null,
+  ): vscode.MarkdownString {
     const t = I18n.t.popup;
+    const q = claudeQuotaCopyFor(I18n.getCurrentLanguage());
     const md = new vscode.MarkdownString();
     md.supportThemeIcons = true;
     md.supportHtml = true;
@@ -803,7 +1037,51 @@ export class StatusBarManager {
         this.creditsRowHtml(t.quotaCredits, amount, formatMonthlyReset(credits.resetsAt))
       );
     }
-    md.appendMarkdown(`</table>\n\n*${t.quotaHint}*`);
+    md.appendMarkdown(`</table>`);
+    if (fiveHourBurn && fiveHourBurn.status !== 'idle' && fiveHourBurn.status !== 'insufficient-sample') {
+      const fmtSec = (sec: number): string => {
+        const m = Math.max(1, Math.round(sec / 60));
+        if (m < 60) return `${m}m`;
+        const h = Math.floor(m / 60);
+        const rem = m % 60;
+        return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
+      };
+      const resetText = fmtSec(Math.round(fiveHourBurn.remainingWindowMs / 1000));
+      let burnLine = '';
+      if (fiveHourBurn.status === 'exhausted') {
+        burnLine = q.paceExhausted.replace('{reset}', resetText);
+      } else if (fiveHourBurn.status === 'projected-hit' && fiveHourBurn.projectedSecondsToCap !== undefined) {
+        burnLine = q.estCapIn
+          .replace('{eta}', fmtSec(fiveHourBurn.projectedSecondsToCap))
+          .replace('{reset}', resetText);
+      } else if (fiveHourBurn.status === 'projected-safe' && fiveHourBurn.projectedEndPercent !== undefined) {
+        burnLine = q.paceSafeFinish
+          .replace('{projected}', String(Math.round(fiveHourBurn.projectedEndPercent)))
+          .replace('{reset}', resetText);
+      }
+      if (fiveHourBurn.burnRatePerHour !== undefined) {
+        const rateText = q.burnRateLabel.replace('{rate}', fiveHourBurn.burnRatePerHour.toFixed(1));
+        burnLine = burnLine ? `${burnLine} · ${rateText}` : rateText;
+      }
+      if (burnLine) {
+        md.appendMarkdown(`\n\n$(flame) ${burnLine}`);
+      }
+    }
+    if (credentialStatus) {
+      const sourceLabel = credentialStatus.source === 'keychain'
+        ? q.credSourceKeychain
+        : credentialStatus.source === 'file'
+          ? q.credSourceFile
+          : q.credSourceUnknown;
+      const updated = credentialStatus.lastFetchAt
+        ? ` · ${q.lastUpdated}: ${new Date(credentialStatus.lastFetchAt).toLocaleTimeString(I18n.getLocale(), { hour12: false })}`
+        : '';
+      md.appendMarkdown(`\n\n_${sourceLabel}${updated}_`);
+      if (credentialStatus.source === 'keychain') {
+        md.appendMarkdown(`  \n_${q.keychainHint}_`);
+      }
+    }
+    md.appendMarkdown(`\n\n*${t.quotaHint}*`);
     return md;
   }
 
@@ -846,10 +1124,11 @@ export class StatusBarManager {
             now,
           });
       md.appendMarkdown(this.quotaRowHtml(
-        this.escapeTooltipHtml(label),
+        label,
         `${Math.round(pct)}%`,
         pct,
         reset,
+        true,
       ));
     }
     md.appendMarkdown(`</table>\n\n`);
@@ -894,14 +1173,27 @@ export class StatusBarManager {
       if (!label) continue;
       const forecast = result.status === 'ready'
         ? `${copy.forecast} ${Math.round(result.forecastPercent)}%` : copy.sample;
-      body += `${this.escapeTooltipHtml(label)}: ${copy.used} ${Math.round(result.usedPercent)}% · ` +
+      body += `${this.escapeTrustedDetail(label, true)}: ${copy.used} ${Math.round(result.usedPercent)}% · ` +
         `${copy.reference} ${Math.round(result.referencePercent)}% · ${forecast}  \n`;
     }
     if (body) md.appendMarkdown(`\n\n**${copy.title}**\n\n${body}\n*${copy.hint}*`);
   }
 
-  /** Provider labels can originate in local structured observations. Escape
-   * them before inserting them into the HTML-enabled Markdown tooltip. */
+  /** Encode Markdown punctuation as entities so this works in both Markdown
+   * labels and text inside the existing HTML tables. */
+  private escapeHoverText(value: string): string {
+    return value.replace(/[\t\r\n\u2028\u2029]+/g, ' ').trim()
+      .replace(/[&<>"'\\`*_{}\[\]()#+.!|~$:=@-]/g, (character) => {
+        const html = this.escapeTooltipHtml(character);
+        return html === character ? `&#${character.charCodeAt(0)};` : html;
+      });
+  }
+
+  private escapeTrustedDetail(value: string, escapeLegacyHtml = false): string {
+    if (this.hoverQuickActions) return this.escapeHoverText(value);
+    return escapeLegacyHtml ? this.escapeTooltipHtml(value) : value;
+  }
+
   private escapeTooltipHtml(value: string): string {
     return value
       .replace(/&/g, '&amp;')
@@ -938,14 +1230,14 @@ export class StatusBarManager {
    * The reset cell carries a leading pad because both it and the share beside it
    * are right-aligned: VS Code's tooltip table gives adjacent cells no gutter, so
    * "9%2d 7h (Thu 17:00)" ran together as one string without it. */
-  private quotaRowHtml(label: string, shares: string, barPct: number, resets: string): string {
+  private quotaRowHtml(label: string, shares: string, barPct: number, resets: string, escapeLegacyHtml = false): string {
     const bar = this.progressBarSvg(Math.max(0, Math.min(100, barPct)));
     return (
       `<tr>` +
-      `<td align="left"><b>${label}</b></td>` +
+      `<td align="left"><b>${this.escapeTrustedDetail(label, escapeLegacyHtml)}</b></td>` +
       `<td>${bar}</td>` +
       `<td align="right">${shares}</td>` +
-      `<td align="right">&nbsp;&nbsp;${resets}</td>` +
+      `<td align="right">&nbsp;&nbsp;${this.escapeTrustedDetail(resets)}</td>` +
       `</tr>\n`
     );
   }
@@ -960,8 +1252,8 @@ export class StatusBarManager {
     return (
       `<tr>` +
       `<td align="left"><b>${label}</b></td>` +
-      `<td colspan="2" align="left">${amount}</td>` +
-      `<td align="right">&nbsp;&nbsp;${resets}</td>` +
+      `<td colspan="2" align="left">${this.escapeTrustedDetail(amount)}</td>` +
+      `<td align="right">&nbsp;&nbsp;${this.escapeTrustedDetail(resets)}</td>` +
       `</tr>\n`
     );
   }

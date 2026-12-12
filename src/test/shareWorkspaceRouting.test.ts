@@ -60,11 +60,11 @@ test('sharing has one visible on-off control while the old heatmap preference re
 });
 
 test('the old Claude panels no longer render beside the unified workspace', () => {
-  const webview = source('webview.ts');
-  const start = webview.indexOf('private renderAllTimeData');
-  const end = webview.indexOf('private weeklyValuePoints', start);
+  const overview = source(path.join('webview', 'panels', 'overviewPanel.ts'));
+  const start = overview.indexOf('export function renderAllTimeData');
+  const end = overview.indexOf('export function weeklyValuePoints', start);
   assert.ok(start >= 0 && end > start, 'All-time renderer must remain discoverable');
-  const allTime = webview.slice(start, end);
+  const allTime = overview.slice(start, end);
 
   assert.doesNotMatch(allTime, /setting<boolean>\('showHeatmap'/);
   assert.doesNotMatch(allTime, /renderShareCardPanel\(\) \+ heatmapPanel/);
@@ -88,10 +88,11 @@ test('Share Card preview and local export have no GitHub identity or network pat
 
 test('the in-workspace sharing reset routes through the existing host request and client ACK protocol', () => {
   const webview = source('webview.ts');
-  const start = webview.indexOf('function resetCombinedHeatmapPreferences');
-  const end = webview.indexOf('\nfunction refresh()', start);
+  const clientRuntime = source(path.join('webview', 'client', 'dashboardRuntime.js'));
+  const start = clientRuntime.indexOf('function resetCombinedHeatmapPreferences');
+  const end = clientRuntime.indexOf('\nfunction refresh()', start);
   assert.ok(start >= 0 && end > start, 'direct sharing reset must remain discoverable');
-  const reset = webview.slice(start, end);
+  const reset = clientRuntime.slice(start, end);
 
   assert.match(reset, /runLocalDataAction\(['"]reset-sharing-preferences['"]\)/);
   assert.doesNotMatch(reset, /ccuResetLocalStorageKeys|ccuResetSessionStorageKeys/);
@@ -100,11 +101,11 @@ test('the in-workspace sharing reset routes through the existing host request an
 });
 
 test('Share Card drafts keep raw project paths and session IDs memory-only', () => {
-  const webview = source('webview.ts');
-  const start = webview.indexOf('var __ccuShareCardDraft');
-  const end = webview.indexOf('\nfunction scApplyDefaultControls', start);
+  const clientRuntime = source(path.join('webview', 'client', 'dashboardRuntime.js'));
+  const start = clientRuntime.indexOf('var __ccuShareCardDraft');
+  const end = clientRuntime.indexOf('\nfunction scApplyDefaultControls', start);
   assert.ok(start >= 0 && end > start, 'Share Card draft policy must remain discoverable');
-  const draft = webview.slice(start, end);
+  const draft = clientRuntime.slice(start, end);
 
   assert.match(draft, /var __ccuShareCardDraft = null/);
   assert.match(draft, /scope: 'all'/);

@@ -21,7 +21,7 @@ exports.applyUsageDiagnosticsFixture=function(provider,baseSnapshot,{fixture,tim
   const first=tokens((index+1)*1000),second=tokens((index+1)*1500+(changed?1000:0));
   const total=Object.fromEntries(Object.keys(first).map(key=>[key,first[key]+second[key]]));
   const model='synthetic-model-'+(index?'B':'A');
-  return{...file,total,byDay:{[days[0]]:first,[days[1]]:second},byModel:{[model]:total},byEffort:{high:total},
+  return{...file,cacheInputComplete:true,total,byDay:{[days[0]]:first,[days[1]]:second},byModel:{[model]:total},byEffort:{high:total},
    session:{...file.session,role:index?'subagent':'root'},today:undefined,
    period:{timeZone,indexedThrough:1,lineageVersion:1,lineagePrefixEvents:0,days:Object.fromEntries([first,second].map((total,i)=>[days[i],{
     total,byModel:{[model]:total},byEffort:{high:total},structural:{patchCalls:0,toolCalls:1,postPatchToolCalls:0,compactCount:0,taskCompleteCount:0}}]))}};

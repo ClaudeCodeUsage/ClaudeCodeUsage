@@ -1,6 +1,8 @@
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
 
+import { resolveWorkerScript } from '../../workerPath';
+
 import { CodexIndexProgress } from './codexIndex';
 import { CodexAchievementUsageWindow, copyCodexUsageWindow, copyCodexUsageDelta } from './codexAchievementOrigin';
 import {
@@ -44,7 +46,7 @@ export type CodexWorkerFactory = () => CodexWorkerLike;
 let requestSequence = 0;
 
 function defaultWorkerFactory(): CodexWorkerLike {
-  return new Worker(path.join(__dirname, 'codexIndexWorker.js'));
+  return new Worker(resolveWorkerScript(__dirname, path.join('providers', 'codex', 'codexIndexWorker.js')));
 }
 
 export class CodexIndexClient {

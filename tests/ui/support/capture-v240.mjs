@@ -13,7 +13,7 @@ const output = resolve('images/v2.4.0');
 const views = {
   compare: { provider: 'compare', locale: 'en', theme: 'light', fixture: 'combined-heatmap', width: 1280 },
   claude: { provider: 'claude', locale: 'zh-CN', theme: 'dark', fixture: 'combined-heatmap', claudeOnly: true, commandTemplate: 'claudeShareCard', width: 1280 },
-  codex: { provider: 'codex', locale: 'zh-CN', theme: 'dark', fixture: 'default', width: 1280 },
+  codex: { provider: 'codex', tab: 'overview', timeRange: '30d', locale: 'zh-CN', theme: 'dark', fixture: 'default', width: 1280 },
   narrow: { provider: 'compare', locale: 'de-DE', theme: 'dark', fixture: 'combined-heatmap', width: 360 },
 };
 const server = createServer(async (request, response) => {
@@ -59,12 +59,10 @@ try {
     await page.goto(`http://127.0.0.1:${server.address().port}/${view}`);
     const screenshot = { animations: 'disabled', caret: 'hide' };
     if (view === 'codex') {
-      await page.locator('#tab-month').click();
-      await expect(page.locator('#month')).toContainText('未缓存用量');
+      await expect(page.locator('#overview')).toContainText('未缓存用量');
       await page.screenshot({ ...screenshot, path: resolve(output, 'codex-month-zh-CN-dark.png') });
     } else {
       if (view === 'claude') {
-        await page.locator('#tab-all').click();
         await expect(page.locator('[data-sharing-presentation="claudeShareCard"]')).toBeVisible();
       } else {
         await expect(page.locator('[data-sharing-presentation="combinedHeatmap"]')).toBeVisible();

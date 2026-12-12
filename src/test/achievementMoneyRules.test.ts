@@ -101,7 +101,7 @@ test('saved monetary awards require a bounded reference pricebook identity and n
 });
 test('Codex uses an explicitly OpenAI reference identity, never a Claude backend label',()=>{
   const book=getAchievementMoneyPricebook('openai' as any);
-  assert.equal(book.version,'api-reference-2026-10-openai-v1');
+  assert.equal(book.version,'api-reference-2026-11-openai-v1');
   assert.equal(book.prices['gpt-6.1-sol'].input,'2');
   assert.equal(book.prices['claude-opus-5-5'],undefined);
 });

@@ -129,7 +129,7 @@ export function renderAchievementShareSvg(input: {
     const titleLines = wrapLabel(title, 14);
     const group = ACHIEVEMENT_DEFINITIONS.find((entry) => entry.id === id)?.group ?? 'combined';
     const accent: Parameters<typeof renderAchievementIcon>[1] =
-      group === 'claude' ? '#db8b5b' : group === 'codex' ? '#82a9ed' : '#ad99e2';
+      group === 'claude' ? '#db8b5b' : group === 'codex' ? '#82a9ed' : group === 'antigravity' ? '#2dd4bf' : '#ad99e2';
     const color = level === undefined ? ACHIEVEMENT_EXPORT_RANK_COLORS.milestone :
       ['#e7b899', '#d6dce5', '#efce76', '#8dcaf0', '#cfadff'][level];
     const levelLabel = level === undefined ? input.milestone : input.levels[level];

@@ -1,4 +1,4 @@
-import { test, expect, openClaude, openAntigravity } from './support/app.mjs';
+import { test, expect, openClaude, openAntigravity, openOverviewRange } from './support/app.mjs';
 
 async function collectThemeStyleSignature(page, tabSelector) {
   if (tabSelector) {
@@ -25,10 +25,12 @@ async function collectThemeStyleSignature(page, tabSelector) {
 for (const theme of ['light', 'dark']) {
   test(`Antigravity visual styling matches Claude tokens and avoids overflow in ${theme} theme`, async ({ page }) => {
     await openClaude(page, { theme, fixture: 'default' });
-    const claudeToday = await collectThemeStyleSignature(page, '#tab-today');
+    await openOverviewRange(page, 'today');
+    const claudeToday = await collectThemeStyleSignature(page);
 
     await openAntigravity(page, { theme, fixture: 'antigravity-quota' });
-    const agToday = await collectThemeStyleSignature(page, '#tab-today');
+    await openOverviewRange(page, 'today');
+    const agToday = await collectThemeStyleSignature(page);
 
     expect(agToday.overflowX).toBeLessThanOrEqual(1);
     expect(agToday.bodyBg).toBe(claudeToday.bodyBg);
@@ -38,7 +40,7 @@ for (const theme of ['light', 'dark']) {
     expect(agToday.cardBg).toBe(claudeToday.cardBg);
     expect(agToday.cardBorderRadius).toBe(claudeToday.cardBorderRadius);
 
-    for (const tab of ['#tab-month', '#tab-all', '#tab-sessions', '#tab-projects', '#tab-settings']) {
+    for (const tab of ['[data-time-range="30d"]', '[data-time-range="all"]', '#tab-sessions', '#tab-workspaces', '#tab-settings']) {
       const sig = await collectThemeStyleSignature(page, tab);
       expect(sig.overflowX).toBeLessThanOrEqual(1);
     }
@@ -47,9 +49,11 @@ for (const theme of ['light', 'dark']) {
 
 test('Light and dark themes produce distinct rendered colors for Antigravity', async ({ page }) => {
   await openAntigravity(page, { theme: 'light' });
-  const lightSig = await collectThemeStyleSignature(page, '#tab-today');
+  await openOverviewRange(page, 'today');
+  const lightSig = await collectThemeStyleSignature(page);
   await openAntigravity(page, { theme: 'dark' });
-  const darkSig = await collectThemeStyleSignature(page, '#tab-today');
+  await openOverviewRange(page, 'today');
+  const darkSig = await collectThemeStyleSignature(page);
   expect(darkSig.bodyBg).not.toBe(lightSig.bodyBg);
   expect(darkSig.bodyColor).not.toBe(lightSig.bodyColor);
 });

@@ -28,7 +28,7 @@ export type CodexInsightEvidenceKey =
 export interface CodexInsight {
   kind: CodexInsightKind;
   severity: 'info' | 'normal' | 'strong';
-  scope: CodexScope;
+  scope: CodexScope | 'today' | 'custom';
   evidence: Partial<Record<CodexInsightEvidenceKey, number | string>>;
   proxy: true;
 }
@@ -98,18 +98,18 @@ function hasUsableEvidence(scope: CodexUsageScopeView): boolean {
  */
 export function buildCodexInsights(
   scope: CodexUsageScopeView,
-  scopeKey?: CodexScope,
+  scopeKey?: CodexInsight['scope'],
 ): CodexInsight[] {
   // A period-bearing object without an explicit range is ambiguous. Fail
   // closed; only the narrow non-period legacy entry point maps to recent.
   if (scopeKey === undefined && scope.periodCoverage) return [];
   const resolvedScope = scopeKey ?? 'recent';
   if (!hasUsableEvidence(scope)) return [];
-  const needsCompletePeriod = resolvedScope === '7d' || resolvedScope === '30d';
+  const needsCompletePeriod = resolvedScope !== 'recent' && resolvedScope !== 'all';
   if (needsCompletePeriod && !scope.periodCoverage?.complete) {
     return [];
   }
-  const isAggregateScope = resolvedScope === '7d' || resolvedScope === '30d' || resolvedScope === 'all';
+  const isAggregateScope = resolvedScope !== 'recent' && resolvedScope !== 'today';
 
   const insights: CodexInsight[] = [];
   const fresh = positive(scope.total.fresh);
@@ -148,7 +148,7 @@ export function buildCodexInsights(
     });
   }
 
-  const { patchCalls, toolCalls, postPatchToolCalls, compactCount, taskCompleteCount } = scope.structural;
+  const { patchCalls, toolCalls, postPatchToolCalls, compactCount } = scope.structural;
   const toolCallsPerPatch = patchCalls > 0 ? toolCalls / patchCalls : 0;
   const postPatchPerPatch = patchCalls > 0 ? postPatchToolCalls / patchCalls : 0;
   if (

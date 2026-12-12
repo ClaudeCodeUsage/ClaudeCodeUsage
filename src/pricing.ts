@@ -7,6 +7,9 @@
 import * as https from 'https';
 
 import { ModelPricing } from './types';
+import { parseCustomModelPricing } from './customModelPricing';
+
+export { parseCustomModelPricing, type CustomModelPriceEntry } from './customModelPricing';
 
 export type PricingBackend = 'anthropic' | 'aws-bedrock-in-region';
 
@@ -27,8 +30,14 @@ export function getPricingBackend(): PricingBackend {
   return pricingBackend;
 }
 
-/** Monotonic counter bumped when backend, LiteLLM, or custom pricing changes. */
+/** Monotonic counter for backend, LiteLLM, custom and scheduled rate changes. */
 export function getPricingRevision(): number {
+  const now = Date.now();
+  const next = referenceRateStarts.find(start => start > now);
+  if (next !== nextReferenceRateStart) {
+    nextReferenceRateStart = next;
+    pricingRevision += 1;
+  }
   return pricingRevision;
 }
 
@@ -45,6 +54,46 @@ export interface TokenUsage {
     ephemeral_1h_input_tokens?: number;
     ephemeral_5m_input_tokens?: number;
   };
+  output_tokens_details?: {
+    thinking_tokens?: number;
+  };
+  speed?: string;
+  inference_geo?: string;
+}
+
+/**
+ * Split cache-creation cost and token counts between 1-hour (2x base input)
+ * and 5-minute (1.25x base input) writes when the usage record carries them.
+ */
+export function cacheCreationCostSplit(
+  tokens: TokenUsage,
+  pricing: ModelPricing,
+): { cost5m: number; cost1h: number; tokens5m: number; tokens1h: number } {
+  const fiveMRate = pricing.cache_creation_input_token_cost;
+  const split = tokens.cache_creation;
+  const oneH = Math.max(0, split?.ephemeral_1h_input_tokens || 0);
+  const fiveMExplicit = split?.ephemeral_5m_input_tokens;
+  // Total is the max of the flat field and the split's sum, so a record that
+  // carries only one of the two shapes is still priced fully.
+  const total = Math.max(
+    tokens.cache_creation_input_tokens || 0,
+    oneH + Math.max(0, fiveMExplicit || 0),
+  );
+  if (total <= 0) {
+    return { cost5m: 0, cost1h: 0, tokens5m: 0, tokens1h: 0 };
+  }
+  const tokens5m = fiveMExplicit != null ? Math.max(0, fiveMExplicit) : Math.max(0, total - oneH);
+  const tokens1h = Math.max(0, oneH);
+  if (fiveMRate == null) {
+    return { cost5m: 0, cost1h: 0, tokens5m, tokens1h };
+  }
+  const oneHRate = pricing.cache_creation_1h_input_token_cost ?? fiveMRate;
+  return {
+    cost5m: tokens5m * fiveMRate,
+    cost1h: tokens1h * oneHRate,
+    tokens5m,
+    tokens1h,
+  };
 }
 
 /**
@@ -57,25 +106,27 @@ export interface TokenUsage {
  * Claude Code's default 5-minute writes and every older/proxy log.
  */
 function cacheCreationCost(tokens: TokenUsage, pricing: ModelPricing): number {
-  const fiveMRate = pricing.cache_creation_input_token_cost;
-  if (fiveMRate == null) {
-    return 0;
+  const { cost5m, cost1h } = cacheCreationCostSplit(tokens, pricing);
+  return cost5m + cost1h;
+}
+
+/**
+ * Multiplier for Anthropic Fast Mode (2x) and US/EU regional inference (1.1x)
+ * on direct Anthropic inference. Returns 1 when not applicable.
+ */
+export function claudePricingMultiplier(tokens: TokenUsage, modelName?: string): number {
+  if (pricingBackend !== 'anthropic') return 1;
+  if (modelName && !/claude|sonnet|opus|haiku|fable|mythos/i.test(modelName)) {
+    return 1;
   }
-  const split = tokens.cache_creation;
-  const oneH = split?.ephemeral_1h_input_tokens || 0;
-  const fiveMExplicit = split?.ephemeral_5m_input_tokens;
-  // Total is the max of the flat field and the split's sum, so a record that
-  // carries only one of the two shapes is still priced fully.
-  const total = Math.max(
-    tokens.cache_creation_input_tokens || 0,
-    oneH + (fiveMExplicit || 0)
-  );
-  if (total <= 0) {
-    return 0;
+  let mult = 1;
+  if (tokens.speed === 'fast') {
+    mult *= 2;
   }
-  const oneHRate = pricing.cache_creation_1h_input_token_cost ?? fiveMRate;
-  const fiveM = fiveMExplicit != null ? fiveMExplicit : Math.max(0, total - oneH);
-  return fiveM * fiveMRate + oneH * oneHRate;
+  if (tokens.inference_geo === 'us' || tokens.inference_geo === 'eu') {
+    mult *= 1.1;
+  }
+  return mult;
 }
 
 const MILL = 1_000_000;
@@ -96,13 +147,14 @@ const MILL = 1_000_000;
 // falls back to the 5-minute rate (what Claude Code writes by default).
 // =====================================================================
 
+// Fable 5.2 / Mythos 5.2 — frontier tier ($8 / $40), verified 2026-11-30.
 // Standard direct API rates: https://platform.claude.com/docs/en/about-claude/pricing
 const FABLE_5_2: ModelPricing = {
   input_cost_per_token: 8 / MILL,
   output_cost_per_token: 40 / MILL,
   cache_creation_input_token_cost: 10 / MILL,
   cache_creation_1h_input_token_cost: 16 / MILL,
-  cache_read_input_token_cost: 0.20 / MILL,
+  cache_read_input_token_cost: 0.2 / MILL,
 };
 
 // Fable 5.1 / Mythos 5.1 — frontier tier ($10 / $50), verified 2026-09-06.
@@ -164,7 +216,13 @@ const SONNET: ModelPricing = {
   cache_read_input_token_cost: 0.3 / MILL,
 };
 
-// Sonnet 5.5 — verified 2026-09-30, including the separate 1h TTL rate.
+// Sonnet 5 standard direct API rates.
+const SONNET_5: ModelPricing = {
+  ...priced(2, 10, 0.20, 2.5),
+  cache_creation_1h_input_token_cost: 4 / MILL,
+};
+
+// Sonnet 5.5 after the 2026-10-07 cache-read price cut.
 // https://platform.claude.com/docs/en/about-claude/pricing
 const SONNET_55: ModelPricing = {
   input_cost_per_token: 2 / MILL,
@@ -172,6 +230,15 @@ const SONNET_55: ModelPricing = {
   cache_creation_input_token_cost: 2.5 / MILL,
   cache_creation_1h_input_token_cost: 4 / MILL,
   cache_read_input_token_cost: 0.1 / MILL,
+};
+
+// Haiku 5.5 — verified 2026-11-30 (<=100K standard tier: $0.10 / $0.50).
+const HAIKU_55: ModelPricing = {
+  input_cost_per_token: 0.1 / MILL,
+  output_cost_per_token: 0.5 / MILL,
+  cache_creation_input_token_cost: 0.125 / MILL,
+  cache_creation_1h_input_token_cost: 0.2 / MILL,
+  cache_read_input_token_cost: 0.01 / MILL,
 };
 
 // Haiku 4.5 ($1 / $5)
@@ -197,6 +264,14 @@ const HAIKU_35: ModelPricing = {
 // The Bedrock table also publishes batch prices. Claude Code's normal
 // pay-as-you-go inference is not batch inference, so only the standard input /
 // output rates and the cache rates are used here.
+const BEDROCK_FABLE_5_2: ModelPricing = {
+  input_cost_per_token: 8.8 / MILL,
+  output_cost_per_token: 44 / MILL,
+  cache_creation_input_token_cost: 11 / MILL,
+  cache_creation_1h_input_token_cost: 17.6 / MILL,
+  cache_read_input_token_cost: 0.22 / MILL,
+};
+
 const BEDROCK_OPUS_5: ModelPricing = {
   input_cost_per_token: 5.5 / MILL,
   output_cost_per_token: 27.5 / MILL,
@@ -243,6 +318,14 @@ const BEDROCK_SONNET_55: ModelPricing = {
   cache_read_input_token_cost: 0.11 / MILL,
 };
 
+const BEDROCK_HAIKU_55: ModelPricing = {
+  input_cost_per_token: 0.11 / MILL,
+  output_cost_per_token: 0.55 / MILL,
+  cache_creation_input_token_cost: 0.1375 / MILL,
+  cache_creation_1h_input_token_cost: 0.22 / MILL,
+  cache_read_input_token_cost: 0.011 / MILL,
+};
+
 const BEDROCK_HAIKU_45: ModelPricing = {
   input_cost_per_token: 1.1 / MILL,
   output_cost_per_token: 5.5 / MILL,
@@ -271,6 +354,9 @@ function getBedrockPricing(modelName: string): ModelPricing | null {
     .replace(/[._]/g, '-')
     .replace(/\s+/g, '-');
 
+  if (/(?:^|-)(?:fable|mythos)-5-2(?:-|$)/.test(name)) {
+    return BEDROCK_FABLE_5_2;
+  }
   if (/(?:^|-)opus-5-5(?:-|$)/.test(name)) {
     return BEDROCK_OPUS_55;
   }
@@ -297,6 +383,9 @@ function getBedrockPricing(modelName: string): ModelPricing | null {
   }
   if (name.includes('claude-sonnet-4-6') || name.includes('claude-sonnet-4-5')) {
     return BEDROCK_SONNET_45_PLUS;
+  }
+  if (/(?:^|-)haiku-5-5(?:-|$)/.test(name)) {
+    return BEDROCK_HAIKU_55;
   }
   if (name.includes('claude-haiku-4-5') || name.includes('haiku-4-5') || name.includes('haiku-4.5')) {
     return BEDROCK_HAIKU_45;
@@ -330,11 +419,20 @@ function priced(
   };
 }
 
+// GPT-6.3 Astra Standard, short context, verified 2026-12-12.
+// The 30-minute write rate applies only to explicit cache writes in proxy
+// logs. Codex records cached reads as a subset of input.
+// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+const GPT_63_ASTRA = priced(8, 40, 0.4, 10);
+
 // GPT-6 Astra Standard, short-context rates. Inputs above 272K receive a
 // request-wide long-context uplift, but the Codex aggregate index cannot prove
 // that per-request threshold, so the existing API-equivalent view deliberately
 // excludes it as an unavailable request-level surcharge.
 // https://developers.openai.com/api/docs/models/gpt-6-astra
+const GPT_62_ASTRA = priced(8, 40, 0.4, 10);
+const GPT_62_SOL = priced(2, 10, 0.1, 2.5);
+const GPT_61_TERRA = priced(1, 5, 0.05, 1.25);
 const GPT_6_ASTRA = priced(10, 50, 1, 12.5);
 
 // Standard short-context prices verified 2026-09-30. Keep Sol generations
@@ -365,21 +463,14 @@ const DEEPSEEK_PRO_REFERENCE = priced(1.32, 3.96, 0.044);
 
 const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   // --- OpenAI --- https://developers.openai.com/api/docs/pricing
-  // Standard text rates, including published rates retained for retired Codex IDs.
-  'gpt-6.2-astra': priced(8, 40, 0.4, 10),
-  'gpt-6.2-sol': priced(2, 10, 0.1, 2.5),
-  'gpt-6.1-terra': priced(1, 5, 0.05, 1.25),
-  'gpt-5.4-mini': priced(0.75, 4.5, 0.075),
-  'gpt-5.4-nano': priced(0.2, 1.25, 0.02),
-  'gpt-5.3-codex': priced(1.75, 14, 0.175),
-  'gpt-5.2-codex': priced(1.75, 14, 0.175),
-  'gpt-5.2': priced(1.75, 14, 0.175),
-  'gpt-5.1-codex': priced(1.25, 10, 0.125),
-  'gpt-5.1-codex-max': priced(1.25, 10, 0.125),
-  'gpt-5.1-codex-mini': priced(0.25, 2, 0.025),
-  'gpt-5.1': priced(1.25, 10, 0.125),
-  'gpt-5-codex': priced(1.25, 10, 0.125),
-  'codex-mini-latest': priced(1.5, 6, 0.375),
+  'gpt-6.3-astra': GPT_63_ASTRA,
+  'openai/gpt-6.3-astra': GPT_63_ASTRA,
+  'gpt-6.2-astra': GPT_62_ASTRA,
+  'openai/gpt-6.2-astra': GPT_62_ASTRA,
+  'gpt-6.2-sol': GPT_62_SOL,
+  'openai/gpt-6.2-sol': GPT_62_SOL,
+  'gpt-6.1-terra': GPT_61_TERRA,
+  'openai/gpt-6.1-terra': GPT_61_TERRA,
   'gpt-6-astra': GPT_6_ASTRA,
   // Common proxy-qualified spelling; the official API model id remains the
   // unprefixed `gpt-6-astra` above.
@@ -398,6 +489,20 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'gpt-5.6-luna': priced(0.2, 1.2, 0.02),
   'gpt-5.5': priced(5, 30, 0.5),
   'gpt-5.4': priced(2.5, 15, 0.25),
+  'gpt-5.4-mini': priced(0.75, 4.5, 0.075),
+  'openai/gpt-5.4-mini': priced(0.75, 4.5, 0.075),
+  'gpt-5.4-nano': priced(0.2, 1.25, 0.02),
+  'openai/gpt-5.4-nano': priced(0.2, 1.25, 0.02),
+  // Standard text rates, including published rates retained for retired Codex IDs.
+  'gpt-5.3-codex': priced(1.75, 14, 0.175),
+  'gpt-5.2-codex': priced(1.75, 14, 0.175),
+  'gpt-5.2': priced(1.75, 14, 0.175),
+  'gpt-5.1-codex': priced(1.25, 10, 0.125),
+  'gpt-5.1-codex-max': priced(1.25, 10, 0.125),
+  'gpt-5.1-codex-mini': priced(0.25, 2, 0.025),
+  'gpt-5.1': priced(1.25, 10, 0.125),
+  'gpt-5-codex': priced(1.25, 10, 0.125),
+  'codex-mini-latest': priced(1.5, 6, 0.375),
   'gpt-5': priced(1.25, 10, 0.125),
   'gpt-5-mini': priced(0.25, 2, 0.025),
   'gpt-5-nano': priced(0.05, 0.4, 0.005),
@@ -515,14 +620,11 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
 // so direct lookups stay fast; anything not listed is resolved by getModelPricing()'s
 // family-aware fallback below.
 const MODEL_PRICING: Record<string, ModelPricing> = {
+  // Claude Fable 5.2 / Mythos 5.2 (2026-11)
   'claude-fable-5-2': FABLE_5_2,
   'claude-mythos-5-2': FABLE_5_2,
-
-  // Haiku 5.5 Standard reference for prompts up to 100K tokens.
-  'claude-haiku-5-5': {
-    ...priced(0.10, 0.50, 0.01, 0.125),
-    cache_creation_1h_input_token_cost: 0.20 / MILL,
-  },
+  'anthropic/claude-fable-5-2': FABLE_5_2,
+  'anthropic/claude-mythos-5-2': FABLE_5_2,
 
   // Claude Fable 5.1 / Mythos 5.1 (2026-09) — reduced cache-read rate.
   'claude-fable-5-1': FABLE_5_1,
@@ -557,10 +659,8 @@ const MODEL_PRICING: Record<string, ModelPricing> = {
   'claude-opus-4-20250514': OPUS_LEGACY,
 
   // The introductory $2/$10 rate became the direct API standard.
-  'claude-sonnet-5': {
-    ...priced(2, 10, 0.20, 2.5),
-    cache_creation_1h_input_token_cost: 4 / MILL,
-  },
+  'claude-sonnet-5': SONNET_5,
+  'anthropic/claude-sonnet-5': SONNET_5,
 
   // Sonnet 5.5 is a dedicated rate, not a generic Sonnet fallback.
   'claude-sonnet-5-5': SONNET_55,
@@ -578,6 +678,10 @@ const MODEL_PRICING: Record<string, ModelPricing> = {
 
   // Claude Sonnet 3.5 (2024-10-22)
   'claude-3-5-sonnet-20241022': SONNET,
+
+  // Claude Haiku 5.5 (2026-11)
+  'claude-haiku-5-5': HAIKU_55,
+  'anthropic/claude-haiku-5-5': HAIKU_55,
 
   // Claude Haiku 4.5 (2025-10)
   'claude-haiku-4-5-20251001': HAIKU_45,
@@ -605,29 +709,6 @@ let customModelPricingCount = 0;
 let customModelPricingRaw = '';
 let lastPricingFetch: { time: number; count: number } | null = null;
 let activePricingFetch: Promise<{ updated: number }> | null = null;
-
-export interface CustomModelPriceEntry {
-  input: number;
-  output: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-}
-
-const MAX_CUSTOM_PRICING_LENGTH = 16_384;
-const MAX_CUSTOM_PRICING_MODELS = 64;
-const MAX_CUSTOM_USD_PER_MTOK = 10_000;
-const CUSTOM_MODEL_KEY_PATTERN = /^(?:\*|[a-z0-9][a-z0-9._:/@+\[\]-]{0,126}\*?)$/i;
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const ZERO_MODEL_PRICING: ModelPricing = Object.freeze({
-  input_cost_per_token: 0,
-  output_cost_per_token: 0,
-  cache_read_input_token_cost: 0,
-  cache_creation_input_token_cost: 0,
-});
-
-function validRatePerMillion(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_CUSTOM_USD_PER_MTOK;
-}
 
 function buildCustomWildcards(overrides: Record<string, ModelPricing>): CustomModelWildcardRule[] {
   const rules: CustomModelWildcardRule[] = [];
@@ -660,77 +741,6 @@ function resolveCustomModelPricing(candidates: readonly string[]): ModelPricing 
     }
   }
   return null;
-}
-
-/**
- * Validate and convert a user-supplied JSON map of USD-per-1M-token rates.
- * Supports exact model keys, trailing prefix wildcards (e.g. `gateway/*`, `*`),
- * and zero/ignore shorthands (`0` or `"ignore"`) to suppress gateway/proxy billing.
- * Rejects prototype-polluting keys, oversized payloads, and invalid numbers.
- */
-export function parseCustomModelPricing(
-  raw: string,
-): { ok: true; overrides: Record<string, ModelPricing>; count: number } | { ok: false; error: string } {
-  const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (!trimmed) {
-    return { ok: true, overrides: Object.create(null), count: 0 };
-  }
-  if (trimmed.length > MAX_CUSTOM_PRICING_LENGTH) {
-    return { ok: false, error: `Custom pricing exceeds ${MAX_CUSTOM_PRICING_LENGTH} characters.` };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return { ok: false, error: 'Custom pricing must be valid JSON.' };
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: 'Custom pricing must be a JSON object keyed by model ID.' };
-  }
-  const overrides: Record<string, ModelPricing> = Object.create(null);
-  let count = 0;
-  for (const rawKey of Object.keys(parsed)) {
-    const key = rawKey.trim();
-    if (!key || FORBIDDEN_KEYS.has(key) || !CUSTOM_MODEL_KEY_PATTERN.test(key)) {
-      return { ok: false, error: `Invalid custom model key: ${rawKey.slice(0, 48)}` };
-    }
-    if (count >= MAX_CUSTOM_PRICING_MODELS) {
-      return { ok: false, error: `Custom pricing supports at most ${MAX_CUSTOM_PRICING_MODELS} models.` };
-    }
-    const entry = (parsed as Record<string, unknown>)[rawKey];
-    if (entry === 0 || (typeof entry === 'string' && entry.trim().toLowerCase() === 'ignore')) {
-      overrides[key] = { ...ZERO_MODEL_PRICING };
-      count += 1;
-      continue;
-    }
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      return {
-        ok: false,
-        error: `Entry for ${key} must be a rate object ({input, output, ...}), 0, or "ignore".`,
-      };
-    }
-    const record = entry as Record<string, unknown>;
-    if (!validRatePerMillion(record.input) || !validRatePerMillion(record.output)) {
-      return { ok: false, error: `Entry for ${key} requires finite non-negative input and output rates (USD/1M).` };
-    }
-    if (record.cacheRead !== undefined && !validRatePerMillion(record.cacheRead)) {
-      return { ok: false, error: `Invalid cacheRead rate for ${key}.` };
-    }
-    if (record.cacheWrite !== undefined && !validRatePerMillion(record.cacheWrite)) {
-      return { ok: false, error: `Invalid cacheWrite rate for ${key}.` };
-    }
-    const pricing: ModelPricing = {
-      input_cost_per_token: record.input / MILL,
-      output_cost_per_token: record.output / MILL,
-      cache_read_input_token_cost: (record.cacheRead ?? 0) / MILL,
-    };
-    if (record.cacheWrite !== undefined) {
-      pricing.cache_creation_input_token_cost = record.cacheWrite / MILL;
-    }
-    overrides[key] = pricing;
-    count += 1;
-  }
-  return { ok: true, overrides, count };
 }
 
 /** Apply validated user custom model rates; invalid JSON fails closed to empty. */
@@ -773,79 +783,103 @@ export function getCustomModelPricingCount(): number {
  *
  * @returns pricing + a human-readable family label, or null if no family matched
  */
-function inferPricingByFamily(modelName: string): { pricing: ModelPricing; family: string } | null {
+function inferPricingByFamily(modelName: string): { pricing: ModelPricing; family: string; external?: boolean } | null {
   const name = modelName.toLowerCase();
 
   // --- Anthropic / Claude ---
   if (name.includes('fable') || name.includes('mythos')) {
-    if (/\b(?:fable|mythos)[._ -]+5[._ -]+1(?:\b|[._ -])/.test(name)) {
-      return { pricing: FABLE_5_1, family: 'Fable 5.1 (frontier tier)' };
+    if (/\b(?:fable|mythos)[._ -]+5[._ -]+2(?:\b|[._ -])/.test(name)) {
+      return { pricing: FABLE_5_2, family: 'Fable 5.2 (frontier tier)', external: false };
     }
-    return { pricing: FABLE_5, family: 'Fable 5 (frontier tier)' };
+    if (/\b(?:fable|mythos)[._ -]+5[._ -]+1(?:\b|[._ -])/.test(name)) {
+      return { pricing: FABLE_5_1, family: 'Fable 5.1 (frontier tier)', external: false };
+    }
+    return { pricing: FABLE_5, family: 'Fable 5 (frontier tier)', external: false };
   }
   if (name.includes('haiku')) {
-    if (name.includes('haiku-3') || name.includes('-3-5-haiku') || name.includes('-3-haiku')) {
-      return { pricing: HAIKU_35, family: 'Haiku 3.5' };
+    if (/\bhaiku[._ -]+5[._ -]+5(?:\b|[._ -])/.test(name)) {
+      return { pricing: HAIKU_55, family: 'Haiku 5.5', external: false };
     }
-    return { pricing: HAIKU_45, family: 'Haiku 4.5' };
+    if (name.includes('haiku-3') || name.includes('-3-5-haiku') || name.includes('-3-haiku')) {
+      return { pricing: HAIKU_35, family: 'Haiku 3.5', external: false };
+    }
+    return { pricing: HAIKU_45, family: 'Haiku 4.5', external: false };
   }
   if (name.includes('opus')) {
     if (/\bopus[._ -]+5[._ -]+5(?:\b|[._ -])/.test(name)) {
-      return { pricing: OPUS_55, family: 'Opus 5.5' };
+      return { pricing: OPUS_55, family: 'Opus 5.5', external: false };
     }
     // Legacy Opus (4 / 4.1) is always in the exact map, so an unknown opus is
     // almost certainly a new-tier model.
-    return { pricing: OPUS_CURRENT, family: 'Opus (current tier)' };
+    return { pricing: OPUS_CURRENT, family: 'Opus (current tier)', external: false };
   }
   if (name.includes('sonnet')) {
     if (/\bsonnet[._ -]+5[._ -]+5(?:\b|[._ -])/.test(name)) {
-      return { pricing: SONNET_55, family: 'Sonnet 5.5' };
+      return { pricing: SONNET_55, family: 'Sonnet 5.5', external: false };
     }
-    return { pricing: SONNET, family: 'Sonnet' };
+    return { pricing: SONNET, family: 'Sonnet', external: false };
   }
 
   // --- Other providers ---
+  if (/\bgpt-6\.2-astra(?:\b|-)/.test(name)) {
+    return { pricing: GPT_62_ASTRA, family: 'OpenAI GPT-6.2 Astra', external: true };
+  }
+  if (/\bgpt-6\.2-sol(?:\b|-)/.test(name)) {
+    return { pricing: GPT_62_SOL, family: 'OpenAI GPT-6.2 Sol', external: true };
+  }
+  if (/\bgpt-6\.1-terra(?:\b|-)/.test(name)) {
+    return { pricing: GPT_61_TERRA, family: 'OpenAI GPT-6.1 Terra', external: true };
+  }
   if (name.includes('gpt-6-astra')) {
-    return { pricing: GPT_6_ASTRA, family: 'OpenAI GPT-6 Astra' };
+    return { pricing: GPT_6_ASTRA, family: 'OpenAI GPT-6 Astra', external: true };
   }
   if (/\bgpt-6\.1-sol(?:\b|-)/.test(name)) {
-    return { pricing: GPT_61_SOL, family: 'OpenAI GPT-6.1 Sol' };
+    return { pricing: GPT_61_SOL, family: 'OpenAI GPT-6.1 Sol', external: true };
   }
   if (/\bgpt-6-sol(?:\b|-)/.test(name)) {
-    return { pricing: GPT_6_SOL, family: 'OpenAI GPT-6 Sol' };
+    return { pricing: GPT_6_SOL, family: 'OpenAI GPT-6 Sol', external: true };
   }
   if (/\bgpt-6-luna(?:\b|-)/.test(name)) {
-    return { pricing: GPT_6_LUNA, family: 'OpenAI GPT-6 Luna' };
+    return { pricing: GPT_6_LUNA, family: 'OpenAI GPT-6 Luna', external: true };
   }
   if (name.includes('gpt') || /(^|[^a-z])o[1-9]([^a-z]|$)/.test(name)) {
-    return { pricing: NON_CLAUDE_PRICING['gpt-5'], family: 'OpenAI GPT' };
+    return { pricing: NON_CLAUDE_PRICING['gpt-5'], family: 'OpenAI GPT', external: true };
   }
   if (name.includes('gemini')) {
-    return { pricing: NON_CLAUDE_PRICING['gemini-2.5-flash'], family: 'Google Gemini' };
+    return { pricing: NON_CLAUDE_PRICING['gemini-2.5-flash'], family: 'Google Gemini', external: true };
   }
   if (name.includes('deepseek')) {
-    return { pricing: NON_CLAUDE_PRICING['deepseek-chat'], family: 'DeepSeek' };
+    if (name.includes('flash')) {
+      return { pricing: NON_CLAUDE_PRICING['deepseek-v4-flash'], family: 'DeepSeek Flash', external: true };
+    }
+    return { pricing: NON_CLAUDE_PRICING['deepseek-chat'], family: 'DeepSeek', external: true };
   }
   if (name.includes('minimax')) {
-    return { pricing: NON_CLAUDE_PRICING['minimax-m3'], family: 'MiniMax' };
+    return { pricing: NON_CLAUDE_PRICING['minimax-m3'], family: 'MiniMax', external: true };
   }
   if (name.includes('mimo')) {
-    return { pricing: NON_CLAUDE_PRICING['mimo-v2.5-pro'], family: 'Xiaomi MiMo' };
+    return { pricing: NON_CLAUDE_PRICING['mimo-v2.5-pro'], family: 'Xiaomi MiMo', external: true };
   }
   if (name.includes('kimi') || name.includes('moonshot')) {
-    return { pricing: NON_CLAUDE_PRICING['kimi-k2-6'], family: 'Moonshot Kimi' };
+    return { pricing: NON_CLAUDE_PRICING['kimi-k2-6'], family: 'Moonshot Kimi', external: true };
   }
   if (name.includes('glm')) {
-    return { pricing: NON_CLAUDE_PRICING['glm-4.6'], family: 'Zhipu GLM' };
+    if (name.includes('flash') || name.includes('air')) {
+      return { pricing: NON_CLAUDE_PRICING['glm-4.5-air'], family: 'Zhipu GLM Air/Flash', external: true };
+    }
+    if (name.includes('glm-5') || name.includes('5.')) {
+      return { pricing: NON_CLAUDE_PRICING['glm-5.2'], family: 'Zhipu GLM-5', external: true };
+    }
+    return { pricing: NON_CLAUDE_PRICING['glm-4.6'], family: 'Zhipu GLM', external: true };
   }
   if (name.includes('qwen') || name.includes('tongyi')) {
-    return { pricing: NON_CLAUDE_PRICING['qwen-plus'], family: 'Alibaba Qwen' };
+    return { pricing: NON_CLAUDE_PRICING['qwen-plus'], family: 'Alibaba Qwen', external: true };
   }
   if (name.includes('hy3')) {
-    return { pricing: NON_CLAUDE_PRICING['hy3-preview'], family: 'Tencent Hy3' };
+    return { pricing: NON_CLAUDE_PRICING['hy3-preview'], family: 'Tencent Hy3', external: true };
   }
   if (name.startsWith('step-') || name.includes('/step-')) {
-    return { pricing: NON_CLAUDE_PRICING['step-3.7-flash'], family: 'StepFun' };
+    return { pricing: NON_CLAUDE_PRICING['step-3.7-flash'], family: 'StepFun', external: true };
   }
 
   return null;
@@ -900,6 +934,12 @@ const DATED_REFERENCE_RATES = new Map<ModelPricing, readonly RatePeriod[]>([
   ]],
 ]);
 
+// Current API-equivalent estimates can change while a window stays open.
+// Track the next UTC rate boundary independently of the display timezone.
+const referenceRateStarts = [...new Set([...DATED_REFERENCE_RATES.values()]
+  .flatMap(periods => periods.map(period => period.startsAt)))].sort((a, b) => a - b);
+let nextReferenceRateStart = referenceRateStarts.find(start => start > Date.now());
+
 function priceInPeriod(periods: readonly RatePeriod[], time: number): ModelPricing | undefined {
   return periods.find(({ startsAt, endsBefore }) =>
     time >= startsAt && (endsBefore === null || time < endsBefore),
@@ -911,6 +951,39 @@ function referencePriceAt(rate: ModelPricing, usageTimestamp?: string): ModelPri
   if (!periods) return rate;
   const usageTime = usageTimestamp === undefined ? NaN : Date.parse(usageTimestamp);
   return priceInPeriod(periods, usageTime) ?? priceInPeriod(periods, Date.now()) ?? rate;
+}
+
+/**
+ * Classify a model ID recorded in Claude Code logs so the UI can distinguish
+ * native Anthropic models from external/gateway/proxy models and fallbacks.
+ */
+export function classifyClaudeLogModel(
+  modelName: string | undefined,
+): 'anthropic' | 'external-exact' | 'external-estimated' | 'fallback' {
+  if (typeof modelName !== 'string' || !modelName.trim() || modelName === '<unknown>') {
+    return 'fallback';
+  }
+  const base = modelName.replace(/\[[^\]]*\]\s*$/, '').trim();
+  if (!base) return 'fallback';
+  if (/claude|sonnet|opus|haiku|fable|mythos/i.test(base)) {
+    return 'anthropic';
+  }
+  const variations = [base, ...openAiModelAliases(base), `anthropic/${base}`, `claude-3-5-${base}`, `claude-3-${base}`, `claude-${base}`];
+  if (resolveCustomModelPricing(variations)) {
+    return 'external-exact';
+  }
+  for (const v of variations) {
+    if (
+      Object.prototype.hasOwnProperty.call(runtimePricingOverrides, v) ||
+      Object.prototype.hasOwnProperty.call(NON_CLAUDE_PRICING, v)
+    ) {
+      return 'external-exact';
+    }
+  }
+  if (inferPricingByFamily(base)?.external) {
+    return 'external-estimated';
+  }
+  return 'fallback';
 }
 
 /**
@@ -943,13 +1016,15 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   modelName = modelName.replace(/\[[^\]]*\]\s*$/, '');
 
   // Try different variation matches (similar to ccusage logic)
-  const variations = [modelName, ...openAiModelAliases(modelName), `anthropic/${modelName}`, `claude-3-5-${modelName}`, `claude-3-${modelName}`, `claude-${modelName}`];
+  const variations = [modelName, `anthropic/${modelName}`, `claude-3-5-${modelName}`, `claude-3-${modelName}`, `claude-${modelName}`];
 
-  // Explicit user custom overrides (including Issue #151 gateway zero/ignore rules) take highest precedence.
-  const customOverride = resolveCustomModelPricing(variations);
+  // Match the original gateway rules before trying the unqualified model alias.
+  const aliases = openAiModelAliases(modelName);
+  const customOverride = resolveCustomModelPricing(variations) ?? resolveCustomModelPricing(aliases);
   if (customOverride) {
     return customOverride;
   }
+  variations.push(...aliases);
 
   // A Bedrock route cannot be inferred reliably from the model label alone:
   // Claude Code commonly records just "claude-sonnet-5". When the user
@@ -984,7 +1059,7 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   // Family-aware fallback for unrecognised (typically newer) snapshots.
   const inferred = inferPricingByFamily(modelName);
   if (inferred) {
-    if (diagnostics) warnUnknownModelOnce(modelName, inferred.family);
+    if (diagnostics && !inferred.external) warnUnknownModelOnce(modelName, inferred.family);
     return referencePriceAt(inferred.pricing, usageTimestamp);
   }
 
@@ -1078,11 +1153,13 @@ export function getStrictModelPricing(
     return null;
   }
   const candidates: string[] = [];
+  const aliases: string[] = [];
   const pushCandidate = (name: string | undefined): void => {
     if (!name) return;
     const stripped = name.replace(/\[[^\]]*\]\s*$/, '').trim();
     if (!stripped) return;
-    for (const variant of [stripped, ...openAiModelAliases(stripped), `google/${stripped}`, `anthropic/${stripped}`, `openai/${stripped}`]) {
+    aliases.push(...openAiModelAliases(stripped));
+    for (const variant of [stripped, `google/${stripped}`, `anthropic/${stripped}`, `openai/${stripped}`]) {
       if (!candidates.includes(variant)) candidates.push(variant);
     }
   };
@@ -1090,10 +1167,11 @@ export function getStrictModelPricing(
   if (baseModel && baseModel !== rawModel) {
     pushCandidate(baseModel);
   }
-  const customOverride = resolveCustomModelPricing(candidates);
+  const customOverride = resolveCustomModelPricing(candidates) ?? resolveCustomModelPricing(aliases);
   if (customOverride) {
     return { pricing: customOverride, source: 'custom' };
   }
+  candidates.push(...aliases);
   for (const candidate of candidates) {
     if (Object.prototype.hasOwnProperty.call(runtimePricingOverrides, candidate)) {
       return { pricing: runtimePricingOverrides[candidate], source: 'runtime' };
@@ -1113,7 +1191,12 @@ export function getStrictModelPricing(
  * @param pricing Pricing information
  * @returns Total cost (USD)
  */
-export function calculateCostFromPricing(tokens: TokenUsage, pricing: ModelPricing): number {
+export function calculateCostFromPricing(
+  tokens: TokenUsage,
+  pricing: ModelPricing,
+  modelName?: string,
+): number {
+  const mult = claudePricingMultiplier(tokens, modelName);
   let cost = 0;
 
   // Input tokens cost
@@ -1134,7 +1217,7 @@ export function calculateCostFromPricing(tokens: TokenUsage, pricing: ModelPrici
     cost += tokens.cache_read_input_tokens * pricing.cache_read_input_token_cost;
   }
 
-  return cost;
+  return cost * mult;
 }
 
 /**
@@ -1150,7 +1233,7 @@ export function calculateCostFromTokens(tokens: TokenUsage, modelName: string | 
     return 0;
   }
 
-  return calculateCostFromPricing(tokens, pricing);
+  return calculateCostFromPricing(tokens, pricing, modelName);
 }
 
 /**
@@ -1166,11 +1249,70 @@ export function calculateCostBreakdown(
   if (!pricing) {
     return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
   }
+  const mult = claudePricingMultiplier(tokens, modelName);
   return {
-    input: tokens.input_tokens * (pricing.input_cost_per_token || 0),
-    output: tokens.output_tokens * (pricing.output_cost_per_token || 0),
-    cacheWrite: cacheCreationCost(tokens, pricing),
-    cacheRead: (tokens.cache_read_input_tokens || 0) * (pricing.cache_read_input_token_cost || 0),
+    input: tokens.input_tokens * (pricing.input_cost_per_token || 0) * mult,
+    output: tokens.output_tokens * (pricing.output_cost_per_token || 0) * mult,
+    cacheWrite: cacheCreationCost(tokens, pricing) * mult,
+    cacheRead: (tokens.cache_read_input_tokens || 0) * (pricing.cache_read_input_token_cost || 0) * mult,
+  };
+}
+
+/**
+ * Detailed cost breakdown including 5m/1h cache write split and exact thinking tokens/cost.
+ */
+export function calculateCostBreakdownDetailed(
+  tokens: TokenUsage,
+  modelName: string | undefined,
+  usageTimestamp?: string,
+): {
+  input: number;
+  output: number;
+  cacheWrite: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  cacheRead: number;
+  thinking: number;
+  tokens5m: number;
+  tokens1h: number;
+  thinkingTokens: number;
+} {
+  const pricing = getModelPricing(modelName, usageTimestamp);
+  const split = pricing
+    ? cacheCreationCostSplit(tokens, pricing)
+    : cacheCreationCostSplit(tokens, {});
+  const rawThinking = tokens.output_tokens_details?.thinking_tokens;
+  const thinkingTokens = typeof rawThinking === 'number' && Number.isFinite(rawThinking) && rawThinking > 0
+    ? Math.min(rawThinking, Math.max(0, tokens.output_tokens || 0))
+    : 0;
+  if (!pricing) {
+    return {
+      input: 0,
+      output: 0,
+      cacheWrite: 0,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+      cacheRead: 0,
+      thinking: 0,
+      tokens5m: split.tokens5m,
+      tokens1h: split.tokens1h,
+      thinkingTokens,
+    };
+  }
+  const mult = claudePricingMultiplier(tokens, modelName);
+  const cacheWrite5m = split.cost5m * mult;
+  const cacheWrite1h = split.cost1h * mult;
+  return {
+    input: tokens.input_tokens * (pricing.input_cost_per_token || 0) * mult,
+    output: tokens.output_tokens * (pricing.output_cost_per_token || 0) * mult,
+    cacheWrite: cacheWrite5m + cacheWrite1h,
+    cacheWrite5m,
+    cacheWrite1h,
+    cacheRead: (tokens.cache_read_input_tokens || 0) * (pricing.cache_read_input_token_cost || 0) * mult,
+    thinking: thinkingTokens * (pricing.output_cost_per_token || 0) * mult,
+    tokens5m: split.tokens5m,
+    tokens1h: split.tokens1h,
+    thinkingTokens,
   };
 }
 

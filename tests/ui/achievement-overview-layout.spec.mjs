@@ -12,8 +12,8 @@ for (const theme of ['dark','light','highContrast']) {
     const a=await badges.boundingBox(),b=await next.boundingBox();
     expect(Math.abs(a.y-b.y)).toBeLessThanOrEqual(1);
     expect(b.x-a.x-a.width).toBeLessThanOrEqual(20);
-    for(const command of ['openAchievementShare()','openAchievementSettings()']) {
-      const button=page.locator('.achievement-intro button[onclick="'+command+'"]');
+    for(const action of ['openAchievementShare','openAchievementSettings']) {
+      const button=page.locator('.achievement-intro button[data-action="'+action+'"]');
       await expect(button).toBeVisible();
       await expect(button).toHaveAccessibleName(/\S/);
       await expect(button.locator('svg')).toHaveAttribute('aria-hidden','true');

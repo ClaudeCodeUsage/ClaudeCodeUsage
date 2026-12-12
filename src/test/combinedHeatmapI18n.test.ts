@@ -8,55 +8,32 @@ import {
   SharingWorkspaceTranslations,
 } from '../i18n';
 import { SupportedLanguage } from '../types';
+import { combinedHeatmapUiCopy } from '../webview/sharingCopy';
 
 const LOCALES: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
-const NON_ENGLISH = LOCALES.filter((locale) => locale !== 'en');
-const WEBVIEW_SOURCE = fs.readFileSync(
-  path.join(__dirname, '..', '..', 'src', 'webview.ts'),
+const WEBVIEW_TYPES_SOURCE = fs.readFileSync(
+  path.join(__dirname, '..', '..', 'src', 'webview', 'types.ts'),
   'utf8',
 );
-
 function combinedCopyFields(): string[] {
-  const start = WEBVIEW_SOURCE.indexOf('interface CombinedHeatmapUiCopy {');
-  const end = WEBVIEW_SOURCE.indexOf('\n}', start);
+  const start = WEBVIEW_TYPES_SOURCE.indexOf('interface CombinedHeatmapUiCopy {');
+  const end = WEBVIEW_TYPES_SOURCE.indexOf('\n}', start);
   assert.ok(start >= 0 && end > start, 'CombinedHeatmapUiCopy interface must exist');
-  const fields = [...WEBVIEW_SOURCE.slice(start, end).matchAll(/^\s+(\w+): string;$/gm)]
+  const fields = [...WEBVIEW_TYPES_SOURCE.slice(start, end).matchAll(/^\s+(\w+): string;$/gm)]
     .map((match) => match[1]);
-  assert.equal(fields.length, 38, 'the combined presentation copy contract changed; update locale coverage');
+  assert.equal(fields.length, 41, 'the combined presentation copy contract changed; update locale coverage');
   return fields;
 }
 
-function combinedCopyFunction(): string {
-  const start = WEBVIEW_SOURCE.indexOf('function combinedHeatmapUiCopy(');
-  const end = WEBVIEW_SOURCE.indexOf('\nexport class UsageWebviewProvider', start);
-  assert.ok(start >= 0 && end > start, 'combinedHeatmapUiCopy must exist');
-  return WEBVIEW_SOURCE.slice(start, end);
-}
-
-function combinedLocaleBranch(locale: SupportedLanguage): string | undefined {
-  const source = combinedCopyFunction();
-  const markerStart = source.indexOf(`if (locale === '${locale}')`);
-  if (markerStart < 0) return undefined;
-  const objectStart = source.indexOf('return {', markerStart);
-  const objectEnd = source.indexOf('\n    };', objectStart);
-  assert.ok(objectStart >= 0 && objectEnd > objectStart, `${locale}: locale object must be parseable`);
-  return source.slice(objectStart, objectEnd);
-}
-
-test('every non-English locale retains complete combined-presentation copy', () => {
-  const translatedFields = combinedCopyFields().filter((field) => !field.startsWith('intensity'));
-  const missing: string[] = [];
-  for (const locale of NON_ENGLISH) {
-    const branch = combinedLocaleBranch(locale);
-    if (!branch) {
-      missing.push(`${locale}:branch`);
-      continue;
-    }
-    for (const field of translatedFields) {
-      if (!new RegExp(`\\b${field}:`).test(branch)) missing.push(`${locale}:${field}`);
+test('every locale retains complete combined-presentation copy', () => {
+  const fields = combinedCopyFields().sort();
+  for (const locale of LOCALES) {
+    const copy = combinedHeatmapUiCopy(locale);
+    assert.deepEqual(Object.keys(copy).sort(), fields, locale);
+    for (const [field, translation] of Object.entries(copy)) {
+      assert.ok(translation.trim().length > 0, locale + ':' + field);
     }
   }
-  assert.deepEqual(missing, [], `missing combined-presentation translations: ${missing.join(', ')}`);
 });
 
 test('every locale owns complete active sharing-workspace copy', () => {

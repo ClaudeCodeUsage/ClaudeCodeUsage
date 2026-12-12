@@ -131,6 +131,9 @@ test('other providers use verified standard or retained reference rates', () => 
     ['claude-fable-5-2', 8, 40, 0.2],
     ['claude-mythos-5-2', 8, 40, 0.2],
     ['claude-sonnet-5', 2, 10, 0.2],
+    ['anthropic/claude-sonnet-5', 2, 10, 0.2],
+    ['anthropic/claude-fable-5-2', 8, 40, 0.2],
+    ['anthropic/claude-haiku-5-5', 0.10, 0.50, 0.01],
     ['claude-haiku-5-5', 0.10, 0.50, 0.01],
     ['gemini-3.1-flash-lite', 0.25, 1.5, 0.025],
     ['deepseek-flash', 0.30, 1.20, 0.006],
@@ -177,6 +180,30 @@ test('Claude keeps the applicable Sonnet cache-read rate on either side of the p
   } finally {
     setPricingBackend('anthropic');
   }
+});
+
+test('dated detailed pricing keeps native TTL splits, thinking and fast regional multipliers', () => {
+  const message = {
+    model: 'claude-sonnet-5-5',
+    usage: {
+      input_tokens: 0, output_tokens: 1_000_000, cache_read_input_tokens: 1_000_000,
+      cache_creation_input_tokens: 2_000_000,
+      cache_creation: { ephemeral_5m_input_tokens: 1_000_000, ephemeral_1h_input_tokens: 1_000_000 },
+      output_tokens_details: { thinking_tokens: 500_000 },
+      speed: 'fast', inference_geo: 'eu',
+    },
+  };
+  const records = ['2026-10-07T00:00:00Z', '2026-10-06T23:59:59Z'].map(timestamp => ({ timestamp, message }));
+  const [before, after] = ClaudeDataLoader.getCostliestMessages(records);
+  assert.equal(before.timestamp, records[1].timestamp);
+  assert.equal(before.costCacheRead, 0.2 * 2.2);
+  assert.equal(after.costCacheRead, 0.1 * 2.2);
+  assert.equal(before.costCacheWrite5m, 2.5 * 2.2);
+  assert.equal(before.costCacheWrite1h, 4 * 2.2);
+  assert.equal(before.costThinking, 5 * 2.2);
+  const data = ClaudeDataLoader.calculateUsageData(records);
+  assert.ok(Math.abs(data.totalCost - before.cost - after.cost) < 1e-9);
+  assert.equal(data.thinkingCost, 2 * before.costThinking);
 });
 
 test('dated prices leave explicit custom overrides in control', () => {

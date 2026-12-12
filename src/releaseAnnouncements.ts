@@ -45,3 +45,20 @@ export function latestAnnouncementVersion(
 
   return Object.keys(catalog).sort(compareVersions).pop();
 }
+
+/** Fill the release version placeholder in a localized modal title. */
+export function formatReleaseAnnouncementModalTitle(
+  template: string,
+  version: string,
+): string {
+  return template.replace('{version}', version);
+}
+
+/** Normalize bulleted release notes with blank lines between items for VS Code modal detail. */
+export function formatReleaseAnnouncementDetail(body: string): string {
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .join('\n\n');
+}

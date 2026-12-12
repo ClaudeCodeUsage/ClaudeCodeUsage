@@ -16,7 +16,7 @@ const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
 async function openCandidate(page, provider, options = {}) {
   const open = provider === 'claude' ? openClaude : openCodex;
   await open(page, { ...options, fixture: 'advice-effectiveness' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   const root = page.locator(
     `.advice-effectiveness-body[data-advice-provider="${provider}"]`,
   );
@@ -173,17 +173,17 @@ async function seriousOrCriticalViolations(page, include) {
 
 test('candidate surface is absent from the default-off fixture', async ({ page }) => {
   await openClaude(page, { fixture: 'advice-effectiveness-disabled' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   await expect(page.locator('.advice-effectiveness-body')).toHaveCount(0);
 
   await openCodex(page, { fixture: 'advice-effectiveness-disabled' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   await expect(page.locator('.advice-effectiveness-body')).toHaveCount(0);
 });
 
 test('candidate extends the existing provider card instead of creating a third card', async ({ page }) => {
   const claudeRoot = await openCandidate(page, 'claude');
-  const claudeCards = page.locator('#content > .action-card');
+  const claudeCards = page.locator('#insights > .action-card');
   await expect(claudeCards).toHaveCount(2);
   await expect(claudeCards.first().locator('[data-advice-provider="claude"]')).toHaveCount(1);
   await expect(claudeCards.nth(1).locator('.advice-effectiveness-body')).toHaveCount(0);
@@ -191,7 +191,7 @@ test('candidate extends the existing provider card instead of creating a third c
     element.parentElement?.classList.contains('action-card'))).toBe(true);
 
   const codexRoot = await openCandidate(page, 'codex');
-  const codexCards = page.locator('#content > .action-card');
+  const codexCards = page.locator('#insights > .action-card');
   await expect(codexCards).toHaveCount(1);
   await expect(codexCards.first().locator('[data-advice-provider="codex"]')).toHaveCount(1);
   expect(await codexRoot.evaluate((element) =>
@@ -669,7 +669,7 @@ test('snooze posts only opaque recommendation identity and does not send a netwo
 
 test('host-persisted advice snooze remains closed and resumable after a full webview reload', async ({ page }) => {
   await openClaude(page, { fixture: 'advice-effectiveness-snoozed' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
 
   const snoozed = page.locator(
     '[data-advice-provider="claude"] .advice-recommendation-snoozed',
@@ -680,7 +680,7 @@ test('host-persisted advice snooze remains closed and resumable after a full web
   await expect(resume).toHaveAttribute('data-snooze-mode', 'resume');
 
   await page.reload({ waitUntil: 'load' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   const reloaded = page.locator(
     '[data-advice-provider="claude"] .advice-recommendation-snoozed',
   );
@@ -719,7 +719,7 @@ test('one recommendation feedback leaves sibling recommendations interactive and
 
 test('optimizer exact preview fails closed before enabling the shared explicit sender', async ({ page }) => {
   await openClaude(page, { fixture: 'advice-optimizer' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   const card = page.locator('.action-card[data-advice-provider="optimizer"]');
   const preview = card.locator('#optPreview');
   const send = card.locator('#optSendBtn');
@@ -763,7 +763,7 @@ test('optimizer exact preview fails closed before enabling the shared explicit s
 
 test('optimizer result records the same retractable local feedback events', async ({ page }) => {
   await openClaude(page, { fixture: 'advice-optimizer' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   const card = page.locator('.action-card[data-advice-provider="optimizer"]');
   const feedback = card.locator('#optFeedback');
   const buttons = feedback.locator('[data-advice-action="feedback"]');
@@ -796,7 +796,7 @@ test('optimizer result records the same retractable local feedback events', asyn
 
 test('optimizer snooze is keyboard reachable and posts only its opaque target', async ({ page }) => {
   await openClaude(page, { fixture: 'advice-optimizer' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   const snooze = page.locator(
     '.action-card[data-advice-provider="optimizer"] [data-advice-action="snooze"]',
   );
@@ -818,14 +818,14 @@ test('optimizer snooze is keyboard reachable and posts only its opaque target', 
 test('optimizer snooze control remains within the narrow shared card', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await openClaude(page, { fixture: 'advice-optimizer' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   expect(await page.locator('body').evaluate((element) =>
     element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });
 
 test('a new optimizer result does not inherit feedback from the previous run', async ({ page }) => {
   await openClaude(page, { fixture: 'advice-optimizer' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   const card = page.locator('.action-card[data-advice-provider="optimizer"]');
   const helpful = card.locator('[data-feedback-kind="helpful"]');
 
@@ -870,7 +870,7 @@ test('a new optimizer result does not inherit feedback from the previous run', a
 
 test('optimizer feedback operation survives a full webview reload', async ({ page }) => {
   await openClaude(page, { fixture: 'advice-optimizer' });
-  await page.locator('#tab-content').click();
+  await page.locator('#tab-insights').click();
   const card = page.locator('.action-card[data-advice-provider="optimizer"]');
   const helpful = card.locator('[data-feedback-kind="helpful"]');
 
@@ -945,7 +945,7 @@ for (const locale of locales) {
         width: 360,
         height: 800,
       });
-      await page.locator('#tab-content').click();
+      await page.locator('#tab-insights').click();
       const baseline = await page.evaluate(() => ({
         documentWidth: document.documentElement.scrollWidth,
         bodyWidth: document.body.scrollWidth,

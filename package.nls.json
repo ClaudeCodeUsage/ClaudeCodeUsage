@@ -1,0 +1,7 @@
+{
+  "ccu.companion.title": "Usage Companion",
+  "ccu.command.switchStatusBarProvider": "Switch Status Bar Provider",
+  "ccu.command.refreshAllQuotas": "Refresh All Quotas",
+  "ccu.command.openDashboardSettings": "Open Dashboard Settings",
+  "ccu.command.exportUsageData": "Export Usage Data (CSV / JSON)"
+}

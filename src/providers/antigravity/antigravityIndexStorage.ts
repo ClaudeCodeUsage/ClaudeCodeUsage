@@ -2,6 +2,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
 import { AntigravityIndexV1 } from './antigravityIndex';
+import { isProjectDigest } from './antigravityProjectMatch';
+import { sweepOrphanedStorageArtifacts } from '../../storageCleanup';
 
 const MAX_ANTIGRAVITY_INDEX_BYTES = 128 * 1024 * 1024;
 
@@ -43,6 +45,9 @@ export function validateAntigravityIndex(raw: unknown): AntigravityIndexV1 | nul
     const agg = value as Record<string, unknown>;
     if (
       agg.fileKey !== key ||
+      (agg.projectCatalogRevision !== undefined && !isProjectDigest(agg.projectCatalogRevision)) ||
+      (agg.projectKey !== undefined && (!agg.projectCatalogRevision ||
+        (agg.projectKey !== null && !isProjectDigest(agg.projectKey)))) ||
       typeof agg.sessionKey !== 'string' ||
       typeof agg.size !== 'number' ||
       typeof agg.byteOffset !== 'number' ||
@@ -108,4 +113,5 @@ export async function saveAntigravityIndexAtomic(
   }
   await handle.close();
   await rename(tmpPath, indexPath);
+  void sweepOrphanedStorageArtifacts(dir).catch(() => undefined);
 }

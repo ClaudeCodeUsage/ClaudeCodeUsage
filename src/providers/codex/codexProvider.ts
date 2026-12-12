@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { immutableCodexAchievementFiles } from '../../codexAchievementRevision';
 
 import {
@@ -143,6 +144,20 @@ function displayOnlySnapshot(snapshot: CodexProviderSnapshot): CodexProviderSnap
       outputHourProof: { ...snapshot.outputHourProof, complete: false, hours: [] },
     } : {}),
   };
+}
+
+/** A follower can keep its local evidence only while the peer's usage still
+ * matches. Compare one aggregate at a time without serializing the entire index.
+ * The runtime witness is intentionally absent from display checkpoints. */
+function sameCheckpointUsage(current: CodexProviderSnapshot | null, peer: CodexProviderSnapshot): boolean {
+  if (!current || current.indexGeneration !== peer.indexGeneration ||
+      current.files.length !== peer.files.length || !isDeepStrictEqual(current.total, peer.total) ||
+      !isDeepStrictEqual(current.coverage, peer.coverage)) return false;
+  return current.files.every((file, i) => {
+    if (!file.achievementPeriodWitness) return isDeepStrictEqual(file, peer.files[i]);
+    const { achievementPeriodWitness: _witness, ...usage } = file;
+    return isDeepStrictEqual(usage, peer.files[i]);
+  });
 }
 
 export type CodexIndexClientFactory = () => CodexIndexClientLike;
@@ -450,6 +465,65 @@ export class CodexProvider {
   }
 
   get indexPath(): string { return this.options.indexPath; }
+
+  /**
+   * Adopt a freshly persisted Codex index produced by a peer VS Code window
+   * without spawning a Worker or rescanning source JSONL logs. Keeps
+   * `currentManifestVerified = false` so achievement proof invariants stay intact.
+   */
+  async adoptPersistedSnapshot(requireUnchangedUsage = false): Promise<CodexProviderResult | null> {
+    if (this.disposed || !(await this.isAvailable())) {
+      return null;
+    }
+    try {
+      const [index, sessionTitles] = await Promise.all([
+        loadCodexIndex(this.options.indexPath, this.options.timeZone),
+        this.sessionTitleCache.load(this.options.codexHome, this.options.salt),
+      ]);
+      if (this.disposed) {
+        this.sessionTitleCache.clear();
+        return null;
+      }
+      if (index.coverage.period.timeZone !== this.options.timeZone) {
+        return null;
+      }
+      if (
+        index.coverage.totalFiles === 0 &&
+        Object.keys(index.files).length === 0 &&
+        !index.coverage.complete
+      ) {
+        return null;
+      }
+      // Do not adopt a mid-backfill partial index over a verified complete scan;
+      // let the normal continuation/worker lifecycle finish backfill.
+      if (
+        !index.coverage.complete ||
+        !index.coverage.identity.complete ||
+        !index.coverage.period.last7Days.complete ||
+        !index.coverage.period.last30Days.complete ||
+        !index.coverage.period.allTime.complete
+      ) {
+        return null;
+      }
+      const snapshot = snapshotFromIndex(index, sessionTitles, false);
+      if (requireUnchangedUsage && !sameCheckpointUsage(this.currentSnapshot, snapshot)) return null;
+      this.snapshotGeneration += 1;
+      this.currentSnapshot = snapshot;
+      return {
+        outcome: 'success',
+        snapshot,
+        diagnostic: {
+          bodyReads: 0,
+          failedFiles: 0,
+          metadataMs: 0,
+          parseMs: 0,
+          migrationPending: false,
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
 
   /**
    * Hydrate the last atomically checkpointed subtotal without starting the

@@ -1,4 +1,4 @@
-import { test, expect, openClaude, openCodex, openCompare } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openCompare, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 // Runtime variables provided by VS Code's webview/theme bridge. Keeping this
 // independent from the harness prevents an invented variable from being added
@@ -58,7 +58,7 @@ async function computedContract(locator, properties, rectangleProperties = []) {
 }
 
 async function summaryCardContract(page) {
-  const card = page.locator('#today .usage-summary .summary-grid .summary-item').first();
+  const card = page.locator('#overview .usage-summary .summary-grid .summary-item').first();
   return {
     card: await computedContract(card, [
       'display',
@@ -86,7 +86,7 @@ async function summaryCardContract(page) {
 }
 
 async function modelSurfaceContract(page) {
-  const surface = page.locator('#today .model-breakdown details.model-item').first();
+  const surface = page.locator('#overview .model-breakdown details.model-item').first();
   return {
     surface: await computedContract(surface, [
       'padding-top',
@@ -118,8 +118,8 @@ async function modelSurfaceContract(page) {
 }
 
 async function monthChartContract(page) {
-  await page.locator('#tab-month').click();
-  const panel = page.locator('#month .daily-breakdown:has(> .chart-tabs)').first();
+  await openOverviewRange(page, '30d');
+  const panel = page.locator('#overview .daily-breakdown:has(> .chart-tabs)').first();
   const tabs = panel.locator(':scope > .chart-tabs');
   return {
     tabs: await computedContract(tabs, [
@@ -167,7 +167,7 @@ async function keyboardFocusContract(locator) {
 }
 
 async function responsiveShellContract(page) {
-  const grid = page.locator('#today .usage-summary .summary-grid').first();
+  const grid = page.locator('#overview .usage-summary .summary-grid').first();
   const card = grid.locator('.summary-item').first();
   const nav = page.locator('.tabs');
   const contract = await page.evaluate((tokens) => {
@@ -202,23 +202,20 @@ test('Codex uses the shared dashboard shell and tab vocabulary', async ({ page }
 
   await expect(page.locator('.container > header')).toBeVisible();
   await expect(page.locator('.tabs > .tab')).toHaveText([
-    'Today',
-    'Last 30 days',
-    'All time',
+    'Overview',
     'Sessions',
-    'Projects',
-    'Recommendations',
+    'Workspaces',
+    'Insights',
     'Achievements',
-    'Settings',
   ]);
-  await expect(page.locator('.tab-content.active')).toHaveAttribute('id', 'today');
-  await expect(page.locator('#today .model-breakdown h3').filter({ hasText: 'Recent task' })).toBeVisible();
+  await expect(page.locator('.tab-content.active')).toHaveAttribute('id', 'overview');
+  await expect(page.locator('#overview .model-breakdown h3').filter({ hasText: 'Recent task' })).toBeVisible();
   await expect(page.locator('[class*="codex-"]')).toHaveCount(0);
 });
 
 test('Claude middle dashboard scope is labelled as a rolling 30-day range', async ({ page }) => {
   await openClaude(page);
-  await expect(page.locator('#tab-month')).toHaveText('Last 30 days');
+  await expect(page.locator('[data-time-range="30d"]')).toHaveText('30d');
 });
 
 test('legacy share-card errors are rendered as text instead of executable HTML', async ({ page }) => {
@@ -239,20 +236,18 @@ test('legacy share-card errors are rendered as text instead of executable HTML',
   }, hostileError);
 
   await expect(page.locator('#scPreview img')).toHaveCount(0);
-  await expect(page.locator('#scPreview .table-hint')).toHaveText(
-    `Could not build the card: ${hostileError}`,
-  );
+  await expect(page.locator('#scPreview .table-hint')).toHaveText(hostileError);
   expect(await page.evaluate(() => window.__shareCardErrorExecuted)).toBe(false);
   await expect(page.locator('#scExportBtn')).toBeDisabled();
 });
 
-test('Codex header matches Claude with only Refresh and Settings actions', async ({ page }) => {
-  await openCodex(page);
-
-  await expect(page.locator('.container > header .actions > button')).toHaveText([
-    '↻ Refresh',
-    '⚙ Settings',
-  ]);
+test('Claude and Codex put Refresh in the header and Settings in the top navigation', async ({ page }) => {
+  for (const open of [openClaude, openCodex]) {
+    await open(page, { locale: 'en' });
+    await expect(page.locator('.container > header .actions > button')).toHaveText(['↻ Refresh']);
+    await expect(page.locator('.dashboard-top-navigation > #tab-settings')).toHaveText('⚙ Settings');
+    await expect(page.locator('.tabs [role="tab"]#tab-settings')).toHaveCount(0);
+  }
 });
 
 test('manual Refresh remains visible while dashboard auto-refresh is enabled', async ({ page }) => {
@@ -264,21 +259,21 @@ test('manual Refresh remains visible while dashboard auto-refresh is enabled', a
 test('Codex labels incomplete usage as an indexed subtotal', async ({ page }) => {
   await openCodex(page);
 
-  await expect(page.locator('#today .usage-summary').first()).toContainText('Indexed subtotal');
-  await page.locator('#tab-all').click();
-  await expect(page.locator('#all .usage-summary').first()).toContainText('Indexed subtotal');
+  await expect(page.locator('#overview .usage-summary').first()).toContainText('Indexed subtotal');
+  await openOverviewRange(page, 'all');
+  await expect(page.locator('#overview .usage-summary').first()).toContainText('Indexed subtotal');
 });
 
 test('Codex summary leads with a clearly qualified API-equivalent cost', async ({ page }) => {
   await openCodex(page);
 
-  const cards = page.locator('#today .usage-summary').first().locator('.summary-grid .summary-item');
+  const cards = page.locator('#overview .usage-summary').first().locator('.summary-grid .summary-item');
   await expect(cards).toHaveCount(8);
   await expect(cards.first().locator('.label')).toHaveText('API-equivalent cost');
   await expect(cards.first().locator('.value')).toHaveText(/^\$[\d,.]+$/);
   await expect(cards.first()).toHaveAttribute(
     'title',
-    /not a bill or subscription charge.*Priced model coverage: \d+%/,
+    /Estimate at API rates · Pricing coverage \d+%/,
   );
   await expect(cards.nth(1).locator('.label')).toHaveText('Processed');
   await expect(cards.nth(5).locator('.label')).toHaveText('Cache Hit Rate');
@@ -287,7 +282,7 @@ test('Codex summary leads with a clearly qualified API-equivalent cost', async (
 test('Codex model headlines use green API-equivalent prices while effort stays token-native', async ({ page }) => {
   await openCodex(page);
 
-  const modelSection = page.locator('#today .model-breakdown', {
+  const modelSection = page.locator('#overview .model-breakdown', {
     has: page.getByRole('heading', { name: 'Models', exact: true }),
   });
   const modelSummary = modelSection.locator('summary').first();
@@ -295,7 +290,7 @@ test('Codex model headlines use green API-equivalent prices while effort stays t
   await expect(modelPrice).toHaveText(/^\$[\d,.]+$/);
   await expect(modelPrice).toHaveAttribute(
     'title',
-    /not a bill or subscription charge.*Priced model coverage: 100%/,
+    /Estimate at API rates · Pricing coverage 100%/,
   );
   await expect(modelSummary).not.toContainText('Uncached usage');
   const expectedGreen = await page.evaluate(() => {
@@ -308,7 +303,7 @@ test('Codex model headlines use green API-equivalent prices while effort stays t
   });
   expect(await modelPrice.evaluate((element) => getComputedStyle(element).color)).toBe(expectedGreen);
 
-  const effortSection = page.locator('#today .model-breakdown', {
+  const effortSection = page.locator('#overview .model-breakdown', {
     has: page.getByRole('heading', { name: 'Effort', exact: true }),
   });
   const effortSummary = effortSection.locator('summary').first();
@@ -319,7 +314,7 @@ test('Codex model headlines use green API-equivalent prices while effort stays t
 test('Codex shows an unpriced marker without hiding unknown-model token totals', async ({ page }) => {
   await openCodex(page, { fixture: 'unknown-models' });
 
-  const cards = page.locator('#today .usage-summary').first().locator('.summary-grid .summary-item');
+  const cards = page.locator('#overview .usage-summary').first().locator('.summary-grid .summary-item');
   const costCard = cards.first();
   const costValue = costCard.locator('.value');
   await expect(cards).toHaveCount(8);
@@ -327,17 +322,17 @@ test('Codex shows an unpriced marker without hiding unknown-model token totals',
   const costText = await costValue.textContent();
   expect(costText).toBe('—');
   expect(costText).not.toContain('$');
-  await expect(costCard).toHaveAttribute('title', /Priced model coverage: 0%/);
-  const modelSection = page.locator('#today .model-breakdown', {
+  await expect(costCard).toHaveAttribute('title', /Pricing coverage 0%/);
+  const modelSection = page.locator('#overview .model-breakdown', {
     has: page.getByRole('heading', { name: 'Models', exact: true }),
   });
   await expect(modelSection.locator('summary .model-cost').first()).toHaveText('—');
   await expect(modelSection.locator('summary .model-cost').first()).toHaveAttribute(
     'title',
-    /Priced model coverage: 0%/,
+    /Pricing coverage 0%/,
   );
   await expect(
-    page.locator('#today [data-codex-today-hourly] .chart-content .hc-yaxis .hc-yval'),
+    page.locator('#overview [data-codex-today-hourly] .chart-content .hc-yaxis .hc-yval'),
   ).toHaveText(['—', '—', '—']);
   await expect(cards.locator('.value')).toHaveText([
     '—',
@@ -354,7 +349,7 @@ test('Codex shows an unpriced marker without hiding unknown-model token totals',
 test('Codex shows an undefined cache-hit rate when the selected scope has no input', async ({ page }) => {
   await openCodex(page, { fixture: 'zero-input' });
 
-  const cards = page.locator('#today .usage-summary').first().locator('.summary-grid .summary-item');
+  const cards = page.locator('#overview .usage-summary').first().locator('.summary-grid .summary-item');
   await expect(cards.nth(5).locator('.label')).toHaveText('Cache Hit Rate');
   await expect(cards.nth(5).locator('.value')).toHaveText('-');
 });
@@ -362,7 +357,7 @@ test('Codex shows an undefined cache-hit rate when the selected scope has no inp
 test('Codex explains multi-sign-in usage and last-observed limits', async ({ page }) => {
   await openCodex(page);
 
-  const limits = page.locator('#today .usage-summary').filter({ hasText: 'Usage limits' });
+  const limits = page.locator('#overview .usage-summary').filter({ hasText: 'Usage limits' });
   await expect(limits).toContainText(
     'Usage combines sign-ins in this Codex home · limits are last observed, not combined',
   );
@@ -373,17 +368,17 @@ test('Codex explains multi-sign-in usage and last-observed limits', async ({ pag
 
 test('Claude and Codex receive the exact same tokenized production stylesheet', async ({ page }) => {
   await openClaude(page);
-  const claudeStyles = await page.locator('head style').first().textContent();
+  const claudeStyles = await readProductionCss(page);
 
   await openCodex(page);
-  const codexStyles = await page.locator('head style').first().textContent();
+  const codexStyles = await readProductionCss(page);
 
   expect(codexStyles).toBe(claudeStyles);
   for (const token of SHARED_VISUAL_TOKENS) {
     expect(codexStyles).toContain(`${token}:`);
   }
-  expect(codexStyles).toContain('@media (max-width: 480px)');
-  expect(codexStyles).toContain('@media (prefers-reduced-motion: reduce)');
+  expect(codexStyles).toMatch(/@media\s*\(max-width:\s*480px\)/);
+  expect(codexStyles).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
 });
 
 test('Claude and Codex summary cards share geometry and use the VS Code UI font', async ({ page }) => {
@@ -483,21 +478,21 @@ test('Claude and Codex chart controls and content share visual geometry', async 
 test('Claude and Codex keyboard controls share the visible focus contract', async ({ page }) => {
   await openClaude(page);
   const claudeSummary = await keyboardFocusContract(
-    page.locator('#today .model-breakdown details.model-item > summary').first(),
+    page.locator('#overview .model-breakdown details.model-item > summary').first(),
   );
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
   const claudeChart = await keyboardFocusContract(
-    page.locator('#month .daily-breakdown:has(> .chart-tabs) > .chart-tabs .chart-tab').first(),
+    page.locator('#overview .daily-breakdown:has(> .chart-tabs) > .chart-tabs .chart-tab').first(),
   );
 
   await openCodex(page);
-  await page.locator('#tab-today').click();
+  await openOverviewRange(page, 'today');
   const codexSummary = await keyboardFocusContract(
-    page.locator('#today .model-breakdown details.model-item > summary').first(),
+    page.locator('#overview .model-breakdown details.model-item > summary').first(),
   );
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
   const codexChart = await keyboardFocusContract(
-    page.locator('#month .daily-breakdown:has(> .chart-tabs) > .chart-tabs .chart-tab').first(),
+    page.locator('#overview .daily-breakdown:has(> .chart-tabs) > .chart-tabs .chart-tab').first(),
   );
 
   expect(codexSummary).toEqual(claudeSummary);
@@ -553,9 +548,8 @@ for (const theme of ['light', 'dark']) {
   test(`${theme} harness defines every VS Code variable used by the dashboard`, async ({ page }) => {
     await openClaude(page, { theme });
 
-    const { referenced, defined, missing } = await page.evaluate(() => {
-      const productionCss = [...document.querySelectorAll('head style:not(#test-vscode-theme)')]
-        .map(node => node.textContent).join('\n');
+    const css = await readProductionCss(page);
+    const { referenced, defined, missing } = await page.evaluate((productionCss) => {
       const harnessCss = document.querySelector('#test-vscode-theme')?.textContent ?? '';
       const references = [...new Set([...productionCss.matchAll(/var\(\s*(--vscode-[\w-]+)/g)]
         .map(match => match[1]))];
@@ -573,7 +567,7 @@ for (const theme of ['light', 'dark']) {
         missing: references.filter(name => !declarations.has(name) || (!style.getPropertyValue(name).trim() &&
           !(nullable.has(name) && declarations.get(name) === 'initial'))),
       };
-    });
+    }, css);
 
     expect(referenced.length).toBeGreaterThan(0);
     expect(referenced.filter(name => !REGISTERED_VSCODE_VARIABLES.has(name))).toEqual([]);
@@ -603,11 +597,11 @@ for (const theme of ['light', 'dark']) {
 test('Codex Today exposes hourly API-equivalent cost and token composition', async ({ page }) => {
   await openCodex(page);
 
-  const overviewComposition = page.locator('#today .cost-composition').first();
+  const overviewComposition = page.locator('#overview .cost-composition').first();
   await expect(overviewComposition.locator('.cost-comp-head strong')).toHaveText(/^Uncached usage [\d,.]+(?:[KMB])?$/);
   await expect(overviewComposition.locator('.cost-comp-bar .cost-comp-seg')).toHaveCount(3);
 
-  const hourly = page.locator('#today .daily-breakdown', {
+  const hourly = page.locator('#overview .daily-breakdown', {
     has: page.getByRole('heading', { name: 'Hourly Usage', exact: true }),
   });
   await expect(hourly).toBeVisible();
@@ -630,9 +624,9 @@ test('Codex Today exposes hourly API-equivalent cost and token composition', asy
 
 test('Codex month chart defaults to API-equivalent cost and retains token switches', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
 
-  const chart = page.locator('#month [data-codex-last30-daily]');
+  const chart = page.locator('#overview [data-codex-last30-daily]');
   await expect(chart).toBeVisible();
   const tabs = chart.locator(':scope > .chart-tabs .chart-tab');
   const mainChart = chart.locator(':scope > .chart-content');
@@ -654,15 +648,15 @@ test('Codex month chart defaults to API-equivalent cost and retains token switch
   await expect(mainChart.locator('.hc-barval').first()).toHaveText(/^(?:\$[\d,.]+|—)$/);
   await expect(mainChart.locator('.chart-bar[data-cost]').first()).toHaveAttribute(
     'title',
-    /Priced model coverage:/,
+    /Pricing coverage/,
   );
 });
 
 test('Codex all-time chart defaults to monthly API-equivalent cost and retains token switches', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
-  const chart = page.locator('#all .daily-breakdown', {
+  const chart = page.locator('#overview .daily-breakdown', {
     has: page.getByRole('heading', { name: 'Monthly', exact: true }),
   });
   await expect(chart).toBeVisible();
@@ -681,19 +675,15 @@ test('Codex all-time chart defaults to monthly API-equivalent cost and retains t
 
 test('weekly allowance value uses the shared all-time chart and exposes uncertainty', async ({ page }) => {
   await openCodex(page);
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
-  const panel = page.locator('#all .daily-breakdown').filter({
+  const panel = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Weekly subscription allowance · API-equivalent estimate · Codex',
   });
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText('not an official balance, bill, or cash value');
-  await expect(panel).toContainText('Historical used equivalents come directly from local token logs');
-  await expect(panel).toContainText('Full and unused estimates appear only for windows with a real quota-utilization observation');
-  await expect(panel).toContainText('current window uses the latest real quota observation for a low-confidence blended durability estimate');
-  await expect(panel).toContainText('ambiguous completed windows remain usage-only');
-  await expect(panel).toContainText('No account split or official balance is invented');
-  await expect(panel).toContainText('A reset inside a recorded day lowers confidence');
+  await expect(panel.locator('.table-hint')).toHaveCount(0);
+  await expect(panel.locator('.stack-legend')).toContainText('Indexed subtotal');
+  await expect(panel.locator('.stack-legend')).not.toContainText('UTC');
   const details = panel.locator('.weekly-value-details');
   await expect(details).not.toHaveAttribute('open', '');
   await expect(details.getByText('Period details', { exact: true })).toBeVisible();
@@ -717,13 +707,30 @@ test('weekly allowance value uses the shared all-time chart and exposes uncertai
   await expect(currentRow.locator('td').nth(5)).toContainText('Low');
 });
 
+test('Claude calendar weeks show one UTC label and no explanatory paragraphs', async ({ page }) => {
+  await openClaude(page, { fixture: 'combined-heatmap', locale: 'zh-CN', timeZone: 'Pacific/Honolulu' });
+  await openOverviewRange(page, 'all');
+  const panel = page.locator('#overview .daily-breakdown').filter({
+    hasText: '每周订阅额度 · API 等效估算 · Claude',
+  });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('p')).toHaveCount(0);
+  await expect(panel.locator('.stack-legend')).toContainText('周一至周日（UTC）');
+  await expect(panel.locator('.hc-xlabel').first()).toHaveText('7月13日 – 7月19日');
+  await panel.locator('.weekly-value-details summary').click();
+  await expect(panel.locator('tbody tr').last().locator('td').first()).toHaveText('2026年7月13日 – 2026年7月19日');
+  await expect(panel.locator('tbody tr').last().locator('td').nth(3)).toHaveText('—');
+});
+
 test('a completed observed Claude period can still show its unused segment', async ({ page }) => {
   await openClaude(page, { fixture: 'weekly-claude-completed' });
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
-  const panel = page.locator('#all .daily-breakdown').filter({
+  const panel = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Weekly subscription allowance · API-equivalent estimate · Claude',
   });
+  await expect(panel.locator('p')).toHaveCount(0);
+  await expect(panel).not.toContainText('UTC');
   await expect(panel.locator('.hc-col .seg-cache-read')).toHaveCount(1);
   await expect(panel.locator('.weekly-value-details')).not.toHaveAttribute('open', '');
   await panel.locator('.weekly-value-details summary').click();
@@ -733,40 +740,43 @@ test('a completed observed Claude period can still show its unused segment', asy
 
 test('weekly allowance value can be hidden without hiding Codex API-equivalent cost', async ({ page }) => {
   await openCodex(page, { weeklyValue: false });
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
-  await expect(page.locator('#all')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Codex');
-  await expect(page.locator('#all .summary-grid .summary-item').first()).toContainText(
+  await expect(page.locator('#overview')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Codex');
+  await expect(page.locator('#overview .summary-grid .summary-item').first()).toContainText(
     'API-equivalent cost',
   );
 });
 
 test('weekly allowance value can be hidden from Claude All time', async ({ page }) => {
   await openClaude(page, { weeklyValue: false });
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
-  await expect(page.locator('#all')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
-  await expect(page.locator('#all .usage-summary').first()).toBeVisible();
+  await expect(page.locator('#overview')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
+  await expect(page.locator('#overview .usage-summary').first()).toBeVisible();
 });
 
 test('Compare shows both weekly panels by default and hides only those panels when disabled', async ({ page }) => {
   await openCompare(page);
   await expect(page.locator('#provider-panel')).toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
   await expect(page.locator('#provider-panel')).toContainText('Weekly subscription allowance · API-equivalent estimate · Codex');
-  await expect(page.locator('#provider-panel .usage-summary .summary-item')).toHaveCount(2);
+  await expect(page.locator('#compare-usage .compare-provider-name')).toHaveText(['Claude', 'Codex']);
+
+  await expect(page.locator('.weekly-value-details .table-hint')).toHaveCount(0);
+  await expect(page.locator('.weekly-value-chart .stack-legend')).toContainText('Indexed subtotal');
 
   await openCompare(page, { weeklyValue: false });
   await expect(page.locator('#provider-panel')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
   await expect(page.locator('#provider-panel')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Codex');
-  await expect(page.locator('#provider-panel .usage-summary .summary-item')).toHaveCount(2);
+  await expect(page.locator('#compare-usage .compare-provider-name')).toHaveText(['Claude', 'Codex']);
   await expect(page.locator('#provider-panel .usage-summary')).toContainText('Claude');
   await expect(page.locator('#provider-panel .usage-summary')).toContainText('Codex');
 });
 
 test('weekly allowance table fits at 1280px in the longest locale', async ({ page }) => {
   await openCodex(page, { locale: 'de-DE', width: 1280 });
-  await page.locator('#tab-all').click();
-  const panel = page.locator('#all .daily-breakdown').filter({
+  await openOverviewRange(page, 'all');
+  const panel = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Wöchentliches Abo-Kontingent · API-Äquivalenzschätzung · Codex',
   });
   await panel.locator('.weekly-value-details summary').click();
@@ -785,8 +795,8 @@ test('weekly allowance table fits at 1280px in the longest locale', async ({ pag
 
 test('weekly chart uses a non-overflowing current-period label in German', async ({ page }) => {
   await openCodex(page, { locale: 'de-DE', width: 1280 });
-  await page.locator('#tab-all').click();
-  const panel = page.locator('#all .daily-breakdown').filter({
+  await openOverviewRange(page, 'all');
+  const panel = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Wöchentliches Abo-Kontingent · API-Äquivalenzschätzung · Codex',
   });
   const labels = panel.locator('.hc-xlabel');
@@ -817,12 +827,13 @@ test('weekly chart uses a non-overflowing current-period label in German', async
 
 test('weekly used-value history remains visible without historical quota samples', async ({ page }) => {
   await openCodex(page, { fixture: 'weekly-usage-only' });
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
 
-  const panel = page.locator('#all .daily-breakdown').filter({
+  const panel = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Weekly subscription allowance · API-equivalent estimate · Codex',
   });
-  await expect(panel).toContainText('Monday-to-Monday UTC calendar weeks');
+  await expect(panel.locator('.stack-legend')).toContainText('Mon–Sun (UTC)');
+  await expect(panel.locator('.hc-xlabel')).toHaveText(['Jul 6 – Jul 12', 'Jul 13 – Jul 19']);
   await expect(panel.locator('.weekly-value-details')).not.toHaveAttribute('open', '');
   await panel.locator('.weekly-value-details summary').click();
   await expect(panel.locator('tbody tr')).toHaveCount(2);

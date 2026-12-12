@@ -8,6 +8,9 @@ const TOKEN_STAGE_SERIES = new Set([
   'claude-output', 'codex-output', 'codex-cache-read',
   'claude-api-total','claude-api-week','claude-api-session',
   'codex-api-total','codex-api-week','codex-api-task',
+  'antigravity-gemini-pro','antigravity-gemini-neon','antigravity-gemini-flash',
+  'antigravity-output','antigravity-cache-read',
+  'antigravity-api-total','antigravity-api-week','antigravity-api-session',
 ]);
 const targets = new Map(ACHIEVEMENT_DEFINITIONS.map(rule => [rule.id, rule.target]));
 

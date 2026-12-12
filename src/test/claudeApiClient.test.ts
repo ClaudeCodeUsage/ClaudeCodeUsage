@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { PassThrough } from 'node:stream';
 
 type ApiModule = typeof import('../claudeApiClient');
 
@@ -114,7 +115,7 @@ test('a custom profile without a credentials file never falls back to Keychain',
   tempRoots.push(profile);
   const client = new ClaudeApiClient(null, profile) as any;
   let keychainReads = 0;
-  client.loadCredentialsFromKeychain = () => {
+  client.loadCredentialsFromKeychain = async () => {
     keychainReads += 1;
     return {
       claudeAiOauth: { accessToken: 'wrong-account', refreshToken: 'wrong', expiresAt: Date.now() + 60_000 },
@@ -204,7 +205,7 @@ function refreshFixture(
   fs.writeFileSync(credentialsPath, originalText);
   const client = new ClaudeApiClient(null, profile, 'synthetic-machine-salt') as any;
   // All I/O is confined to this synthetic profile and these mocked boundaries.
-  client.loadCredentialsFromKeychain = () => {
+  client.loadCredentialsFromKeychain = async () => {
     throw new Error('Unexpected Keychain access in synthetic profile test');
   };
   const requests: { url: string; opts: MockRequestOptions }[] = [];
@@ -445,25 +446,48 @@ test('issue145: refresh pins the original file source while another read changes
   assert.equal(fs.readFileSync(f.credentialsPath, 'utf8'), f.originalText);
 });
 
-test('issue145: a failed Keychain write rejects without spilling credentials into the profile file', {
-  skip: process.platform !== 'darwin' ? 'macOS Keychain write path' : false,
-}, async () => {
+test('macOS Keychain commands are timed, redact failures and send credentials only through stdin', {
+  skip: process.platform !== 'darwin' ? 'macOS Keychain path' : false,
+}, async (t) => {
   const f = refreshFixture();
+  const credentials = JSON.parse(f.originalText);
+  credentials.claudeAiOauth.accessToken = 'synthetic "quote" \\n and ü';
   const childProcess = require('node:child_process') as typeof import('node:child_process');
-  const originalExec = childProcess.execFileSync;
-  let writes = 0;
-  childProcess.execFileSync = (() => {
-    writes += 1;
-    throw new Error('Synthetic Keychain write failure');
-  }) as typeof childProcess.execFileSync;
-  f.client.credentialsSource = 'keychain';
-  try {
-    await assert.rejects(f.client.saveCredentials(f.original), {
-      message: 'Credential refresh could not be saved to macOS Keychain',
+  const argsSeen: string[][] = [];
+  let input = '';
+  let failure = false;
+  t.mock.method(childProcess, 'execFile', (file: string, args: string[], options: { timeout: number },
+    done: (error: Error | null, stdout: string, stderr: string) => void) => {
+    assert.equal(file, '/usr/bin/security');
+    assert.equal(options.timeout, 5000);
+    argsSeen.push(args);
+    const stdin = new PassThrough();
+    stdin.setEncoding('utf8').on('data', (chunk: string) => { input += chunk; });
+    stdin.on('end', () => {
+      if (args[0] === 'find-generic-password') {
+        done(new Error(credentials.claudeAiOauth.accessToken), '', '');
+      } else {
+        // Older interactive tools can return a zero exit status after command errors.
+        done(null, '', failure ? credentials.claudeAiOauth.accessToken : '');
+      }
     });
-    assert.equal(writes, 1);
-    assert.equal(fs.readFileSync(f.credentialsPath, 'utf8'), f.originalText);
-  } finally {
-    childProcess.execFileSync = originalExec;
-  }
+    return { stdin };
+  });
+  const client = new ClaudeApiClient(null, path.dirname(f.credentialsPath)) as any;
+  assert.equal(await client.loadCredentialsFromKeychain(), null);
+  await f.client.saveCredentials(credentials, 'keychain');
+  assert.deepEqual(argsSeen, [['find-generic-password', '-s', 'Claude Code-credentials', '-w'], ['-i']]);
+  const hex = / -s "Claude Code-credentials" -X ([a-f0-9]+) -U\n$/.exec(input)?.[1];
+  assert.ok(hex);
+  assert.deepEqual(JSON.parse(Buffer.from(hex, 'hex').toString('utf8')), credentials);
+
+  failure = true;
+  await assert.rejects(f.client.saveCredentials(credentials), {
+    message: 'Credential refresh could not be saved to macOS Keychain',
+  });
+  await assert.rejects(f.client.saveCredentials({
+    ...credentials, claudeAiOauth: { ...credentials.claudeAiOauth, accessToken: 'x'.repeat(4096) },
+  }), { message: 'Credential refresh could not be saved to macOS Keychain' });
+  assert.equal(argsSeen.length, 3, 'oversized commands never reach security');
+  assert.equal(fs.readFileSync(f.credentialsPath, 'utf8'), f.originalText);
 });

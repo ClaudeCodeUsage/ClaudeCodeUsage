@@ -50,10 +50,10 @@ test('Claude first-tier stages show positive evidenced progress without creating
   assert.equal(JSON.stringify({ definitions: ACHIEVEMENT_DEFINITIONS, series: ACHIEVEMENT_SERIES }), before);
 });
 
-test('six monetary series expose only integer 2×/5× stages strictly between formal awards', () => {
+test('nine monetary series expose only integer 2×/5× stages strictly between formal awards', () => {
   const before = JSON.stringify({ definitions: ACHIEVEMENT_DEFINITIONS, series: ACHIEVEMENT_SERIES });
-  assert.equal(API_ACHIEVEMENT_DEFINITIONS.length, 24);
-  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 6);
+  assert.equal(API_ACHIEVEMENT_DEFINITIONS.length, 36);
+  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 9);
   const expectedByScope = {
     cumulative: [200, 500, 2_000, 5_000, 20_000, 50_000],
     completedRollingSevenDayPeak: [200, 1_000, 2_000, 5_000, 20_000],

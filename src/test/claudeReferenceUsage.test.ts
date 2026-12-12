@@ -33,6 +33,7 @@ function reference(data: UsageData, label = model): unknown {
 
 function primary(data: UsageData): UsageData {
   const copy = structuredClone(data);
+  delete (copy as { cacheWriteSplit?: unknown }).cacheWriteSplit;
   for (const bucket of Object.values(copy.modelBreakdown)) {
     delete (bucket as { referenceUsage?: unknown }).referenceUsage;
   }

@@ -102,7 +102,7 @@ export interface ApiHeatmapArtifact {
   dataQualitySignature: string;
 }
 
-export const API_HEATMAP_RENDER_VERSION = 6;
+export const API_HEATMAP_RENDER_VERSION = 7;
 
 function counter(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -256,13 +256,26 @@ function money(value: number, config: ApiHeatmapConfig): string {
 
 function coverage(priced: number, unpriced: number, config: ApiHeatmapConfig): string {
   const total = addTotal(priced, unpriced);
-  const percentage = total === 0 ? '—' : new Intl.NumberFormat(config.locale, {
+  const label = API_HEATMAP_COPY[config.locale].coverage;
+  if (total === 0) return `${label} 0/0 (—)`;
+  const counts = `${label} ${priced}/${total}`;
+  const ratio = priced / total;
+  // For very small gaps, the exact counts are clearer than a rounded 100% or 0%.
+  if (priced > 0 && unpriced > 0 && (ratio >= 0.995 || ratio < 0.005)) return counts;
+  const percentage = new Intl.NumberFormat(config.locale, {
     style: 'percent', maximumFractionDigits: 0,
-  }).format(priced / total);
-  return `${API_HEATMAP_COPY[config.locale].coverage} ${priced}/${total} (${percentage})`;
+  }).format(ratio);
+  return `${counts} (${percentage})`;
 }
 
-function pricingTotals(days: readonly SelectedDay[]) {
+function pricedAmount(value: number, partial: boolean, config: ApiHeatmapConfig): string {
+  const amount = money(value, config);
+  return partial ? `${API_HEATMAP_COPY[config.locale].subtotal} ${amount}` : amount;
+}
+
+function pricingSummary(days: readonly SelectedDay[], config: ApiHeatmapConfig) {
+  const copy = API_HEATMAP_COPY[config.locale];
+  let missingCounts = false;
   let subtotal = 0;
   let priced = 0;
   let unpriced = 0;
@@ -273,6 +286,7 @@ function pricingTotals(days: readonly SelectedDay[]) {
     const quality = day.pricing!;
     sourceComplete &&= quality.sourceComplete;
     hasData ||= quality.status !== 'empty';
+    missingCounts ||= quality.status === 'unpriced' && quality.unpricedCount === 0;
     priced = addTotal(priced, quality.pricedCount);
     unpriced = addTotal(unpriced, quality.unpricedCount);
     if (quality.amountUSD !== null) {
@@ -280,20 +294,12 @@ function pricingTotals(days: readonly SelectedDay[]) {
       subtotal = addTotal(subtotal, quality.amountUSD);
     }
   }
-  return { subtotal, priced, unpriced, hasPriced, hasData, sourceComplete };
-}
-
-function pricingSummary(days: readonly SelectedDay[], config: ApiHeatmapConfig): string {
-  const copy = API_HEATMAP_COPY[config.locale];
-  const { subtotal, priced, unpriced, hasPriced, hasData, sourceComplete } = pricingTotals(days);
-  if (!hasData) return copy.noData;
-  const note=sourceComplete ? '' : ` · ${copy.sourceIncomplete}`;
-  if (!hasPriced) return `${copy.unpriced} · ${coverage(priced,unpriced,config)}${note}`;
-  const partial = unpriced > 0 || !sourceComplete;
-  const amount = config.presentation === 'compact'
-    ? `${partial ? copy.subtotal + ' ' : ''}${money(subtotal, config)}`
-    : `${partial ? `${copy.subtotal} ≥` : ''}${money(subtotal,config)}`;
-  return `${amount} · ${coverage(priced,unpriced,config)}${note}`;
+  if (!hasData) return { amountLabel: '—', summary: copy.noData };
+  const partial = missingCounts || unpriced > 0 || !sourceComplete;
+  const amountLabel = hasPriced ? pricedAmount(subtotal, partial, config) : '—';
+  const detail = missingCounts && hasPriced ? `${copy.coverage} —` : coverage(priced, unpriced, config);
+  const note = sourceComplete ? '' : ` · ${copy.sourceIncomplete}`;
+  return { amountLabel, summary: `${hasPriced ? amountLabel : copy.unpriced} · ${detail}${note}` };
 }
 
 function activityScale(config: ApiHeatmapConfig): string[] {
@@ -306,28 +312,30 @@ function renderAmountBlock(days: readonly SelectedDay[], provider: Provider, con
   const copy = API_HEATMAP_COPY[config.locale];
   const name = apiHeatmapProviderDisplayName(provider);
   const label = provider === 'claude' ? copy.estimated : copy.exact;
-  const summary = `${name} · ${copy.apiEquivalent} · ${label} · ${pricingSummary(days, config)}`;
+  const totals = pricingSummary(days, config);
+  const summary = `${name} · ${copy.apiEquivalent} · ${label} · ${totals.summary}`;
   const byDate = new Map(days.map(day => [day.dateISO, day]));
   const usage: Record<string, DayUsage> = {};
   for (const day of days) usage[day.dateISO] = { tokens: day.tokens, cost: day.pricing!.amountUSD ?? 0, sessions: 0 };
   const currency = resolveCurrencyDisplay(config.currency);
   const subtitle = `${config.startDateISO} – ${config.endDateISO} · ${config.timezone} · ${config.currency}`;
   const compact = config.presentation === 'compact';
-  const totals = pricingTotals(days);
-  const amountLabel = !totals.hasData || !totals.hasPriced ? '—' : money(totals.subtotal, config);
   const title = compact
-    ? `${amountLabel} ${copy.apiEquivalent} · ${name} · ${copy.compactRange[config.range]}${config.title ? ' · ' + config.title : ''}`
+    ? `${totals.amountLabel} ${copy.apiEquivalent} · ${name} · ${copy.compactRange[config.range]}${config.title ? ' · ' + config.title : ''}`
     : config.title || summary;
   const backend = provider === 'claude' ? config.claudeBackend : provider === 'codex' ? 'openai' : 'antigravity';
-  const footer = `${copy.currentPricing}: ${backend} · ${copy.notBill}`;
+  const pricing = `${copy.currentPricing}: ${backend}`;
+  const footer = compact ? pricing : `${pricing} · ${copy.missingLegend}`;
+  const fx = currency.converted ? ` · FX ${currency.referenceDate}` : '';
+  const description = [config.title, summary, subtitle, footer + fx].filter(Boolean).join('. ');
   const options: HeatmapSvgOptions = {
     metric: 'cost', startDateISO: config.startDateISO, endDateISO: config.endDateISO,
     locale: config.locale, scale: activityScale(config),
     intensityMode: config.intensityMode, minWidth: compact ? 843 : 900, title,
     subtitle: compact ? undefined : config.title ? `${summary} · ${subtitle}` : subtitle,
-    footerNote: compact ? undefined : footer, watermark: compact ? '' : copy.missingLegend,
+    watermark: compact ? '' : footer,
     promotionText: compact ? copy.promotion : undefined,
-    ariaLabel: `${title}. ${summary}. ${subtitle}. ${footer}${compact ? '' : '. ' + copy.missingLegend}`,
+    ariaLabel: description,
     cellStyle: date => {
       // Compact cards keep quality in accessible descriptions and tooltips.
       // No monetary fallback value is promoted to a known zero in the DTO.
@@ -335,7 +343,6 @@ function renderAmountBlock(days: readonly SelectedDay[], provider: Provider, con
       const status = byDate.get(date)!.pricing!.status;
       if (status === 'empty') return { fill: '#f6f8fa', stroke: '#d0d7de' };
       if (status === 'unpriced') return { fill: '#d1d5db', stroke: '#6b7280' };
-      if (status === 'partial') return { stroke: '#6b7280', dashed: true };
       return undefined;
     },
     tooltip: date => {
@@ -345,14 +352,12 @@ function renderAmountBlock(days: readonly SelectedDay[], provider: Provider, con
       if (quality.status === 'empty') return `${prefix} · ${copy.noData}`;
       if (quality.status === 'unpriced') return `${prefix} · ${copy.unpriced} · ${coverage(quality.pricedCount, quality.unpricedCount, config)}${note}`;
       const partial = quality.status === 'partial' || !quality.sourceComplete;
-      const amount = compact ? `${partial ? copy.subtotal + ' ' : ''}${money(quality.amountUSD!,config)}`
-        : `${partial ? `${copy.subtotal} ≥` : ''}${money(quality.amountUSD!,config)}`;
+      const amount = pricedAmount(quality.amountUSD!, partial, config);
       return `${prefix} · ${label} · ${amount} · ${coverage(quality.pricedCount,quality.unpricedCount,config)}${note}`;
     },
   };
-  const fx = currency.converted ? ` · FX ${currency.referenceDate}` : '';
   const svg = renderHeatmapSvg(usage, options).replace(/^(<svg[^>]*>)/, opening =>
-    `${opening}\n<desc>${escapeSvgText(`${title}. ${summary}. ${subtitle}. ${footer}${fx}${compact ? '' : '. ' + copy.missingLegend}`)}</desc>`);
+    `${opening}\n<desc>${escapeSvgText(description)}</desc>`);
   return { svg, summary };
 }
 

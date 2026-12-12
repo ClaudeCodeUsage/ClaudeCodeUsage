@@ -66,3 +66,20 @@ test('native cache check rejects retained map and notice entries independently',
   view.dataPanelCache.clear(); view.pendingAchievementNotice.add('synthetic');
   assert.throws(() => helper().assertNativePanelCachesCleared(view));
 });
+
+test('native dashboard readiness follows the current panel acknowledgement', async () => {
+  const view = { panel: {}, webviewClientReady: false };
+  const waiting = helper().waitForPanelReady(view, 1000);
+  setTimeout(() => { view.webviewClientReady = true; }, 30);
+  await waiting;
+  assert.equal(view.webviewClientReady, true);
+});
+
+test('native readiness rejects a missing handshake or a replacement panel', async () => {
+  const view = { panel: {}, webviewClientReady: false };
+  await assert.rejects(helper().waitForPanelReady(view, 5), /panel-ready-timeout/);
+  const pending = helper().waitForPanelReady(view, 1000);
+  view.panel = {};
+  view.webviewClientReady = true;
+  await assert.rejects(pending, /panel-replaced/);
+});

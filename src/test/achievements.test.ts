@@ -117,8 +117,8 @@ test('every tiered family has unique known IDs, one evidence group, and rising t
   const definitions = new Map(ACHIEVEMENT_DEFINITIONS.map((entry) => [entry.id, entry]));
   const seen = new Set<string>();
   for (const [series, ids] of Object.entries(ACHIEVEMENT_SERIES)) {
-    assert.equal(ids.length, series === 'cumulative-volume' || series === 'claude-api-week' || series === 'codex-api-week' || LONG_TERM_ACHIEVEMENT_DEFINITIONS.some(row=>row.series===series) ? 5 :
-      series === 'claude-api-total' || series === 'codex-api-total' ? 4 : 3, series);
+    assert.equal(ids.length, series === 'cumulative-volume' || series === 'claude-api-week' || series === 'codex-api-week' || series === 'antigravity-api-week' || LONG_TERM_ACHIEVEMENT_DEFINITIONS.some(row=>row.series===series) ? 5 :
+      series === 'claude-api-total' || series === 'codex-api-total' || series === 'antigravity-api-total' ? 4 : 3, series);
     const tiers = ids.map((id) => {
       assert.equal(seen.has(id), false, `${id} appears in two series`);
       seen.add(id);
@@ -129,10 +129,10 @@ test('every tiered family has unique known IDs, one evidence group, and rising t
     assert.equal(new Set(tiers.map((tier) => tier.group)).size, 1, series);
     assert.ok(tiers.every((tier, index) => index === 0 || tiers[index - 1].target < tier.target), series);
   }
-  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 6);
-  assert.equal(Object.keys(ACHIEVEMENT_SERIES).filter(key => !Object.hasOwnProperty.call(API_ACHIEVEMENT_SERIES, key)).length, 38);
+  assert.equal(Object.keys(API_ACHIEVEMENT_SERIES).length, 9);
+  assert.equal(Object.keys(ACHIEVEMENT_SERIES).filter(key => !Object.hasOwnProperty.call(API_ACHIEVEMENT_SERIES, key)).length, 53);
   assert.deepEqual(Object.entries(ACHIEVEMENT_SERIES).filter(([, ids]) => ids.length === 4).map(([key]) => key).sort(),
-    ['claude-api-total', 'codex-api-total']);
+    ['antigravity-api-total', 'claude-api-total', 'codex-api-total']);
 });
 
 test('expanded model days, output, cache, weekly mean and single milestones have real rules', () => {

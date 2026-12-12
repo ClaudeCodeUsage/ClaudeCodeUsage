@@ -22,13 +22,15 @@ async function prepared(t: TestContext): Promise<{ root: string; plan: any; actu
     globalStoragePath: path.join(plan.directories.userData, 'User/globalStorage/growthjack.claude-code-usage'),
     workspaceStoragePath: path.join(plan.directories.userData, 'User/workspaceStorage/test'),
     extensionPath: plan.directories.developmentExtension,
-    claudeDataDirectory: plan.directories.claudeHome, codexDataDirectory: plan.directories.codexHome };
+    claudeDataDirectory: plan.directories.claudeHome, codexDataDirectory: plan.directories.codexHome,
+    antigravityDataDirectory: plan.directories.antigravityHome };
   return { root, plan, actual };
 }
 
 test('native test isolation plans distinct persistent stores and synthetic sources', async t => {
   const { root, plan } = await prepared(t);
-  assert.equal(new Set(Object.values(plan.directories)).size, 10);
+  assert.equal(new Set(Object.values(plan.directories)).size, 11);
+  assert.equal(plan.directories.antigravityHome, path.join(root, 'antigravity-home'));
   assert.equal(plan.version, 1);
   for (const directory of Object.values(plan.directories) as string[]) {
     assert.ok(directory.startsWith(root + path.sep));
@@ -72,13 +74,27 @@ test('native activation guard proves real paths and Test mode before any setting
   await helper().guardAndSeedNativeActivation(plan, actual, memento);
   assert.ok(writes.length > 0);
   for (const key of ['globalStoragePath', 'workspaceStoragePath', 'extensionPath',
-    'userDataPath', 'claudeDataDirectory', 'codexDataDirectory', 'extensionMode']) {
+    'userDataPath', 'claudeDataDirectory', 'codexDataDirectory', 'antigravityDataDirectory', 'extensionMode']) {
     const changed = { ...actual, [key]: key === 'extensionMode' ? 1 : '/not-owned/location' };
     writes.length = 0;
     await assert.rejects(helper().guardAndSeedNativeActivation(plan, changed, memento),
       /native-test-isolation:(invalid-context|non-test-mode)/);
     assert.equal(writes.length, 0);
   }
+});
+
+test('native activation rejects a missing Antigravity override or nonempty home before seeding', async t => {
+  const { plan, actual } = await prepared(t);
+  let writes = 0;
+  const memento = { update: async () => { writes++; } };
+  for (const antigravityDataDirectory of [undefined, '']) {
+    await assert.rejects(helper().guardAndSeedNativeActivation(plan, { ...actual, antigravityDataDirectory }, memento),
+      /native-test-isolation:invalid-context/);
+  }
+  await fs.mkdir(path.join(plan.directories.antigravityHome, 'unexpected'));
+  await assert.rejects(helper().guardAndSeedNativeActivation(plan, actual, memento),
+    /native-test-isolation:invalid-context/);
+  assert.equal(writes, 0);
 });
 
 test('native activation guard rejects symlink escape inside an apparently isolated root', async t => {
@@ -102,6 +118,7 @@ test('native activation guard rejects a symlink root rather than accepting its o
     workspaceStoragePath: path.join(plan.directories.userData, 'User/workspaceStorage/test'),
     extensionPath: plan.directories.developmentExtension,
     claudeDataDirectory: plan.directories.claudeHome, codexDataDirectory: plan.directories.codexHome,
+    antigravityDataDirectory: plan.directories.antigravityHome,
   }), /native-test-isolation:symlink-path/);
 });
 
@@ -116,6 +133,9 @@ test('native safety settings are stored before activation, bounded and contain n
   assert.equal(writes.get('ccu.setting.advice.optimizer.enabled'), false);
   assert.equal(writes.get('ccu.setting.fileWatchSeconds'), '0');
   assert.equal(writes.get('ccu.setting.codex.fileWatchSeconds'), '0');
+  assert.equal(writes.get('ccu.setting.antigravity.enabled'), false);
+  assert.equal(writes.get('ccu.setting.antigravity.fileWatchSeconds'), '0');
+  assert.equal(writes.get('ccu.setting.antigravity.quota.enabled'), false);
   assert.equal(writes.get('ccu.setting.enableAchievements'), true);
   assert.ok(writes.size <= 20);
   assert.ok([...writes.keys()].every(key => !/apiKey|secret|token|credential/i.test(key)));

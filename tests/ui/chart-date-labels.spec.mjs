@@ -1,24 +1,24 @@
-import { test, expect, openClaude } from './support/app.mjs';
+import { test, expect, openClaude, openOverviewRange } from './support/app.mjs';
 
 test.use({ timezoneId: 'America/Los_Angeles' });
 
 test('chart metric switches preserve daily and monthly key labels west of UTC', async ({ page }) => {
   await openClaude(page, { timeZone: 'Asia/Tokyo' });
 
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
   const dailyBar = page.locator(
-    '#month #dailyChart .hc-col[data-date="2026-07-20"] .chart-bar',
+    '#overview #dailyChart .hc-col[data-date="2026-07-20"] .chart-bar',
   );
   await expect(dailyBar).toHaveAttribute('title', /^7\/20\/2026:/);
-  await page.locator('#month .chart-tab[data-metric="inputTokens"]').click();
+  await page.locator('#overview .chart-tab[data-metric="inputTokens"]').click();
   await expect(dailyBar).toHaveAttribute('title', /^7\/20\/2026:/);
 
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
   const monthlyBar = page.locator(
-    '#all #allTimeChart .hc-col[data-date="2026-07-01"] .chart-bar',
+    '#overview #allTimeChart .hc-col[data-date="2026-07-01"] .chart-bar',
   );
   await expect(monthlyBar).toHaveAttribute('title', /^July 2026:/);
-  await page.locator('#all .chart-tab[data-metric="inputTokens"]').click();
+  await page.locator('#overview .chart-tab[data-metric="inputTokens"]').click();
   await expect(monthlyBar).toHaveAttribute('title', /^July 2026:/);
 });
 

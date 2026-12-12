@@ -1,0 +1,7 @@
+{
+  "ccu.companion.title": "사용량 요약",
+  "ccu.command.switchStatusBarProvider": "상태 표시줄 제공자 전환",
+  "ccu.command.refreshAllQuotas": "모든 할당량 새로 고침",
+  "ccu.command.openDashboardSettings": "대시보드 설정 열기",
+  "ccu.command.exportUsageData": "사용량 데이터 내보내기(CSV / JSON)"
+}

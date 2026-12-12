@@ -4,6 +4,14 @@ const require = createRequire(import.meta.url);
 const { ACHIEVEMENT_GALLERY } = require('../../out/achievementGallery.js');
 const { ACHIEVEMENT_DEFINITIONS } = require('../../out/achievements.js');
 
+const TWO_PROVIDER_DEFINITIONS = ACHIEVEMENT_DEFINITIONS.filter(
+  (rule) => rule.group !== 'antigravity' && !rule.id.startsWith('tri-provider-'),
+);
+const TWO_PROVIDER_IDS = new Set(TWO_PROVIDER_DEFINITIONS.map((rule) => rule.id));
+const TWO_PROVIDER_GALLERY = ACHIEVEMENT_GALLERY.filter(
+  (entry) => TWO_PROVIDER_IDS.has(entry.levelIds[0]),
+);
+
 for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id']) {
   test(`${locale} milestones share one theme card and retain icons, exact rules and reload state`, async ({ page }, testInfo) => {
     for (const theme of ['light', 'dark']) {
@@ -11,8 +19,8 @@ for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'
       await page.evaluate(() => localStorage.removeItem('__ccu-vscode-state'));
       await page.reload();
       await page.locator('#tab-achievements').click();
-      await expect(page.locator('.achievement-card')).toHaveCount(ACHIEVEMENT_GALLERY.length);
-      await expect(page.locator('.achievement-card [data-achievement-level]')).toHaveCount(ACHIEVEMENT_DEFINITIONS.length);
+      await expect(page.locator('.achievement-card')).toHaveCount(TWO_PROVIDER_GALLERY.length);
+      await expect(page.locator('.achievement-card [data-achievement-level]')).toHaveCount(TWO_PROVIDER_DEFINITIONS.length);
       const card = page.locator('[data-achievement-key="active-day-streak"]');
       await expect(card).toHaveAttribute('data-achievement-earned', 'true');
       await expect(card.locator('.achievement-tier-pip.complete')).toHaveCount(0);

@@ -8,9 +8,9 @@ Claude Code, Codex ve Antigravity kullanımını yerel günlüklerden gösteren 
 
 - Claude ve Codex başarı sayfalarında ortak bir düzen kullanılır. Rozet görselleri tam boyda kalır. Paylaşım kartında rozetler ortalanır.
 - Projeler sekmesi seçilen 30 veya 90 günlük dönemi, dizine eklenen belirteçlerin ara toplamını ve kapsamı grafiklerin üstünde gösterir. Tarihler yeniden eskiye sıralanır. Gün, hafta ve ay ölçekleri kullanılabilir. Kısmi veri, bilinmeyen değer ve doğrulanmış sıfır ayrı gösterilir.
-- Isı haritası tutarlarında standart ve kompakt düzenler vardır. Sağlayıcı tutarları ayrı gösterilir. Ayarlar değişirse dışa aktarmadan önce yeni önizleme oluşturun.
+- Isı haritası tutarlarında standart ve kompakt düzenler vardır. Tutarlar her sağlayıcı için ayrı gösterilir. Ayarlar değişirse dışa aktarmadan önce yeni önizleme oluşturun.
 - Yedi günlük hacim ve tutar başarıları tamamlanmış, art arda yedi yerel takvim gününü kullanır. Önceki kuralla kazanılan rozetlerin ilk kayıt tarihi korunur.
-- Analiz ekranları önce aynı dönemin temel ölçütlerini, ardından gözlem, kanıt ve önerileri gösterir. Saat başına çıkış ve kullanım değişimi tanılamaları varsayılan olarak kapalıdır.
+- Claude, Codex ve Antigravity analiz ekranları önce seçilen dönemin temel ölçümlerini, ardından gözlemleri, kanıtları ve önerileri gösterir. Saat başına çıkış ve kullanım değişimi tanılamaları varsayılan olarak kapalıdır.
 - `codex.statusBarUsageFormat` ile giriş, çıkış ve önbellek kullanımını durum çubuğunda birlikte gösterebilirsiniz. Alanı boş bırakırsanız mevcut ölçüt kullanılır. [Biçim ayrıntıları](CHANGELOG.md)
 
 ## Ekran görüntüleri
@@ -54,7 +54,21 @@ hazırlanmıştır.
 - **İçerik analizi.** İstemler, araç sonuçları, yanıtlar ve akıl yürütmenin belirteç kullanımındaki yaklaşık payını gösterir. İçerik taramasını ayarlardan kapatabilirsiniz.
 - **Yapay zekâ önerileri.** İsteğe bağlıdır. Yerel kanıtı inceleyip istek gövdesini önizleyin. Varsayılan istek yalnızca toplu verileri içerir. İstem örnekleri ve kişisel bağlam için ayrı onay gerekir. Gönder düğmesine basılmadan istek yapılmaz. Geri bildirim cihazda kalır.
 
+## v2.6 yenilikleri
+
+- **Türkçe arayüz** — VS Code dilini izleyin veya Türkçeyi seçin. Yaygın saat dilimleri listesinde İstanbul da var.
+- **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Oturum raporu seçilen tarih aralığındaki tüm dizine eklenmiş oturumları içerir. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz. Codex tahminlerine GPT-6.3 Astra eklendi.
+- **Tarih aralığı, analiz ve paylaşım** — ortak tarih aralığını verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür. Codex ve Antigravity analiz ekranları Claude ile aynı düzeni kullanır. Yalnızca her sağlayıcının yerel kayıtlarından doğrulanabilen ölçümler gösterilir. Bazı fiyatlar eksikse paylaşılan ısı haritası fiyatı bilinen kullanımın ara toplamını gösterir. Kesik çizgili kenarlıklar kaldırıldı.
+- **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
+- **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Başarıları yeniden değerlendirirken yerel Antigravity geçmişi de hesaba katılır. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin. Claude kota tahminini kullanım özetinin altında açabilirsiniz. Haftalık API eşdeğeri tahmininde dönem ve fiyat kapsamı kısa etiketlerle gösterilir.
+- **Durum çubuğu ve yan çubuk** — durum çubuğundaki hızlı eylemleri veya yan çubuktaki kullanım görünümünü etkinleştirin. Durum çubuğunda etkin sağlayıcılardan herhangi ikisini veya üçünü birden gösterin. Örneğin Codex + Antigravity seçebilirsiniz. Haftalık ya da beş saatlik kota kullanım yüzdesini veya sağlayıcıların kendi kullanım ölçümlerini seçin. Varsayılan seçim Otomatik olarak kalır.
+
+Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
+
 ## v2.5 yenilikleri
+
+<details>
+<summary>v2.5 sürüm özeti</summary>
 
 - **Yerel başarılar.** İndekslenen kullanım dönüm noktalarını görün, rozetleri sabitleyin ve yerel bir SVG kartı oluşturun. Galeriyi `enableAchievements` ayarıyla gizleyebilirsiniz.
 - **API eşdeğeri ısı haritası.** Sağlayıcı ve tarih aralığı seçin. Tutarları isteğe bağlı gösterin ve eksik fiyatlandırma kapsamını görün.
@@ -63,6 +77,8 @@ hazırlanmıştır.
 - **Kullanım tanılaması.** İsteğe bağlı görünümler geçen saat başına çıkışı ve günler arasındaki kullanım değişimini mevcut yerel toplamlardan gösterir.
 
 Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
+
+</details>
 
 ## Antigravity (Beta)
 
@@ -214,8 +230,11 @@ Kullanım dizinleri kaynak günlükleri değiştirmez. İsteğe bağlı Claude o
 
 ## Katkılar ve lisans
 
-Bu uzantı [ClaudeCodeUsage/ClaudeCodeUsage](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage) projesini temel alır. Türkçe yerelleştirme katkısı için [@ramazansancar](https://github.com/ramazansancar)'a teşekkürler.
+Bu uzantı [ClaudeCodeUsage/ClaudeCodeUsage](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage) projesini temel alır.
+Türkçe çeviri, kullanım tarihine göre model fiyatlandırması ve panel ayarlarını yedekleme
+özelliği için [@ramazansancar](https://github.com/ramazansancar)'a teşekkürler ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
 
-Uzantıyı [@jack21](https://github.com/jack21) oluşturdu, [@Carl723000](https://github.com/Carl723000) bakımını sürdürüyor. [Katkıda bulunanların tam listesi](README.md#credits).
+Uzantıyı [@jack21](https://github.com/jack21) oluşturdu, [@Carl723000](https://github.com/Carl723000) bakımını sürdürüyor.
+[Katkıda bulunanların tam listesinde](README.md#credits) birleştirilen PR'lar, sorun bildirimleri ve birleştirilmeyen öneriler ayrı ayrı yer alır.
 
 Geliştirmede [Claude Code](https://claude.com/claude-code) ve [OpenAI Codex](https://developers.openai.com/codex/) kullanılmıştır. Katkı adımları için [CONTRIBUTING.md](CONTRIBUTING.md), lisans için [LICENSE](LICENSE) dosyasına bakın.

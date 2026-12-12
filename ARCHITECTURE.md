@@ -7,14 +7,14 @@
 > The bilingual
 > [`v2.3.1 local data contract`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md)
 > is the historical field-level baseline. [`LOCAL-DATA.md`](LOCAL-DATA.md) is
-> the current 2.5.0 inventory and versioned supplement for later fields,
+> the current 2.6.0 inventory and versioned supplement for later fields,
 > retention, migration, clearing and exports. Its explicitly later sections
 > supersede only those subjects; unchanged baseline privacy rules still apply.
 
 ## Product boundary
 
 **Claude Code Usage** remains local-first, dependency-free, and read-mostly.
-v2.3.0 preserves the complete Claude experience and adds Codex Beta as a
+v2.3.0 preserves the complete Claude experience and adds Codex as a
 provider-specific usage and optimization view.
 The v2.3.1 candidate adds a default-off, local-first advice-effectiveness loop,
 a single explicit BYOK request boundary, durable historical-work state, a
@@ -45,6 +45,9 @@ part of version 2.5.0.
   structural optimization guidance. Known models also receive a clearly
   qualified API-equivalent cost estimate; it is never a bill or subscription
   charge, and unknown models remain unpriced.
+- Antigravity (Beta): local Gemini/Antigravity usage and API-equivalent
+  estimates where pricing is known, plus an opt-in quota client. The provider
+  participates in Compare and achievements when its data is available.
 - Share & compare (internal provider key `compare`): the navigation/page label for
   sharing and side-by-side compatible metrics. It never sums provider cost,
   quota, or tokens into a misleading combined total.
@@ -56,6 +59,12 @@ exact-target confirmation. Opening, switching, previewing, and local SVG/
 Markdown export are strictly network-free and never request GitHub identity;
 only the separate publish action can perform that network operation.
 
+The dashboard maps legacy tab routes to domain views and an inclusive civil-date
+range in the configured time zone. Range projections use materialized provider
+data and host-only readers over existing indexes. They do not change persisted
+Codex index schemas. Compare shares the same date boundary and patches its
+usage section independently of the Sharing Workspace.
+
 ## Module map (`src/`)
 
 | Module | Role |
@@ -63,7 +72,8 @@ only the separate publish action can perform that network operation.
 | `extension.ts` | Activation, commands, settings, provider lifecycle, refresh orchestration, watchers, status/webview wiring, and anonymous diagnostics. |
 | `claudeApiClient.ts` | Existing Claude OAuth/quota transport and runtime one-way identity signal for the credentials used by the last successful request; pace reads this signal without a new request or credential lookup. A read-only derivation for the credentials the selected profile currently holds matches another window's verified observation. |
 | `dataLoader.ts` | Claude parsing, validation, attribution, and content-analysis primitives retained for exact compatibility. |
-| `claudeIncrementalIndex.ts` | Production in-memory per-file Claude index: append-tail parsing, exact cross-file response deduplication, affected-group aggregation, content-analysis contributions, and materialized dashboard rows. |
+| `claudeIncrementalIndex.ts`, `claudeIndexStorage.ts`, `claudeIndexWorker.ts`, `claudeIndexClient.ts` | Production per-file Claude incremental index (`P1c`): append-tail parsing, exact cross-file response deduplication, affected-group aggregation, native thinking/effort/`cost-state`/`1h`-cache/subagent extraction, privacy-preserving disk persistence (`claude-index-v1-<hmac>.json`), and off-main-thread Worker hydration. |
+| `claudeQuotaBurn.ts`, `claudeUiCopy.ts` | Pure in-memory 5-hour quota burn-rate / hit-wall countdown estimator and 8-locale UI copy for Claude diagnostics and official quota layers. |
 | `achievements.ts`, `achievementSnapshot.ts`, `achievementCalendar.ts`, `achievementHours.ts` | Versioned rules and numeric token/day/week/hour evidence; `codexAchievementCalendarProjection` resolves full-census ancestry before selecting witnessed dates, keeping positive subsets separate from whole-census completeness. |
 | `achievementActivity.ts`, `achievementIcons.ts`, `achievementShare.ts` | Allowlisted deliberate local-action enums, bundled emblem lookup and explicit self-contained badge SVG export. |
 | `achievementGallery.ts`, `achievementOverview.ts`, `achievementRecordStore.ts` | Pure theme ownership/record projections, stable goals, automatic/manual showcase selection and the ≤64 KiB canonical v2 envelope; six ordered manual pins and shared v1 lease/migration fences. |
@@ -119,11 +129,63 @@ second producer, renderer or corpus scan to implement a small feature. These
 boundaries guide additions; they do not imply that mixed legacy methods have
 already been extracted or require an unrelated large refactor.
 
+## Build and dashboard lifecycle (2.6.0)
+
+`npm run compile` emits development CommonJS modules with TypeScript and builds
+the browser assets with esbuild. `npm run vscode:prepublish` type-checks both
+targets and uses esbuild to emit `out/extension.js` as a production CommonJS
+bundle with the VS Code API external. The nine locale chunks stay external to
+that bundle, and `i18n.ts` loads the selected locale on demand. Four separate
+CommonJS Worker entry points retain their paths under `out/`.
+`workerPath.ts` resolves Workers from the bundled output root or beside the
+unbundled caller.
+
+The dashboard and Companion each load an external browser IIFE and CSS bundle
+from `out/webview-assets/`. Dashboard code is initialized from escaped bootstrap
+JSON and uses delegated actions. `webview.ts` owns dashboard routing, provider
+snapshots, and the active-panel cache. The shell emits empty inactive panels,
+and `dashboardRefreshClient.ts` applies active-panel patches and restores
+anchors and focus. `retainContextWhenHidden: false` allows VS Code to discard
+the hidden document. Hidden updates defer rendering and message delivery.
+A recreated document restores presentation state from Webview state and the
+host's sanitized, in-memory `uiStateMirror`.
+
+`globalTimeRange.ts` validates preset and custom ranges in the configured
+timezone, `timeRangeProjection.ts` slices the selected provider data, and
+`webview/routing.ts` maps legacy tab identifiers to the new domain views.
+`webview/panels/` owns the renderers for Overview, Sessions, Workspaces,
+Insights, Compare, and Settings. `sessionDrilldown.ts` defines opaque selection
+keys and composable filters, while `webview/client/sessionDrawer.ts` owns
+the embedded drawer. Only Claude opens a local transcript, with on-demand,
+document-scoped replies. The Settings panel and `webview/client/settingsUx.ts`
+use `customModelPricing.ts` for validation and synchronize the visual editor
+with its JSON field.
+
+Explicit detail exports request uncapped groups from in-memory Claude records or the
+Codex range reader. Dashboard projections retain their display limits.
+`comparisonTotals.ts` shares non-monetary totals between Compare and `usageExport.ts`.
+`budgetAlerts.ts` uses dated rows through the current civil day. Notification checks
+run independently of dashboard delivery. `settingsPortability.ts` filters backups and
+validates imports before `SettingsStore` applies confirmed changes and handles rollback.
+
+`CompanionViewProvider` (`companionView.ts`) registers the opt-in Usage Companion
+and projects accepted usage and quota only while the view is enabled and visible.
+`statusBar.ts` independently gates hover quick actions and the hover
+multi-provider summary. Quick actions trust only an explicit command allowlist
+and escape dynamic Markdown content. Both hover settings and the Companion
+default to off.
+
+`multiWindowCoordinator.ts` schedules local index and quota work behind a
+lease. Verified results from another window are eligible for reuse on automatic
+refresh. Manual refresh and recalibration preserve their authoritative checks.
+See [local data and privacy](LOCAL-DATA.md) for the retained fields and scope.
+
 ## Provider data flow
 
 ```text
 Claude JSONL
   ──> manifest metadata
+  ──> Worker and rebuildable per-file disk checkpoint
   ──> in-memory per-file incremental index
   ──> exact global response identity + affected aggregate groups
   ──> materialized Claude status/dashboard inputs
@@ -208,7 +270,10 @@ the token denominator but remain unpriced, so pricing coverage stays visible.
 Claude and Codex time-series layouts share aligned responsive widths and keep
 dense chart/table content inside local keyboard-focusable scrollers.
 
-Provider-panel live patches preserve the page anchor plus non-zero horizontal
+The dashboard shell renders only the active panel and provides empty ARIA tabpanels
+for inactive tabs. On an unchanged shell, the host sends the active panel and
+quota banner directly. Activating an empty panel requests its cached or newly
+rendered content. Live patches preserve the page anchor plus non-zero horizontal
 positions for the dashboard tab strip and bounded chart, table, project-matrix,
 heatmap, sharing, and preview scrollers. Those positions are matched with
 privacy-safe structural keys held only for the in-flight patch; they are not
@@ -219,6 +284,9 @@ While the user is actively scrolling, the Webview coalesces provider-panel
 patches until a 120 ms quiet interval, with a 500 ms upper bound. The newest
 revision alone is applied and acknowledged; the live data queue stays in
 memory and never reads source logs or persists scroll state per frame.
+VS Code can tear down the hidden dashboard. The host defers render work until
+reveal, and the recreated document restores configured presentation choices
+from Webview state and an in-memory host mirror.
 
 `dashboardAutoRefresh` controls dashboard delivery, not background collection or
 status items, for both providers. Startup may hydrate one verified snapshot;
@@ -229,16 +297,15 @@ message rather than a replacement panel. Persistent Codex work state and actual
 main/period/hourly counters distinguish coverage from backfill and retry waits.
 Data-panel HTML caches hold at most one entry per provider/tab; a separate
 single-entry Claude weekly-input cache avoids rescanning unchanged records.
-Content attribution uses a separate single-entry data-section cache rather than
-caching the whole Content panel; advice/Optimizer controls remain live. It uses
-the same calendar, settings and source-revocation boundaries as data panels.
+The Content panel cache depends on advice and Optimizer state, including
+consent and snooze expiry. Content attribution also keeps its own data-section cache.
 Today's numeric attribution has its own single-entry cache keyed by records,
 analysis, configured day/timezone and pricing identity. Minute-spaced polls may
 refresh countdown HTML without walking the whole corpus; midnight, changed
 inputs, prices and source revocation still recompute, and disposal releases it.
 Data references, settings, prices, locale, currency, calendar boundaries and
-quota expiry invalidate these caches. Today expires by minute; hidden history
-by hour, when Content week attribution recomputes once. Disposal and source
+quota expiry invalidate these caches. Today expires by minute and history by
+hour. An expired inactive panel is rendered on activation. Disposal and source
 replacement release retained references.
 Claude materialization retains one structurally compared, time-aware render
 contract, so unchanged poll/focus delivery reuses its aggregate references.
@@ -673,9 +740,14 @@ aggregate witnesses are stripped; failed refreshes cannot reuse them as authorit
 The projection resolves ancestry over the full census before selecting dates,
 excluding conflicting branches and descendants. Sound positive dated components
 remain `verified-subset` lower bounds for activity, family and weekly Token rules,
-even with undated residuals or an incomplete global calendar fence. A subset never
-proves complete/zero history, a four-completed-week mean or a retained calendar peak;
-dual-provider date rules also retain their existing full-proof fence.
+even with undated residuals or an incomplete global calendar fence. Such evidence
+cannot prove zero or update the retained calendar peak. If the manifest and period
+migrations are complete and only isolated orphan sessions are excluded, each
+orphan's day totals must reconcile to its whole file under a current witness.
+The projection binds the excluded dates to its frozen in-memory result. Only
+unaffected, fully covered dates can count toward shared days and only four-week
+windows free of gaps can contribute to a lower bound. Conflicts, missing
+witnesses and undated amounts prevent this exception.
 
 `codexAchievementMoneyScopes` obtains the validated projection of the original
 full census, reusing it only for the immutable snapshots described above, and checks
@@ -702,8 +774,8 @@ three), without changing formal conditions, pins or gallery visibility.
 Positive combined calendar rules have a bounded runtime set of per-rule lower
 bounds derived from independently validated provider days. Active days, streaks,
 active weeks, weekly Token peak and a proved three-family day can show `≥` while
-another provider is incomplete. Zero partial counts remain unknown; shared dates
-and four-week averages retain full-proof fences. This does not reopen the combined
+another provider is incomplete. Zero partial counts remain unknown. Shared dates
+and four-week averages require full coverage of each contributing day or window. This does not reopen the combined
 notice latch or invent dates for imported grants. `normalizeClaudeNativeUsage`
 restores a missing flat cache-creation count only from both explicit safe known
 TTL components, without mutating the source. Full and compact/incremental reducers
@@ -1043,8 +1115,8 @@ indexing and independently verified canonical lineages. Identity conflicts block
 only affected branches and descendants, not unrelated positive proof. Selection
 and root resolution are iterative/memoized; invalid vectors, orphan/cyclic/unknown
 roles and unsafe sums fail closed. Calendar selection uses the full-census ancestry
-and runtime-witness contract above; only whole-census completeness authorizes zero,
-four-week means and retained peaks. Positive-output UTC hours piggyback on normal parsing; existing
+and runtime-witness contract above. Only whole-census completeness authorizes
+zero and retained peaks. Individual four-week windows require full coverage. Positive-output UTC hours piggyback on normal parsing; existing
 indexes use bounded checkpointable proof migration while preserving primary
 totals. OFF suppresses that extra migration, not ordinary usage parsing.
 The host keeps a separate runtime-only SHA-256 achievement proof revision:
@@ -1714,13 +1786,10 @@ use an explicit opt-in account mapping rather than attaching prices by guess.
 - Contributor PR attribution is preserved by merging the contributor's original
   PR or, with authorization, adjusting that PR branch before merge.
 
-## Unreleased visualization integration
+## Visualization integration
 
-This section describes the current integration, not a released version or native
-acceptance. It changes the existing provider panels and sharing workflow; it does
-not add a new application shell, source scanner, authentication path, background
-collector or publication action. Existing separately enabled quota collection
-and explicit sharing/network consent boundaries remain unchanged.
+The provider panels and Sharing Workspace reuse the existing source readers,
+quota opt-ins, and explicit sharing consent boundaries.
 
 `achievementAdornment.ts` supplies one bounded square-frame geometry for the
 existing achievement artwork. `achievementIcons.ts` and `achievementShare.ts`
@@ -1795,8 +1864,9 @@ acceptance of the migration.
 
 - `src/providers/antigravity/`:
   - `antigravityDiscovery.ts`: root discovery (`~/.gemini/antigravity/brain`, `~/.gemini/antigravity-cli/brain`, or `antigravity.dataDirectory`), symlink-escape rejection, HMAC-pseudonymized manifest keys.
+  - `antigravityProjects.ts` reads the default profile’s bounded local folder catalog. `antigravityProjectMatch.ts` matches structured file calls to the deepest registered directory in the worker. One distinct matching directory per transcript supplies the inferred project. Conflicts survive appends. Revised steps or a new catalog revision trigger a budgeted reparse. The provider resolves current digests to display names on load, peer adoption and refresh.
   - `antigravityParser.ts` / `antigravitySchema.ts`: bounded line-by-line JSONL parser treating `input_tokens` as uncached fresh input (`inputTotal = input_tokens + cache_read_tokens`), deduplicating by `(conversation, step_index)`, flagging `CHECKPOINT` rows without `model` and `ERROR` token rows, and detecting `root` vs `subagent` role.
   - `antigravityIndex.ts` / `antigravityIndexStorage.ts`: per-file aggregate index with warm 0-body-read no-op, append-tail incremental reads (with safe single-file rescan fallback on `step_index` revision), and atomic storage.
-  - `antigravityIndexWorker.ts` / `antigravityIndexClient.ts`: dedicated `worker_threads` background/foreground indexing with cancellation and progress reporting.
-  - `antigravityUsage.ts` / `antigravityProvider.ts`: timezone-aware projections (`today`, `last30Days`, `allTime`, `Month -> Day` in-memory slice, `sessions`, `Unattributed` projects) honoring strict pricing (`getStrictModelPricing`) and optional `customModelPricing` overrides.
+  - `antigravityIndexWorker.ts` / `antigravityIndexClient.ts`: dedicated `worker_threads` background/foreground indexing with cancellation and progress reporting. The worker yields between file or byte batches and continues on the same manifest before saving the result. Read failures still prevent complete coverage. Achievement recalibration refreshes the local index without querying `agy` or replacing the last quota observation.
+  - `antigravityUsage.ts` / `antigravityProvider.ts`: timezone-aware projections (`today`, `last30Days`, `allTime`, `Month -> Day` in-memory slice, `sessions`, inferred and unattributed projects grouped by file identity) honoring strict pricing (`getStrictModelPricing`) and optional `customModelPricing` overrides.
 - `src/antigravityStatus.ts`: compact status-bar formatter for Antigravity usage and opt-in `agy` quota windows.

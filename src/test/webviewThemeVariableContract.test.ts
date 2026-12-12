@@ -16,9 +16,12 @@ assert.ok(start>0&&end>start);
 // never the fixture renderer's shared compiled runtime or provider bootstrap.
 const themes:Record<string,string>=new Function(harness.slice(start,end)+';return THEMES;')();
 for(const theme of ['light','dark','highContrast'])test('every production VS Code variable has a registered harness definition: '+theme,async()=>{
-  const production:string=(Object.create(Provider.prototype) as any).getStyles();
+  const dashboard:string=(Object.create(Provider.prototype) as any).getStyles();
+  const companion=fs.readFileSync(path.resolve(__dirname,'../../src/webview/styles/companion.css'),'utf8');
   const colors=themes[theme];
-  const used=new Set(Array.from(production.matchAll(/var\(\s*(--vscode-[\w-]+)/g),m=>m[1]));
+  const used=new Set(Array.from(dashboard.matchAll(/var\(\s*(--vscode-[\w-]+)/g),m=>m[1]));
+  const companionVariables=new Set(Array.from(companion.matchAll(/var\(\s*(--[\w-]+)/g),m=>m[1]));
   const defined=new Set(Array.from(colors.matchAll(/(--vscode-[\w-]+)\s*:/g),m=>m[1]));
   assert.ok(used.size>30);assert.deepEqual([...used].filter(v=>!defined.has(v)),[]);
+  assert.ok(companionVariables.size>0);assert.deepEqual([...companionVariables].filter(v=>!defined.has(v)),[]);
 });

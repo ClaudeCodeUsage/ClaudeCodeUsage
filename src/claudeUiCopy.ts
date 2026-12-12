@@ -1,0 +1,153 @@
+import { createLocaleRecordProxy, loadLocaleBundle } from './i18n';
+
+export interface ClaudeDiagnosticsCopy {
+  experimentalInsightsTitle: string;
+  experimentalInsightsHint: string;
+  cacheChurnTitle: string;
+  estimateLast30Days: string;
+  last30DaysTag: string;
+  cacheChurnSub: string;
+  idleGaps: string;
+  modelSwitches: string;
+  cacheChurnTip: string;
+  cacheChurnNote: string;
+  cacheWarmthByModelTitle: string;
+  cacheWarmthByModelSub: string;
+  hitShort: string;
+  tokensShort: string;
+  turnsUnit: string;
+  cacheWarmthByModelTip: string;
+  cacheWarmthByModelNote: string;
+  bigOneShotTitle: string;
+  bigOneShotSub: string;
+  bigOneShotTip: string;
+  bigOneShotNote: string;
+  activeHoursTitle: string;
+  activeHoursSub: string;
+  activeHoursTip: string;
+  skillRoiTitle: string;
+  skillRoiSub: string;
+  outTokensPerUsd: string;
+  skillRoiTip: string;
+  skillRoiNote: string;
+  cacheWarmthTitle: string;
+  cacheWarmthIntro: string;
+  cacheWarmthBody: string;
+  topCostliestTitle: string;
+  topCostliestNumericTitle: string;
+  topCostliestHint: string;
+  topCostliestNumericHint: string;
+  promptHiddenHint: string;
+  noPromptCaptured: string;
+  truncatedLabel: string;
+  mainCostDriver: string;
+  cacheHitRate: string;
+  timeSinceLastTurn: string;
+  newConversation: string;
+  pastCacheTtlWarn: string;
+  likelyCause: string;
+  causeModelSwitch: string;
+  causeColdIdle: string;
+  costSplit: string;
+  skillLabel: string;
+  driverCacheWrite: string;
+  driverOutput: string;
+  driverUncachedInput: string;
+  driverCacheRead: string;
+  writeShort: string;
+  readShort: string;
+  outShort: string;
+  inShort: string;
+  causesLabel: string;
+  causeBadges: {
+    'cold-cache-idle': string;
+    'model-switch-flush': string;
+    'cache-1h-write': string;
+    'post-compact-rebuild': string;
+    'heavy-thinking': string;
+    'high-effort': string;
+    'fast-mode': string;
+    'large-output': string;
+  };
+  exactThinkingLabel: string;
+  thinkingEstimatedLabel: string;
+  thinkingExactTag: string;
+  cacheWriteSplitTitle: string;
+  cacheWriteSingleLabel: string;
+  cacheWrite5m: string;
+  cacheWrite1h: string;
+  cacheWriteOnly5m: string;
+  cacheWriteOnly1h: string;
+  effortDistributionTitle: string;
+  effortSingleLabel: string;
+  effortOnlyTier: string;
+  effortTurns: string;
+  costPerMsgLabel: string;
+  costPerMsgShort: string;
+  costPerMsgTip: string;
+  tokensPerMsgLabel: string;
+  tokensPerMsgTip: string;
+  cacheSavingsLabel: string;
+  cacheSavingsTip: string;
+  advisorCallsLabel: string;
+  fastModeTurnsLabel: string;
+  regionalGeoTurnsLabel: string;
+  apiDurationLabel: string;
+  toolDurationLabel: string;
+  linesChangedLabel: string;
+  compactionsLabel: string;
+  droppedTokensLabel: string;
+  telemetryDetails: string;
+  subagentTreeTitle: string;
+  mainThreadLabel: string;
+  subagentCountBadge: string;
+  subagentsLabel: string;
+  agentTypeLabel: string;
+  sessionShareLabel: string;
+  subagentTaskLabel: string;
+  sessionSignalAll: string;
+  sessionSignalSubagent: string;
+  sessionSignalCompact: string;
+  sessionColsCompact: string;
+  sessionColsAll: string;
+  externalProxyBadge: string;
+  externalEstimatedBadge: string;
+  externalCostSummary: string;
+}
+
+export interface ClaudeQuotaCopy {
+  cardTitle: string;
+  refreshQuota: string;
+  refreshingQuota: string;
+  lastUpdated: string;
+  credSourceFile: string;
+  credSourceKeychain: string;
+  credSourceUnknown: string;
+  keychainHint: string;
+  fiveHourLayer: string;
+  sevenDayLayer: string;
+  scopedLayer: string;
+  extraUsageLayer: string;
+  activeBindingBadge: string;
+  extraUsageActive: string;
+  extraUsageDisabled: string;
+  estCapIn: string;
+  resetsInShort: string;
+  paceSafeFinish: string;
+  paceExhausted: string;
+  paceIdle: string;
+  burnRateLabel: string;
+  rateLimitedWait: string;
+  weeklyPaceMergedNote: string;
+}
+
+export const CLAUDE_DIAGNOSTICS_COPY = createLocaleRecordProxy((bundle) => bundle.claudeDiagnostics);
+export const CLAUDE_QUOTA_COPY = createLocaleRecordProxy((bundle) => bundle.claudeQuota);
+
+export function claudeDiagnosticsCopyFor(locale: string): ClaudeDiagnosticsCopy {
+  return loadLocaleBundle(locale).claudeDiagnostics;
+}
+
+export function claudeQuotaCopyFor(locale: string): ClaudeQuotaCopy {
+  return loadLocaleBundle(locale).claudeQuota;
+}

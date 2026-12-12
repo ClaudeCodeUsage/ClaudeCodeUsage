@@ -2,6 +2,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
 
+import { resolveWorkerScript } from '../../workerPath';
+
 import {
   CodexFilePassBatchRunner,
   CodexFilePassOutcome,
@@ -38,7 +40,7 @@ export function recommendedCodexBackfillWorkers(
 }
 
 function defaultWorkerFactory(): CodexFilePassWorkerLike {
-  return new Worker(path.join(__dirname, 'codexFilePassWorker.js'));
+  return new Worker(resolveWorkerScript(__dirname, path.join('providers', 'codex', 'codexFilePassWorker.js')));
 }
 
 interface WorkerSlot {

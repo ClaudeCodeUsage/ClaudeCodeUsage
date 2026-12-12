@@ -12,9 +12,9 @@ Selecione `tr` para usar turco ou mantenha `auto` para seguir o VS Code. A lista
 
 - As páginas de conquistas Claude e Codex compartilham um layout mais claro. As ilustrações mantêm o tamanho integral com adornos de nível nas bordas; os cartões de compartilhamento destacam as imagens em fileiras de emblemas centralizadas, preservando os critérios de conquista.
 - Os gráficos de projetos reúnem o período selecionado de 30/90 dias, o subtotal de Tokens indexados e a cobertura acima de legendas e gráficos alinhados. As datas recentes aparecem primeiro e a posição de rolagem é preservada. Continuam disponíveis as escalas diária, semanal e mensal, os filtros de projetos e a distinção entre valores desconhecidos, zero e subtotais parciais.
-- O compartilhamento de valores oferece layout compacto opcional; o padrão continua sendo o normal. Claude e Codex ficam separados. Alterações exigem uma nova prévia aceita; os bytes do SVG salvo são relidos e comparados com essa prévia.
+- O compartilhamento de valores oferece layout compacto opcional; o padrão continua sendo o normal. Os valores aparecem separados por provedor. Alterações exigem uma nova prévia aceita; os bytes do SVG salvo são relidos e comparados com essa prévia.
 - Conquistas de volume e valores por provedor em sete dias usam janelas móveis encerradas de sete dias civis. Prêmios existentes preservam os registros e são identificados como regras anteriores; evidência ausente não gera datas. Os ciclos reais de redefinição de cota não mudam.
-- A análise de Claude e Codex começa pelos números principais do mesmo período, seguidos de observações, evidências e sugestões. Saída por hora decorrida e mudanças observadas no uso permanecem desativadas por padrão; a cobertura parcial continua visível. Saída por hora não é TPS de geração, e mudanças não provam causas.
+- A análise do Claude, do Codex e do Antigravity começa pelos números do período escolhido, seguidos de observações, evidências e sugestões. Saída por hora decorrida e mudanças observadas no uso permanecem desativadas por padrão; a cobertura parcial continua visível. Saída por hora não é TPS de geração, e mudanças não provam causas.
 - O Codex pode mostrar entrada, saída e cache juntos com `codex.statusBarUsageFormat` opcional; vazio mantém a métrica atual. Veja [detalhes do formato](CHANGELOG.md).
 - A consulta de cota do Claude usa o endpoint OAuth atual e salva as credenciais renovadas. Veja [dados locais](LOCAL-DATA.md).
 
@@ -67,7 +67,21 @@ As atualizações preservam o processamento local de uso. A cota do Claude usa o
 A imagem usa dados sintéticos, não informações de uma conta real. Veja mais
 imagens e detalhes na [página principal completa em inglês](README.md).
 
+## Novidades da v2.6
+
+- **Orçamentos e exportação** — defina orçamentos diários ou mensais, ative alertas se quiser, exporte o uso em CSV ou JSON e salve as preferências do painel. A exportação inclui todas as sessões indexadas no período selecionado. A comparação mostra os custos estimados de cada provedor separadamente. As estimativas do Codex incluem o GPT-6.3 Astra.
+- **Índice do Claude e análise** — o processamento em segundo plano salva o índice local de uso para reutilização na próxima inicialização. Quando os registros incluem esses dados, é possível ver tokens de raciocínio, duração do cache, esforço e atividade de subagentes. A análise do Codex e do Antigravity segue o layout do Claude e usa apenas métricas dos registros locais de cada provedor.
+- **Conquistas e cotas** — há novas conquistas do Antigravity, de uso entre provedores e de formas de trabalhar com o Claude. A recalibração também inclui o histórico local do Antigravity. Com dados suficientes, `{5h.eta}` mostra na barra de status do Claude a estimativa de tempo até esgotar a cota de cinco horas. Expanda a previsão de cota do Claude abaixo do resumo de uso. A estimativa semanal do valor equivalente em API traz rótulos curtos para o período e a cobertura de preços.
+- **Barra de status e barra lateral** — ative ações ao passar o ponteiro na barra de status, um resumo de provedores ou a barra lateral de uso para consultar sessões, uso e cotas. Mostre dois ou todos os três provedores ativos na barra de status, como Codex + Antigravity. Escolha o percentual usado da cota semanal ou de cinco horas, ou a métrica de uso de cada provedor. A opção padrão continua sendo Automático.
+- **Período e compartilhamento** — selecione o período em comum acima dos dados. A comparação aparece antes das opções de compartilhamento. Se faltarem preços, o mapa de calor compartilhado mostra o subtotal dos itens com preço conhecido. As bordas tracejadas foram removidas.
+- **Sessões e configurações** — abra sessões relacionadas a uma data, modelo, projeto ou branch e leia conversas do Claude em um painel lateral. Busque configurações, visualize formatos da barra de status e edite preços de modelos em uma tabela. O Antigravity marca o projeto como inferido quando as operações com arquivos correspondem a uma única pasta cadastrada.
+
+Consulte o [histórico de alterações](CHANGELOG.md) e [dados locais e privacidade](LOCAL-DATA.md).
+
 ## Novidades da v2.5
+
+<details>
+<summary>v2.5 · conquistas locais, ritmo de cota e histórico comprimido</summary>
 
 - **Conquistas locais** — veja medalhas, progresso e próximos objetivos. Ativas por padrão;
   desative em Local achievements nas configurações (`enableAchievements`). As datas vêm dos
@@ -83,6 +97,8 @@ imagens e detalhes na [página principal completa em inglês](README.md).
 
 Consulte o [histórico de alterações](CHANGELOG.md) e [dados locais e privacidade](LOCAL-DATA.md)
 para os limites de datas, exportação, armazenamento e cotas.
+
+</details>
 
 ## Antigravity (Beta)
 
@@ -126,9 +142,10 @@ Para a referência completa, consulte [inglês](README.md) ou
 
 ## Créditos e licença
 
-A lista completa de autores de PRs e pessoas que relataram issues está nos
-[créditos do README principal](README.md#credits), separando PRs integrados
-de propostas que não foram integradas.
+Agradecemos a [@ramazansancar](https://github.com/ramazansancar) pela tradução para o turco,
+pelo histórico de preços dos modelos e pelo backup das configurações do painel ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
+Os [créditos do README principal](README.md#credits) listam separadamente os autores
+de PRs integrados, os responsáveis pelos relatos de problemas e os autores de propostas não integradas.
 
 Licença MIT. A manutenção usa [Claude Code](https://claude.com/claude-code)
 e [OpenAI Codex](https://developers.openai.com/codex/) como ferramentas;

@@ -9,7 +9,7 @@ const directories = Object.freeze({
   agentPlugins: 'agent-plugins', agentsUserData: 'agents-user-data',
   agentsExtensions: 'agents-extensions', workspace: 'workspace',
   developmentExtension: 'development-extension', claudeHome: 'claude-home',
-  codexHome: 'codex-home',
+  codexHome: 'codex-home', antigravityHome: 'antigravity-home',
 });
 function fail(reason) { throw new Error('native-test-isolation:' + reason); }
 function buildNativeIsolationPlan(root) {
@@ -69,6 +69,7 @@ async function assertNativeActivationIsolation(plan, actual) {
   if (actual?.extensionMode !== 3) fail('non-test-mode');
   if (actual.userDataPath !== p.userData || actual.extensionPath !== p.developmentExtension ||
       actual.claudeDataDirectory !== p.claudeHome || actual.codexDataDirectory !== p.codexHome ||
+      actual.antigravityDataDirectory !== p.antigravityHome ||
       !within(path.join(p.userData, 'User/globalStorage'), actual.globalStoragePath) ||
       !within(path.join(p.userData, 'User/workspaceStorage'), actual.workspaceStoragePath)) {
     fail('invalid-context');
@@ -81,6 +82,7 @@ async function assertNativeActivationIsolation(plan, actual) {
   for (const key of ['globalStoragePath', 'workspaceStoragePath']) {
     await noSymlinks(plan.root, actual[key]);
   }
+  if ((await fs.readdir(p.antigravityHome)).length !== 0) fail('invalid-context');
 }
 const safeSeed = Object.freeze({
   'ccu.setting.usageLimitTracking': false,
@@ -89,6 +91,9 @@ const safeSeed = Object.freeze({
   'ccu.setting.advice.optimizer.enabled': false,
   'ccu.setting.fileWatchSeconds': '0',
   'ccu.setting.codex.fileWatchSeconds': '0',
+  'ccu.setting.antigravity.enabled': false,
+  'ccu.setting.antigravity.fileWatchSeconds': '0',
+  'ccu.setting.antigravity.quota.enabled': false,
   'ccu.setting.refreshInterval': 60,
   'ccu.setting.dashboardAutoRefresh': true,
   'ccu.setting.enableContentAnalysis': true,

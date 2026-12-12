@@ -62,7 +62,7 @@ async function measure(root) {
           window.dispatchEvent(new Event('scroll'));
           const start = performance.now();
           window.dispatchEvent(new MessageEvent('message', { data: {
-            command: 'dashboardDataPatch', provider: 'codex', tab: 'today', revision,
+            command: 'dashboardDataPatch', provider: 'codex', tab: 'overview', revision,
             html: patchHtml, claudeLast30HoursByDay: {},
           } }));
           dispatchMs += performance.now() - start;

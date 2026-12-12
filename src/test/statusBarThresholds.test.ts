@@ -403,3 +403,80 @@ test('Codex usage template updates the existing status item immediately and pres
   manager.setVisibility(true,false,true);
   assert.equal(manager.statusBarItem.text,'CX 5M');
 });
+
+function combinedBar(): any {
+  const manager = bareStatusBar();
+  Object.assign(manager, {
+    statusBarItem: statusItem(), quotaItem: statusItem(), contextItem: statusItem(),
+    showCost: true, showContext: true, usageLimitTracking: true, provider: 'claude',
+    lastCodex: null, lastClaudeQuota: null, lastAntigravity: null, hoverProviders: [],
+  });
+  return manager;
+}
+
+function quotaFixture(provider: 'codex'|'antigravity', weekly: number): any {
+  const observedAt = Date.now();
+  const resetsAt = observedAt + 60_000;
+  return {provider, observedAt, source: provider === 'codex' ? 'local-log' : 'cli-usage', confidence: 'last-observed',
+    windows: [{windowMinutes: 300, usedPercent: 8, resetsAt}, {windowMinutes: 10080, usedPercent: weekly, resetsAt}]};
+}
+
+test('combined status items keep independent weekly percentages, commands and warnings through refresh and removal', () => {
+  const m = combinedBar();
+  const ag = quotaFixture('antigravity', 97);
+  const cx = quotaFixture('codex', 24);
+  m.setMultiProviderDisplay(['codex', 'antigravity'], 'weekly');
+  m.updateCodex(codexScope(), 'processed', cx);
+  m.updateAntigravity({}, 'cost', [{...ag, limitName:'Gemini'}], ag);
+  m.setLoading(true);
+  m.updateUsageData(null, null);
+  m.updateQuota(null);
+  m.updateContext(null);
+  m.setHoverOptions({quickActions:false, multiProvider:false});
+  assert.match(m.statusBarItem.text, /^CX .*wk .*24%/);
+  assert.match(m.quotaItem.text, /^AG .*wk .*97%/);
+  assert.match(m.quotaItem.tooltip, /Gemini/);
+  assert.equal(m.statusBarItem.visible, true);
+  assert.equal(m.quotaItem.visible, true);
+  assert.equal(m.contextItem.visible, false);
+  assert.deepEqual(m.statusBarItem.command.arguments, ['codex']);
+  assert.deepEqual(m.quotaItem.command.arguments, ['antigravity']);
+  assert.equal(m.statusBarItem.backgroundColor, undefined);
+  assert.ok(m.quotaItem.backgroundColor);
+  m.clearAntigravity();
+  assert.match(m.quotaItem.text, /^AG .*—/);
+  assert.equal(m.quotaItem.backgroundColor, undefined);
+  assert.doesNotMatch(m.quotaItem.tooltip, /Gemini|97/);
+  assert.match(m.statusBarItem.text, /24%/);
+  m.setVisibility(true, true, false);
+  assert.doesNotMatch(m.statusBarItem.text + m.quotaItem.text, /24%|97%/);
+  assert.equal(m.statusBarItem.command, 'claudeCodeUsage.openDashboardSettings');
+  assert.match(String(m.statusBarItem.tooltip), /5/);
+  m.setVisibility(true, true, true);
+  m.setProvider('codex');
+  assert.equal(m.statusBarItem.command, 'claudeCodeUsage.showDetails');
+  assert.doesNotMatch(m.statusBarItem.text, /wk/);
+  assert.doesNotMatch(m.quotaItem.text, /AG /);
+  assert.equal(m.contextItem.visible, false);
+});
+
+test('combined display supports three providers, zero, exact windows, existing usage metrics and no enabled selection', () => {
+  const m = combinedBar();
+  const trio = ['claude', 'codex', 'antigravity'];
+  m.setMultiProviderDisplay(trio, 'fiveHour');
+  m.updateQuota({five_hour:{utilization:0, resets_at: new Date(Date.now()+100000).toISOString()}});
+  m.updateCodex(codexScope(), 'output', quotaFixture('codex', 89));
+  m.updateAntigravity({today:{totals:{processed:8200}}}, 'processed', [], null);
+  assert.match(m.statusBarItem.text, /^CC .*5h .*0%/);
+  assert.match(m.quotaItem.text, /^CX .*5h .*8%/);
+  assert.match(m.contextItem.text, /^AG .*5h .*—/);
+  assert.equal(m.contextItem.visible, true);
+  m.setMultiProviderDisplay(trio, 'usage');
+  assert.match(m.quotaItem.text, /CX 500k/);
+  assert.match(m.contextItem.text, /AG 8.2k/);
+  m.setMultiProviderDisplay([], 'weekly');
+  assert.equal(m.statusBarItem.text, '$(graph)');
+  assert.equal(m.statusBarItem.visible, true);
+  assert.equal(m.quotaItem.visible, false);
+  assert.equal(m.contextItem.visible, false);
+});

@@ -113,6 +113,8 @@ export interface AntigravityFileParseResult {
   sawUserInput: boolean;
   sawSystemHeader: boolean;
   steps: Map<number, AntigravityParsedStep>;
+  /** Separate from usage. File calls may have no token counters. */
+  projectSteps?: Map<number, string | null | undefined>;
   maxStepIndex: number;
   hadDuplicateStepIndex: boolean;
   byteOffset: number;

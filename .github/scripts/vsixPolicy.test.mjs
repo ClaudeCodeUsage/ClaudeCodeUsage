@@ -12,8 +12,24 @@ const minimalEntries = [
   'extension.vsixmanifest',
   'extension/package.json',
   'extension/out/extension.js',
-  'extension/out/webview.js',
-  'extension/out/codexView.js',
+  'extension/out/claudeIndexWorker.js',
+  'extension/out/providers/codex/codexIndexWorker.js',
+  'extension/out/providers/codex/codexFilePassWorker.js',
+  'extension/out/providers/antigravity/antigravityIndexWorker.js',
+  'extension/out/i18n/locales/en.js',
+  'extension/out/i18n/locales/de-DE.js',
+  'extension/out/i18n/locales/zh-TW.js',
+  'extension/out/i18n/locales/zh-CN.js',
+  'extension/out/i18n/locales/ja.js',
+  'extension/out/i18n/locales/ko.js',
+  'extension/out/i18n/locales/pt-BR.js',
+  'extension/out/i18n/locales/id.js',
+  'extension/out/i18n/locales/tr.js',
+  'extension/out/webview-assets/dashboard.css',
+  'extension/out/webview-assets/dashboard.js',
+  'extension/out/webview-assets/companion.css',
+  'extension/out/webview-assets/companion.js',
+  'extension/assets/sidebar-icon.svg',
 ];
 
 const validBundle = [
@@ -23,6 +39,14 @@ const validBundle = [
   'renderSettingsPanel(provider)',
   'data-provider-target',
 ].join('\n');
+
+const minifiedBundle = [
+  'provider==="codex"',
+  'renderTodayData(provider)',
+  'renderSessionData(provider)',
+  'renderSettingsPanel(provider)',
+  'data-provider-target',
+].join(';');
 
 const sourceMain = './out/extension.js';
 
@@ -37,15 +61,21 @@ test('VSIX policy accepts runtime files and normal publication assets', () => {
   ]));
 });
 
-test('VSIX policy rejects development, dependency, and secret material', () => {
+test('VSIX policy rejects development, build-script, dependency, and secret material', () => {
   for (const entry of [
     'extension/src/webview.ts',
+    'extension/scripts/build.mjs',
+    'extension/tsconfig.client.json',
     'extension/out/test/codexView.test.js',
     'extension/tests/ui/codex-visual.spec.mjs',
     'extension/docs/private.md',
     'extension/.github/workflows/test.yml',
     'extension/.codex/private.json',
     'extension/AGENTS.md',
+    'extension/ARCHITECTURE.md',
+    'extension/ARCHITECTURE-zh-CN.md',
+    'extension/LOCAL-DATA.md',
+    'extension/LOCAL-DATA.zh-CN.md',
     'extension/node_modules/left-pad/index.js',
     'extension/node_modules/@playwright/test/index.js',
     'extension/issue87-benchmark.cjs',
@@ -140,17 +170,25 @@ test('VSIX policy rejects duplicate archive entries', () => {
     () => assertSafeVsixEntries([...minimalEntries, 'extension/icon.png', 'extension/icon.png']),
     /duplicate VSIX entry: extension\/icon\.png/,
   );
+  assert.throws(
+    () => assertSafeVsixEntries([...minimalEntries, 'extension/out/i18n/locales/zh-cn.js']),
+    /duplicate VSIX entry/,
+  );
 });
 
-test('VSIX policy requires the manifest and basic runtime bundles', () => {
+test('required VSIX paths retain the exact case used by Linux hosts', () => {
   for (const required of [
-    '[Content_Types].xml',
-    'extension.vsixmanifest',
-    'extension/package.json',
-    'extension/out/extension.js',
-    'extension/out/webview.js',
-    'extension/out/codexView.js',
+    'extension/out/i18n/locales/zh-CN.js',
+    'extension/out/providers/codex/codexFilePassWorker.js',
   ]) {
+    const wrongCase = required.toLowerCase();
+    const entries = minimalEntries.map(entry => entry === required ? wrongCase : entry);
+    assert.throws(() => assertSafeVsixEntries(entries), /missing required VSIX entry/, required);
+  }
+});
+
+test('VSIX policy requires the manifest, bundled main, 4 workers, 9 locales, webview assets, and the sidebar icon', () => {
+  for (const required of minimalEntries) {
     assert.throws(
       () => assertSafeVsixEntries(minimalEntries.filter((entry) => entry !== required)),
       new RegExp(`missing required VSIX entry: ${required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
@@ -159,8 +197,9 @@ test('VSIX policy requires the manifest and basic runtime bundles', () => {
   }
 });
 
-test('bundle policy requires current Codex product and host-state markers', () => {
+test('bundle policy requires current Codex product and host-state markers in dev and minified bundles', () => {
   assert.doesNotThrow(() => assertCodexBundleMarkers(validBundle));
+  assert.doesNotThrow(() => assertCodexBundleMarkers(minifiedBundle));
   for (const marker of [
     "provider === 'codex'",
     'renderTodayData(provider)',

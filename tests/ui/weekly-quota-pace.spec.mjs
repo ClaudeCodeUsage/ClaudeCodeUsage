@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './support/app.mjs';
+import { test, expect, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 // fakeHost only: synthetic quota responses and production HTML. No extension
 // activation, normal credentials/cache/logs, quota fetch or host filesystem test.
@@ -7,18 +7,19 @@ const base = `http://127.0.0.1:${process.env.CCU_UI_TEST_PORT ?? 4173}`;
 const pace = page => page.locator('#weeklyQuotaPace');
 const setting = page => page.locator('#set_showWeeklyQuotaPace');
 const posted = page => page.evaluate(() => window.__ccuPostedMessages);
-const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 // Independent copy expectations, rather than importing the same translations
 // that generate the HTML and allowing a missing locale to pass tautologically.
 const copy = {
-  en: ['Weekly quota pace', 'Used', 'Reference progress', 'Estimated at reset ≈', 'Forecast unavailable', 'Account-wide use includes other devices and members.'],
-  'de-DE': ['Wöchentliches Kontingenttempo', 'Verbraucht', 'Referenzfortschritt', 'Geschätzt beim Zurücksetzen ≈', 'Prognose nicht verfügbar', 'Kontoweite Nutzung umfasst andere Geräte und Mitglieder.'],
-  'zh-TW': ['週額度使用節奏', '已用', '參考進度', '週期末預計約', '預測暫不可用', '帳號總用量包含其他裝置及成員。'],
-  'zh-CN': ['周额度使用节奏', '已用', '参考进度', '周期末预计约', '预测暂不可用', '账号总用量包含其他设备及成员。'],
-  ja: ['週間クォータの使用ペース', '使用済み', '基準の進捗', 'リセット時の予測 ≈', '予測は利用できません', 'アカウント全体の使用量には他の端末やメンバーを含みます。'],
-  ko: ['주간 할당량 사용 속도', '사용량', '기준 진행률', '초기화 시 예상 ≈', '예측을 사용할 수 없음', '계정 전체 사용량에는 다른 기기와 구성원이 포함됩니다.'],
-  'pt-BR': ['Ritmo da cota semanal', 'Usado', 'Progresso de referência', 'Estimativa na redefinição ≈', 'Previsão indisponível', 'O uso da conta inclui outros dispositivos e membros.'],
-  id: ['Laju kuota mingguan', 'Terpakai', 'Progres acuan', 'Perkiraan saat reset ≈', 'Perkiraan tidak tersedia', 'Pemakaian akun mencakup perangkat dan anggota lain.'],
+  en: ['Weekly quota pace', 'Used', 'Reference progress', 'Estimated at reset ≈', 'Forecast unavailable', 'Account usage'],
+  'de-DE': ['Wöchentliches Kontingenttempo', 'Verbraucht', 'Referenzfortschritt', 'Geschätzt beim Zurücksetzen ≈', 'Prognose nicht verfügbar', 'Kontonutzung'],
+  'zh-TW': ['週額度使用節奏', '已用', '參考進度', '週期末預計約', '預測暫不可用', '帳號用量'],
+  'zh-CN': ['周额度使用节奏', '已用', '参考进度', '周期末预计约', '预测暂不可用', '账号用量'],
+  ja: ['週間クォータの使用ペース', '使用済み', '基準の進捗', 'リセット時の予測 ≈', '予測は利用できません', 'アカウント使用量'],
+  ko: ['주간 할당량 사용 속도', '사용량', '기준 진행률', '초기화 시 예상 ≈', '예측을 사용할 수 없음', '계정 사용량'],
+  'pt-BR': ['Ritmo da cota semanal', 'Usado', 'Progresso de referência', 'Estimativa na redefinição ≈', 'Previsão indisponível', 'Uso da conta'],
+  id: ['Laju kuota mingguan', 'Terpakai', 'Progres acuan', 'Perkiraan saat reset ≈', 'Perkiraan tidak tersedia', 'Penggunaan akun'],
+  tr: ['Haftalık kota temposu', 'Kullanılan', 'Referans ilerleme', 'Sıfırlamada tahmini ≈', 'Tahmin yok', 'Hesap kullanımı'],
 };
 
 async function open(page, options = {}) {
@@ -55,6 +56,7 @@ test.afterEach(async ({ page }) => {
 // execute the replacement document or change the browser's current identity.
 async function fakeHost(page, changes = {}) {
   const url = new URL(page.url());
+  url.searchParams.set('tab', 'today');
   for (const [key, value] of Object.entries(changes)) url.searchParams.set(key, String(value));
   const response = await page.context().request.get(url.href);
   expect(response.status()).toBe(200);
@@ -95,8 +97,8 @@ async function deliver(page, message) {
 }
 
 async function expectThemeFidelity(page, theme) {
-  const evidence = await page.evaluate(() => {
-    const css = [...document.querySelectorAll('head style:not(#test-vscode-theme)')].map(el => el.textContent).join('\n');
+  const productionCss = await readProductionCss(page);
+  const evidence = await page.evaluate((css) => {
     const themeCss = document.querySelector('#test-vscode-theme').textContent;
     const defined = new Map([...themeCss.matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g)].map(m => [m[1], m[2].trim()]));
     const references = [...new Set([...css.matchAll(/var\(\s*(--vscode-[\w-]+)/g)].map(m => m[1]))];
@@ -110,7 +112,7 @@ async function expectThemeFidelity(page, theme) {
         !(nullable.has(name) && defined.get(name) === 'initial'))),
       background: getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim(),
       bodyClass: document.body.className };
-  });
+  }, productionCss);
   expect(evidence.count).toBeGreaterThan(0);
   expect(evidence.missing).toEqual([]);
   expect(evidence.background).toBe({ light: '#ffffff', dark: '#1e1e1e', highContrast: '#000000' }[theme]);
@@ -174,7 +176,7 @@ for (const state of ['stale', 'reset', 'null']) {
     expect(await page.evaluate(() => ({ sameDocument: window.__paceDocument === document.documentElement,
       x: scrollX, y: scrollY, focus: document.activeElement.id }))).toEqual({ ...before, sameDocument: true });
     expect(network.get(page).requests).toEqual([]);
-    await page.locator('#tab-today').click();
+    await openOverviewRange(page, 'today');
     await expect(pace(page)).toContainText('Forecast unavailable');
   });
 }
@@ -189,7 +191,7 @@ test('raw/numeric mismatch cannot display an apparently trusted 116', async ({ p
 for (const locale of locales) {
   test(`${locale}: genuine weekly 29/25/116 and scoped 40/25/160; 5h excluded; Codex unknown unavailable`, async ({ page }) => {
     await open(page, { locale });
-    const [title, used, reference, forecast, unavailable, disclosure] = copy[locale];
+    const [title, used, reference, forecast, unavailable, scope] = copy[locale];
     await expect(pace(page).locator('h3')).toHaveText(title);
     const rows = pace(page).locator('[data-quota-pace-status]');
     await expect(rows).toHaveCount(2);
@@ -197,8 +199,11 @@ for (const locale of locales) {
     await expect(rows.nth(1)).toContainText(`${used} 40% · ${reference} 25% · ${forecast} 160%`);
     await expect(rows.nth(1)).toContainText('Synthetic scoped model');
     await expect(pace(page)).not.toContainText('73%');
-    await expect(pace(page)).toContainText('2026-07-20T12:00:00.000Z');
-    await expect(pace(page)).toContainText(disclosure);
+    const observed = pace(page).locator('time');
+    await expect(observed).toHaveAttribute('datetime', '2026-07-20T12:00:00.000Z');
+    await expect(observed).not.toHaveText(/T12:00/);
+    await expect(pace(page).locator('p')).toHaveText([new RegExp(scope)]);
+    if (locale === 'zh-CN') await expect(observed).toHaveText('2026/07/20 20:00');
     await open(page, { locale, provider: 'codex' });
     await expect(pace(page)).toContainText(unavailable);
     await expect(pace(page)).not.toContainText('116%');

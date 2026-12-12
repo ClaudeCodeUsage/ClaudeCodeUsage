@@ -64,6 +64,7 @@ export interface AntigravityViewCopy {
   noSessionData: string;
   noRecentData: string;
   projectsUnattributedName: string;
+  projectInferred: string;
   projectsUnattributedHint: string;
   usageLimits: string;
   fiveHourWindow: string;
@@ -105,7 +106,7 @@ export const ANTIGRAVITY_COPY_EN: AntigravityViewCopy = {
   efforts: 'Reasoning effort',
   apiEquivalentCost: 'API-equivalent cost',
   apiEquivalentCostHelp:
-    'Estimated from indexed Antigravity tokens using custom or built-in official API pricing; unpriced models remain excluded. Pricing coverage: {coverage}.',
+    'Estimate at API rates · Pricing coverage {coverage}',
   unpriced: 'Unpriced',
   unpricedHint: 'Unpriced — set Custom Model Pricing in Settings',
   pricingSourceCustom: 'Custom price',
@@ -139,8 +140,8 @@ export const ANTIGRAVITY_COPY_EN: AntigravityViewCopy = {
   noSessionData: 'No Antigravity sessions indexed yet.',
   noRecentData: 'No Antigravity transcripts indexed yet.',
   projectsUnattributedName: 'Unattributed',
-  projectsUnattributedHint:
-    'Unattributed — Antigravity transcripts do not record workspace paths',
+  projectInferred: 'inferred',
+  projectsUnattributedHint: 'Projects are inferred from file operations. Sessions matching no registered folders or multiple registered folders remain unattributed.',
   usageLimits: 'Usage Limits',
   fiveHourWindow: '5-hour window',
   weeklyWindow: 'Weekly window',
@@ -168,7 +169,6 @@ export const ANTIGRAVITY_COPY_EN: AntigravityViewCopy = {
     'read-error': 'Unreadable transcript files skipped',
     'quota-capped-overage': 'Pool saturated (AI-Credits overage excluded)',
   },
-  weeklyPoolDisclosure:
-    'Weekly allowance estimates match Antigravity quota pools (Gemini Models vs Claude and GPT models) and exclude saturated AI-Credits overage snapshots.',
+  weeklyPoolDisclosure: 'By quota pool',
   compareNoTranscripts: 'No Antigravity transcripts indexed yet.',
 };

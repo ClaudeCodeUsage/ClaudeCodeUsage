@@ -15,6 +15,7 @@ let documentWrites = 0;
 const webview = {
   get html() { return ''; },
   set html(_value) { documentWrites++; },
+  cspSource: 'vscode-resource://synthetic',
   onDidReceiveMessage: () => ({ dispose() {} }),
   postMessage: async message => { posted.push(message); return true; },
   asWebviewUri: uri => ({ toString: () => 'vscode-resource://synthetic/' + path.basename(uri.fsPath) }),
@@ -122,7 +123,8 @@ Module._load = load;
       p.sharingTemplate = 'claudeShareCard';
       p.updateWebview();
       const acceptedPreview = p.shareCardPreviewCache;
-      assert.ok(acceptedPreview?.previewId);
+      if (mode === 'compare') assert.ok(acceptedPreview?.previewId);
+      else assert.equal(acceptedPreview, undefined, 'Today does not build a hidden sharing preview');
       posted.length = 0; diagnostics.length = 0; documentWrites = 0; renders = 0; todayRenders = 0; attributionCalculations = 0;
       const samples = [];
       for (let i = 0; i < 10; i++) {
@@ -145,7 +147,7 @@ Module._load = load;
       return { mode, polls: samples.length, medianMs: [...samples].sort((a, b) => a - b)[5], samplesMs: samples,
         intervalMs: 60_000, todayCountdownRenders: todayRenders,
         hiddenPanelOrArtifactRenders: renders, attributionCalculations, dataPatches: 0, documentReplacements: documentWrites,
-        bodyBytesRead: 0, acceptedPreviewRetained: true };
+        bodyBytesRead: 0, acceptedPreviewRetained: Boolean(acceptedPreview) };
     }
     const claude = await unchangedPolls('claude');
     restoreClock();
@@ -161,18 +163,18 @@ Module._load = load;
       const started = performance.now();
       await e.refreshData(false, 'poll');
       hourlySamples.push(+(performance.now() - started).toFixed(2));
-      assert.equal(attributionCalculations, 1, 'hourly Content attribution must run only once');
-      assert.deepEqual(attributionScopes, ['week'], 'Today attribution stays cached across the hour');
-      assert.equal(renders, 6, 'hidden history refreshes only on the hour');
+      assert.equal(attributionCalculations, 0, 'hidden Content attribution must not run at hour rollover');
+      assert.deepEqual(attributionScopes, [], 'Today attribution stays cached across the hour');
+      assert.equal(renders, 0, 'hour rollover must not render hidden history or sharing artifacts');
       assert.equal(p.shareCardPreviewCache, hourlyPreview);
       peakSampledRssBytes = Math.max(peakSampledRssBytes, process.memoryUsage().rss);
     }
     assert.equal(documentWrites, 0);
     assert.equal(posted.filter(m => m.command === 'dashboardDataPatch').length, 0);
     assert.ok(diagnostics.filter(line => line.startsWith('refresh:')).every(line => /io\(bytes=0 lines=0\)/.test(line)));
-    const hourBoundary = { polls: 2, samplesMs: hourlySamples, contentWeekCalculations: 1,
+    const hourBoundary = { polls: 2, samplesMs: hourlySamples, contentWeekCalculations: 0,
       todayAttributionCalculations: 0, hiddenHistoryRenders: renders, bodyBytesRead: 0,
-      acceptedPreviewRetained: true, documentReplacements: 0, dataPatches: 0 };
+      acceptedPreviewRetained: Boolean(hourlyPreview), documentReplacements: 0, dataPatches: 0 };
     const fixture = codexWebviewFixture();
     e.codexView = buildCodexUsageView(fixture);
     e.codexInsights = buildScopedCodexInsights(e.codexView);

@@ -44,6 +44,7 @@ export interface LocalDataInventory {
 }
 
 export type LocalDataAction =
+  | 'rebuild-claude-index'
   | 'rebuild-codex-index'
   | 'rebuild-antigravity-index'
   | 'clear-quota-history'
@@ -54,6 +55,7 @@ export type LocalDataAction =
   | 'clear-all-derived-data';
 
 const LOCAL_DATA_ACTIONS: readonly LocalDataAction[] = [
+  'rebuild-claude-index',
   'rebuild-codex-index',
   'rebuild-antigravity-index',
   'clear-quota-history',
@@ -131,6 +133,7 @@ export const LOCAL_DATA_GLOBAL_STATE_KEYS = [
   'ccu.achievements.hours.v3',
   'ccu.adviceEffectiveness.localState',
   'ccu.antigravity.machineSalt',
+  'ccu.claude.machineSalt',
   'ccu.codex.backgroundWork.v1',
   'ccu.codex.machineSalt',
   'ccu.heatmapPath',
@@ -152,6 +155,11 @@ export const LEGACY_ADVICE_LOCAL_STATE_KEYS: readonly string[] = [
 ];
 
 export const LOCAL_DATA_ACTION_TARGETS: Record<LocalDataAction, readonly string[]> = {
+  'rebuild-claude-index': [
+    'globalStorageUri/claude-index-v1-<fingerprint>.json',
+    'exact claude-index-v1-*.json.tmp-<pid>-<uuid> interrupted-write files',
+    'runtime Claude derived views (then rebuilt from read-only source logs)',
+  ],
   'rebuild-codex-index': [
     'globalStorageUri/codex-index-v1.json',
     'exact codex-index-v1.corrupt-<timestamp>-<pid>.json recovery files',
@@ -192,6 +200,7 @@ export const LOCAL_DATA_ACTION_TARGETS: Record<LocalDataAction, readonly string[
     'P12 globalStorageUri/achievements-v2.json (current and legacy rule records), achievements-v1.json and their exact regular interrupted-write files; retains an empty v2 clear tombstone and an empty v1 downgrade fence',
     'P1 exact Codex index/recovery/interrupted-write file family',
     'P1b exact Antigravity index/interrupted-write file family',
+    'P1c exact Claude index/interrupted-write file family',
     'P2 exact quota-observation/quarantine/interrupted-write file family, replaced by one valid empty canonical document',
     'P3/P4 ccu.usageLimits.* and ccu.weeklyQuotaHistory.v1.* migration inputs',
     'P6 exact catalogued ccu.setting.<key> names, worker/release/migration keys, pending client-reset marker, and currently inspectable configuration scopes',
@@ -273,6 +282,7 @@ export function shouldClearQuotaObservation(
 export function localDataActionTitle(action: LocalDataAction, locale: string): string {
   const zh = locale === 'zh-CN';
   const labels: Record<LocalDataAction, [string, string]> = {
+    'rebuild-claude-index': ['Rebuild Claude derived index', '重建 Claude 派生索引'],
     'rebuild-codex-index': ['Rebuild Codex derived index', '重建 Codex 派生索引'],
     'rebuild-antigravity-index': ['Rebuild Antigravity derived index', '重建 Antigravity 派生索引'],
     'clear-quota-history': ['Clear quota observation history', '清除额度观测历史'],

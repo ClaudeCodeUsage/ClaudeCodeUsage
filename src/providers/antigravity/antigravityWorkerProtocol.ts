@@ -1,4 +1,5 @@
 import { AntigravityIndexProgress, AntigravityIndexV1 } from './antigravityIndex';
+import type { AntigravityProjectCatalog } from './antigravityProjectMatch';
 
 export type AntigravityIndexErrorCode =
   | 'cancelled'
@@ -13,6 +14,7 @@ export function safeAntigravityIndexErrorCode(value: unknown): AntigravityIndexE
 }
 
 export interface AntigravityWorkerRefreshInput {
+  projectCatalog?: AntigravityProjectCatalog;
   roots: string[];
   indexPath: string;
   salt: string;

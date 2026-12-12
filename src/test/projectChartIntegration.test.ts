@@ -10,7 +10,7 @@ const snapshot = buildProjectUsageMatrixSnapshot('codex',[
  {projectKey:'/private/source-a',projectName:'Alpha',day:'2026-10-22',tokens:11,coverage:'partial'},
  {projectKey:'/private/source-b',projectName:'Beta',day:'2026-10-22',tokens:20,coverage:'partial'},
 ],{asOfDay:'2026-10-23',timeZone:'UTC',coverage:'partial'});
-function owner(){const p:any=Object.create(Provider.prototype);p.setting=(_key:string,fallback:unknown)=>fallback;p.codexView={projectUsageMatrix:snapshot};return p;}
+function owner(){const p:any=Object.create(Provider.prototype);p.setting=(_key:string,fallback:unknown)=>fallback;p.globalTimeRange='all';p.codexView={projectUsageMatrix:snapshot};return p;}
 test('real Projects renderer retains unknowns, scale controls and opaque filters',()=>{
  const html=owner().renderProjectUsageMatrix('codex');
  assert.match(html,/project-matrix-level-unknown/);assert.match(html,/data-project-scale-panel="week"/);
@@ -28,7 +28,7 @@ test('real Projects renderer filters the source before ranking and preserves emp
 });
 
 test('actual host filter boundary rejects foreign/stale handles and never reads source logs',()=>{
- const p=owner();p.currentProvider='codex';p.dashboardDocumentId='document';p.projectChartSelection={};
+ const p=owner();p.currentProvider='codex';p.globalTimeRange='all';p.dashboardDocumentId='document';p.projectChartSelection={};
  p.allRecords=new Proxy([], {get(){throw Error('source read');}});let renders=0;p.updateWebview=()=>renders++;
  const html=p.renderProjectUsageMatrix('codex');const handles=[...html.matchAll(/data-project-filter="([^"<>]+)"/g)].map(m=>m[1]);
  const message={provider:'codex',documentId:'document',scope:p.projectChartHandleScopes.codex,handles:[handles[0]]};
@@ -61,7 +61,7 @@ test('retiring one provider leaves the other provider filter intact',()=>{
 });
 
 test('real cached panel changes with host filtering and retains provider-specific scopes',()=>{
- const p=owner();p.codexView.limits=[];p.currentProvider='codex';p.dashboardDocumentId='doc';p.projectChartSelection={};p.dataPanelCache=new Map();
+ const p=owner();p.codexView.limits=[];p.currentProvider='codex';p.globalTimeRange='all';p.dashboardDocumentId='doc';p.projectChartSelection={};p.dataPanelCache=new Map();
  let renders=0;const render=()=>p.cachedDataPanel('projects','codex',()=>{renders++;return p.renderProjectUsageMatrix('codex');});
  const before=render(),scope=p.projectChartHandleScopes.codex,handle=before.match(/data-project-filter="([^"<>]+)"/)![1];
  p.updateWebview=render;p.handleProjectChartFilter({documentId:'doc',provider:'codex',scope,handles:[handle]});
@@ -102,4 +102,118 @@ test('area transitions from confirmed zero to known positive remain connected',(
  ],{asOfDay:'2026-10-23',timeZone:'UTC',coverage:'complete'});
  const html=p.renderProjectUsageMatrix('codex');
  assert.match(html,/<polygon class="project-matrix-area-0" points="[\d.]+,145 [\d.]+,145 [\d.]+,15 [\d.]+,145"/);
+});
+
+test('project matrix stays full 30-day window regardless of globalTimeRange and spaces day labels', () => {
+ const days = Array.from({ length: 30 }, (_, index) => {
+  const dayNum = index + 1;
+  const iso = `2026-11-${String(dayNum).padStart(2, '0')}`;
+  return { projectKey: 'proj-a', projectName: 'Alpha', day: iso, tokens: (dayNum + 1) * 100, coverage: 'complete' as const };
+ });
+ const p = owner();
+ p.codexView.projectUsageMatrix = buildProjectUsageMatrixSnapshot('codex', days, { asOfDay: '2026-11-30', timeZone: 'UTC', coverage: 'complete' });
+ for (const globalTimeRange of ['today', { kind: 'custom', startDate: '2026-09-01', endDate: '2026-09-10' }]) {
+  p.globalTimeRange = globalTimeRange;
+  const html = p.renderProjectUsageMatrix('codex');
+  const firstPanel = html.split('data-project-matrix-range-panel="90"')[0];
+  const dayPanel = firstPanel.split('data-project-scale-panel="week"')[0];
+  const firstRow = dayPanel.match(/<tr class="project-matrix-row">[\s\S]*?<\/tr>/)?.[0] ?? '';
+  assert.equal((firstRow.match(/<td class="project-matrix-cell/g) || []).length, 30);
+  const headMatches = [...dayPanel.matchAll(/<th scope="col" class="project-matrix-col-head"[^>]*>([\s\S]*?)<\/th>/g)];
+  assert.equal(headMatches.length, 30);
+  const labeledIndices = headMatches.flatMap((m, idx) => m[1].includes('project-matrix-date-label') ? [idx] : []);
+  for (let i = 1; i < labeledIndices.length; i++) {
+   assert.ok(labeledIndices[i] - labeledIndices[i - 1] >= 3);
+  }
+ }
+});
+
+test('renderProjectUsageMatrix hides 0-token rows when active projects exist unless explicitly filtered', () => {
+ const mixed = buildProjectUsageMatrixSnapshot('codex', [
+  { projectKey: 'active-proj', projectName: 'ActiveProj', day: '2026-10-22', tokens: 500, coverage: 'complete' },
+  { projectKey: 'zero-proj', projectName: 'ZeroProj', day: '2026-10-22', tokens: 0, coverage: 'complete' },
+ ], { asOfDay: '2026-10-23', timeZone: 'UTC', coverage: 'complete' });
+ const p = owner();
+ p.codexView.projectUsageMatrix = mixed;
+ const html = p.renderProjectUsageMatrix('codex');
+ const range30Html = html.split('data-project-matrix-range-panel="30"')[1].split('data-project-matrix-range-panel="90"')[0];
+ const firstHeatmap = range30Html.split('data-project-matrix-trend')[0];
+ assert.ok(firstHeatmap.includes('ActiveProj'));
+ assert.ok(!firstHeatmap.includes('ZeroProj'));
+ assert.ok(!html.includes('data-project-matrix-expand'));
+
+ p.projectChartSelection = { codex: ['zero-proj'] };
+ const explicitZero = p.renderProjectUsageMatrix('codex');
+ assert.ok(explicitZero.includes('ZeroProj'));
+});
+
+test('Workspaces renders Projects table before Project Activity matrix, uses range-empty copy, and shows — for 0 user prompts with spend', () => {
+ const p = owner();
+ p.currentProvider = 'codex';
+ p.globalTimeRange = 'today';
+ p.codexView = {
+  ...p.codexView,
+  allTime: { indexedSubtotal: false },
+ };
+ p.getCodexRange = () => ({
+  projects: [{
+   viewKey: 'proj-a',
+   name: 'AlphaRepo',
+   directoryName: 'alpha-repo',
+   threadCount: 2,
+   lastActiveAt: Date.parse('2026-10-23T12:00:00Z'),
+   scope: { total: { processed: 1200, fresh: 700, cachedInput: 500, input: 1000, output: 200, reasoning: 50 } },
+  }],
+ });
+ const codexWs = p.renderProjectData('codex');
+ assert.ok(codexWs.indexOf('AlphaRepo') < codexWs.indexOf('data-project-matrix="codex"'));
+
+ const pClaude: any = Object.create(Provider.prototype);
+ pClaude.setting = (_k: string, f: unknown) => f;
+ pClaude.providerAvailability = { claude: true };
+ pClaude.allRecords = [];
+ pClaude.dailyDataForEveryDay = [];
+ pClaude.allTimeData = { totalCost: 12, messageCount: 3, totalOutputTokens: 100, totalInputTokens: 50, totalCacheCreationTokens: 0, totalCacheReadTokens: 0, costBreakdown: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, modelBreakdown: {} };
+ pClaude.globalTimeRange = 'today';
+ pClaude.getClaudeRange = () => ({ projects: [], branches: [], workflows: [] });
+ const emptyWs = pClaude.renderProjectData('claude');
+ assert.ok(emptyWs.includes(I18n.t.dashboardNavigation.noRangeData));
+ assert.ok(!emptyWs.includes(I18n.t.popup.noDataMessage));
+
+ const spendData = {
+  totalCost: 2.5,
+  totalInputTokens: 1000,
+  totalOutputTokens: 400,
+  totalCacheCreationTokens: 10,
+  totalCacheReadTokens: 20,
+  messageCount: 0,
+  costBreakdown: { input: 0.5, output: 1.5, cacheWrite: 0.25, cacheRead: 0.25 },
+  modelBreakdown: {},
+ };
+ pClaude.getClaudeRange = () => ({
+  projects: [{
+   groupName: 'SubagentRepo',
+   groupPath: '/repo/subagent',
+   isGitRepo: true,
+   projectCount: 1,
+   sessionCount: 1,
+   lastSeen: new Date('2026-10-23T12:00:00Z'),
+   data: spendData,
+   children: [{ projectName: 'SubagentRepo', projectPath: '/repo/subagent', sessionCount: 1, firstSeen: new Date('2026-10-23T11:00:00Z'), lastSeen: new Date('2026-10-23T12:00:00Z'), data: spendData }],
+  }],
+  branches: [{
+   branch: 'feat/subagent-only',
+   projectName: 'SubagentRepo',
+   projectPath: '/repo/subagent',
+   sessionCount: 1,
+   lastSeen: new Date('2026-10-23T12:00:00Z'),
+   data: spendData,
+  }],
+  workflows: [],
+ });
+ const claudeProj = pClaude.renderProjectData('claude');
+ const claudeBranch = pClaude.renderBranchData();
+ assert.ok(!claudeProj.includes('<td class="number-cell">0</td>'));
+ assert.ok(!claudeBranch.includes('<td class="number-cell">0</td>'));
+ assert.ok(claudeBranch.includes('<td class="number-cell">—</td>'));
 });

@@ -30,7 +30,11 @@ test('gallery gives every current rule exactly one detail position in its displa
   const before = JSON.stringify([ACHIEVEMENT_DEFINITIONS, ACHIEVEMENT_SERIES]);
   const ids = ACHIEVEMENT_GALLERY.flatMap(entry => [...entry.levelIds, ...entry.milestoneIds]);
   const seriesFor = new Map(Object.entries(ACHIEVEMENT_SERIES).flatMap(([key, levels]) => levels.map(id => [id, key] as const)));
-  const milestoneOwners = new Map([['streak-machine', 'active-day-streak'], ['dual-provider-day', 'dual-provider-days']]);
+  const milestoneOwners = new Map([
+    ['streak-machine', 'active-day-streak'],
+    ['dual-provider-day', 'dual-provider-days'],
+    ['tri-provider-day', 'tri-provider-days'],
+  ]);
   const expectedKeys = new Set(ACHIEVEMENT_DEFINITIONS.map(rule => milestoneOwners.get(rule.id) ?? seriesFor.get(rule.id) ?? rule.id));
   assert.deepEqual(ACHIEVEMENT_GALLERY.map(entry => entry.key).sort(), [...expectedKeys].sort());
   assert.equal(ids.length, ACHIEVEMENT_DEFINITIONS.length);
@@ -44,16 +48,17 @@ test('gallery gives every current rule exactly one detail position in its displa
   assert.equal(JSON.stringify([ACHIEVEMENT_DEFINITIONS, ACHIEVEMENT_SERIES]), before);
 });
 
-test('money rules own twenty-four detail positions in six themes with four total and five weekly tiers', () => {
+test('money rules own thirty-six detail positions in nine themes with four total and five weekly tiers', () => {
   const moneyThemes = ACHIEVEMENT_GALLERY.filter(entry => Object.hasOwnProperty.call(API_ACHIEVEMENT_SERIES, entry.key));
-  assert.equal(moneyThemes.length, 6);
+  assert.equal(moneyThemes.length, 9);
   assert.deepEqual(moneyThemes.map(entry => entry.key).sort(), [
+    'antigravity-api-session', 'antigravity-api-total', 'antigravity-api-week',
     'claude-api-session', 'claude-api-total', 'claude-api-week',
     'codex-api-task', 'codex-api-total', 'codex-api-week',
   ]);
   const ids = moneyThemes.flatMap(entry => [...entry.levelIds, ...entry.milestoneIds]);
-  assert.equal(ids.length, 24);
-  assert.equal(new Set(ids).size, 24);
+  assert.equal(ids.length, 36);
+  assert.equal(new Set(ids).size, 36);
   assert.deepEqual(ids.sort(), API_ACHIEVEMENT_DEFINITIONS.map(rule => rule.id).sort());
   for (const entry of moneyThemes) {
     const tiers = entry.key.endsWith('-week') ? ['bronze', 'silver', 'gold', 'platinum', 'legendary'] :

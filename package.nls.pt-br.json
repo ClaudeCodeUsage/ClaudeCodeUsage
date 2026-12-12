@@ -1,0 +1,7 @@
+{
+  "ccu.companion.title": "Resumo de uso",
+  "ccu.command.switchStatusBarProvider": "Alterar provedor da barra de status",
+  "ccu.command.refreshAllQuotas": "Atualizar todas as cotas",
+  "ccu.command.openDashboardSettings": "Abrir configurações do painel",
+  "ccu.command.exportUsageData": "Exportar dados de uso (CSV / JSON)"
+}

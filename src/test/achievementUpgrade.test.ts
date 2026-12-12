@@ -3,9 +3,11 @@ import * as assert from 'node:assert/strict';
 import Module = require('node:module');
 import { achievementCopyFor, I18n } from '../i18n';
 
-type Notice = { text: string; actions: string[] };
+type NoticeOptions = { modal?: boolean; detail?: string };
+type Notice = { text: string; options?: NoticeOptions; actions: string[] };
 const notices: Notice[] = [];
 const errors: string[] = [];
+const executedCommands: string[] = [];
 let choose: (notice: Notice) => Promise<string | undefined> = async () => undefined;
 const stub: any = new Proxy(function () {}, {
   get: (_target, property) => property === 'then' || property === 'workspaceFolders' ? undefined : stub,
@@ -15,24 +17,41 @@ const stub: any = new Proxy(function () {}, {
 const originalLoad = (Module as any)._load;
 (Module as any)._load = function (request: string, parent: unknown, isMain: boolean) {
   if (request === 'vscode') return new Proxy(stub, {
-    get: (_target, key) => key === 'window' ? {
-      showInformationMessage: (text: string, ...actions: string[]) => {
-        const notice = { text, actions };
-        notices.push(notice);
-        return choose(notice);
-      },
-      showErrorMessage: async (text: string) => { errors.push(text); },
-    } : stub[key],
+    get: (_target, key) => {
+      if (key === 'window') {
+        return {
+          showInformationMessage: (text: string, ...rest: unknown[]) => {
+            const hasOptions = rest.length > 0 && typeof rest[0] === 'object' && rest[0] !== null;
+            const options = hasOptions ? (rest[0] as NoticeOptions) : undefined;
+            const actions = (hasOptions ? rest.slice(1) : rest) as string[];
+            const notice: Notice = { text, ...(options ? { options } : {}), actions };
+            notices.push(notice);
+            return choose(notice);
+          },
+          showErrorMessage: async (text: string) => { errors.push(text); },
+        };
+      }
+      if (key === 'commands') {
+        return {
+          executeCommand: async (command: string) => { executedCommands.push(command); },
+        };
+      }
+      return stub[key];
+    },
   });
   return originalLoad.call(this, request, parent, isMain);
 };
 const { ClaudeCodeUsageExtension } = require('../extension') as typeof import('../extension');
 (Module as any)._load = originalLoad;
 
-function harness(state = new Map<string, unknown>([['ccu.lastSeenVersion', '2.4.1']])) {
+function harness(
+  state = new Map<string, unknown>([['ccu.lastSeenVersion', '2.4.1']]),
+  version = '2.5.0',
+) {
   I18n.setLanguage('en', 'en');
   notices.length = 0;
   errors.length = 0;
+  executedCommands.length = 0;
   choose = async () => undefined;
   const extension: any = Object.create(ClaudeCodeUsageExtension.prototype);
   const settings = new Map<string, unknown>();
@@ -42,7 +61,7 @@ function harness(state = new Map<string, unknown>([['ccu.lastSeenVersion', '2.4.
   extension.initializationWrites = Promise.resolve();
   extension.initializationWriteFailure = null;
   extension.context = {
-    extension: { packageJSON: { version: '2.5.0' } },
+    extension: { packageJSON: { version } },
     globalState: { get: (key: string) => state.get(key), update: async (key: string, value: unknown) => state.set(key, value) },
   };
   extension.settings = {
@@ -74,6 +93,67 @@ test('2.5.0 upgrade reminds once without forcing a panel and survives reload', a
   reloaded.extension.maybeAnnounceWhatsNew();
   await settle(reloaded.extension);
   assert.equal(notices.length, 0);
+});
+
+test('2.6.0 upgrade shows concise toast and opens formatted multi-line modal release notes on request', async () => {
+  const { extension, state, opened } = harness(new Map([['ccu.lastSeenVersion', '2.5.2']]), '2.6.0');
+  I18n.setLanguage('zh-CN', 'zh-CN');
+  try {
+    const viewDetails = I18n.t.releaseAnnouncement.viewDetails;
+    const openDashboard = I18n.t.dashboardNavigation.alertOpenDashboard;
+    choose = async (notice) => {
+      if (!notice.options?.modal) return viewDetails;
+      return openDashboard;
+    };
+
+    extension.maybeAnnounceWhatsNew();
+    await settle(extension);
+    await new Promise<void>(resolve => setImmediate(resolve));
+
+    const expectedToast: Notice = {
+      text: `Claude Code Usage 2.6.0: ${I18n.t.releaseAnnouncement.v260Summary}`,
+      actions: [viewDetails, openDashboard],
+    };
+    const expectedDetail = I18n.t.releaseAnnouncement.v260
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    const expectedModal: Notice = {
+      text: I18n.t.releaseAnnouncement.modalTitle.replace('{version}', '2.6.0'),
+      options: { modal: true, detail: expectedDetail },
+      actions: [openDashboard],
+    };
+
+    assert.deepEqual(notices, [expectedToast, expectedModal]);
+    assert.ok(expectedDetail.includes('\n\n'));
+    assert.equal(state.get('ccu.lastSeenVersion'), '2.6.0');
+    assert.deepEqual(opened, []);
+    assert.deepEqual(executedCommands, ['claudeCodeUsage.showDetails']);
+
+    // Toast "Open Dashboard" action opens the dashboard directly without the modal.
+    notices.length = 0;
+    executedCommands.length = 0;
+    choose = async () => openDashboard;
+    extension.previewWhatsNew();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(notices, [expectedToast]);
+    assert.deepEqual(executedCommands, ['claudeCodeUsage.showDetails']);
+
+    // Late clicks after disposal never open the modal or dashboard.
+    notices.length = 0;
+    executedCommands.length = 0;
+    let pickToast!: (value: string | undefined) => void;
+    choose = () => new Promise(resolve => { pickToast = resolve; });
+    extension.previewWhatsNew();
+    extension.disposed = true;
+    pickToast(viewDetails);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(notices, [expectedToast]);
+    assert.deepEqual(executedCommands, []);
+  } finally {
+    I18n.setLanguage('en', 'en');
+  }
 });
 
 test('upgrade disable action saves OFF, applies in place, and retains OFF after reload', async () => {

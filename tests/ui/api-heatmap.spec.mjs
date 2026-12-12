@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { createRequire } from 'node:module';
-import { test, expect, openCompare, openClaude, openCodex } from './support/app.mjs';
+import { test, expect, openCompare, openClaude, openCodex, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 const require = createRequire(import.meta.url);
 const { buildApiHeatmapArtifact } = require('../../out/apiHeatmap.js');
@@ -185,8 +185,10 @@ test('canonical artifact distinguishes missing, unpriced, partial and real zero 
   await expect(cell('2026-07-16')).toHaveAttribute('fill', '#d1d5db');
   await expect(cell('2026-07-16')).toContainText('Unpriced');
   await expect(cell('2026-07-16')).not.toContainText('$0');
-  await expect(cell('2026-07-17')).toHaveAttribute('stroke-dasharray', '2 2');
-  await expect(cell('2026-07-17')).toContainText('Priced subtotal ≥$2.00');
+  await expect(preview(page).locator('[stroke-dasharray]')).toHaveCount(0);
+  await expect(cell('2026-07-17')).not.toHaveAttribute('stroke', /.+/);
+  await expect(preview(page)).not.toContainText('dashed: partial pricing');
+  await expect(cell('2026-07-17')).toContainText('Priced subtotal $2.00');
   await expect(cell('2026-07-17')).toContainText('Coverage 2/3');
   await expect(cell('2026-07-18')).toHaveAttribute('fill', '#ebedf0');
   await expect(cell('2026-07-18')).toContainText('$0.00');
@@ -409,7 +411,7 @@ for (const surviving of ['claude', 'codex']) {
     await acceptPreview(page);
     if (surviving === 'claude') await openClaude(page, { fixture: 'combined-heatmap', claudeOnly: true });
     else await openCodex(page, { fixture: 'combined-heatmap', codexOnly: true });
-    await page.locator('#tab-all').click();
+    await openOverviewRange(page, 'all');
     await page.getByLabel('Presentation').selectOption('combinedHeatmap');
     await page.reload({ waitUntil: 'load' });
     await expect(page.locator('#combinedHeatmapProvider')).toHaveValue(surviving);
@@ -479,8 +481,8 @@ for (const [width, locale, theme] of [[320, 'en', 'light'], [360, 'zh-CN', 'dark
   test(`${width}px ${locale} ${theme} API scroller retains provider headings and actual screenshot`, async ({ page }, testInfo) => {
     await openCompare(page, { fixture: 'combined-heatmap', locale, theme, width, height: 900 });
     // Establish rendering-environment fidelity before accepting screenshots.
-    const missingThemeVariables = await page.evaluate(() => {
-      const css = [...document.querySelectorAll('head style:not(#test-vscode-theme)')].map(el => el.textContent).join('\n');
+    const productionCss = await readProductionCss(page);
+    const missingThemeVariables = await page.evaluate((css) => {
       const harnessCss = document.querySelector('#test-vscode-theme').textContent;
       const defined = new Map([...harnessCss.matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g)]
         .map(match => [match[1], match[2].trim()]));
@@ -496,7 +498,7 @@ for (const [width, locale, theme] of [[320, 'en', 'light'], [360, 'zh-CN', 'dark
           // and arbitrary empty definitions are never rescued by a fallback.
           return !(nullable.has(name) && defined.get(name) === 'initial');
         });
-    });
+    }, productionCss);
     expect(missingThemeVariables).toEqual([]);
     await page.locator('#combinedHeatmapMetric').selectOption('apiEquivalent');
     await acceptPreview(page, { locale });

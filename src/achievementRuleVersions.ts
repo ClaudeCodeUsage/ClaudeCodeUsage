@@ -16,6 +16,7 @@ export const ROLLING_SEVEN_DAY_ACHIEVEMENT_IDS: readonly AchievementId[] = Objec
   'weekly-volume-bronze','weekly-volume-silver','weekly-volume-gold',
   'claude-api-week-bronze','claude-api-week-silver','claude-api-week-gold','claude-api-week-platinum','claude-api-week-legendary',
   'codex-api-week-bronze','codex-api-week-silver','codex-api-week-gold','codex-api-week-platinum','codex-api-week-legendary',
+  'antigravity-api-week-bronze','antigravity-api-week-silver','antigravity-api-week-gold','antigravity-api-week-platinum','antigravity-api-week-legendary',
 ]);
 const rolling = new Set<string>(ROLLING_SEVEN_DAY_ACHIEVEMENT_IDS);
 export function isRollingSevenDayAchievement(id:string):boolean { return rolling.has(id); }

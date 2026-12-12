@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { resolveWorkerScript } from '../../workerPath';
 import { AntigravityIndexProgress } from './antigravityIndex';
 import {
   AntigravityWorkerMessage,
@@ -29,6 +30,7 @@ interface ActiveRefresh {
   reject: (error: AntigravityWorkerError) => void;
   progressListeners: Array<(progress: AntigravityIndexProgress) => void>;
   cancelSent: boolean;
+  projectCatalogRevision?: string;
   profile: 'background' | 'foreground';
 }
 
@@ -37,7 +39,7 @@ export type AntigravityWorkerFactory = () => AntigravityWorkerLike;
 let requestSequence = 0;
 
 function defaultWorkerFactory(): AntigravityWorkerLike {
-  return new Worker(path.join(__dirname, 'antigravityIndexWorker.js'));
+  return new Worker(resolveWorkerScript(__dirname, path.join('providers', 'antigravity', 'antigravityIndexWorker.js')));
 }
 
 export class AntigravityIndexClient {
@@ -60,7 +62,10 @@ export class AntigravityIndexClient {
       );
     }
     if (this.active) {
-      if (input.profile === 'foreground' && this.active.profile !== 'foreground') {
+      if (
+        input.projectCatalog?.revision !== this.active.projectCatalogRevision ||
+        (input.profile === 'foreground' && this.active.profile !== 'foreground')
+      ) {
         return this.active.promise.then(() => this.refresh(input, onProgress));
       }
       if (onProgress) {
@@ -84,6 +89,7 @@ export class AntigravityIndexClient {
       reject,
       progressListeners: onProgress ? [onProgress] : [],
       cancelSent: false,
+      projectCatalogRevision: input.projectCatalog?.revision,
       profile: input.profile ?? 'background',
     };
     worker.postMessage({ type: 'refresh', requestId, ...input });

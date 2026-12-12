@@ -1,4 +1,4 @@
-import { test, expect, openCompare, openClaude, openCodex } from './support/app.mjs';
+import { test, expect, openCompare, openClaude, openCodex, openOverviewRange } from './support/app.mjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { DEFAULT_SECTIONS } = require('../../out/shareCard.js');
@@ -67,7 +67,7 @@ test('late replies cannot accept a newer draft, and dirty state survives reload'
 test('refresh errors leave current charts, scroll and focus intact and clear on success', async ({ page }) => {
   await openCodex(page);
   const before = await page.locator('#provider-panel').innerHTML();
-  const focused = page.locator('#tab-today');
+  const focused = page.locator('[data-time-range="today"]');
   await focused.focus();
   await page.evaluate(() => window.scrollTo(0, 100));
   const scroll = await page.evaluate(() => window.scrollY);
@@ -83,7 +83,7 @@ test('refresh errors leave current charts, scroll and focus intact and clear on 
 
 test('live patches preserve unfocused share drafts, pending previews and edit listeners', async ({ page }) => {
   await openClaude(page, { fixture: 'combined-heatmap', claudeOnly: true });
-  await page.locator('#tab-all').click();
+  await openOverviewRange(page, 'all');
   await page.locator('#sharingTemplate').selectOption('claudeShareCard');
   const requestedTemplate = await page.evaluate(() => window.__ccuPostedMessages.findLast(
     message => message.command === 'sharingTemplateChanged'));
@@ -110,7 +110,7 @@ test('live patches preserve unfocused share drafts, pending previews and edit li
       if (panel.querySelector('#sharingTemplate').value !== 'claudeShareCard' || !panel.querySelector('#scRange'))
         throw new Error('fakeHost response does not match the selected production Share Card config');
       window.dispatchEvent(new MessageEvent('message', { data: {
-        command: 'dashboardDataPatch', provider: 'claude', tab: 'all', revision, documentId,
+        command: 'dashboardDataPatch', provider: 'claude', tab: 'overview', revision, documentId,
         html: panel.innerHTML, claudeLast30HoursByDay: {},
       } }));
     }, { source, revision, documentId });
@@ -119,7 +119,7 @@ test('live patches preserve unfocused share drafts, pending previews and edit li
   }
   await page.locator('#scRange').selectOption('week');
   await page.locator('.sc-sec[data-sec="projectName"]').check();
-  await page.locator('#tab-all').focus();
+  await page.locator('[data-time-range="all"]').focus();
   await patch(1);
   await expect(page.locator('#scRange')).toHaveValue('week');
   await expect(page.locator('.sc-sec[data-sec="projectName"]')).toBeChecked();
@@ -169,3 +169,21 @@ for (const locale of ['en', 'zh-CN']) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: test.info().outputPath(`share-recovery-${locale}-${theme}.png`), fullPage: true });
   });
 }
+
+test('share card preview reports a single actionable failure and allows a clean retry', async ({ page }) => {
+  await openCompare(page, { fixture: 'combined-heatmap', commandTemplate: 'claudeShareCard', locale: 'zh-CN', width: 320 });
+  const update = page.locator('[data-action="generateShareCard"]');
+  const latest = () => page.evaluate(() => window.__ccuPostedMessages.findLast(m => m.command === 'buildShareCard'));
+  await update.click();
+  await dispatch(page, { command: 'shareCardResult', requestId: (await latest()).requestId, error: '无法生成分享卡，请重试。' });
+  await expect(page.locator('#scPreview')).toHaveText('无法生成分享卡，请重试。');
+  await expect(page.locator('#scPreviewStatus')).toBeHidden();
+  await expect(page.locator('#scExportBtn')).toBeDisabled();
+  await update.click();
+  await expect(page.locator('#scPreviewStatus')).toBeVisible();
+  await expect(page.locator('#scPreview')).not.toContainText('无法生成分享卡');
+  await buildReply(page, await latest());
+  await expect(page.locator('#scPreview svg')).toBeVisible();
+  await expect(page.locator('#scPreviewStatus')).toBeHidden();
+  await expect(page.locator('#scExportBtn')).toBeEnabled();
+});

@@ -2,13 +2,15 @@ import {achievementRollingPeak} from './achievementRollingPeak';
 import type {RollingDayObservation} from './rollingSevenDay';
 import {ACHIEVEMENT_DEFINITIONS,ACHIEVEMENT_SERIES,type AchievementId} from './achievements';
 import {achievementRuleVersion} from './achievementRuleVersions';
-import {claudeAchievementFamily,codexModelFamily,normalizeCodexAchievementModel} from './achievementModels';
+import {antigravityAchievementFamily,claudeAchievementFamily,codexModelFamily,normalizeCodexAchievementModel} from './achievementModels';
 import type {AchievementDay,AchievementDayEvidence} from './achievementCalendar';
 import {codexAchievementCalendarProjection} from './achievementCalendar';
-import {claudeMoneyEvidenceFromModels,codexMoneyEvidenceFromModels} from './achievementMoneyScopes';
+import {antigravityMoneyEvidenceFromModels,claudeMoneyEvidenceFromModels,codexMoneyEvidenceFromModels} from './achievementMoneyScopes';
 import {getAchievementMoneyPricebook,type AchievementMoneyEvidence,type AchievementMoneyBackend} from './achievementMoney';
 import {API_ACHIEVEMENT_DEFINITIONS} from './achievementMoneyCatalog';
+import type {AntigravityIndexV1} from './providers/antigravity/antigravityIndex';
 import type {CodexFileAggregate} from './providers/codex/codexIndex';
+import type {ProviderTokenCounts} from './providers/providerTypes';
 import type {UsageData,ClaudeUsageRecord} from './types';
 import {dayKeyInZone} from './dateKeys';
 import {historyRegistrationAllows,ACHIEVEMENT_HISTORY_CATALOG_SIGNATURE} from './achievementHistoryRegistry';
@@ -19,12 +21,15 @@ export interface AchievementHistoryDay extends AchievementDay {
  cacheRead?:number;cacheCreation?:number;money?:AchievementMoneyEvidence;
 }
 export interface AchievementSessionHistoryDay {day:string;outputSessions:number;fableSessions:number;mixedSessions:number}
+export interface AntigravitySessionHistoryDay {day:string;outputSessions:number}
 export interface AchievementHistoryInput {
  timeZone:string;asOfDay:string;
  claude:Omit<AchievementDayEvidence,'days'> & {days:readonly AchievementHistoryDay[]};
  codex:Omit<AchievementDayEvidence,'days'> & {days:readonly AchievementHistoryDay[]};
- enabled:{claude:boolean;codex:boolean};
+ antigravity?:Omit<AchievementDayEvidence,'days'> & {days:readonly AchievementHistoryDay[]};
+ enabled:{claude:boolean;codex:boolean;antigravity?:boolean};
  claudeSessions?:readonly AchievementSessionHistoryDay[];
+ antigravitySessions?:readonly AntigravitySessionHistoryDay[];
 }
 export interface AchievementHistoryDate {
  schemaVersion:1;ruleVersion:number;day:string;timeZone:string;
@@ -118,6 +123,60 @@ export function codexAchievementHistoryEvidence(files:readonly CodexFileAggregat
  return {timeZone:zone,complete:projection.evidence.complete,days,
   ...(!projection.evidence.complete&&days.length?{scope:'verified-subset' as const}:{})};
 }
+export function antigravityAchievementHistoryEvidence(
+ index:AntigravityIndexV1|undefined,
+ proof:AchievementDayEvidence,
+):NonNullable<AchievementHistoryInput['antigravity']>{
+ if(!index||!proof.complete||!proof.timeZone)return {...proof,days:[]};
+ const zone=proof.timeZone;
+ const byDay=new Map<string,{cacheRead:number;models:Record<string,ProviderTokenCounts>}>();
+ for(const file of Object.values(index.files)){
+  if(!file||!file.utcHours||file.utcDays)continue;
+  for(const [hourKey,bucket] of Object.entries(file.utcHours)){
+   const ts=Date.parse(`${hourKey}:00:00.000Z`);
+   if(!Number.isFinite(ts))continue;
+   const day=dayKeyInZone(new Date(ts),zone);
+   if(!day)continue;
+   const entry=byDay.get(day)??{cacheRead:0,models:{}};
+   entry.cacheRead+=bucket.tokens.cachedInput??0;
+   for(const [model,tokens]of Object.entries(bucket.models??{})){
+    const cur=entry.models[model]??{inputTotal:0,cachedInput:0,outputTotal:0};
+    cur.inputTotal+=tokens.inputTotal;
+    cur.cachedInput=(cur.cachedInput??0)+(tokens.cachedInput??0);
+    cur.outputTotal+=tokens.outputTotal;
+    entry.models[model]=cur;
+   }
+   byDay.set(day,entry);
+  }
+ }
+ return {...proof,days:proof.days.map(row=>{
+  const extra=byDay.get(row.day);
+  if(!extra)return row;
+  const raw=antigravityMoneyEvidenceFromModels(extra.models,'google');
+  const money=['complete','partial'].includes(raw.status)?raw as AchievementMoneyEvidence:undefined;
+  return {...row,cacheRead:extra.cacheRead,...(money?{money}:{})};
+ })};
+}
+export function antigravityAchievementSessionHistory(
+ index:AntigravityIndexV1|undefined,
+ zone:string,
+ now=Date.now(),
+):readonly AntigravitySessionHistoryDay[]{
+ if(!index||!index.files)return [];
+ try{new Intl.DateTimeFormat('en',{timeZone:zone});}catch{return [];}
+ const days=new Map<string,AntigravitySessionHistoryDay>();
+ for(const file of Object.values(index.files)){
+  if(!file||!count(file.total.outputTotal)||file.total.outputTotal<=0)continue;
+  const ts=file.firstTimestamp>0&&file.firstTimestamp<=now?file.firstTimestamp:file.lastTimestamp;
+  if(!Number.isFinite(ts)||ts<=0||ts>now)continue;
+  const day=dayKeyInZone(new Date(ts),zone);
+  if(!day)continue;
+  const row=days.get(day)??{day,outputSessions:0};
+  row.outputSessions++;
+  days.set(day,row);
+ }
+ return [...days.values()].sort((a,b)=>a.day.localeCompare(b.day));
+}
 /** Bind annotation caches to actual rule shapes. Adding a scope needs an explicit handler;
  * changed joint-rule versions never inherit a date from a volume approximation. */
 export const ACHIEVEMENT_HISTORY_VERSION=1;
@@ -145,8 +204,8 @@ function validated(proof:AchievementHistoryInput['claude'],zone:string,asOf:numb
  }
  return days.sort((a,b)=>a.day.localeCompare(b.day));
 }
-type Family='sonnet'|'opus'|'haiku'|'fable'|'astra'|'sol'|'luna';
-const families:Family[]=['sonnet','opus','haiku','fable','astra','sol','luna'];
+type Family='sonnet'|'opus'|'haiku'|'fable'|'astra'|'sol'|'luna'|'gemini-pro'|'gemini-neon'|'gemini-flash';
+const families:Family[]=['sonnet','opus','haiku','fable','astra','sol','luna','gemini-pro','gemini-neon','gemini-flash'];
 /** O(days * supported catalog size); no source I/O, raw identity, timers or ledger writes.
  * A retained-log crossing can be later than the true account unlock after rotation.
  * All returned labels expressly mean the earliest date this retained proof establishes. */
@@ -156,12 +215,18 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
  try {if(!Number.isFinite(asOf)||!input.timeZone)return Object.freeze(result);
   new Intl.DateTimeFormat('en',{timeZone:input.timeZone});
  }catch{return Object.freeze(result);}
+ const antigravityEnabled=input.enabled.antigravity===true;
+ const antigravityInput=input.antigravity??{complete:true,days:[],timeZone:input.timeZone};
  const claude=input.enabled.claude?validated(input.claude,input.timeZone,asOf):[];
  const codex=input.enabled.codex?validated(input.codex,input.timeZone,asOf):[];
- const whole=!!claude&&!!codex&&(!input.enabled.claude||input.claude.complete)&&(!input.enabled.codex||input.codex.complete);
- const scope=(provider:'claude'|'codex'|'combined')=>provider==='combined'?!whole:
-  input[provider].complete!==true;
- const mark=(ids:readonly AchievementId[],value:number,time:number,provider:'claude'|'codex'|'combined',counter:string)=>{
+ const antigravity=antigravityEnabled?validated(antigravityInput,input.timeZone,asOf):[];
+ const whole=!!claude&&!!codex&&!!antigravity&&
+  (!input.enabled.claude||input.claude.complete)&&
+  (!input.enabled.codex||input.codex.complete)&&
+  (!antigravityEnabled||antigravityInput.complete);
+ const scope=(provider:'claude'|'codex'|'antigravity'|'combined')=>provider==='combined'?!whole:
+  provider==='antigravity'?antigravityInput.complete!==true:input[provider].complete!==true;
+ const mark=(ids:readonly AchievementId[],value:number,time:number,provider:'claude'|'codex'|'antigravity'|'combined',counter:string)=>{
   if(!count(value)||time>asOf)return;
   for(const id of ids){
    const rule=rules.get(id);
@@ -171,19 +236,19 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
     timeZone:input.timeZone,scope:scope(provider)?'verified-subset':'retained-local-history'});
   }
  };
- const series=(name:string,value:number,time:number,provider:'claude'|'codex'|'combined')=>
+ const series=(name:string,value:number,time:number,provider:'claude'|'codex'|'antigravity'|'combined')=>
   mark(ACHIEVEMENT_SERIES[name]??[],value,time,provider,name);
- const byDay=new Map<string,{claude?:AchievementHistoryDay;codex?:AchievementHistoryDay}>();
- for(const provider of ['claude','codex'] as const)for(const row of (provider==='claude'?claude:codex)??[]){
+ const byDay=new Map<string,{claude?:AchievementHistoryDay;codex?:AchievementHistoryDay;antigravity?:AchievementHistoryDay}>();
+ for(const [provider,rows]of [['claude',claude],['codex',codex],['antigravity',antigravity]] as const)for(const row of rows??[]){
   const bucket=byDay.get(row.day)??{};bucket[provider]=row;byDay.set(row.day,bucket);
  }
- const processed={claude:0,codex:0},outputs={claude:0,codex:0};
- const cache={read:0,creation:0,codexRead:0,readKnown:true,creationKnown:true,codexReadKnown:true};
- const moneyTotals={claude:0n,codex:0n};
- const moneyDays={claude:new Map<string,RollingDayObservation>(),codex:new Map<string,RollingDayObservation>()};
- const moneyBooks:Partial<Record<'claude'|'codex',string>>={};
- const moneyBounds={claude:false,codex:false};
- const markMoney=(provider:'claude'|'codex',scopeKey:'cumulative'|'completedRollingSevenDayPeak',units:bigint,time:number)=>{
+ const processed={claude:0,codex:0,antigravity:0},outputs={claude:0,codex:0,antigravity:0};
+ const cache={read:0,creation:0,codexRead:0,antigravityRead:0,readKnown:true,creationKnown:true,codexReadKnown:true,antigravityReadKnown:true};
+ const moneyTotals={claude:0n,codex:0n,antigravity:0n};
+ const moneyDays={claude:new Map<string,RollingDayObservation>(),codex:new Map<string,RollingDayObservation>(),antigravity:new Map<string,RollingDayObservation>()};
+ const moneyBooks:Partial<Record<'claude'|'codex'|'antigravity',string>>={};
+ const moneyBounds={claude:false,codex:false,antigravity:false};
+ const markMoney=(provider:'claude'|'codex'|'antigravity',scopeKey:'cumulative'|'completedRollingSevenDayPeak',units:bigint,time:number)=>{
   if(units<0n||units/SCALE>BigInt(Number.MAX_SAFE_INTEGER))return;
   const ids=API_ACHIEVEMENT_DEFINITIONS.filter(r=>r.group===provider&&r.scope===scopeKey).map(r=>r.id);
   mark(ids,Number(units/SCALE),time,provider,provider+'-api-'+(scopeKey==='cumulative'?'total':'week'));
@@ -193,18 +258,18 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
  const familyVolume=Object.fromEntries(families.map(f=>[f,0])) as Record<Family,number>;
  const familyDays=Object.fromEntries(families.map(f=>[f,0])) as Record<Family,number>;
  const weeks=new Map<number,{total:number;qualifiedDays:number}>();
- let active=0,run=0,previous=-Infinity,dual=0;
+ let active=0,run=0,previous=-Infinity,dual=0,tri=0;
  for(const [day,bucket]of [...byDay].sort(([a],[b])=>a.localeCompare(b))){
   const time=ordinal(day),closed=time<asOf,dailyFamilies=new Map<Family,{processed:number;output:number}>();
   const week=weeks.get(monday(time))??{total:0,qualifiedDays:0};
   let dayVolume=0,qualified=false;
-  for(const provider of ['claude','codex'] as const){
+  for(const provider of ['claude','codex','antigravity'] as const){
    const row=bucket[provider];if(!row)continue;
    processed[provider]+=row.processed;outputs[provider]+=row.output;dayVolume+=row.processed;
    qualified ||= row.processed>=1e6&&row.output>0;
    for(const [model,vector]of Object.entries(row.models)){
     const normalized=provider==='codex'?normalizeCodexAchievementModel(model):undefined;
-    const family=provider==='claude'?claudeAchievementFamily(model):normalized?codexModelFamily(normalized):null;
+    const family=provider==='claude'?claudeAchievementFamily(model):provider==='codex'?(normalized?codexModelFamily(normalized):null):antigravityAchievementFamily(model);
     if(!family)continue;
     familyVolume[family]+=vector.processed;
     const merged=dailyFamilies.get(family)??{processed:0,output:0};
@@ -215,12 +280,16 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
     cache.creationKnown &&= count(row.cacheCreation)&&row.cacheCreation!<=row.processed;
     if(cache.readKnown)cache.read+=row.cacheRead!;
     if(cache.creationKnown)cache.creation+=row.cacheCreation!;
-   }else{
+   }else if(provider==='codex'){
     cache.codexReadKnown &&= count(row.cacheRead)&&row.cacheRead!<=row.processed;
     if(cache.codexReadKnown)cache.codexRead+=row.cacheRead!;
+   }else{
+    cache.antigravityReadKnown &&= count(row.cacheRead)&&row.cacheRead!<=row.processed;
+    if(cache.antigravityReadKnown)cache.antigravityRead+=row.cacheRead!;
    }
    const m=row.money;
-   if(m&&m.provider===provider&&m.backend&&(provider==='claude'?['anthropic','aws-bedrock-in-region'].includes(m.backend):m.backend==='openai')&&
+   const backendValid=provider==='claude'?['anthropic','aws-bedrock-in-region'].includes(m?.backend??''):provider==='codex'?m?.backend==='openai':m?.backend==='google';
+   if(m&&m.provider===provider&&m.backend&&backendValid&&
     m.pricebookVersion===getAchievementMoneyPricebook(m.backend).version&&
     ['complete','partial'].includes(m.status)&&typeof m.exactMicroUsdUnits==='string'&&/^\d{1,40}$/.test(m.exactMicroUsdUnits)&&
     count(m.totalTokens)&&m.totalTokens<=row.processed&&count(m.pricedTokens)&&m.pricedTokens<=m.totalTokens&&
@@ -236,7 +305,7 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
     moneyBounds[provider]=true;moneyDays[provider].set(day,{day,coverage:'unknown'});
    }else{moneyDays[provider].set(day,{day,coverage:'complete',units:0n});}
   }
-  if(!count(dayVolume)||!count(processed.claude+processed.codex))return Object.freeze({});
+  if(!count(dayVolume)||!count(processed.claude+processed.codex+processed.antigravity))return Object.freeze({});
   if(claude){
    series('sonnet-main',familyVolume.sonnet,time,'claude');series('opus-cannon',familyVolume.opus,time,'claude');
    series('haiku-worker',familyVolume.haiku,time,'claude');series('fable-volume',familyVolume.fable,time,'claude');
@@ -249,8 +318,13 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
    series('codex-output',outputs.codex,time,'codex');
    if(cache.codexReadKnown)series('codex-cache-read',cache.codexRead,time,'codex');
   }
+  if(antigravity){
+   for(const f of ['gemini-pro','gemini-neon','gemini-flash']as const)series('antigravity-'+f,familyVolume[f],time,'antigravity');
+   series('antigravity-output',outputs.antigravity,time,'antigravity');
+   if(cache.antigravityReadKnown)series('antigravity-cache-read',cache.antigravityRead,time,'antigravity');
+  }
   mark(['hundred-million-club','billion-token-club','ten-billion-token-club','hundred-billion-token-club','trillion-token-club'],
-   processed.claude+processed.codex,time,'combined','cumulative-volume');
+   processed.claude+processed.codex+processed.antigravity,time,'combined','cumulative-volume');
   week.total+=dayVolume;
   if(!count(week.total))return Object.freeze({});
   // Active weeks/four-week averages keep their natural-week definitions.
@@ -267,27 +341,37 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
   let qualifiedFamilies=0;
   for(const [family,vector]of dailyFamilies)if(vector.processed>=1e6&&vector.output>0){
    qualifiedFamilies++;familyDays[family]++;
-   series(family+'-days',familyDays[family],eligibleAt,['astra','sol','luna'].includes(family)?'codex':'claude');
+   const familyGroup=['astra','sol','luna'].includes(family)?'codex':family.startsWith('gemini-')?'antigravity':'claude';
+   const familySeries=familyGroup==='antigravity'?'antigravity-'+family+'-days':family+'-days';
+   series(familySeries,familyDays[family],eligibleAt,familyGroup);
   }
   if(qualifiedFamilies>=3)mark(['three-family-day'],1,eligibleAt,'combined','three-family-day');
-  if(whole&&bucket.claude&&bucket.codex&&bucket.claude.processed>=1e6&&bucket.claude.output>0&&
-   bucket.codex.processed>=1e6&&bucket.codex.output>0){
+  const dayProviders=(['claude','codex','antigravity']as const).filter(p=>{
+   const row=bucket[p];
+   return !!row&&row.processed>=1e6&&row.output>0;
+  }).length;
+  if(whole&&dayProviders>=2){
    dual++;series('dual-provider-days',dual,eligibleAt,'combined');mark(['dual-provider-day'],1,eligibleAt,'combined','dual-provider-days');
+  }
+  if(whole&&dayProviders===3){
+   tri++;series('tri-provider-days',tri,eligibleAt,'combined');mark(['tri-provider-day'],1,eligibleAt,'combined','tri-provider-days');
   }
  }
  const rollingIds=ACHIEVEMENT_SERIES['weekly-volume'];
  const tokenRolling=achievementRollingPeak({asOfDay:input.asOfDay,complete:whole,
-  days:[...byDay].map(([day,rows])=>({day,units:BigInt(rows.claude?.processed??0)+BigInt(rows.codex?.processed??0),
+  days:[...byDay].map(([day,rows])=>({day,units:BigInt(rows.claude?.processed??0)+BigInt(rows.codex?.processed??0)+BigInt(rows.antigravity?.processed??0),
    coverage:whole?'complete':'partial'})),thresholds:rollingIds.map(id=>BigInt(rules.get(id)!.target))});
  for(const id of rollingIds){
   const window=tokenRolling.first.get(BigInt(rules.get(id)!.target));if(!window)continue;
   mark([id],rules.get(id)!.target,ordinal(window.endDay)+DAY,'combined','weekly-volume');
   if(result[id])result[id]=Object.freeze({...result[id]!,windowStartDay:window.startDay,windowEndDay:window.endDay});
  }
- for(const provider of ['claude','codex']as const){
-  if(!input.enabled[provider]||!moneyBooks[provider])continue;
+ for(const provider of ['claude','codex','antigravity']as const){
+  const enabled=provider==='antigravity'?antigravityEnabled:input.enabled[provider];
+  const proof=provider==='antigravity'?antigravityInput:input[provider];
+  if(!enabled||!moneyBooks[provider])continue;
   const ids=API_ACHIEVEMENT_DEFINITIONS.filter(r=>r.group===provider&&r.scope==='completedRollingSevenDayPeak').map(r=>r.id);
-  const rolling=achievementRollingPeak({asOfDay:input.asOfDay,complete:input[provider].complete,
+  const rolling=achievementRollingPeak({asOfDay:input.asOfDay,complete:proof.complete,
    days:[...moneyDays[provider].values()],thresholds:ids.map(id=>BigInt(rules.get(id)!.target)*SCALE)});
   for(const id of ids){
    const window=rolling.first.get(BigInt(rules.get(id)!.target)*SCALE);if(!window)continue;
@@ -308,9 +392,20 @@ export function achievementHistoryDates(input:AchievementHistoryInput):Readonly<
    }
   }
  }
+ if(antigravityEnabled&&antigravity&&Array.isArray(input.antigravitySessions)){
+  let outputs=0;const seen=new Set<string>();
+  const rows=[...input.antigravitySessions].sort((a,b)=>a.day.localeCompare(b.day));
+  if(rows.every(r=>Number.isFinite(ordinal(r.day))&&!seen.has(r.day)&&seen.add(r.day)&&count(r.outputSessions))){
+   for(const r of rows){
+    const time=ordinal(r.day);if(time>asOf)continue;
+    outputs+=r.outputSessions;
+    series('antigravity-sessions',outputs,time,'antigravity');
+   }
+  }
+ }
  // Completion events, including quiet empty weeks, do not depend on a log on Monday.
  let activeWeeks=0;
- let firstTime=Infinity;for(const [day,rows]of byDay)if((rows.claude?.processed??0)+(rows.codex?.processed??0)>0){
+ let firstTime=Infinity;for(const [day,rows]of byDay)if((rows.claude?.processed??0)+(rows.codex?.processed??0)+(rows.antigravity?.processed??0)>0){
   firstTime=Math.min(firstTime,ordinal(day));
  }
  const firstWeek=monday(firstTime)+(firstTime===monday(firstTime)?0:7*DAY);

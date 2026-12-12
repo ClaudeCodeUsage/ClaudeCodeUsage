@@ -5,19 +5,19 @@ const path = require('node:path');
 const { freezeClock } = require('./frozen-clock.cjs');
 const originalLoad = Module._load;
 
-let latestHarnessPanel;
-
 function createHarnessPanel(nativeResources = false) {
   const webview = {
     html: '',
-    ...(nativeResources ? {
-      cspSource: "'self'",
-      asWebviewUri: (uri) => {
-        const route = achievementResourceRoutes.get(uri.fsPath);
-        if (!route) throw new Error('Harness resource is not a packaged achievement icon');
-        return { toString: () => route };
-      },
-    } : {}),
+    cspSource: "'self'",
+    asWebviewUri: (uri) => {
+      const assetRoute = webviewAssetRoutes.get(uri.fsPath);
+      if (assetRoute) return { toString: () => assetRoute };
+      if (nativeResources) {
+        const iconRoute = achievementResourceRoutes.get(uri.fsPath);
+        if (iconRoute) return { toString: () => iconRoute };
+      }
+      throw new Error('Harness resource is not an authorized webview asset');
+    },
     onDidReceiveMessage: () => ({ dispose: () => undefined }),
     postMessage: async () => true,
   };
@@ -26,7 +26,6 @@ function createHarnessPanel(nativeResources = false) {
     reveal: () => undefined,
     onDidDispose: () => ({ dispose: () => undefined }),
   };
-  latestHarnessPanel = panel;
   return panel;
 }
 
@@ -55,6 +54,8 @@ Module._load = function load(request, parent, isMain) {
 };
 
 const { UsageWebviewProvider } = require('../../../out/webview.js');
+const { resolveDashboardRoute } = require('../../../out/dashboardNavigation.js');
+const { renderCompareUsage } = require('../../../out/webview/panels/comparePanel.js');
 const { I18n } = require('../../../out/i18n.js');
 const { SETTINGS } = require('../../../out/settings.js');
 const { ClaudeQuotaPaceSource } = require('../../../out/quotaPaceSource.js');
@@ -101,6 +102,12 @@ const achievementResourceRoutes = new Map([...new Set(Object.values(ACHIEVEMENT_
   .map(filename => [path.join(extensionPath, 'assets', 'achievements', filename),
     '/__achievement_icons__/' + filename]));
 exports.achievementResourceFiles = new Map([...achievementResourceRoutes]
+  .map(([filename, route]) => [route, filename]));
+const webviewAssetRoutes = new Map([
+  [path.join(extensionPath, 'out', 'webview-assets', 'dashboard.css'), '/__webview_assets__/dashboard.css'],
+  [path.join(extensionPath, 'out', 'webview-assets', 'dashboard.js'), '/__webview_assets__/dashboard.js'],
+]);
+exports.webviewAssetFiles = new Map([...webviewAssetRoutes]
   .map(([filename, route]) => [route, filename]));
 
 // Resolve Light+/Dark+ overrides against VS Code's registered color defaults.
@@ -366,6 +373,37 @@ function claudeUsage(multiplier = 1) {
 function addClaudeData(provider, { fixture = 'default', enableContent = false } = {}) {
   const today = claudeUsage();
   const now = new Date(CODEX_WEBVIEW_NOW);
+  const drilldownSessions = fixture === 'phase5-drilldown'
+    ? [
+        ['atlas-review', 'Atlas release review', 'Atlas', 'release/v2', '2026-07-20', 3],
+        ['atlas-notes', 'Atlas planning notes', 'Atlas', 'main', '2026-07-19', 1],
+        ['beacon-check', 'Beacon diagnostics', 'Beacon', 'main', '2026-07-20', 2],
+      ].map(([sessionId, title, projectName, branch, day, multiplier]) => {
+        const data = claudeUsage(multiplier);
+        const startTime = new Date(day + 'T09:00:00Z');
+        const endTime = new Date(day + 'T09:15:00Z');
+        return { sessionId, title, projectName, projectPath: '/fixture/' + projectName,
+          branches: [branch], dayMembership: [day], startTime, endTime, peakContextTokens: 48000, data,
+          ...(sessionId === 'atlas-review' ? { subagents: [{
+            agentId: 'fixture-helper', agentType: 'Build helper', startTime, endTime,
+            data: claudeUsage(0.25),
+          }] } : {}),
+        };
+      })
+    : [];
+  const drilldownProjects = [...new Set(drilldownSessions.map(session => session.projectName))]
+    .map(name => {
+      const members = drilldownSessions.filter(session => session.projectName === name);
+      const sample = members[0];
+      const usage = { projectName: name, projectPath: sample.projectPath, firstSeen: sample.startTime,
+        lastSeen: sample.endTime, sessionCount: members.length, data: sample.data };
+      return { groupName: name, groupPath: sample.projectPath, isGitRepo: false, projectCount: 1,
+        ...usage, children: [usage] };
+    });
+  const drilldownBranches = drilldownSessions.map(session => ({
+    branch: session.branches[0], projectName: session.projectName, projectPath: session.projectPath,
+    lastSeen: session.endTime, sessionCount: 1, data: session.data,
+  }));
   const completedWeeklyFixture = fixture === 'weekly-claude-completed';
   const completedResetAt = CODEX_WEBVIEW_NOW - 24 * 60 * 60_000;
   const combinedHeatmapRecords = fixture === 'combined-heatmap' || fixture === 'achievement-share-resources' || fixture.startsWith('achievement-theme-')
@@ -451,8 +489,8 @@ function addClaudeData(provider, { fixture = 'default', enableContent = false } 
     undefined,
     undefined,
     weeklyRecords,
-    sessionBreakdown,
-    [],
+    drilldownSessions.length ? drilldownSessions : sessionBreakdown,
+    drilldownProjects,
     enableContent
       ? {
           categories: [],
@@ -464,7 +502,7 @@ function addClaudeData(provider, { fixture = 'default', enableContent = false } 
           skillUses: [],
         }
       : null,
-    [],
+    drilldownBranches,
     [],
     [],
     {
@@ -720,7 +758,7 @@ function buildAntigravityHarnessSnapshot(withQuota, nowMs) {
   };
 }
 
-exports.renderHarness = async function renderHarness({
+async function renderHarness({
   provider: selectedProvider = 'codex',
   locale = 'en',
   theme = 'light',
@@ -742,8 +780,12 @@ exports.renderHarness = async function renderHarness({
   quotaPace = false,
   quotaPaceState = 'fresh',
   nativeResources = false,
+  tab = '',
+  timeRange,
+  workspaceTab,
+  panelOnly = false,
+  createProvider = context => new UsageWebviewProvider(context),
 } = {}) {
-  vscodeHost.window.createWebviewPanel = () => createHarnessPanel(nativeResources);
   I18n.setLanguage(locale);
   I18n.setTimezone(timeZone);
   I18n.setDecimalPlaces(2);
@@ -795,8 +837,7 @@ exports.renderHarness = async function renderHarness({
           ? { ...row, usedPercent: 29, resetsAt: CODEX_WEBVIEW_NOW + 3 * QUOTA_PACE_WEEK_MS / 4 }
           : row) };
     }
-    const provider = new UsageWebviewProvider({ globalState: memoryGlobalState(),
-      ...(nativeResources ? { extensionPath } : {}) });
+    const provider = createProvider({ globalState: memoryGlobalState(), extensionPath });
     // The real extension loads globalState asynchronously before enabling any
     // consent or feedback control. Let that same path settle in the harness.
     await new Promise((resolve) => setImmediate(resolve));
@@ -808,10 +849,10 @@ exports.renderHarness = async function renderHarness({
     const adviceContentFixture = adviceEffectivenessFixture
       || adviceOptimizerFixture
       || fixture === 'advice-effectiveness-disabled';
-    const antigravityQuota = pricingCatalog || fixture === 'antigravity-quota' || fixture === 'three-provider';
+    const antigravityQuota = pricingCatalog || ['antigravity-quota', 'three-provider', 'navigation-three-provider'].includes(fixture);
     const includeAntigravity = pricingCatalog || selectedProvider === 'antigravity' ||
       fixture.startsWith('antigravity') ||
-      fixture === 'three-provider' ||
+      ['three-provider', 'navigation-three-provider'].includes(fixture) ||
       /^\d{4}-\d{2}$/.test(antigravityMonth);
     provider.settings = settingsStore({
       autoRefresh,
@@ -826,10 +867,8 @@ exports.renderHarness = async function renderHarness({
       quotaPace,
       antigravityQuota,
     });
-    if (!codexOnly && fixture !== 'achievement-calendar-subset') {
-      if (pricingCatalog) addPricingCatalogClaudeData(provider, timeZone);
-      else addClaudeData(provider, { fixture, enableContent: adviceContentFixture });
-    }
+    if (pricingCatalog) addPricingCatalogClaudeData(provider, timeZone);
+    else if (!codexOnly && fixture !== 'achievement-calendar-subset') addClaudeData(provider, { fixture, enableContent: adviceContentFixture || fixture === 'navigation-three-provider' });
     if (fixture === 'achievement-token-stages') {
       // Synthetic materialized Token history for presentation, not a calendar
       // proof fixture or an injected grant. Run the actual rule evaluator.
@@ -902,6 +941,9 @@ exports.renderHarness = async function renderHarness({
     let agView = null;
     if (includeAntigravity) {
       agSnapshot = buildAntigravityHarnessSnapshot(antigravityQuota, now);
+      if (fixture === 'antigravity-projects') {
+        agSnapshot.projectLabels = new Map([['file-root', { key: 'private-key', name: 'Atlas & Co' }]]);
+      }
       if (pricingCatalog) expandPricingCatalogAntigravity(agSnapshot);
       agView = buildAntigravityUsageView(agSnapshot, { timeZone, now });
       provider.updateAntigravityData(
@@ -911,6 +953,15 @@ exports.renderHarness = async function renderHarness({
       );
     }
     provider.currentProvider = selectedProvider;
+    if (pricingCatalog) provider.globalTimeRange = 'all';
+    if (timeRange) provider.globalTimeRange = timeRange;
+    if (workspaceTab) provider.workspaceTab = workspaceTab;
+    const route = resolveDashboardRoute(tab);
+    if (route && selectedProvider !== 'compare' && provider.isDashboardTabAllowed(route.tab)) {
+      provider.currentTab = route.tab;
+      if (route.timeRange) provider.globalTimeRange = route.timeRange;
+      if (route.subTab && selectedProvider === 'claude') provider.workspaceTab = route.subTab;
+    }
     if (fixture === 'achievement-calendar-subset') {
       // Synthetic full-census conflict plus one sound dated root. Exercise
       // production projection/evaluation, not injected ready flags or grants.
@@ -1202,18 +1253,46 @@ exports.renderHarness = async function renderHarness({
       return provider.renderAntigravityMonthDailyDetail(antigravityMonth, detail.days, detail.hourlyByDay);
     }
 
-    if (nativeResources && !commandTemplate) provider.panel = createHarnessPanel(true);
-    latestHarnessPanel = undefined;
-    if (commandTemplate) {
-      provider.showSharingWorkspace(commandTemplate);
-      if (commandAfterReset) {
-        provider.clearSharingRuntimeState();
-        provider.showSharingWorkspace(commandTemplate);
+    if (panelOnly) {
+      if (selectedProvider === 'compare') {
+        if (tab !== 'all') return null;
+        provider.panel = createHarnessPanel(nativeResources);
+        return { provider: 'compare', tab, panelId: tab, html: renderCompareUsage.call(provider) };
       }
+      if (!route || !provider.isDashboardTabAllowed(route.tab)) return null;
+      const panelId = route.tab;
+      if (provider.normalizeActiveTabForProvider(selectedProvider) !== panelId) return null;
+      provider.panel = createHarnessPanel(nativeResources);
+      const rawPanelHtml = provider.renderDashboardTabContent(selectedProvider, panelId);
+      const panelHtml = persistedDetailsFixture
+        ? rawPanelHtml.replace('<details class="model-item"', '<details class="model-item" data-persist="test-model"')
+        : rawPanelHtml;
+      return {
+        provider: selectedProvider,
+        tab: panelId,
+        panelId,
+        html: panelHtml,
+        quotaBannerHtml: provider.renderQuotaBanner(selectedProvider),
+        claudeLast30HoursByDay: provider.claudeHoursForTab(selectedProvider, panelId),
+      };
     }
-    const html = latestHarnessPanel
-      ? latestHarnessPanel.webview.html
-      : provider.getWebviewContent();
+
+    if (commandTemplate) {
+      const createPanel = vscodeHost.window.createWebviewPanel;
+      vscodeHost.window.createWebviewPanel = () => createHarnessPanel(nativeResources);
+      try {
+        provider.showSharingWorkspace(commandTemplate);
+        if (commandAfterReset) {
+          provider.clearSharingRuntimeState();
+          provider.showSharingWorkspace(commandTemplate);
+        }
+      } finally {
+        vscodeHost.window.createWebviewPanel = createPanel;
+      }
+    } else {
+      provider.panel = createHarnessPanel(nativeResources);
+    }
+    const html = provider.panel?.webview.html || provider.getWebviewContent();
     const fixtureHtml = persistedDetailsFixture
       ? html.replace('<details class="model-item"', '<details class="model-item" data-persist="test-model"')
       : html;
@@ -1224,4 +1303,18 @@ exports.renderHarness = async function renderHarness({
   } finally {
     restoreClock();
   }
+}
+
+// Fixture setup awaits the provider's in-memory state. Serialize renders
+// across those waits so simultaneous panel requests cannot mix locales,
+// themes, or timestamps that the extension keeps at host scope.
+let pendingRender = Promise.resolve();
+exports.renderHarness = function queueHarnessRender(options = {}) {
+  const render = pendingRender.then(() => renderHarness(options));
+  pendingRender = render.then(() => undefined, () => undefined);
+  return render;
+};
+
+exports.renderHarnessPanel = function renderHarnessPanel(options = {}) {
+  return exports.renderHarness({ ...options, panelOnly: true });
 };

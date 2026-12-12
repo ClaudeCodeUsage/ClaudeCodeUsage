@@ -137,6 +137,9 @@ import { snapshotFixture } from './codexFixtures';
 import { createBackgroundWorkState } from '../backgroundWorkState';
 import { ResourceOwnershipRegistry } from '../resourceOwnership';
 import { createEmptyQuotaObservationStore } from '../quotaObservationStore';
+import { AntigravityProvider } from '../providers/antigravity/antigravityProvider';
+import { createEmptyAntigravityIndex } from '../providers/antigravity/antigravityIndex';
+import { ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS, serializeTranscriptLines } from './antigravityFixtures';
 
 function deferred() {
   let resolve!: () => void;
@@ -631,6 +634,131 @@ test('a cooled failed production refresh cannot be reported as successful recali
   assert.deepEqual(f.states, [[true, false], [false, true]]);
 });
 
+function antigravityCalibrationExtension() {
+  const f = calibrationExtension('');
+  Object.assign(f.config, { antigravityEnabled: true, antigravityQuotaEnabled: true });
+  Object.assign(f.extension, {
+    antigravityRefreshSuspensionDepth: 0, antigravityRefreshInFlight: null,
+    activeAntigravityRefreshes: new Set(), antigravitySnapshot: null, antigravityView: null,
+    antigravityRefreshing: false, antigravityProgress: null,
+    quotaObservationRepository: {
+      storagePath: '/fixture/quota',
+      loadIfChanged: async () => f.calls.push('read-quota'),
+      append: async () => f.calls.push('write-quota'),
+    },
+    quotaFingerprintSalt: 'synthetic',
+    refreshQuotaObservationViews: () => f.calls.push('quota-views'),
+  });
+  f.extension.providerRefreshStates.antigravity = { failed: false };
+  f.extension.webviewProvider.updateAntigravityData = (view: any, availability: any, snapshot: any, trusted: boolean) => {
+    f.calls.push('antigravity-snapshot');
+    assert.equal(trusted, true);
+    assert.equal(availability.antigravityData, true);
+    assert.equal(snapshot, f.extension.antigravitySnapshot);
+    assert.equal(view.coverage.complete, true);
+  };
+  return f;
+}
+
+test('Antigravity alone recalibrates from its local worker while paused without running or sharing quota', async (t) => {
+  t.mock.method(ClaudeDataLoader, 'findClaudeDataDirectory', async () => null);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-ag-calibration-'));
+  const brain = path.join(root, 'brain'), dir = path.join(brain, 'fixture', '.system_generated', 'logs');
+  const f = antigravityCalibrationExtension();
+  const provider = new AntigravityProvider({
+    enabled: true, dataDirectory: brain, indexPath: path.join(root, 'storage', 'index.json'),
+    salt: 'synthetic-ag-calibration', quotaEnabled: true,
+  }, undefined, async () => { f.calls.push('agy'); return { limits: [], primary: null }; });
+  t.after(async () => { await provider.dispose(); await rm(root, { recursive: true, force: true }); });
+  f.extension.antigravityProvider = provider;
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'transcript.jsonl'), serializeTranscriptLines(ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS));
+  const refresh = t.mock.method(provider, 'refresh');
+  const pending = f.extension.recalibrateAchievements();
+  assert.equal(f.extension.recalibrateAchievements(), pending);
+  await pending;
+  assert.deepEqual(f.states, [[true, false], [false, false]]);
+  assert.deepEqual(f.calls, ['antigravity-snapshot', 'recalibrate']);
+  assert.equal(refresh.mock.callCount(), 1);
+  const [options] = refresh.mock.calls[0].arguments;
+  assert.equal(options?.profile, 'foreground');
+  assert.equal(options?.localOnly, true);
+  assert.equal(options?.quotaEnabled, false);
+  assert.equal(options?.quotaSharing, undefined);
+  assert.equal(f.extension.antigravityView.allTime.totals.processed, 76_150);
+});
+
+test('disabled or absent Antigravity leaves other providers eligible, but a missing known source blocks calibration', async (t) => {
+  t.mock.method(ClaudeDataLoader, 'findClaudeDataDirectory', async () => '/fixture');
+  for (const mode of ['disabled', 'absent', 'missing'] as const) {
+    const f = antigravityCalibrationExtension();
+    Object.assign(f.config, { antigravityEnabled: mode !== 'disabled' });
+    const revoked: string[] = [];
+    f.extension.webviewProvider.invalidateAchievementEvidence = (source: string) => revoked.push(source);
+    if (mode === 'missing') f.extension.antigravityView = { coverage: { complete: true } };
+    let probes = 0;
+    f.extension.antigravityProvider = { isAvailable: async () => { probes++; return false; } };
+    f.extension.startClaudeRefresh = async ({ calibration }: any) => { calibration.accepted = true; };
+    await f.extension.recalibrateAchievements();
+    assert.equal(probes, mode === 'disabled' ? 0 : 1, mode);
+    assert.deepEqual(revoked, mode === 'missing' ? ['antigravity'] : [], mode);
+    assert.deepEqual(f.calls, mode === 'missing' ? [] : ['recalibrate'], mode);
+    assert.deepEqual(f.states, [[true, false], [false, mode === 'missing']], mode);
+  }
+});
+
+test('Antigravity calibration rejects incomplete, failed, busy or retired work and releases refresh ownership', async (t) => {
+  t.mock.method(ClaudeDataLoader, 'findClaudeDataDirectory', async () => null);
+  for (const mode of ['partial', 'error', 'unavailable', 'busy', 'suspended', 'cancel', 'retired', 'replaced', 'incomplete', 'lease'] as const) {
+    const f = antigravityCalibrationExtension();
+    const index = createEmptyAntigravityIndex('synthetic');
+    Object.assign(index.coverage, { totalFiles: 1, indexedFiles: 1, complete: mode !== 'incomplete' });
+    const snapshot = { provider: 'antigravity', index, limits: [], limit: null };
+    const active = deferred();
+    const revoked: string[] = [];
+    f.extension.webviewProvider.invalidateAchievementEvidence = (source: string) => revoked.push(source);
+    if (mode === 'suspended') f.extension.antigravityRefreshSuspensionDepth = 1;
+    let scans = 0;
+    f.extension.antigravityProvider = {
+      isAvailable: async () => {
+        if (mode === 'busy') f.extension.antigravityRefreshInFlight = active.promise;
+        return true;
+      },
+      refresh: async (options: any) => {
+        scans++;
+        options.onProgress?.({ phase: 'indexing' });
+        if (mode === 'cancel') calibrationCancelled = true;
+        if (mode === 'retired') f.extension.configurationGeneration++;
+        if (mode === 'replaced') f.extension.antigravityProvider = {};
+        return { snapshot, outcome: ['partial', 'error', 'unavailable'].includes(mode) ? mode : 'success' };
+      },
+    };
+    if (mode === 'lease') {
+      f.extension.antigravityProvider.indexPath = '/fixture/index';
+      f.extension.antigravityProvider.adoptPersistedSnapshot = async () => null;
+      f.extension.multiWindowCoordinator = { coordinateIndexRefresh: async ({ runLeader }: any) => {
+        calibrationCancelled = true;
+        return runLeader();
+      } };
+    }
+    try {
+      await f.extension.recalibrateAchievements();
+      assert.equal(scans, ['busy', 'suspended', 'lease'].includes(mode) ? 0 : 1, mode);
+      assert.deepEqual(f.calls, [], mode);
+      assert.deepEqual(f.states, [[true, false], [false, !['cancel', 'retired', 'lease'].includes(mode)]], mode);
+      const failed = ['partial', 'error', 'unavailable', 'incomplete'].includes(mode);
+      assert.deepEqual(revoked, failed ? ['antigravity'] : [], mode);
+      assert.equal(f.extension.antigravityRefreshing, false, mode);
+      assert.equal(f.extension.antigravityProgress, null, mode);
+      assert.equal(f.extension.activeAntigravityRefreshes.size, 0, mode);
+      assert.equal(f.extension.antigravityRefreshInFlight, mode === 'busy' ? active.promise : null, mode);
+    } finally {
+      active.resolve();
+      calibrationCancelled = false;
+    }
+  }
+});
+
 test('production Codex calibration performs one bounded pass and admits only a successful result', async () => {
   for (const outcome of ['success', 'error', 'cancel'] as const) {
     const f = calibrationExtension('');
@@ -870,4 +998,98 @@ test('persisted real Codex worker result reaches handoff after cancellation befo
       } else assert.equal(acceptedView, undefined, mode);
     } finally { await provider?.dispose(); await rm(root, { recursive: true, force: true }); }
   }
+});
+
+test('Antigravity startup verifies the saved preview and delivers the first current snapshot even when paused', async () => {
+  for (const paused of [true, false]) {
+    const {extension: host, config} = antigravityCalibrationExtension();
+    Object.assign(config, { dashboardAutoRefresh: !paused, antigravityQuotaEnabled: false });
+    const preview = { index: {files: {}, coverage: { complete: true, totalFiles: 1, indexedFiles: 1, failedFiles: 0 }} };
+    const current = structuredClone(preview);
+    const deliveries: Array<[unknown, boolean]> = [];
+    Object.assign(host, {
+      antigravityProvider: {
+        isAvailable: async () => true,
+        loadPersistedSnapshot: async () => preview,
+        refresh: async () => ({ outcome: 'success', snapshot: current }),
+      },
+      syncProviderUiSafely: host.syncProviderUi,
+      syncNativeUsageViews: () => undefined,
+      currentStatusBarProvider: () => 'claude',
+      combinedStatusBarProviders: () => undefined,
+      codexDashboardProgress: () => null,
+    });
+    host.statusBar.setProvider = () => undefined;
+    host.webviewProvider.updateProviderData = () => undefined;
+    host.webviewProvider.updateAntigravityData = (_view: unknown, _state: unknown, snapshot: unknown, trusted: boolean) =>
+      deliveries.push([snapshot, trusted]);
+    await host.refreshAntigravityData('startup');
+    assert.ok(deliveries.some(([snapshot, trusted]) => snapshot === current && trusted));
+    assert.ok(!deliveries.some(([snapshot, trusted]) => snapshot === preview && trusted));
+    if (paused) {
+      assert.equal(deliveries.length, 1);
+      await host.refreshAntigravityData('poll');
+      assert.equal(deliveries.length, 1, 'polling still respects a paused dashboard');
+    } else {
+      assert.ok(deliveries.some(([snapshot, trusted]) => snapshot === preview && !trusted));
+    }
+    host.antigravityProvider.isAvailable = async () => false;
+    await host.refreshAntigravityData('manual');
+    assert.equal(host.providerRefreshStates.antigravity.failed, true);
+    assert.equal(deliveries[deliveries.length - 1]?.[1], false, 'the last display cannot grant when its source disappears');
+  }
+});
+
+test('a fresh peer index cannot replace Antigravity verification at startup or after usage changes', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-ag-peer-'));
+  const brain = path.join(root, 'brain'), dir = path.join(brain, 'fixture', '.system_generated', 'logs');
+  const {extension: host, config} = antigravityCalibrationExtension();
+  Object.assign(config, {antigravityQuotaEnabled: false});
+  const options = {enabled: true, dataDirectory: brain, indexPath: path.join(root, 'storage', 'index.json'),
+    salt: 'synthetic-ag-peer', quotaEnabled: false};
+  const peer = new AntigravityProvider(options), local = new AntigravityProvider(options);
+  t.after(async () => { await Promise.all([peer.dispose(), local.dispose()]); await rm(root, {recursive:true,force:true}); });
+  host.antigravityProvider = local;
+  await mkdir(dir, {recursive: true});
+  const transcript = path.join(dir, 'transcript.jsonl');
+  const source = serializeTranscriptLines(ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS);
+  await writeFile(transcript, source);
+  assert.equal((await peer.refresh()).outcome, 'success');
+  const refresh = t.mock.method(local, 'refresh');
+  await host.refreshAntigravityData('startup');
+  assert.equal(refresh.mock.callCount(), 1, 'the cached preview is never direct proof');
+  assert.equal(host.antigravityView.allTime.totals.processed, 76_150);
+  // Another window publishes different data before this window polls.
+  await writeFile(transcript, source.split('\n')[0] + '\n');
+  assert.equal((await peer.refresh()).outcome, 'success');
+  await host.refreshAntigravityData('poll');
+  assert.equal(refresh.mock.callCount(), 2, 'changed evidence needs a local pass');
+  assert.ok(host.antigravityView.allTime.totals.processed < 76_150);
+  const other = new AntigravityProvider(options);
+  t.after(() => other.dispose());
+  const adopted = await other.adoptPersistedSnapshot();
+  assert.ok(adopted);
+  assert.ok(await local.adoptPersistedSnapshot({}, host.antigravitySnapshot.index), 'the same index remains reusable');
+});
+
+test('a paused dashboard that starts with an unverified checkpoint gets one current delivery after recovery', () => {
+  const {extension: host} = antigravityCalibrationExtension();
+  const received: boolean[] = [];
+  Object.assign(host, {
+    syncNativeUsageViews: () => undefined, currentStatusBarProvider: () => 'claude',
+    combinedStatusBarProviders: () => undefined, codexDashboardProgress: () => null,
+    codexView: {currentManifestVerified: false, coverage:{complete: true},periodCoverage:{allTime:{complete:true}}},
+    codexRefreshing: false,
+  });
+  host.statusBar.setProvider = () => undefined;
+  host.webviewProvider.updateAntigravityData = () => undefined;
+  host.webviewProvider.updateProviderData = (view: any) => received.push(view.currentManifestVerified && view.coverage.complete);
+  host.syncProviderUi('startup');
+  host.codexView.currentManifestVerified = true;
+  host.codexView.coverage.complete = false;
+  host.syncProviderUi('poll');
+  host.codexView.coverage.complete = true;
+  host.syncProviderUi('poll');
+  host.syncProviderUi('watch');
+  assert.deepEqual(received.filter(Boolean), [true]);
 });

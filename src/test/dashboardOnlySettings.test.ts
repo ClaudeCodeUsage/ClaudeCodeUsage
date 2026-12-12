@@ -83,3 +83,70 @@ test('Codex usage format edits only reformat existing status and materialized UI
  owner.onSettingsChangedFromPanel('codex.statusBarUsageFormat');
  assert.equal(ui,1);assert.equal(format,'CX {input} {output}');
 });
+
+test('native UX switches update presentation without restarting providers', () => {
+  const { ClaudeCodeUsageExtension } = require('../extension');
+  const owner = Object.create(ClaudeCodeUsageExtension.prototype);
+  const calls: string[] = [];
+  owner.disposed = false;
+  owner.getConfiguration = () => ({ enableSidebarCompanion: true, statusBarHoverQuickActions: true });
+  owner.syncCompanionSetting = (config: { enableSidebarCompanion: boolean }) => calls.push(`companion=${config.enableSidebarCompanion}`);
+  owner.syncProviderUi = () => calls.push('sync');
+  owner.cache = { usageLimits: null };
+  owner.statusBar = {
+    setVisibility: (...args: unknown[]) => calls.push(`visibility=${args.length}`),
+    setHoverOptions: (options: { quickActions: boolean }) => calls.push(`hover=${options.quickActions}`),
+    updateQuota: () => undefined,
+  };
+  owner.getClaudeQuotaPaceSnapshot = () => null;
+  owner.getClaudeFiveHourBurn = () => null;
+  owner.onConfigurationChanged = () => assert.fail('Presentation switches must avoid a reload');
+
+  owner.onSettingsChangedFromPanel('enableSidebarCompanion');
+  owner.onSettingsChangedFromPanel('statusBarHoverQuickActions');
+  owner.onSettingsChangedFromPanel('statusBarHoverMultiProvider');
+  assert.deepEqual(calls, ['companion=true', 'visibility=11', 'hover=true', 'sync',
+    'visibility=11', 'hover=true', 'sync']);
+});
+
+test('provider switching persists only enabled providers through the status bar path', async () => {
+  const { ClaudeCodeUsageExtension } = require('../extension');
+  const owner = Object.create(ClaudeCodeUsageExtension.prototype);
+  const calls: string[] = [];
+  const config = { statusBarProvider: 'claude', codexEnabled: true, antigravityEnabled: false };
+  owner.getConfiguration = () => config;
+  owner.settings = {
+    set: async (key: string, value: string) => {
+      calls.push(`${key}=${value}`);
+      config.statusBarProvider = value;
+    },
+  };
+  owner.onSettingsChangedFromPanel = (key: string) => calls.push(key);
+
+  await owner.switchStatusBarProvider('antigravity');
+  await owner.switchStatusBarProvider('constructor');
+  await owner.switchStatusBarProvider(['codex']);
+  await owner.switchStatusBarProvider('codex');
+  await owner.switchStatusBarProvider();
+  assert.deepEqual(calls, ['statusBarProvider=codex', 'statusBarProvider',
+    'statusBarProvider=claude', 'statusBarProvider']);
+});
+
+test('quota refresh reaches each enabled source and leaves disabled ones idle', async () => {
+  const { ClaudeCodeUsageExtension } = require('../extension');
+  const owner = Object.create(ClaudeCodeUsageExtension.prototype);
+  const calls: string[] = [];
+  const config = { usageLimitTracking: true, codexEnabled: true,
+    antigravityEnabled: true, antigravityQuotaEnabled: true };
+  owner.getConfiguration = () => config;
+  owner.refreshClaudeQuotaManually = async () => calls.push('claude');
+  owner.refreshCodexData = async (trigger: string) => calls.push(`codex=${trigger}`);
+  owner.refreshAntigravityData = async (trigger: string) => calls.push(`antigravity=${trigger}`);
+
+  await owner.refreshAllQuotas();
+  assert.deepEqual(calls, ['claude', 'codex=manual', 'antigravity=manual']);
+  calls.length = 0;
+  Object.assign(config, { usageLimitTracking: false, codexEnabled: false, antigravityQuotaEnabled: false });
+  await owner.refreshAllQuotas();
+  assert.deepEqual(calls, []);
+});

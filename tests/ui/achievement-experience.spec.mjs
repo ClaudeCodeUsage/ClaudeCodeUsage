@@ -142,13 +142,21 @@ test('integer-only progress and folded evidence stay keyboard-accessible without
   expect(progress.length).toBe(await verified.count());
   expect(await pending.count()).toBeGreaterThan(0);
   await expect(pending.locator('progress,.achievement-progress-label')).toHaveCount(0);
-  const rollingPendingKeys = new Set(['weekly-volume', 'claude-api-week', 'codex-api-week']);
   for (const card of await pending.all()) {
-    const rolling = rollingPendingKeys.has(await card.getAttribute('data-achievement-key'));
-    const proofLabel = rolling ? 'No verified closed seven-day window yet.' : 'Evidence pending';
-    await expect(card.locator('.achievement-disclosure > summary')).toHaveAttribute('aria-label',
-      rolling ? /No verified closed seven-day window yet\./ : /Evidence pending/);
+    const key = await card.getAttribute('data-achievement-key');
+    const scope = await card.locator('[data-proof-explanation]').getAttribute('data-proof-explanation');
+    const reason = key === 'weekly-volume' || key.endsWith('-api-week') ? 'No verified closed seven-day window yet.'
+      : key === 'output-hours' || key === 'night-output-peak' ? 'Hourly records incomplete'
+      : { calendar: 'Date records incomplete', lineage: 'Session ownership unverified',
+        money: 'Amount unverified', index: 'Usage source unverified' }[scope];
+    expect(reason).toBeTruthy();
+    const earned = await card.getAttribute('data-achievement-earned') === 'true';
+    const proofLabel = earned ? 'Current value · ' + reason : reason;
+    const summary = card.locator('.achievement-disclosure > summary');
+    expect(await summary.getAttribute('aria-label')).toContain(proofLabel);
+    if (earned) await expect(summary.locator('.achievement-rank')).toContainText(/earned/i);
     await expect(card.locator('.achievement-next-target')).toHaveText(proofLabel);
+    await expect(card.locator('.achievement-proof-status').first()).toHaveText(proofLabel);
   }
   for (const text of progress) expect(text).not.toMatch(/\d+[.,]\d+[kMBT]/);
   await expect(page.locator('.achievement-state')).toHaveCount(0);
@@ -178,11 +186,11 @@ test('a gallery settings shortcut focuses the existing opt-out without changing 
   await openCodex(page);
   await page.locator('#tab-achievements').click();
   await page.getByRole('button', { name: 'Achievement settings', exact: true }).click();
-  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#set_enableAchievements')).toBeFocused();
   await expect(page.locator('#set_enableAchievements')).toBeChecked();
   await page.reload();
-  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#set_enableAchievements').locator('..')).toBeVisible();
   await page.locator('#set_enableAchievements').focus();
   await page.locator('#set_enableAchievements').press('Space');
@@ -263,11 +271,11 @@ for (const [provider, open] of [['claude', openClaude], ['codex', openCodex]]) {
   test(`sharing returns to the ${provider} gallery with keyboard focus`, async ({ page }) => {
     await open(page, { fixture: 'combined-heatmap' });
     await page.locator('#tab-achievements').click();
-    await page.locator('#achievements button[onclick="openAchievementShare()"] ').click();
+    await page.locator('#achievements button[data-action="openAchievementShare"]').click();
     await openCompare(page, { fixture: 'combined-heatmap', commandTemplate: 'achievements' });
     await page.locator('#achievementShareBack').click();
     await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.filter(message => message.command === 'providerChanged').at(-1)))
-      .toEqual({ command: 'providerChanged', provider, tab: 'achievements' });
+      .toEqual({ command: 'providerChanged', provider, tab: 'achievements', timeRange: 'today', workspaceTab: 'projects' });
     await open(page, { fixture: 'combined-heatmap' });
     await expect(page.locator('#tab-achievements')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#achievementFilter')).toBeFocused();
@@ -332,7 +340,7 @@ test('share selection explains its empty state and waits for the matching previe
   await expect(page.locator('#achievementShareExportBtn')).toBeDisabled();
   await page.locator('#achievementShareBack').click();
   await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.filter(message => message.command === 'providerChanged').at(-1)))
-    .toEqual({ command: 'providerChanged', provider: 'codex', tab: 'achievements' });
+    .toEqual({ command: 'providerChanged', provider: 'codex', tab: 'achievements', timeRange: 'today', workspaceTab: 'projects' });
   // The harness records provider requests; the extension host is tested separately.
   await openCodex(page, { fixture: 'combined-heatmap' });
   await expect(page.locator('#tab-achievements')).toHaveAttribute('aria-selected', 'true');

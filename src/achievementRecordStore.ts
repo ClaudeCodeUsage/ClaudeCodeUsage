@@ -105,8 +105,9 @@ function draft(value: unknown, bookPolicy: 'current' | 'history' = 'current'): A
     isAchievementMoneyId((value as {id:string}).id);
   const row = object(value, ['id', 'origin', 'recordedDay', 'timeZone', ...(monetary ? ['referencePricebook'] : [])]);
   if (monetary) {
-    const provider=String(row.id).startsWith('codex-') ? 'codex' : 'claude';
+    const provider=String(row.id).startsWith('codex-') ? 'codex' : String(row.id).startsWith('antigravity-') ? 'antigravity' : 'claude';
     const current=provider==='codex' ? [getAchievementMoneyPricebook('openai').version] :
+      provider==='antigravity' ? [getAchievementMoneyPricebook('google').version] :
       [getAchievementMoneyPricebook('anthropic').version,getAchievementMoneyPricebook('aws-bedrock-in-region').version];
     if (!current.includes(row.referencePricebook as string) &&
       !(bookPolicy==='history' && isPublishedAchievementReferencePricebook(provider,row.referencePricebook))) return invalid();

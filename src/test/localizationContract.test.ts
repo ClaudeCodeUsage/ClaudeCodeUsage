@@ -39,7 +39,11 @@ for (const locale of locales) {
         assert.ok(html.includes(I18n.t.popup.settingsTab), provider);
         assert.ok(html.includes(SHARING_WORKSPACE_TRANSLATIONS[locale].eyebrow), provider);
         assert.doesNotMatch(html, />\s*(?:undefined|null)\s*</u);
-        for (const [, script] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) {
+        for (const [, attrs, script] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+          if (attrs.includes('type="application/json"')) {
+            assert.doesNotThrow(() => JSON.parse(script), `${locale}: ${provider} bootstrap`);
+            continue;
+          }
           assert.doesNotThrow(() => new Script(script), `${locale}: ${provider} client script`);
         }
       }

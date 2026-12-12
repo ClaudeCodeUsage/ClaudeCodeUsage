@@ -22,6 +22,14 @@ export interface CodexRawTokenCounts {
   totalTokens: number;
 }
 
+export interface CodexPaginationMeta {
+  mode: 'paginated';
+  pageKey?: string;
+  baseThreadKey?: string;
+  endOrdinalExclusive?: number;
+  endByteOffset?: number;
+}
+
 export interface CodexParserState {
   schemaVersion: 1 | 2 | 3 | 4;
   fileKey: string;
@@ -29,6 +37,7 @@ export interface CodexParserState {
   treeKey?: string;
   identityLocked?: boolean;
   parentSessionKey?: string;
+  pagination?: CodexPaginationMeta;
   projectKey?: string;
   projectName?: string;
   projectDirectoryName?: string;
@@ -495,6 +504,19 @@ function parseSessionMetadata(
     stringField(payload, 'agent_role') ??
     (spawn ? stringField(spawn, 'agent_role') : undefined) ??
     (subagent ? stringField(subagent, 'other') : undefined);
+  const rawHistoryMode = stringField(payload, 'history_mode');
+  const rawHistoryBase = isObject(payload.history_base)
+    ? payload.history_base
+    : undefined;
+  const rawBaseThreadId = rawHistoryBase
+    ? stringField(rawHistoryBase, 'thread_id')
+    : undefined;
+  const endOrdinalExclusive = rawHistoryBase
+    ? numberField(rawHistoryBase, 'end_ordinal_exclusive')
+    : undefined;
+  const endByteOffset = rawHistoryBase
+    ? numberField(rawHistoryBase, 'end_byte_offset')
+    : undefined;
   const parentSessionKey =
     rawParent && pseudonymize
       ? pseudonymize(rawParent)
@@ -507,10 +529,34 @@ function parseSessionMetadata(
   let nextState = state;
   if (
     !pseudonymize &&
-    (rawSession || rawTree || rawParent || projectIdentity.keySource)
+    (rawSession || rawTree || rawParent || rawBaseThreadId || projectIdentity.keySource)
   ) {
     nextState = withFlag(nextState, 'missing-pseudonymizer');
   }
+  const hasValidBase = Boolean(
+    rawBaseThreadId &&
+    pseudonymize &&
+    endOrdinalExclusive !== undefined &&
+    Number.isSafeInteger(endOrdinalExclusive) &&
+    endOrdinalExclusive >= 0 &&
+    endByteOffset !== undefined &&
+    Number.isSafeInteger(endByteOffset) &&
+    endByteOffset >= 0,
+  );
+  const pagination: CodexPaginationMeta | undefined =
+    rawHistoryMode === 'paginated'
+      ? {
+          mode: 'paginated',
+          ...(state.pagination?.pageKey ? { pageKey: state.pagination.pageKey } : {}),
+          ...(hasValidBase && pseudonymize && rawBaseThreadId
+            ? {
+                baseThreadKey: pseudonymize(rawBaseThreadId),
+                endOrdinalExclusive: endOrdinalExclusive!,
+                endByteOffset: endByteOffset!,
+              }
+            : {}),
+        }
+      : undefined;
   const sessionKey = rawSession && pseudonymize
     ? pseudonymize(rawSession)
     : undefined;
@@ -522,6 +568,9 @@ function parseSessionMetadata(
     return { state: nextState, events: [] };
   }
   const locksIdentity = !state.identityLocked && sessionKey !== undefined;
+  const resolvedPagination = locksIdentity || sessionKey === state.sessionKey
+    ? pagination ?? state.pagination
+    : state.pagination;
   nextState = {
     ...nextState,
     sessionKey: sessionKey ?? state.sessionKey,
@@ -533,6 +582,7 @@ function parseSessionMetadata(
     parentSessionKey: locksIdentity || sessionKey === state.sessionKey
       ? parentSessionKey
       : state.parentSessionKey,
+    ...(resolvedPagination ? { pagination: resolvedPagination } : {}),
     projectKey: projectIdentity.keySource && pseudonymize
       ? pseudonymize(projectIdentity.keySource)
       : state.projectKey,

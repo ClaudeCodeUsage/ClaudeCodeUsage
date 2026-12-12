@@ -9,6 +9,7 @@ import {
   CODEX_REFRESH_FOREGROUND_MAX_FILE_PASSES,
   CodexIndexCancelledError,
   CodexIndexRecovery,
+  hasPendingPaginationBackfill,
   loadCodexIndex,
   saveCodexIndexAtomic,
   updateCodexIndex,
@@ -40,7 +41,8 @@ function needsExpeditedBackfill(
     manifestFiles > 0 && Object.keys(previous.files).length === 0;
   return firstNonEmptyIndex ||
     !previous.coverage.complete ||
-    !previous.coverage.period.allTime.complete;
+    !previous.coverage.period.allTime.complete ||
+    hasPendingPaginationBackfill(previous);
 }
 
 function post(message: CodexWorkerMessage): void {

@@ -26,6 +26,7 @@ import type {
 import type { UsageProvider } from '../providers/providerTypes';
 
 const DATA_ACTION_COMMANDS = [
+  { action: 'rebuild-claude-index', command: 'claudeCodeUsage.rebuildClaudeIndex' },
   { action: 'rebuild-codex-index', command: 'claudeCodeUsage.rebuildCodexIndex' },
   { action: 'rebuild-antigravity-index', command: 'claudeCodeUsage.rebuildAntigravityIndex' },
   { action: 'clear-quota-history', command: 'claudeCodeUsage.clearQuotaHistory' },
@@ -327,6 +328,10 @@ test('shouldClearQuotaObservation applies all, provider, account, and exact scop
 test('source policy keeps controls out of Settings while preserving safe command allowlists', () => {
   const extensionSource = readFileSync(path.join(REPOSITORY_ROOT, 'src', 'extension.ts'), 'utf8');
   const webviewSource = readFileSync(path.join(REPOSITORY_ROOT, 'src', 'webview.ts'), 'utf8');
+  const settingsPanelSource = readFileSync(
+    path.join(REPOSITORY_ROOT, 'src', 'webview', 'panels', 'settingsPanel.ts'),
+    'utf8',
+  );
   const controlsSource = readFileSync(
     path.join(REPOSITORY_ROOT, 'src', 'localDataControls.ts'),
     'utf8',
@@ -341,12 +346,12 @@ test('source policy keeps controls out of Settings while preserving safe command
     'private async derivedFileFamilyNames',
   );
   const settingsDataSurface = sourceSlice(
-    webviewSource,
-    'private renderLocalDataControls',
-    '/** One row in the settings panel',
+    settingsPanelSource,
+    'export function renderLocalDataControls',
+    'export function renderQuotaFormatSettingRow',
   );
 
-  assert.doesNotMatch(webviewSource, /html \+= this\.renderLocalDataControls\(\);/);
+  assert.doesNotMatch(webviewSource + '\n' + settingsPanelSource, /html \+= this\.renderLocalDataControls\(\);/);
   for (const { action, command } of DATA_ACTION_COMMANDS) {
     assert.equal(
       contributedCommands.filter((entry) => entry.command === command).length,
@@ -367,7 +372,7 @@ test('source policy keeps controls out of Settings while preserving safe command
       );
     assert.match(setupCommands, commandHandler, `${command} must dispatch ${action}`);
     assert.equal(
-      settingsDataSurface.split(`runLocalDataAction(\\'${action}\\')`).length - 1,
+      settingsDataSurface.split(`data-action="runLocalDataAction" data-action-arg="${action}"`).length - 1,
       1,
       `${action} must appear exactly once in Settings/Data`,
     );
@@ -412,8 +417,12 @@ test('source policy keeps controls out of Settings while preserving safe command
     }
   }
 
-  const uiKeys = sourceStringArray(webviewSource, '__ccuUiPreferenceKeys');
-  const sharingKeys = sourceStringArray(webviewSource, '__ccuSharingPreferenceKeys');
+  const clientRuntimeSource = readFileSync(
+    path.join(REPOSITORY_ROOT, 'src', 'webview', 'client', 'dashboardRuntime.js'),
+    'utf8',
+  );
+  const uiKeys = sourceStringArray(clientRuntimeSource, '__ccuUiPreferenceKeys');
+  const sharingKeys = sourceStringArray(clientRuntimeSource, '__ccuSharingPreferenceKeys');
   assert.ok(uiKeys.length > 0);
   assert.ok(sharingKeys.length > 0);
   assert.deepEqual(
@@ -421,7 +430,10 @@ test('source policy keeps controls out of Settings while preserving safe command
     [],
     'UI and sharing client allowlists must remain disjoint',
   );
-  assert.doesNotMatch(webviewSource, /__ccuSharingSessionKeys|ccu\.sharing\.commandRevision/);
+  assert.doesNotMatch(
+    webviewSource + '\n' + clientRuntimeSource,
+    /__ccuSharingSessionKeys|ccu\.sharing\.commandRevision/,
+  );
   assert.doesNotMatch(
     LOCAL_DATA_ACTION_TARGETS['reset-sharing-preferences'].join('\n'),
     /ccu\.sharing\.commandRevision/,

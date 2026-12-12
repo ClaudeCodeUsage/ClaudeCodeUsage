@@ -17,8 +17,12 @@ import * as assert from 'node:assert/strict';
 import {
   calculateCostFromTokens,
   calculateCostBreakdown,
+  classifyClaudeLogModel,
   getModelPricing,
   getExactModelPricing,
+  getStrictModelPricing,
+  getPricingRevision,
+  setCustomModelPricing,
   setPricingBackend,
 } from '../pricing';
 
@@ -248,8 +252,68 @@ test('an unknown model is reported once, not once per priced record', () => {
   ]);
 });
 
+test('Nov 2026 models (GPT-6.2, GPT-6.1 Terra, GPT-5.4 mini/nano, Fable 5.2, Haiku 5.5, Gemini 3.6 Flash) resolve exact rates', () => {
+  for (const [model, input, output, cached, write] of [
+    ['gpt-6.2-astra', 8, 40, 0.4, 10],
+    ['openai/gpt-6.2-astra', 8, 40, 0.4, 10],
+    ['gpt-6.2-sol', 2, 10, 0.1, 2.5],
+    ['gpt-6.1-terra', 1, 5, 0.05, 1.25],
+    ['gpt-5.4-mini', 0.75, 4.5, 0.075, 0.75],
+    ['gpt-5.4-nano', 0.2, 1.25, 0.02, 0.2],
+    ['gemini-3.6-flash', 0.75, 3.75, 0.075, 0.75],
+  ] as const) {
+    const p = getModelPricing(model, '2026-11-30T00:00:00Z');
+    assert.ok(p, `expected pricing for ${model}`);
+    assert.equal(p!.input_cost_per_token, input / 1_000_000, model);
+    assert.equal(p!.output_cost_per_token, output / 1_000_000, model);
+    assert.equal(p!.cache_read_input_token_cost, cached / 1_000_000, model);
+    assert.equal(p!.cache_creation_input_token_cost, write / 1_000_000, model);
+  }
+  const fable52 = getModelPricing('claude-fable-5-2');
+  assert.equal(fable52?.input_cost_per_token, 8 / 1_000_000);
+  assert.equal(fable52?.output_cost_per_token, 40 / 1_000_000);
+  assert.equal(fable52?.cache_read_input_token_cost, 0.2 / 1_000_000);
+  const haiku55 = getModelPricing('claude-haiku-5-5');
+  assert.equal(haiku55?.input_cost_per_token, 0.1 / 1_000_000);
+  assert.equal(haiku55?.output_cost_per_token, 0.5 / 1_000_000);
+
+  setPricingBackend('aws-bedrock-in-region');
+  try {
+    const brFable = getModelPricing('us.anthropic.claude-fable-5-2-v1:0');
+    assert.equal(brFable?.input_cost_per_token, 8.8 / 1_000_000);
+    const brHaiku = getModelPricing('claude-haiku-5-5');
+    assert.equal(brHaiku?.input_cost_per_token, 0.11 / 1_000_000);
+  } finally {
+    setPricingBackend('anthropic');
+  }
+});
+
+test('external proxy/gateway models suppress noisy unknown-model warnings and classify cleanly', () => {
+  const warnings: unknown[][] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args); };
+  try {
+    const glm = getModelPricing('glm-5.3-flash');
+    const ds = getModelPricing('deepseek-flash');
+    assert.ok(glm && ds);
+    assert.equal(glm.input_cost_per_token, 0.15 / 1_000_000);
+    assert.equal(ds.input_cost_per_token, 0.30 / 1_000_000);
+    assert.equal(getModelPricing('glm-5.3-flash-unlisted')?.input_cost_per_token, 0.2 / 1_000_000);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.deepEqual(warnings, []);
+
+  assert.equal(classifyClaudeLogModel('claude-opus-4-6'), 'anthropic');
+  assert.equal(classifyClaudeLogModel('deepseek-chat'), 'external-exact');
+  assert.equal(classifyClaudeLogModel('glm-5.3-flash'), 'external-exact');
+  assert.equal(classifyClaudeLogModel('glm-5.3-flash-unlisted'), 'external-estimated');
+  assert.equal(classifyClaudeLogModel('mystery-custom-1'), 'fallback');
+});
+
 test('exact estimates cover new GPT models and retired Codex models', () => {
   const cases = [
+    ['gpt-6.3-astra', 8, 40, 0.4],
     ['gpt-6.2-astra', 8, 40, 0.4],
     ['gpt-6.2-sol', 2, 10, 0.1],
     ['gpt-6.1-terra', 1, 5, 0.05],
@@ -269,12 +333,37 @@ test('exact estimates cover new GPT models and retired Codex models', () => {
     for (const id of [model, `openai/${model}`]) {
       const rate = getExactModelPricing(id);
       assert.ok(rate, id);
+      assert.equal(classifyClaudeLogModel(id), 'external-exact', id);
       assert.equal(rate.input_cost_per_token, input / 1_000_000, id);
       assert.equal(rate.output_cost_per_token, output / 1_000_000, id);
       assert.equal(rate.cache_read_input_token_cost, cached / 1_000_000, id);
     }
   }
   assert.equal(getExactModelPricing('gpt-6.2-sol-unverified'), null);
+});
+
+test('GPT-6.3 Astra uses Standard short-context rates and respects proxy rules separately', () => {
+  const model = 'gpt-6.3-astra';
+  const qualified = `openai/${model}`;
+  const standard = {
+    input_cost_per_token: 8 / 1_000_000,
+    output_cost_per_token: 40 / 1_000_000,
+    cache_read_input_token_cost: 0.4 / 1_000_000,
+    cache_creation_input_token_cost: 10 / 1_000_000,
+  };
+  for (const id of [model, qualified]) {
+    assert.deepEqual(getModelPricing(id), standard);
+    assert.deepEqual(getStrictModelPricing(id), { pricing: standard, source: 'builtin' });
+  }
+  try {
+    setCustomModelPricing('{"openai/*":"ignore","gpt-6.3-astra":{"input":3,"output":9}}');
+    assert.equal(getModelPricing(model)?.input_cost_per_token, 3 / 1_000_000);
+    assert.equal(getModelPricing(qualified)?.input_cost_per_token, 0);
+    assert.deepEqual(getExactModelPricing(model), standard);
+    assert.deepEqual(getExactModelPricing(qualified), standard);
+  } finally {
+    setCustomModelPricing('');
+  }
 });
 
 test('exact estimates reject inherited, wrong-provider and malformed model labels', () => {
@@ -285,4 +374,34 @@ test('exact estimates reject inherited, wrong-provider and malformed model label
   ]) {
     assert.equal(getExactModelPricing(id), null, JSON.stringify(id));
   }
+});
+
+test('qualified OpenAI gateway rules take precedence over bare model aliases', () => {
+  const model = 'openai/gpt-5.4';
+  try {
+    setCustomModelPricing('{"openai/*":"ignore","gpt-5.4":{"input":7,"output":9}}');
+    assert.equal(getModelPricing(model)?.input_cost_per_token, 0);
+    assert.equal(getStrictModelPricing(model)?.pricing.input_cost_per_token, 0);
+    assert.equal(getModelPricing('gpt-5.4')?.input_cost_per_token, 7 / 1_000_000);
+    setCustomModelPricing('{"gpt-5.4":{"input":7,"output":9}}');
+    assert.equal(getModelPricing(model)?.input_cost_per_token, 7 / 1_000_000);
+    assert.equal(getStrictModelPricing(model)?.pricing.input_cost_per_token, 7 / 1_000_000);
+  } finally {
+    setCustomModelPricing('');
+  }
+});
+
+test('a current rate transition invalidates pricing caches once and keeps dated costs stable', (t) => {
+  const model = 'gemini-3.8-flash';
+  const recorded = '2026-12-31T23:59:59Z';
+  let now = Date.parse(recorded);
+  t.mock.method(Date, 'now', () => now);
+  const before = getPricingRevision();
+  assert.equal(getStrictModelPricing(model)?.pricing.input_cost_per_token, 0.75 / 1_000_000);
+  now += 1000;
+  assert.equal(getStrictModelPricing(model)?.pricing.input_cost_per_token, 1.5 / 1_000_000);
+  const after = getPricingRevision();
+  assert.ok(after > before);
+  assert.equal(getModelPricing(model, recorded)?.input_cost_per_token, 0.75 / 1_000_000);
+  assert.equal(getPricingRevision(), after);
 });

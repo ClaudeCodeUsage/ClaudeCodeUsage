@@ -471,7 +471,9 @@ test('replaced and patch-fallback documents retire the old summary tuple without
         const renewed = provider.renewDashboardDocument(html);
         assert.ok(renewed.includes(provider.dashboardDocumentId));
       } else {
-        const pending = { revision: 7, documentHtml: html };
+        const pending = { revision: 7 };
+        delete provider.updateWebview;
+        provider.getWebviewContent = () => html;
         provider.pendingDashboardLivePatch = pending;
         provider.replaceDocumentAfterPatchFailure(pending);
         assert.equal(provider.webviewClientReady, false);
@@ -2781,7 +2783,7 @@ test('unlock feedback stays inside the webview and the generated client script p
     const script = provider.getScript();
     assert.doesNotThrow(() => new Function(script));
     assert.match(script, /achievementUnlockNotice/);
-    assert.match(script, /setTimeout\(function\(\) \{ root\.remove\(\); \}, 6000\)/);
+    assert.match(script, /setTimeout\(function\(\)\s*\{\s*root\.remove\(\);\s*\},\s*(?:6000|6e3)\)/);
   });
 });
 

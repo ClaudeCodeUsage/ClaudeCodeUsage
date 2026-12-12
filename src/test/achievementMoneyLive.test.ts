@@ -178,7 +178,7 @@ test('real Codex worker and facade deliver a frozen cumulative money receipt; wa
     accept(live,handle);await settle(h.host);
     const row=(await loadAchievementRecords(h.file))?.records.find(r=>r.id==='codex-api-total-bronze');
     assert.ok(row);assert.equal(row.origin,'usage');assert.equal(row.unread,true);assert.equal(row.recordedDay,workerDay);
-    assert.equal(row.referencePricebook,'api-reference-2026-10-openai-v1');
+    assert.equal(row.referencePricebook,'api-reference-2026-11-openai-v1');
     assert.equal((await provider.refresh('foreground')).diagnostic?.bodyReads,0);
   } finally {await provider.dispose();}
 }));

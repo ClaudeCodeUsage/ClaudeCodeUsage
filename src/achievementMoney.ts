@@ -1,7 +1,7 @@
 import type { TokenUsage } from './pricing';
 import type { ProviderTokenCounts, UsageProvider } from './providers/providerTypes';
 
-export type AchievementMoneyBackend = 'anthropic' | 'aws-bedrock-in-region' | 'openai';
+export type AchievementMoneyBackend = 'anthropic' | 'aws-bedrock-in-region' | 'openai' | 'google';
 export type AchievementDecimalRate = string;
 export interface AchievementMoneyRates {
   /** Decimal USD per million tokens, numerically equal to microUSD per token.
@@ -15,7 +15,7 @@ export interface AchievementMoneyRates {
 }
 export interface AchievementMoneyPricebook {
   readonly version: string;
-  readonly referenceDate: '2026-10-09';
+  readonly referenceDate: '2026-11-30';
   readonly backend: AchievementMoneyBackend;
   readonly rateUnit: 'usd-per-million-tokens';
   readonly rounding: 'floor-after-sum';
@@ -41,6 +41,7 @@ const opus = native('5', '25', '0.5', '6.25', '10');
 const legacyOpus = native('15', '75', '1.5', '18.75', '30');
 const sonnet = native('3', '15', '0.3', '3.75', '6');
 const anthropic: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
+  'claude-fable-5-2': native('8', '40', '0.2', '10', '16'),
   'claude-fable-5-1': native('10', '50', '0.25', '12.5', '20'),
   'claude-fable-5': native('10', '50', '1', '12.5', '20'),
   'claude-opus-5-5': native('4', '20', '0.2', '5', '8'),
@@ -57,10 +58,14 @@ const anthropic: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze
   'claude-sonnet-4-5': sonnet,
   'claude-sonnet-4-20250514': sonnet,
   'claude-3-5-sonnet-20241022': sonnet,
+  'claude-haiku-5-5': native('0.1', '0.5', '0.01', '0.125', '0.2'),
   'claude-haiku-4-5': native('1', '5', '0.1', '1.25', '2'),
   'claude-3-5-haiku-20241022': native('0.8', '4', '0.08', '1', '1.6'),
 });
 const openaiPrices: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
+  'gpt-6.2-astra': openai('8', '40', '0.4'),
+  'gpt-6.2-sol': openai('2', '10', '0.1'),
+  'gpt-6.1-terra': openai('1', '5', '0.05'),
   'gpt-6-astra': openai('10', '50', '1'),
   'gpt-6.1-sol': openai('2', '10', '0.1'),
   'gpt-6-sol': openai('2', '10', '0.2'),
@@ -70,6 +75,8 @@ const openaiPrices: Readonly<Record<string, AchievementMoneyRates>> = Object.fre
   'gpt-5.6-luna': openai('0.2', '1.2', '0.02'),
   'gpt-5.5': openai('5', '30', '0.5'),
   'gpt-5.4': openai('2.5', '15', '0.25'),
+  'gpt-5.4-mini': openai('0.75', '4.5', '0.075'),
+  'gpt-5.4-nano': openai('0.2', '1.25', '0.02'),
   'gpt-5': openai('1.25', '10', '0.125'),
   'gpt-5-mini': openai('0.25', '2', '0.025'),
   'gpt-5-nano': openai('0.05', '0.4', '0.005'),
@@ -83,7 +90,21 @@ const openaiPrices: Readonly<Record<string, AchievementMoneyRates>> = Object.fre
 });
 const regionalOpus = native('5.5', '27.5', '0.55', '6.875', '11');
 const regionalSonnet = native('3.3', '16.5', '0.33', '4.125', '6.6');
+const googlePrices: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
+  'gemini-4-carbon': openai('4', '20', '0.2'),
+  'gemini-4-argon': openai('4', '20', '0.2'),
+  'gemini-4-neon': openai('3', '15', '0.15'),
+  'gemini-4-hydrogen': openai('1.5', '7.5', '0.075'),
+  'gemini-3.8-flash': openai('1.5', '7.5', '0.075'),
+  'gemini-3.6-flash': openai('1.5', '7.5', '0.075'),
+  'gemini-3.1-pro-preview': openai('2', '12', '0.2'),
+  'gemini-3.1-pro': openai('2', '12', '0.2'),
+  'gemini-2.5-pro': openai('1.25', '10', '0.125'),
+  'gemini-2.5-flash': openai('0.3', '2.5', '0.03'),
+  'gemini-2.5-flash-lite': openai('0.1', '0.4', '0.01'),
+});
 const bedrock = Object.freeze({
+  'claude-fable-5-2': native('8.8', '44', '0.22', '11', '17.6'),
   'claude-opus-5-5': native('4.4', '22', '0.22', '5.5', '8.8'),
   'claude-opus-5': regionalOpus,
   'claude-opus-4-8': regionalOpus,
@@ -94,6 +115,7 @@ const bedrock = Object.freeze({
   'claude-sonnet-5': regionalSonnet,
   'claude-sonnet-4-6': regionalSonnet,
   'claude-sonnet-4-5': regionalSonnet,
+  'claude-haiku-5-5': native('0.11', '0.55', '0.011', '0.1375', '0.22'),
   'claude-haiku-4-5': native('1.1', '5.5', '0.11', '1.375', '2.2'),
 });
 
@@ -108,11 +130,17 @@ for (const model of Object.keys(openaiPrices)) {
   aliasEntries[model] = model;
   aliasEntries[`openai/${model}`] = model;
 }
+for (const model of Object.keys(googlePrices)) {
+  aliasEntries[model] = model;
+  aliasEntries[`google/${model}`] = model;
+}
 Object.assign(aliasEntries, {
   'claude-mythos-5': 'claude-fable-5',
   'claude-mythos-5-1': 'claude-fable-5-1',
+  'claude-mythos-5-2': 'claude-fable-5-2',
   'anthropic/claude-mythos-5': 'claude-fable-5',
   'anthropic/claude-mythos-5-1': 'claude-fable-5-1',
+  'anthropic/claude-mythos-5-2': 'claude-fable-5-2',
   'claude-opus-4-5-20251101': 'claude-opus-4-5',
   'claude-opus-4-1-20250805': 'claude-opus-4-1',
   'claude-sonnet-4-5-20250929': 'claude-sonnet-4-5',
@@ -121,15 +149,18 @@ Object.assign(aliasEntries, {
 const aliases = Object.freeze(aliasEntries);
 function book(backend: AchievementMoneyBackend, prices: Readonly<Record<string, AchievementMoneyRates>>): AchievementMoneyPricebook {
   return Object.freeze({
-    version: `api-reference-2026-10-${backend}-v1`, referenceDate: '2026-10-09',
+    version: `api-reference-2026-11-${backend}-v1`, referenceDate: '2026-11-30',
     backend, rateUnit: 'usd-per-million-tokens', rounding: 'floor-after-sum',
-    aliases, prices: Object.freeze({ ...prices, ...openaiPrices }),
+    aliases, prices: backend === 'google'
+      ? Object.freeze({ ...prices })
+      : Object.freeze({ ...prices, ...openaiPrices }),
   });
 }
 const books = Object.freeze({
   openai: book('openai', Object.freeze({})),
   anthropic: book('anthropic', anthropic),
   'aws-bedrock-in-region': book('aws-bedrock-in-region', bedrock),
+  google: book('google', googlePrices),
 });
 
 export function getAchievementMoneyPricebook(backend: AchievementMoneyBackend): AchievementMoneyPricebook {
@@ -178,7 +209,7 @@ export function calculateAchievementMicroUsd(components: readonly AchievementMon
 
 export type AchievementMoneyModelBucket =
   | { readonly provider: 'claude'; readonly model: string | undefined; readonly usage: TokenUsage }
-  | { readonly provider: 'codex'; readonly model: string | undefined; readonly tokens: ProviderTokenCounts };
+  | { readonly provider: 'codex' | 'antigravity'; readonly model: string | undefined; readonly tokens: ProviderTokenCounts };
 export type AchievementMoneyUnpricedReason = 'unknown-model' | 'missing-rate' | 'incomplete-cache-ttl' | 'overflow';
 export interface AchievementMoneyModelResult {
   readonly canonicalModel: string | null;
@@ -232,14 +263,14 @@ export function priceAchievementModelBucket(bucket: AchievementMoneyModelBucket,
       { tokens: safe(read), rate: rates?.cacheRead }, { tokens: safe(five), rate: rates?.cacheWrite5m },
       { tokens: safe(hour), rate: rates?.cacheWrite1h },
     ];
-  } else if (bucket.provider === 'codex') {
+  } else if (bucket.provider === 'codex' || bucket.provider === 'antigravity') {
     const tokens = bucket.tokens;
     const input = count(tokens.inputTotal);
     const cached = count(tokens.cachedInput ?? 0);
     const output = count(tokens.outputTotal);
     const reasoning = count(tokens.reasoningOutput ?? 0);
-    if (cached > input || reasoning > output) throw new RangeError('Invalid Codex token subset');
-    if (count(tokens.cacheWriteInput ?? 0) !== 0n) throw new RangeError('Codex has no separate cache write bucket');
+    if (cached > input || reasoning > output) throw new RangeError('Invalid provider token subset');
+    if (count(tokens.cacheWriteInput ?? 0) !== 0n) throw new RangeError('Provider has no separate cache write bucket');
     totalTokens = safe(input + output);
     components = [
       { tokens: safe(input - cached), rate: rates?.input },
@@ -278,7 +309,7 @@ function evidence(provider: UsageProvider, backend: AchievementMoneyBackend,
  * global/day/week/task scopes; this function cannot grant scope eligibility. */
 export function achievementMoneyEvidenceFromBuckets(provider: UsageProvider,
   buckets: Iterable<AchievementMoneyModelBucket>, backend: AchievementMoneyBackend): AchievementMoneyEvidence {
-  if (provider !== 'claude' && provider !== 'codex') throw new RangeError('Unsupported achievement provider');
+  if (provider !== 'claude' && provider !== 'codex' && provider !== 'antigravity') throw new RangeError('Unsupported achievement provider');
   let total = 0n, priced = 0n, units = 0n;
   for (const bucket of buckets) {
     if (bucket.provider !== provider) throw new RangeError('Cannot combine achievement providers');

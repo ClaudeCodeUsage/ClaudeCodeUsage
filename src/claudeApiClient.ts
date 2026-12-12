@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process';
+import { execFile } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -9,6 +9,19 @@ import { ClaudeApiUsageResponse, ClaudeCredentials } from './types';
 
 // Public native-client identifier, not a credential or client secret.
 const CLAUDE_CODE_OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
+
+function runKeychainCommand(args: string[], input?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error('macOS Keychain command failed'));
+    const child = execFile('/usr/bin/security', args, { encoding: 'utf8', timeout: 5000 },
+      (error, stdout, stderr) => {
+        if (error || (input !== undefined && stderr.trim())) fail();
+        else resolve(stdout);
+      });
+    child.stdin?.on('error', fail);
+    child.stdin?.end(input);
+  });
+}
 
 export interface ResolvedClaudeProfile {
   configDirectory: string;
@@ -88,12 +101,22 @@ export function resolveClaudeProfile(
 // "Claude Code Usage" output channel for diagnosis. The transports
 // themselves live in httpClient.ts (shared with the advice feature).
 
+export interface ClaudeCredentialStatus {
+  source: 'keychain' | 'file' | 'env' | 'none';
+  hasToken: boolean;
+  lastFetchAt: number | null;
+  rateLimitedUntil: number;
+  lastError: 'none' | 'rate-limited' | 'auth-error' | 'network-error';
+}
+
 export class ClaudeApiClient {
   private readonly credentialsPath: string;
   private readonly allowKeychainFallback: boolean;
   private credentials: ClaudeCredentials | null = null;
   private credentialsSource: 'file' | 'keychain' | null = null;
   private rateLimitedUntil: number = 0;
+  private lastFetchAt: number | null = null;
+  private lastError: ClaudeCredentialStatus['lastError'] = 'none';
   private out: vscode.OutputChannel | null;
   // Once curl has succeeded after fetch failed, remember so we don't keep
   // paying the cost of a doomed fetch attempt on every refresh.
@@ -123,7 +146,7 @@ export class ClaudeApiClient {
       if (!fs.existsSync(this.credentialsPath)) {
         this.log(`credentials: missing at ${this.credentialsPath}`);
         return this.allowKeychainFallback
-          ? this.loadCredentialsFromKeychain()
+          ? await this.loadCredentialsFromKeychain()
           : null;
       }
       const content = await fs.promises.readFile(this.credentialsPath, 'utf-8');
@@ -169,17 +192,28 @@ export class ClaudeApiClient {
     return this.lastQuotaIdentitySignal;
   }
 
-  private loadCredentialsFromKeychain(): ClaudeCredentials | null {
+  /** Sanitized cached credential/fetch status (never reads credentialsPath or exposes secrets). */
+  getCredentialStatus(): ClaudeCredentialStatus {
+    return {
+      source: this.credentialsSource ?? 'none',
+      hasToken: !!this.credentials?.claudeAiOauth?.accessToken,
+      lastFetchAt: this.lastFetchAt,
+      rateLimitedUntil: this.rateLimitedUntil,
+      lastError: Date.now() < this.rateLimitedUntil ? 'rate-limited' : this.lastError,
+    };
+  }
+
+  private async loadCredentialsFromKeychain(): Promise<ClaudeCredentials | null> {
     if (process.platform !== 'darwin') {
       return null;
     }
     try {
-      const content = execFileSync('/usr/bin/security', [
+      const content = (await runKeychainCommand([
         'find-generic-password',
         '-s',
         'Claude Code-credentials',
-        '-w'
-      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+        '-w',
+      ])).trim();
       const parsed = JSON.parse(content) as ClaudeCredentials;
       if (!parsed || !parsed.claudeAiOauth || !parsed.claudeAiOauth.accessToken) {
         this.log('credentials: keychain item present but no claudeAiOauth.accessToken');
@@ -189,8 +223,8 @@ export class ClaudeApiClient {
       this.credentials = parsed;
       this.credentialsSource = 'keychain';
       return parsed;
-    } catch (e) {
-      this.log(`credentials: keychain read failed: ${(e as Error).message}`);
+    } catch {
+      this.log('credentials: keychain read failed');
       return null;
     }
   }
@@ -201,22 +235,21 @@ export class ClaudeApiClient {
   ): Promise<void> {
     if (source === 'keychain' && process.platform === 'darwin') {
       try {
-        execFileSync('/usr/bin/security', [
-          'add-generic-password',
-          '-a',
-          os.userInfo().username,
-          '-s',
-          'Claude Code-credentials',
-          '-w',
-          JSON.stringify(credentials),
-          '-U'
-        ], { stdio: ['ignore', 'ignore', 'pipe'] });
+        const account = os.userInfo().username;
+        if (/[\r\n\0]/.test(account)) throw new Error('Invalid Keychain account');
+        const quotedAccount = account.replace(/["\\]/g, '\\$&');
+        const payload = Buffer.from(JSON.stringify(credentials), 'utf8').toString('hex');
+        const command = 'add-generic-password -a "' + quotedAccount +
+          '" -s "Claude Code-credentials" -X ' + payload + ' -U\n';
+        // shortcut: security -i bounds input lines to 4096 bytes. Use a native
+        // Keychain API if credential payloads ever outgrow the CLI.
+        if (Buffer.byteLength(command) >= 4096) throw new Error('Keychain command too long');
+        await runKeychainCommand(['-i'], command);
         this.credentials = credentials;
         this.credentialsSource = 'keychain';
         this.log('credentials: refreshed in macOS Keychain');
         return;
       } catch {
-        // exec errors can contain the command arguments, including credentials.
         // A failed Keychain write must not spill its payload into a profile file.
         throw new Error('Credential refresh could not be saved to macOS Keychain');
       }
@@ -390,6 +423,7 @@ export class ClaudeApiClient {
   async fetchUsageLimits(signal?: AbortSignal): Promise<ClaudeApiUsageResponse | null> {
     if (signal?.aborted) return null;
     if (Date.now() < this.rateLimitedUntil) {
+      this.lastError = 'rate-limited';
       this.log(`skip: cooling down for ${Math.round((this.rateLimitedUntil - Date.now()) / 1000)}s after 429`);
       return null;
     }
@@ -397,6 +431,7 @@ export class ClaudeApiClient {
     try {
       let credentials = await this.getValidCredentials(signal);
       if (!credentials) {
+        this.lastError = 'auth-error';
         return null;
       }
 
@@ -412,6 +447,7 @@ export class ClaudeApiClient {
         // it). Paired with the gentler fetch cadence below, 429s should be
         // rare and short-lived.
         this.rateLimitedUntil = Date.now() + 60 * 1000;
+        this.lastError = 'rate-limited';
         this.log('429: rate-limited, cooling down 60s');
         return null;
       }
@@ -427,16 +463,20 @@ export class ClaudeApiClient {
             signal,
           );
         } catch (e) {
+          this.lastError = 'auth-error';
           this.log(`401 retry: refresh failed: ${(e as Error).message}`);
           return null;
         }
       }
 
       if (response.status !== 200) {
+        this.lastError = response.status === 401 || response.status === 403 ? 'auth-error' : 'network-error';
         this.log(`usage: non-200 (${response.status}); body head: ${response.body.slice(0, 200)}`);
         return null;
       }
       const data = JSON.parse(response.body) as ClaudeApiUsageResponse;
+      this.lastFetchAt = Date.now();
+      this.lastError = 'none';
       this.lastQuotaIdentitySignal = this.quotaIdentitySalt
         ? claudeQuotaIdentitySignal(
             this.quotaIdentitySalt,
@@ -446,6 +486,7 @@ export class ClaudeApiClient {
       this.log(`usage: ok — 5h=${data.five_hour?.utilization ?? 'n/a'}%, wk=${data.seven_day?.utilization ?? 'n/a'}%`);
       return data;
     } catch (e) {
+      this.lastError = 'network-error';
       this.log(`usage: exception: ${(e as Error).message}`);
       return null;
     }

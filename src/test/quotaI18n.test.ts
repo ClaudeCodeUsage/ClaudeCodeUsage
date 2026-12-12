@@ -63,12 +63,13 @@ test('weekly API-equivalent value copy names periods without treating a future r
   for (const lang of LOCALES) {
     withLanguage(lang, () => {
       const copy = I18n.t.weeklyValue;
+      assert.match(copy.calendarFallback, /UTC/, lang);
       for (const key of [
         'period',
         'currentPeriod',
         'currentPeriodShort',
         'resetsAt',
-        'boundaryApproximation',
+        'calendarFallback',
         'boundaryApproximate',
       ] as const) {
         assert.equal(typeof copy[key], 'string', `${lang}: weeklyValue.${key} must be a string`);

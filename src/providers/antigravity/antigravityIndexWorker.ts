@@ -84,14 +84,17 @@ export async function runAntigravityWorkerRefresh(
 
     const parseStarted = now();
     const updated = await updateAntigravityIndex(previous, manifest, {
+      projectCatalog: request.projectCatalog,
       maxBytes,
       maxFiles,
+      yieldBetweenBatches: () => new Promise<void>(resolve => setImmediate(resolve)),
       shouldCancel: runtime.isCancelled,
       onProgress: (progress) =>
         runtime.post({ type: 'progress', requestId: request.requestId, progress }),
     });
     const parseMs = Math.max(0, now() - parseStarted);
 
+    if (runtime.isCancelled()) throw new AntigravityIndexCancelledError();
     if (updated.indexChanged || !loaded) {
       await saveAntigravityIndexAtomic(request.indexPath, updated.index);
     }

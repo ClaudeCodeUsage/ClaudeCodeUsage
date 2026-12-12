@@ -42,7 +42,7 @@ for (const locale of locales) for (const theme of ['light', 'dark']) for (const 
         else await expect(status).not.toHaveAttribute('aria-busy');
         await expect(collection).not.toContainText(/\b0\s*\/\s*0\b/);
         await expect(collection.locator('.achievement-count, .achievement-card, .achievement-filter-toolbar')).toHaveCount(0);
-        await expect(collection.locator('[onclick="openAchievementShare()"]')).toHaveCount(0);
+        await expect(collection.locator('[data-action="openAchievementShare"]')).toHaveCount(0);
         await expect(collection.getByRole('button', { name: copy.shareTitle, exact: true })).toHaveCount(0);
         await expect(page.locator('.achievement-share-choice')).toHaveCount(0);
         await expect(settings).toBeVisible();
@@ -59,13 +59,13 @@ for (const locale of locales) for (const theme of ['light', 'dark']) for (const 
 
       await settings.focus();
       await settings.press('Enter');
-      await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
       // The accessible switch input is intentionally visually hidden; its
       // styled parent is the visible control, while the input owns focus.
       await expect(page.locator('#set_enableAchievements').locator('..')).toBeVisible();
       await expect(page.locator('#set_enableAchievements')).toBeFocused();
       await page.reload();
-      await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
       await page.locator('#tab-achievements').focus();
       await page.locator('#tab-achievements').press('Enter');
       await assertState();

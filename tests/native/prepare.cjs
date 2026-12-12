@@ -8,6 +8,8 @@ const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { buildNativeIsolationPlan, nativeLaunchArguments } = require('./isolation.cjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const webviewAssets = ['dashboard.css', 'dashboard.js', 'companion.css', 'companion.js']
+  .map(file => 'webview-assets/' + file);
 function fail(reason) { throw new Error('native-test-preparation:' + reason); }
 async function regularBytes(file) {
   if (!(await fs.lstat(file)).isFile()) fail('nonregular-source');
@@ -89,15 +91,19 @@ async function prepareNativeDiagnostic({ repository, sourceHead, mode = 'diagnos
     for (const directory of Object.values(p)) await fs.mkdir(directory);
     const stage = p.developmentExtension, compiledFiles = [], assetFiles = [], budget = { files: 0, bytes: 0 };
     await copyTree(path.join(repository, 'out'), path.join(stage, 'out'), '',
-      (relative, directory) => relative !== 'test' && !relative.startsWith('test/') && (directory || relative.endsWith('.js')),
+      (relative, directory) => relative !== 'test' && !relative.startsWith('test/') &&
+        (directory || relative.endsWith('.js') || webviewAssets.includes(relative)),
       compiledFiles, budget);
+    for (const filename of webviewAssets) {
+      if (!compiledFiles.some(file => file.filename === filename && file.bytes > 0)) fail('missing-webview-asset');
+    }
     await copyTree(path.join(repository, 'assets'), path.join(stage, 'assets'), '', () => true, assetFiles, budget);
     for (const [source, target] of [['isolation.cjs', 'native-isolation.cjs'],
-      ['bootstrap.cjs', 'native-bootstrap.cjs'], ['runner.cjs', 'native-runner.cjs']]) {
+      ['bootstrap.cjs', 'native-bootstrap.cjs'], ['runner.cjs', 'native-runner.cjs'],
+      ['soak.cjs', 'native-soak.cjs']]) {
       await fs.writeFile(path.join(stage, target), await regularBytes(path.join(repository, 'tests/native', source)), { flag: 'wx' });
     }
     if (soak) {
-      await fs.writeFile(path.join(stage, 'native-soak.cjs'), await regularBytes(path.join(repository, 'tests/native/soak.cjs')), { flag: 'wx' });
       const optionsName = mode === 'background' ? 'native-background-options.json' : 'native-soak-options.json';
       await fs.writeFile(path.join(stage, optionsName), JSON.stringify(soak) + '\n', { flag: 'wx' });
       if (mode === 'background') {
@@ -105,7 +111,7 @@ async function prepareNativeDiagnostic({ repository, sourceHead, mode = 'diagnos
           await regularBytes(path.join(repository, 'tests/native/background.cjs')), { flag: 'wx' });
       }
     }
-    const stagedPackage = { ...pkg, displayName: 'CCU 2.4.2 Isolated Native Diagnostic',
+    const stagedPackage = { ...pkg, displayName: 'CCU Isolated Native Diagnostic',
       main: './native-bootstrap.cjs', activationEvents: ['onStartupFinished'] };
     if (pkg.icon) {
       if (pkg.icon !== 'icon.png') fail('invalid-input');
@@ -113,10 +119,11 @@ async function prepareNativeDiagnostic({ repository, sourceHead, mode = 'diagnos
     }
     const settings = {
       'claudeCodeUsage.dataDirectory': p.claudeHome, 'claudeCodeUsage.codex.dataDirectory': p.codexHome,
+      'claudeCodeUsage.antigravity.dataDirectory': p.antigravityHome,
       'claudeCodeUsage.language': 'en', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false,
       'update.mode': 'none', 'telemetry.telemetryLevel': 'off', 'workbench.enableExperiments': false,
       'security.workspace.trust.enabled': false, 'workbench.startupEditor': 'none',
-      'window.title': 'CCU 2.4.2 Native Diagnostic — isolated', 'git.enabled': false,
+      'window.title': 'CCU Native Diagnostic — isolated', 'git.enabled': false,
       'chat.disableAIFeatures': true, 'workbench.settings.enableNaturalLanguageSearch': false,
     };
     await fs.mkdir(path.join(p.userData, 'User'));

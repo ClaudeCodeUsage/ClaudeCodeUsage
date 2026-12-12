@@ -12,30 +12,6 @@ import {
 
 export type AdviceFormat = 'anthropic' | 'openai';
 
-/** Normalise an OpenAI-compatible chat endpoint URL. */
-function normalizeOpenAiUrl(url: string): string {
-  let u = (url || '').trim().replace(/\/+$/, '');
-  if (u === '') {
-    return 'https://api.deepseek.com/chat/completions';
-  }
-  if (/api\.deepseek\.com\/v1(\/chat\/completions)?$/.test(u)) {
-    u = u.replace('/v1', '');
-  }
-  if (!u.endsWith('/chat/completions')) {
-    u = `${u}/chat/completions`;
-  }
-  return u;
-}
-
-/** Normalise an Anthropic Messages endpoint URL. */
-function normalizeAnthropicUrl(url: string): string {
-  const u = (url || '').trim().replace(/\/+$/, '');
-  if (u === '' || /api\.anthropic\.com$/.test(u) || /chat\/completions$/.test(u)) {
-    return 'https://api.anthropic.com/v1/messages';
-  }
-  return u.endsWith('/v1/messages') ? u : `${u}/v1/messages`;
-}
-
 /** Send a request with the Phase-0 timeout / retry / curl-fallback policy. */
 async function send(
   url: string,

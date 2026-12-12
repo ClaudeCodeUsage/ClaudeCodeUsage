@@ -10,6 +10,7 @@ export interface AchievementGalleryEntry {
 const milestoneOwners = new Map<AchievementId, string>([
   ['streak-machine', 'active-day-streak'],
   ['dual-provider-day', 'dual-provider-days'],
+  ['tri-provider-day', 'tri-provider-days'],
 ]);
 const seriesFor = new Map(Object.entries(ACHIEVEMENT_SERIES)
   .flatMap(([key, ids]) => ids.map(id => [id, key] as const)));

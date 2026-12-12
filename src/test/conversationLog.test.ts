@@ -3,7 +3,11 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 
-import { parseConversation } from '../conversationLog';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+
+import { parseConversation, readConversationTail } from '../conversationLog';
 
 const line = (o: unknown): string => JSON.stringify(o);
 
@@ -126,4 +130,107 @@ test('ai-title is used when no custom-title is present', () => {
     line({ type: 'user', uuid: 'u', message: { role: 'user', content: 'hi' } }),
   ].join('\n');
   assert.equal(parseConversation(txt).title, 'Auto title');
+});
+
+test('annotates explicit response latency and same-model cache breaks once per response', () => {
+  const assistant = (uuid: string, read: number, write: number, extra: Record<string, unknown> = {}) => line({
+    type: 'assistant',
+    uuid,
+    message: {
+      model: 'claude-sonnet-4-6',
+      content: [{ type: 'thinking', thinking: 'thought' }, { type: 'text', text: uuid }],
+      usage: { cache_read_input_tokens: read, cache_creation_input_tokens: write },
+    },
+    ...extra,
+  });
+  const result = parseConversation([
+    assistant('warm', 8_000, 100),
+    assistant('break', 500, 6_000, { durationMs: 12_000 }),
+    assistant('break', 1, 20_000, { durationMs: 99_000 }), // duplicate UUID
+    assistant('ordinary', 1_000, 300, { durationMs: -1 }),
+  ].join('\n'));
+  assert.deepEqual(result.turns.map(({ kind, durationMs, cacheBreak }) => [kind, durationMs, cacheBreak]), [
+    ['thinking', undefined, undefined], ['text', undefined, undefined],
+    ['thinking', undefined, undefined], ['text', 12_000, ['write-spike', 'read-drop']],
+    ['thinking', undefined, undefined], ['text', undefined, undefined],
+  ]);
+});
+
+test('derives latency only for an unambiguous interval between API cost snapshots', () => {
+  const assistant = (content: string) => line({ type: 'assistant', message: { content } });
+  const snapshot = (totalAPIDuration: number) => line({ type: 'cost-state', totalAPIDuration });
+  const result = parseConversation([
+    assistant('no baseline'), snapshot(8_000),
+    assistant('one metered response'), snapshot(20_000),
+    assistant('not separable one'), assistant('not separable two'), snapshot(45_000),
+    assistant('decreasing counter'), snapshot(2_000),
+    line({ type: 'user', message: { content: 'new prompt' } }),
+    assistant('direct marker'),
+    line({ type: 'system', subtype: 'turn_duration', durationMs: 15_000 }),
+  ].join('\n'));
+  assert.deepEqual(result.turns.map(({ durationMs }) => durationMs), [
+    undefined, 12_000, undefined, undefined, undefined, undefined, 15_000,
+  ]);
+});
+
+test('a missing cache observation or model change does not manufacture a cache drop', () => {
+  const assistant = (model: string, contents: Record<string, unknown>) => line({
+    type: 'assistant',
+    message: { model, content: 'reply', usage: contents },
+  });
+  const result = parseConversation([
+    assistant('model-a', { cache_read_input_tokens: 9_000 }),
+    assistant('model-a', { input_tokens: 3 }),
+    assistant('model-b', { cache_read_input_tokens: 0, cache_creation_input_tokens: 10_000 }),
+    assistant('model-b', { cache_read_input_tokens: 0, cache_creation_input_tokens: 20_000 }),
+  ].join('\n'));
+  assert.ok(result.turns.every(({ cacheBreak }) => cacheBreak === undefined));
+});
+
+test('uses finalized metering from split response lines and native split cache writes', () => {
+  const usage = (read: number, short: number, long: number) => ({
+    cache_read_input_tokens: read,
+    cache_creation: { ephemeral_5m_input_tokens: short, ephemeral_1h_input_tokens: long },
+  });
+  const r = parseConversation([
+    line({ type: 'assistant', message: { id: 'warm', model: 'm', content: 'warm', usage: usage(10_000, 20, 100) } }),
+    line({ type: 'assistant', requestId: 'request', message: { id: 'reply', model: 'm', content: [{ type: 'thinking', thinking: 'thinking' }] } }),
+    line({ type: 'assistant', requestId: 'request', message: { id: 'reply', model: 'm', content: 'reply', durationMs: 11_000, usage: usage(100, 500, 2_000) } }),
+  ].join('\n'));
+  assert.equal(r.turns[1].cacheBreak, undefined);
+  assert.equal(r.turns[1].durationMs, undefined);
+  assert.deepEqual(r.turns[2].cacheBreak, ['write-spike', 'read-drop']);
+  assert.equal(r.turns[2].durationMs, 11_000);
+});
+
+
+test('grows the bounded tail across prompt rounds and discards a partial first line', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'conversation-tail-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'session.jsonl');
+  const prompt = (content: string) => line({ type: 'user', message: { content } });
+  const filler = line({ type: 'progress', data: 'x'.repeat(3 * 1024 * 1024) });
+  await writeFile(file, [
+    line({ type: 'custom-title', customTitle: 'Header title' }),
+    filler, filler, prompt('Earlier prompt'), filler, prompt('最新 prompt'),
+    line({ type: 'ai-title', aiTitle: 'Lower priority tail title' }),
+  ].join('\n'));
+
+  const parsed = await readConversationTail(file, { maxRounds: 2 });
+  assert.equal(parsed?.title, 'Header title');
+  assert.deepEqual(parsed?.turns.map(({ text }) => text), ['Earlier prompt', '最新 prompt']);
+});
+
+test('ignores a JSON-looking suffix of an oversized partial line at the cap', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'conversation-cap-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'session.jsonl');
+  const phantom = line({ type: 'user', message: { content: 'Phantom prompt' } });
+  const real = line({ type: 'user', message: { content: 'Real prompt' } });
+  const suffix = phantom + '\n' + real + '\n';
+  const filler = line({ type: 'progress', data: '' });
+  const padding = 16 * 1024 * 1024 - Buffer.byteLength(suffix + filler);
+  await writeFile(file, 'x'.repeat(1024 * 1024) + suffix + filler + ' '.repeat(padding));
+  const parsed = await readConversationTail(file, { maxRounds: 2 });
+  assert.deepEqual(parsed?.turns.map(({ text }) => text), ['Real prompt']);
 });

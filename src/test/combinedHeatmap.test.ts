@@ -140,7 +140,8 @@ test('SVG is deterministic and tooltips disclose both provider totals and the co
   const second = renderCombinedHeatmapSvg(daily, options);
   assert.equal(first, second);
   assert.match(first, /2026-07-20 · Claude: 1\.2M · Codex: 300K · Combined: 1\.5M processed tokens/);
-  assert.match(first, /not productivity, billing, or provider equivalence/);
+  assert.match(first, /Daily token totals/);
+  assert.doesNotMatch(first, /not productivity/);
   assert.match(first, /role="img"/);
   assert.ok(contrastRatio('#2f2142', '#fcfaff') >= 4.5);
   assert.ok(contrastRatio('#685a77', '#fcfaff') >= 4.5);
@@ -222,9 +223,9 @@ test('30d and 90d SVG windows render every date from non-Sunday starts in the co
   const ninety = renderCombinedHeatmapSvg({}, { range: '90d', endDateISO });
 
   assert.equal((thirty.match(/processed tokens<\/title>/g) ?? []).length, 30);
-  assert.match(thirty, /<rect x="38" y="91"[^>]*><title>2026-06-23 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
+  assert.match(thirty, /<rect x="38" y="99"[^>]*><title>2026-06-23 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
   assert.equal((ninety.match(/processed tokens<\/title>/g) ?? []).length, 90);
-  assert.match(ninety, /<rect x="38" y="136"[^>]*><title>2026-04-24 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
+  assert.match(ninety, /<rect x="38" y="144"[^>]*><title>2026-04-24 · Claude: 0 · Codex: 0 · Combined: 0 processed tokens<\/title>/);
 });
 
 test('combined rendering zero-fills a date absent from both providers', () => {

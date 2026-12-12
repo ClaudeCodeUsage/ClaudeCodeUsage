@@ -13,7 +13,7 @@ function currentRecords(): AchievementRecord[] {
     id: rule.id, seq: index + 1, origin: 'usage', recordedDay: '2026-10-08', timeZone: 'Asia/Shanghai',
     ruleVersion: achievementRuleVersion(rule.id), unread: true,
     ...(isAchievementMoneyId(rule.id) ? { referencePricebook:
-      getAchievementMoneyPricebook(rule.group === 'codex' ? 'openai' : 'anthropic').version } : {}),
+      getAchievementMoneyPricebook(rule.group === 'codex' ? 'openai' : rule.group === 'antigravity' ? 'google' : 'anthropic').version } : {}),
   }));
   // The projection receives valid current proof, including recalibrated rules
   // and the frozen provider-specific reference identity for money awards.

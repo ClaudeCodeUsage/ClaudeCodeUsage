@@ -6,8 +6,9 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
-### Added
+## [2.6.0] - 2026-12-13
 
+### Added
 - **Turkish language support** — select `tr` or follow the VS Code display
   language with `auto`. The Common timezone list includes İstanbul
   (`Europe/Istanbul`, UTC+03:00). Thanks [@ramazansancar](https://github.com/ramazansancar)
@@ -15,29 +16,64 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   中文：新增土耳其语界面，可选 `tr` 或用 `auto` 跟随 VS Code。常用时区新增
   伊斯坦布尔（`Europe/Istanbul`，UTC+03:00）。
 
-- **Portable settings backup** — export dashboard preferences to local JSON and
-  import them with confirmation. Credentials, local paths, free text, and usage
-  data are excluded.
-  中文：通过本地 JSON 导出仪表板偏好，确认后导入。凭据、本地路径、自由文本
-  和用量数据不会包含在内。
+- **Budgets and alerts** — set daily or monthly USD budgets in Settings. Notifications for budget and quota thresholds are optional. The dashboard marks missing prices and shows the priced subtotal when only part of the usage has an estimate.
+- **Usage reports** — save daily, session, project or comparison data as CSV or JSON for the selected dates. The session export covers all indexed sessions in the selected period, including those hidden by search or filters. Session numbers are local to the file. Codex daily reports distinguish threads from messages. Project names and model identifiers remain visible, so review files before sharing.
+- **Compare** — start with active days, sessions, cache usage and weighted cache hit rate in one table. Jump directly between the comparison and the sharing tools. Weekly estimates keep the calculation notes in the expandable details. Cost and cost per session stay separate for each provider. A dash means the combined figure is unavailable.
+- **Settings backup** ([@ramazansancar](https://github.com/ramazansancar), [#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)) — move dashboard preferences between installations using a JSON file. Review the change count before import. Credentials, advice destinations, personal context and machine paths stay on the original machine.
+- **Global dashboard time range** — pick dates just above the data. Custom dates start from the active period in your chosen time zone. Select **Apply** to keep the dates visible, or use **Cancel** or Escape to discard edits. Sessions use this same range, so older local filters no longer hide matching sessions. Today, 7 days, 30 days, All Time, and custom dates apply across the dashboard. Compare aligns the available providers on the same calendar dates and keeps local API cost estimates separate from subscription quotas.
+- **Session drill-down and conversation drawer** — open Sessions from a heatmap day, model, project, or branch. Select **Clear filters** to reset the search and active filters while keeping the date range, sort order and columns. Claude sessions have a single subagent filter with a count. The Claude drawer reads local turns on demand and highlights slow turns and cache breaks.
+- **Settings tools** — search by setting label, key, or description, filter to modified values, and reset settings individually. Preview quota and usage templates with clickable placeholders, and edit custom model prices in a visual table synchronized with JSON.
+- **Combined status bar** — select a pair or all three providers under Status-bar provider. The new Metric for combined providers defaults to weekly quota used. You can also show five-hour quota used or each provider’s usage metric. Each item opens that provider’s overview. Only enabled providers appear. The original Auto selection stays in place.
+  中文：状态栏可并排显示两家或三家已启用的供应商。组合默认显示每周额度已用比例，也可选 5 小时额度或各自用量。点击各项可直接打开对应总览，原有自动模式保持不变。
+- **Status bar hover actions and provider summary** — two independent opt-in settings add refresh and navigation links, or show today's estimated costs, core tokens, and available quota side by side.
+- **Usage Companion** — an opt-in VS Code sidebar view shows quota, today's usage, and available session telemetry for the selected provider.
+- **Antigravity & tri-provider + Claude work-style achievements (68 display themes / 254 award conditions)** — adds 15 Antigravity & tri-provider badge emblems, 12 Google API reference spend conditions across 3 series (`antigravity-api-{total,week,session}` under `api-reference-2026-11-google-v1`, 36 monetary conditions total across 9 series), 10 Gemini/Antigravity progression series (with Platinum & Legendary tiers), `tri-provider-days` / `tri-provider-day`, the `Achievements` tab in the Antigravity dashboard, plus 4 Claude work-style achievement series (`claude-cache-mastery`, `claude-subagent-orchestrator`, `claude-effort-spectrum`, `claude-skill-craft`) with 4 bespoke terracotta sticker emblems.
+- **Claude persistent disk index (`P1c`) & off-main-thread Worker** — persists deduplicated Claude incremental aggregates to `claude-index-v1-<hmac>.json` (using pseudonymous HMAC keys under `ccu.claude.machineSalt`, never writing raw paths, titles, or prompts) for warm zero-body-read startup and adds a `Rebuild Claude Derived Index` action/command.
+- **Claude native telemetry, localized diagnostics & subagent tree** — parses native `thinking_tokens`, `effort`, 5m vs 1h cache creation splits, `cost-state` (API/tool durations, line diffs), `compact_boundary`, `advisorModel`, `speed: "fast"` (2×), and `inference_geo` (`us`/`eu` 1.1×); localizes Content diagnostics (`renderInsights`, `renderCacheWarmth`, spend-attribution causes) across all 9 UI locales, enables `showEfficiency` and `showInsights` by default while keeping `showCostliestMessages` prompt text strictly opt-in, and surfaces expandable session telemetry + parent/subagent trees.
+- **Claude official quota 5h burn countdown & manual refresh** — adds an in-memory 5-hour burn-rate / cap-hit ETA estimator, layered quota card (5h, 7d, per-model caps, Extra Usage), credential-source indicator (including macOS Keychain hint), a `{5h.eta}` status bar placeholder, and a manual quota refresh action.
+- **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
+
+### Changed
+- Codex and Antigravity Insights follow Claude’s summary and breakdown layout. They use the selected dates for token composition, model shares and thread or session details. Antigravity also supports optional output per elapsed hour and model changes. Codex no longer compares a fixed 30-day thread sample with another period’s total.
+- API-equivalent heatmaps use the same color scale for priced amounts and partial subtotals. The title or summary labels the subtotal, and the dashed border and legend are gone. Short labels replace repeated estimates and coverage explanations on the weekly panels. Calendar weeks use Monday through Sunday in UTC.
+- Antigravity now labels inferred projects in Workspaces, Sessions and exported reports. For default log locations, file operations must match exactly one registered local folder. Missing or conflicting matches stay unattributed. Turn off **Infer Antigravity projects** in Settings to disable matching.
+- Claude quota and the burn forecast start collapsed below the usage summary and model breakdown. Expand the row for details or a manual refresh. The dashboard remembers the choice.
+- Codex API-equivalent estimates now include GPT-6.3 Astra at Standard short-context rates. Historical achievement prices stay fixed.
+- The dashboard uses provider tabs and up to five domain tabs. Settings opens from the top bar, and Projects, Branches, and Workflows are grouped under Workspaces. Existing tab routes continue to open their corresponding views.
+- The production esbuild build bundles the extension and its Workers, loads translation chunks on demand, and ships reusable dashboard and Companion JavaScript and CSS separately from the HTML. The development build keeps TypeScript modules available for tests.
+- Dashboard refreshes render only the selected tab and reuse cached panels. Hidden panels defer rendering and patch delivery. On reveal the dashboard restores the tab, date range, filters, disclosures, metric, and scroll position.
+- VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.
 
 ### Fixed
-
-- **Historical Claude cost estimates** — apply dated reference rates to usage
+- **First use** — missing default Claude logs no longer trigger a false failure for users starting with Codex or Antigravity. You can check data directories in Settings or retry directly from the empty or error screen.
+- **Share cards** — failed previews show a single retry message and disable export until a new preview succeeds. If a saved file cannot be opened, the notification confirms that it was saved.
+- **Antigravity achievements** — a single refresh now finishes indexing large histories in batches. Recalibration also checks local Antigravity logs, even when it is the only provider in use.
+- **Achievement progress** — Codex checks the local index when a second window opens. Paused dashboards receive the first verified update for Codex and Antigravity. A missing Codex parent session with known dates no longer blocks unrelated shared days or complete four-week windows. Earned ranks stay visible when current progress is unavailable.
+  中文：在多个窗口打开扩展或暂停自动刷新时，Codex 和 Antigravity 成就也能显示首次核验的进度。缺少父会话的 Codex 记录若能确定日期，其他完整日期和四周窗口仍可参与统计。已获得的等级会保留，当前进度缺失时会显示具体原因。
+- **Historical Claude cost estimates** ([@ramazansancar](https://github.com/ramazansancar), [#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)) — apply dated reference rates to usage
   records when a verified rate history exists. For Sonnet 5.5, cache reads before
   October 7, 2026 retain the pre-cut direct API or Bedrock rates. User-defined
   overrides still take precedence.
   中文：对有已核验费率历史的型号按 Claude 记录日期估算。Sonnet 5.5 在
   2026-10-07 前的缓存读仍采用下调前的直连 API 或 Bedrock 价格，自定义费率优先。
-- **Visible settings fields in light themes** — dropdowns and input fields use
+- **Visible settings fields in light themes** ([@ramazansancar](https://github.com/ramazansancar), [#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)) — dropdowns and input fields use
   VS Code theme borders with a visible keyboard focus outline.
   中文：设置下拉框和输入框使用 VS Code 主题边框，并保留可见的键盘焦点。
-- **Missing model cost estimates** — expanded the reference-price catalog for
+- **Missing model cost estimates** ([@ramazansancar](https://github.com/ramazansancar), [#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)) — expanded the reference-price catalog for
   current and retired Codex models and updated verified rates for Claude,
   Gemini, DeepSeek, Kimi, GLM, MiniMax, Xiaomi MiMo, Qwen, Tencent and StepFun. Estimates use
   published reference tiers and keep unrecognized models unpriced.
   中文：补充当前与已退役 Codex 模型的参考价格并更新其他供应商已核验的价格。金额
   按公布的参考档位估算，无法识别的模型仍不计价。
+- Large Claude conversation logs load the most recent ten prompt rounds using a bounded tail read.
+- Live Claude usage refreshes publish the dashboard before deferred index saves. The extension flushes pending writes on shutdown.
+- Claude diagnostic analyses refresh when usage records, pricing, or the time zone changes.
+- macOS Keychain access times out after five seconds and sends refreshed credentials through standard input.
+- Budget alerts follow the selected time zone and avoid counting a previous day's snapshot after midnight. Pausing dashboard refresh leaves optional notifications active.
+- Session and project exports include indexed rows beyond the dashboard display limits. Starting an export from Compare respects the selected report type.
+- Settings import checks file size before reading and attempts to restore previous settings if a write fails.
+- **Dashboard and Companion polish** — aligns heatmap columns and month labels, preserves tri-provider sharing settings, gives sharing fields and Weekly Value dates more room, improves dark-theme controls and Compare trend bars, widens the time range on session drill-down, and refines session filters, drawer search, and Companion utilization indicators.
+- **Codex paginated rollout reconciliation** — recognizes `history_mode: "paginated"` + `history_base` continuation segments in deduplication and achievement proofs so full Codex history reconciles without being held as ambiguous duplicates or forcing a full disk rescan.
 
 ## [2.5.2] - 2026-11-30
 
@@ -1405,11 +1441,11 @@ are deferred to the next version; neither is implemented in 2.5.0.
   all-model and model-scoped weekly cap reported by Anthropic, plus used monthly
   credits when available. Model-scoped status-bar display remains opt-in and is
   named dynamically instead of assuming Opus.
-- **Codex Beta** — local-only Codex usage views for processed, uncached input +
+- **Codex** — local-only Codex usage views for processed, uncached input +
   output, cached input, input cache-hit rate, output, reasoning, model, effort,
   thread structure, index coverage, quality flags, and last-observed limit
   snapshots.
-- **Provider-aware dashboard** — Claude, Codex Beta, and side-by-side Compare
+- **Provider-aware dashboard** — Claude, Codex, and side-by-side Compare
   modes preserve provider-specific semantics; Compare does not sum cost or quota.
 - **Immediate Codex entry during backfill** — once an allowed Codex home is
   detected, its provider tab appears before the first index finishes and shows
@@ -1475,7 +1511,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 - **Quota warns at the same points as the official Claude app.**
   The quota indicator and every bar in its tooltip now turn amber at 75% and red at 90%, instead of 80% and 95%.
   The context-window indicator keeps the earlier 80% and 95% steps.
-- **Unified Claude/Codex dashboard shell** — Codex Beta now uses the same
+- **Unified Claude/Codex dashboard shell** — Codex now uses the same
   header/action order, navigation rhythm, summary cards, detail rows, token
   composition, tables, spacing, and responsive behavior as the existing Claude
   dashboard. Usage limits are compact summary cards, recent-task identity is no
@@ -1494,7 +1530,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
 - **Generic model-scoped weekly setting** — the earlier `showOpusWeekly` choice
   migrates to `showScopedWeekly`, follows the model name supplied by Anthropic,
   and nests a shared-reset cap into the weekly status-bar segment.
-- **One Claude/Codex dashboard render stack** — Codex Beta is now a provider
+- **One Claude/Codex dashboard render stack** — Codex is now a provider
   switch inside `webview.ts`. It uses the same render functions, HTML shell,
   class names, stylesheet, header/action order, tabs, summary cards, detail
   rows, charts, tables, spacing, and responsive behavior as Claude.
@@ -1559,7 +1595,7 @@ are deferred to the next version; neither is implemented in 2.5.0.
   runtime date or timezone semantics.
 - **Codex index self-recovery** — malformed JSON and unsupported persisted index
   schemas are atomically preserved as timestamped `.corrupt-*.json` backups,
-  then rebuilt from local usage records instead of leaving Codex Beta stuck in
+  then rebuilt from local usage records instead of leaving Codex stuck in
   an error state. Diagnostics expose only a safe recovery reason, never the
   index path or contents; unrelated filesystem errors still fail closed.
 - **Codex fork overcounting** — copied token histories replayed into child
