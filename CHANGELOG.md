@@ -41,6 +41,8 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.
 
 #### Fixed
+- **Antigravity achievements** — a single refresh now finishes indexing large histories in batches. Recalibration also checks local Antigravity logs, even when it is the only provider in use.
+  中文：修复 Antigravity 历史记录较多时全部成就长时间显示“证据待补齐”的问题。一次刷新会分批完成索引，单独使用 Antigravity 也能校准成就记录。
 - **Historical Claude cost estimates** ([@ramazansancar](https://github.com/ramazansancar), [#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)) — apply dated reference rates to usage
   records when a verified rate history exists. For Sonnet 5.5, cache reads before
   October 7, 2026 retain the pre-cut direct API or Bedrock rates. User-defined
