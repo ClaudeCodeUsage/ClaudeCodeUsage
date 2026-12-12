@@ -8,9 +8,9 @@ Claude Code, Codex ve Antigravity kullanımını yerel günlüklerden gösteren 
 
 - Claude ve Codex başarı sayfalarında ortak bir düzen kullanılır. Rozet görselleri tam boyda kalır. Paylaşım kartında rozetler ortalanır.
 - Projeler sekmesi seçilen 30 veya 90 günlük dönemi, dizine eklenen belirteçlerin ara toplamını ve kapsamı grafiklerin üstünde gösterir. Tarihler yeniden eskiye sıralanır. Gün, hafta ve ay ölçekleri kullanılabilir. Kısmi veri, bilinmeyen değer ve doğrulanmış sıfır ayrı gösterilir.
-- Isı haritası tutarlarında standart ve kompakt düzenler vardır. Sağlayıcı tutarları ayrı gösterilir. Ayarlar değişirse dışa aktarmadan önce yeni önizleme oluşturun.
+- Isı haritası tutarlarında standart ve kompakt düzenler vardır. Tutarlar her sağlayıcı için ayrı gösterilir. Ayarlar değişirse dışa aktarmadan önce yeni önizleme oluşturun.
 - Yedi günlük hacim ve tutar başarıları tamamlanmış, art arda yedi yerel takvim gününü kullanır. Önceki kuralla kazanılan rozetlerin ilk kayıt tarihi korunur.
-- Analiz ekranları önce aynı dönemin temel ölçütlerini, ardından gözlem, kanıt ve önerileri gösterir. Saat başına çıkış ve kullanım değişimi tanılamaları varsayılan olarak kapalıdır.
+- Claude, Codex ve Antigravity analiz ekranları önce seçilen dönemin temel ölçümlerini, ardından gözlemleri, kanıtları ve önerileri gösterir. Saat başına çıkış ve kullanım değişimi tanılamaları varsayılan olarak kapalıdır.
 - `codex.statusBarUsageFormat` ile giriş, çıkış ve önbellek kullanımını durum çubuğunda birlikte gösterebilirsiniz. Alanı boş bırakırsanız mevcut ölçüt kullanılır. [Biçim ayrıntıları](CHANGELOG.md)
 
 ## Ekran görüntüleri
@@ -58,10 +58,10 @@ hazırlanmıştır.
 
 - **Türkçe arayüz** — VS Code dilini izleyin veya Türkçeyi seçin. Yaygın saat dilimleri listesinde İstanbul da var.
 - **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Oturum raporu seçilen tarih aralığındaki tüm dizine eklenmiş oturumları içerir. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz. Codex tahminlerine GPT-6.3 Astra eklendi.
-- **Ortak tarih aralığı** — Tarihleri verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür.
+- **Tarih aralığı, analiz ve paylaşım** — ortak tarih aralığını verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür. Codex ve Antigravity analiz ekranları Claude ile aynı düzeni kullanır. Yalnızca her sağlayıcının yerel kayıtlarından doğrulanabilen ölçümler gösterilir. Bazı fiyatlar eksikse paylaşılan ısı haritası fiyatı bilinen kullanımın ara toplamını gösterir. Kesik çizgili kenarlıklar kaldırıldı.
 - **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
-- **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Başarıları yeniden değerlendirirken yerel Antigravity geçmişi de hesaba katılır. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin. Claude kota tahminini kullanım özetinin altında açabilirsiniz.
-- **İsteğe bağlı görünümler** — durum çubuğundaki hızlı eylemleri veya yan çubuktaki kullanım görünümünü etkinleştirin.
+- **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Başarıları yeniden değerlendirirken yerel Antigravity geçmişi de hesaba katılır. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin. Claude kota tahminini kullanım özetinin altında açabilirsiniz. Haftalık API eşdeğeri tahmininde dönem ve fiyat kapsamı kısa etiketlerle gösterilir.
+- **Durum çubuğu ve yan çubuk** — durum çubuğundaki hızlı eylemleri veya yan çubuktaki kullanım görünümünü etkinleştirin. Durum çubuğunda etkin sağlayıcılardan herhangi ikisini veya üçünü birden gösterin. Örneğin Codex + Antigravity seçebilirsiniz. Haftalık ya da beş saatlik kota kullanım yüzdesini veya sağlayıcıların kendi kullanım ölçümlerini seçin. Varsayılan seçim Otomatik olarak kalır.
 
 Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
 

@@ -855,6 +855,14 @@ lookup, background collection or publication path. The two shared STATE flags
 the existing settings reset/clear catalog; Reset UI State clears disclosure and
 selection state, not these feature preferences.
 
+`ccu.setting.statusBarProvider` also accepts pairs and all three providers.
+`ccu.setting.statusBarMultiMetric` stores `weekly` (default), `fiveHour` or
+`usage`. Both are display preferences in the existing settings backup and reset
+catalog. A combination reads existing in-memory snapshots for enabled providers.
+It leaves tracking and CLI permissions unchanged. A missing or expired window
+shows a dash. Antigravity shows the highest utilization among available pools for
+that period and names the pool on hover. The status bar stores no quota history.
+
 The optional `codex.statusBarUsageFormat` adds one bounded STATE preference,
 `ccu.setting.codex.statusBarUsageFormat`: a validated string of at most 120
 characters, defaulting to empty. It follows the existing settings reset and exact
@@ -866,16 +874,17 @@ Numeric diagnostic DTOs and rendered results remain runtime-only. Off bypasses
 projection; source/configuration invalidation, clear/reload and disposal retire
 cached results. Daily diagnostics use materialized processed/output totals and
 available model/role partitions. Codex supplies at most 30 days through a lazy
-host-only adapter. No quota adapter, diagnostic history file or quota observation
-field is added. A complete closed-seven-day statistic is bounded textual context.
+host-only adapter. Antigravity uses the existing daily totals and model counts.
+Missing days stay unknown. These displays add no diagnostic history files or
+quota observation fields. A complete closed-seven-day statistic is bounded textual context.
 
 Compact amount layout is one additional bounded browser preference,
 `ccu.combinedHeatmap.presentation`, cleared with the other sharing keys listed
 above. It defaults to standard; Token/hidden-amount output canonicalizes to
 standard even when a compact amount preference is remembered. One accepted SVG
 remains in memory, with layout included in its identity. Integer rounding does
-not turn a partial subtotal into a guaranteed rounded lower bound. Quality stays
-in descriptions/tooltips rather than visible coverage footers or plus signs.
+not turn a partial subtotal into a guaranteed rounded lower bound. Partial amounts carry a priced-subtotal label. Coverage remains in the
+description and tooltips in compact mode.
 Saving reads back only the exact destination URI just written and compares it
 with the accepted bytes; this verification adds no source-log or credential read.
 
