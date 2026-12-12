@@ -6,6 +6,7 @@ import * as path from 'node:path';
 
 // Preparation-only tests: no native launch, real credentials or normal profiles.
 function preparation(): any { return require(path.resolve(__dirname, '../../tests/native/prepare.cjs')); }
+const webviewFiles = ['dashboard.css', 'dashboard.js', 'companion.css', 'companion.js'];
 async function fixture(t: TestContext): Promise<string> {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ccu-native-source-')));
   t.after(async () => { await fs.rm(root, { recursive: true, force: true }); });
@@ -19,6 +20,10 @@ async function fixture(t: TestContext): Promise<string> {
   await fs.writeFile(path.join(root, 'out/extension.js'), "exports.activate = async () => {};\n");
   await fs.writeFile(path.join(root, 'out/extension.js.map'), 'not-a-runtime-file');
   await fs.writeFile(path.join(root, 'out/test/excluded.js'), 'not-a-runtime-test');
+  await fs.mkdir(path.join(root, 'out/webview-assets'));
+  for (const file of [...webviewFiles, 'extra.css', 'dashboard.css.map', 'companion.js.map']) {
+    await fs.writeFile(path.join(root, 'out/webview-assets', file), 'synthetic-' + file);
+  }
   await fs.writeFile(path.join(root, 'media/fixture.png'), 'synthetic-icon');
   await fs.writeFile(path.join(root, 'assets/achievements/fixture.png'), 'synthetic-achievement-icon');
   for (const file of ['isolation.cjs', 'bootstrap.cjs', 'runner.cjs', 'soak.cjs', 'background.cjs']) {
@@ -71,14 +76,19 @@ test('native diagnostic stage contains unchanged runtime modules but excludes ma
   assert.equal(await fs.readFile(path.join(stage, 'out/extension.js'), 'utf8'), "exports.activate = async () => {};\n");
   await assert.rejects(fs.stat(path.join(stage, 'out/extension.js.map')), { code: 'ENOENT' });
   await assert.rejects(fs.stat(path.join(stage, 'out/test')), { code: 'ENOENT' });
-  assert.equal(manifest.compiledFiles.length, 1);
-  assert.match(manifest.compiledFiles[0].sha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual((await fs.readdir(path.join(stage, 'out/webview-assets'))).sort(), [...webviewFiles].sort());
+  for (const file of webviewFiles) {
+    assert.equal(await fs.readFile(path.join(stage, 'out/webview-assets', file), 'utf8'), 'synthetic-' + file);
+  }
+  assert.equal(manifest.compiledFiles.length, 1 + webviewFiles.length);
+  for (const file of manifest.compiledFiles) assert.match(file.sha256, /^[a-f0-9]{64}$/);
 });
 
 test('native diagnostic wrapper remains explicitly test-only and does not masquerade as a final VSIX', async t => {
   const { plan, manifest } = await prepared(t);
   const pkg = JSON.parse(await fs.readFile(path.join(plan.directories.developmentExtension, 'package.json'), 'utf8'));
   assert.equal(pkg.main, './native-bootstrap.cjs');
+  assert.equal(pkg.displayName, 'CCU Isolated Native Diagnostic');
   assert.equal(pkg.version, '2.1.1');
   assert.equal(manifest.sourceHead, 'a3d631d');
   assert.equal(manifest.kind, 'isolated-native-diagnostic-not-final-vsix');
@@ -106,6 +116,9 @@ test('native diagnostic settings point only to synthetic homes and disable app-l
   const settings = JSON.parse(await fs.readFile(path.join(plan.directories.userData, 'User/settings.json'), 'utf8'));
   assert.equal(settings['claudeCodeUsage.dataDirectory'], plan.directories.claudeHome);
   assert.equal(settings['claudeCodeUsage.codex.dataDirectory'], plan.directories.codexHome);
+  assert.equal(typeof plan.directories.antigravityHome, 'string');
+  assert.equal(settings['claudeCodeUsage.antigravity.dataDirectory'], plan.directories.antigravityHome);
+  assert.deepEqual(await fs.readdir(plan.directories.antigravityHome), []);
   assert.equal(settings['extensions.autoUpdate'], false);
   assert.equal(settings['extensions.autoCheckUpdates'], false);
   assert.equal(settings['update.mode'], 'none');
@@ -140,6 +153,15 @@ test('native diagnostic preparation rejects symlinked compiled code instead of c
   await fs.symlink(target, path.join(source, 'out/extension.js'));
   await assert.rejects(preparation().prepareNativeDiagnostic({ repository: source, sourceHead: 'a3d631d' }),
     /^Error: native-test-preparation:nonregular-source$/);
+});
+
+test('native diagnostic staging rejects incomplete webview assets', async t => {
+  const repository = await fixture(t);
+  await fs.unlink(path.join(repository, 'out/webview-assets/dashboard.css'));
+  await assert.rejects(async () => {
+    const result = await preparation().prepareNativeDiagnostic({ repository, sourceHead: 'a3d631d' });
+    t.after(async () => { await fs.rm(result.plan.root, { recursive: true, force: true }); });
+  }, /native-test-preparation:missing-webview-asset/);
 });
 
 test('native diagnostic preparation rejects invalid identity and provenance before staging', async t => {

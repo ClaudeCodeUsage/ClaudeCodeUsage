@@ -29,9 +29,19 @@ acceptance. Production src/ and compiled runtime modules are not modified.
 Compile normally. Call prepareNativeDiagnostic({ repository, sourceHead })
 from prepare.cjs with the absolute repository and its verified local commit.
 Preparation creates a fresh ccu-native-v242-* temporary root, copies regular
-compiled .js files and the actual assets/ directory, excludes out/test and source maps, and seeds
+compiled .js files, the dashboard and Companion CSS and the actual assets/ directory,
+excludes out/test and source maps, and seeds
 six bounded anonymous synthetic JSONL files. It never launches an app, reads
 normal provider homes, fetches dependencies or installs into daily Code.
+
+诊断包保留 `ccu-native-v242-*` 临时目录前缀，要求 Dashboard 和 Companion 的 JS 与 CSS 均存在且非空。
+六份合成日志仅供 Claude 和 Codex 使用。启动前须验证 Antigravity 的实际配置指向本次新建的空目录，
+再关闭其扫描、文件监听和额度查询，随后加载扩展。
+
+Staging requires nonempty Dashboard and Companion JS and CSS. Only Claude and
+Codex receive the six synthetic logs. Before loading the extension, the guard
+verifies that the configured Antigravity path points to the fresh empty directory
+and disables Antigravity scans, file watching and quota queries.
 
 The returned launchArguments explicitly isolate user, extensions, shared and
 agent stores. The installed Code must support every option; check its local
