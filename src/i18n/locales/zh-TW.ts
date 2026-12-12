@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: '每週等效估算依 Antigravity 額度池分別匹配（Gemini Models 與 Claude and GPT models），並排除已滿額後的 AI-Credits 超額消耗。',
+        weeklyPoolDisclosure: '依額度池估算',
         compareNoTranscripts: '尚未索引到 Antigravity 對話紀錄。',
       },
     },
     weeklyValue: {
       title: '每週訂閱額度 · API 等效估算',
-      description: '用於粗略理解訂閱方案耐用度：依目前官方 API 單價折算本機 Token，並由真實額度觀測反推總額與未用值。彙總日誌無法確認的請求級附加價格不計入。它不是官方餘額、帳單或現金價值。',
       period: '週期',
       periodDetails: '週期詳情',
       currentPeriod: '目前週期',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: '低',
       usageOnly: '僅已用值',
       noData: '尚無可用於每週計算的本機用量記錄。',
-      historyFromLogs: '歷史「已用等價值」直接由本機 Token 日誌計算；只有視窗存在真實額度用量觀測時，才顯示總額度與未用額度估算。',
-      calendarFallback: '未觀測到可用於對齊歷史的每週重設時間；僅已用歷史依 UTC 週一至週一的自然週分組。',
-      multiAccount: 'Codex 本機歷史可能跨多個登入。即使本機額度系列重疊，目前週期仍會採用最後一次真實額度觀測提供低可信度的混合耐用度估算；歸屬不清的已結束週期仍只顯示已用值。不虛構帳號拆分或官方餘額。',
-      boundaryApproximation: 'Codex 用量按日彙總。若官方重設發生於某個記錄日內，可信度會降低，但目前與已結束週期仍可顯示總額與未用近似值。',
+      calendarFallback: '週一至週日（UTC）',
       boundaryApproximate: '邊界近似',
-      indexedSubtotal: '索引尚未完成；每週價值目前是保守小計。',
     },
     popup: {
       title: 'Claude Code 使用量',
@@ -1572,7 +1567,7 @@ export const bundle: LocaleBundle = {
     sample: '樣本不足',
     hint: '均勻消耗的週期平均參考；起點推定為重置時間減去7天。帳號總用量包含其他裝置及成員。',
     unavailable: '預測暫不可用',
-    observed: '觀測時間',
+    observed: '帳號用量 · 觀測於',
   },
   apiHeatmapUi: {
     providerLabel: '供應商',
@@ -1742,7 +1737,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "憑證來源：.credentials.json",
     credSourceKeychain: "憑證來源：macOS 鑰匙圈",
     credSourceUnknown: "憑證來源：未偵測到",
-    keychainHint: "macOS 鑰匙圈無法由檔案監聽自動感知；切換 Claude 帳號後請按「重新整理額度」立即同步。",
+    keychainHint: "切換 Claude 帳號後，請按「重新整理額度」。",
     fiveHourLayer: "5 小時滾動視窗",
     sevenDayLayer: "7 天總週限額（全模型）",
     scopedLayer: "分模型獨立週限額",
@@ -1757,7 +1752,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "目前較平緩 — 距重置 {reset}",
     burnRateLabel: "近期速率：~{rate}%/小時",
     rateLimitedWait: "API 冷卻中，請於 {sec} 秒後重試",
-    weeklyPaceMergedNote: "7 天週額度與節奏預測已於上方「週額度使用節奏」合併顯示。"
+    weeklyPaceMergedNote: "週限額見上方「週額度使用節奏」。"
   },
   apiHeatmapArtifact: {
     apiEquivalent: "API 等價金額",

@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: '週間推定値は Antigravity クォータプール（Gemini Models と Claude and GPT models）を区別し、100% 到達後の AI-Credits 超過分を除外します。',
+        weeklyPoolDisclosure: 'プール別の推定値',
         compareNoTranscripts: 'Antigravity トランスクリプトはまだ索引化されていません。',
       },
     },
     weeklyValue: {
       title: '週間サブスクリプション枠 · API 等価推定',
-      description: 'サブスクリプションの耐用度を把握するため、現在の公式 API 単価をローカル Token に適用し、観測された枠の利用率から総量と未使用量を推定します。集計ログで確認できないリクエスト単位の追加料金は含みません。公式残高、請求額、現金価値ではありません。',
       period: '期間',
       periodDetails: '期間の詳細',
       currentPeriod: '現在の期間',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: '低',
       usageOnly: '使用分のみ',
       noData: '週単位で計算できるローカル使用記録がまだありません。',
-      historyFromLogs: '過去の使用済み等価値はローカルの Token ログから直接計算します。総上限と未使用分は、実際の上限利用率が観測された枠だけで推定します。',
-      calendarFallback: '履歴を揃える週間リセットが観測されていないため、使用分のみの履歴は UTC の月曜から月曜の暦週で集計します。',
-      multiAccount: 'Codex のローカル履歴には複数のログインが含まれる場合があります。ローカルの系列が重複していても、現在の期間は最新の実測クォータを使った低信頼度の混合耐久性推定を表示します。帰属が曖昧な完了期間は使用分のみです。アカウント分割や公式残高は推測しません。',
-      boundaryApproximation: 'Codex の使用量は日単位で集計されます。記録日の途中にリセットがあると信頼度は下がりますが、現在と完了済みの枠に総量と未使用量の近似を表示できます。',
+      calendarFallback: '月曜～日曜（UTC）',
       boundaryApproximate: '境界近似',
-      indexedSubtotal: '索引作成中のため、週間価値は保守的な小計です。',
     },
     popup: {
       title: 'Claude Code 使用量',
@@ -1572,7 +1567,7 @@ export const bundle: LocaleBundle = {
     sample: 'サンプル不足',
     hint: '均等消費の周期平均基準。開始はリセットの7日前と推定。アカウント全体の使用量には他の端末やメンバーを含みます。',
     unavailable: '予測は利用できません',
-    observed: '観測時刻',
+    observed: 'アカウント使用量 · 観測時刻',
   },
   apiHeatmapUi: {
     providerLabel: 'プロバイダー',
@@ -1742,7 +1737,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "認証情報: .credentials.json",
     credSourceKeychain: "認証情報: macOS キーチェーン",
     credSourceUnknown: "Credentials: unavailable",
-    keychainHint: "macOS キーチェーン切替時は自動検知できないため、アカウント切替後に「クォータを更新」を押してください。",
+    keychainHint: "Claude アカウントを切り替えたら「クォータを更新」を押してください。",
     fiveHourLayer: "5時間ローリング枠",
     sevenDayLayer: "7日間全体枠",
     scopedLayer: "モデル別週間枠",
@@ -1757,7 +1752,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "Quiet window — resets in {reset}",
     burnRateLabel: "Recent burn: ~{rate}%/h",
     rateLimitedWait: "Rate-limited by API; retry in {sec}s",
-    weeklyPaceMergedNote: "7日間枠と使用ペース予測は上の「週間クォータの使用ペース」に統合表示しています。"
+    weeklyPaceMergedNote: "週間上限は上の「週間クォータの使用ペース」を参照。"
   },
   apiHeatmapArtifact: {
     apiEquivalent: "API 相当額",

@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: '每周等效估算按 Antigravity 额度池分别匹配（Gemini Models 与 Claude and GPT models），并排除 100% 满额后的 AI-Credits 超额消耗。',
+        weeklyPoolDisclosure: '按额度池估算',
         compareNoTranscripts: '尚未索引到 Antigravity 本地对话记录。',
       },
     },
     weeklyValue: {
       title: '每周订阅额度 · API 等效估算',
-      description: '用于粗略理解订阅套餐耐用度：按当前官方 API 单价折算本地 Token，并由真实额度观测反推总额和未用值。聚合日志无法确认的请求级附加价格不计入。它不是官方余额、账单或现金价值。',
       period: '周期',
       periodDetails: '周期详情',
       currentPeriod: '当前周期',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: '低',
       usageOnly: '仅已用值',
       noData: '尚无可用于按周计算的本地用量记录。',
-      historyFromLogs: '历史“已用等价值”直接由本地 Token 日志计算；只有某个窗口存在真实额度用量观测时，才显示总额度和未用额度估算。',
-      calendarFallback: '未观测到可用于对齐历史的每周重置时间；仅已用历史按 UTC 周一至周一的自然周分组。',
-      multiAccount: 'Codex 本地历史可能跨多个登录。即使本地额度系列重叠，当前周期仍会采用最后一次真实额度观测给出低可信度的混合耐用度估算；归属不清的已结束周期仍只显示已用值。不虚构账号拆分或官方余额。',
-      boundaryApproximation: 'Codex 用量按日汇总。若官方重置发生在某个记录日内，可信度会降低，但当前和已结束周期仍可显示总额与未用近似值。',
+      calendarFallback: '周一至周日（UTC）',
       boundaryApproximate: '边界近似',
-      indexedSubtotal: '索引尚未完成；每周价值目前是保守小计。',
     },
     popup: {
       title: 'Claude Code 使用量',
@@ -1572,7 +1567,7 @@ export const bundle: LocaleBundle = {
     sample: '样本不足',
     hint: '均匀消耗的周期平均参考；起点推定为重置时间减去7天。账号总用量包含其他设备及成员。',
     unavailable: '预测暂不可用',
-    observed: '观测时间',
+    observed: '账号用量 · 观测于',
   },
   apiHeatmapUi: {
     providerLabel: '供应商',
@@ -1742,7 +1737,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "凭据来源：.credentials.json",
     credSourceKeychain: "凭据来源：macOS 钥匙串",
     credSourceUnknown: "凭据来源：未检测到",
-    keychainHint: "macOS 钥匙串无法通过文件变化自动监听；在 Claude Code 切换账号后请点此“刷新额度”立即同步。",
+    keychainHint: "切换 Claude 账号后，请点击“刷新额度”。",
     fiveHourLayer: "5 小时滚动窗口",
     sevenDayLayer: "7 天总周限额（全模型）",
     scopedLayer: "分模型独立周限额",
@@ -1757,7 +1752,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "近期较平稳 — 距重置 {reset}",
     burnRateLabel: "近期速率：~{rate}%/小时",
     rateLimitedWait: "接口限流冷却中，请在 {sec} 秒后重试",
-    weeklyPaceMergedNote: "7 天周限额与节奏预测已在上方「周额度使用节奏」中合并展示。"
+    weeklyPaceMergedNote: "周限额见上方“周额度使用节奏”。"
   },
   apiHeatmapArtifact: {
     apiEquivalent: "API 等价金额",

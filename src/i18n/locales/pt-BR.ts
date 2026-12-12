@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: 'Estimativas semanais combinam pools do Antigravity (Gemini Models vs Claude and GPT models) e excluem excedentes saturados de AI-Credits.',
+        weeklyPoolDisclosure: 'Por grupo de cotas',
         compareNoTranscripts: 'Nenhuma transcrição do Antigravity foi indexada.',
       },
     },
     weeklyValue: {
       title: 'Cota semanal da assinatura · estimativa equivalente à API',
-      description: 'Estima a durabilidade da assinatura aplicando os preços oficiais atuais da API aos Tokens locais e inferindo o total e o saldo não usado a partir da utilização de cota observada. Sobretaxas por solicitação ausentes dos logs agregados são excluídas. Não é saldo oficial, fatura nem valor em dinheiro.',
       period: 'Período',
       periodDetails: 'Detalhes do período',
       currentPeriod: 'Período atual',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: 'Baixa',
       usageOnly: 'Somente uso',
       noData: 'Ainda não há uso local registrado para o cálculo semanal.',
-      historyFromLogs: 'Os equivalentes usados no histórico vêm diretamente dos logs locais de Token. O limite total e o não usado só são estimados quando há uma observação real da utilização da cota.',
-      calendarFallback: 'Nenhuma redefinição semanal histórica foi observada; o histórico somente de uso é agrupado em semanas UTC de segunda a segunda.',
-      multiAccount: 'O histórico local do Codex pode abranger vários logins. Mesmo com séries locais sobrepostas, o período atual usa a observação real mais recente para uma estimativa combinada de baixa confiança; períodos concluídos com atribuição ambígua mostram apenas o uso. Nenhuma divisão de conta ou saldo oficial é inventado.',
-      boundaryApproximation: 'O uso do Codex é agregado por dia. Uma redefinição dentro de um dia registrado reduz a confiança, mas janelas atuais e concluídas ainda podem mostrar aproximações do total e do restante.',
+      calendarFallback: 'Seg–dom (UTC)',
       boundaryApproximate: 'Fronteira aprox.',
-      indexedSubtotal: 'A indexação está incompleta; os valores semanais são subtotais conservadores.',
     },
     popup: {
       title: 'Uso do Claude Code',
@@ -1576,7 +1571,7 @@ export const bundle: LocaleBundle = {
     sample: 'Amostra insuficiente',
     hint: 'Referência uniforme da média do ciclo; início inferido como redefinição menos 7 dias. O uso da conta inclui outros dispositivos e membros.',
     unavailable: 'Previsão indisponível',
-    observed: 'Observado',
+    observed: 'Uso da conta · Observado em',
   },
   apiHeatmapUi: {
     providerLabel: 'Provedor',
@@ -1746,7 +1741,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "Credenciais: .credentials.json",
     credSourceKeychain: "Credenciais: Chaves do macOS",
     credSourceUnknown: "Credentials: unavailable",
-    keychainHint: "macOS Keychain changes cannot be file-watched automatically; click Refresh quota after switching Claude accounts.",
+    keychainHint: "Atualize a cota após trocar de conta no Claude.",
     fiveHourLayer: "Janela móvel de 5h",
     sevenDayLayer: "Limite semanal de 7d (todos os modelos)",
     scopedLayer: "Limites semanais por modelo",
@@ -1761,7 +1756,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "Quiet window — resets in {reset}",
     burnRateLabel: "Recent burn: ~{rate}%/h",
     rateLimitedWait: "Rate-limited by API; retry in {sec}s",
-    weeklyPaceMergedNote: "Cota semanal e projeção consolidadas em „Ritmo da cota semanal” acima."
+    weeklyPaceMergedNote: "Veja o limite em “Ritmo da cota semanal” acima."
   },
   apiHeatmapArtifact: {
     apiEquivalent: "Equivalente de API",

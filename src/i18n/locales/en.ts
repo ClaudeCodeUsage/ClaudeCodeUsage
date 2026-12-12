@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: 'Weekly allowance estimates match Antigravity quota pools (Gemini Models vs Claude and GPT models) and exclude saturated AI-Credits overage snapshots.',
+        weeklyPoolDisclosure: 'By quota pool',
         compareNoTranscripts: 'No Antigravity transcripts indexed yet.',
       },
     },
     weeklyValue: {
       title: 'Weekly subscription allowance · API-equivalent estimate',
-      description: 'A durability estimate for the subscription: current official API prices applied to local tokens, with total and unused value inferred from observed quota utilization. Request-level surcharges absent from aggregate logs are excluded. It is not an official balance, bill, or cash value.',
       period: 'Period',
       periodDetails: 'Period details',
       currentPeriod: 'Current period',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: 'Low',
       usageOnly: 'Usage only',
       noData: 'No locally recorded weekly usage is available yet.',
-      historyFromLogs: 'Historical used equivalents come directly from local token logs. Full and unused estimates appear only for windows with a real quota-utilization observation.',
-      calendarFallback: 'No historical weekly reset was observed; usage-only history is grouped into Monday-to-Monday UTC calendar weeks.',
-      multiAccount: 'Codex local history may span multiple sign-ins. The current window uses the latest real quota observation for a low-confidence blended durability estimate even when local series overlap; ambiguous completed windows remain usage-only. No account split or official balance is invented.',
-      boundaryApproximation: 'Codex usage is aggregated by day. A reset inside a recorded day lowers confidence, but current and completed windows may still show total and unused approximations.',
+      calendarFallback: 'Mon–Sun (UTC)',
       boundaryApproximate: 'Boundary approx.',
-      indexedSubtotal: 'Indexing is incomplete; weekly values are conservative subtotals.',
     },
     popup: {
       title: 'Claude Code Usage',
@@ -1328,7 +1323,7 @@ export const bundle: LocaleBundle = {
     sample: 'Insufficient sample',
     hint: 'Uniform cycle-average reference; start inferred as reset minus 7 days. Account-wide use includes other devices and members.',
     unavailable: 'Forecast unavailable',
-    observed: 'Observed',
+    observed: 'Account usage · Observed',
   },
   apiHeatmapUi: {
     providerLabel: 'Provider',
@@ -1498,7 +1493,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "Credentials: .credentials.json",
     credSourceKeychain: "Credentials: macOS Keychain",
     credSourceUnknown: "Credentials: unavailable",
-    keychainHint: "macOS Keychain changes cannot be file-watched automatically; click Refresh quota after switching Claude accounts.",
+    keychainHint: "Refresh quota after switching Claude accounts.",
     fiveHourLayer: "5h rolling window",
     sevenDayLayer: "7d weekly cap (all models)",
     scopedLayer: "Model-scoped weekly caps",
@@ -1513,7 +1508,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "Quiet window — resets in {reset}",
     burnRateLabel: "Recent burn: ~{rate}%/h",
     rateLimitedWait: "Rate-limited by API; retry in {sec}s",
-    weeklyPaceMergedNote: "Weekly quota & pace shown in Weekly quota pace above."
+    weeklyPaceMergedNote: "See Weekly quota pace above."
   },
   apiHeatmapArtifact: {
     apiEquivalent: "API equivalent",

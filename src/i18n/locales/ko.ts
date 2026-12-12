@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: '주간 추정치는 Antigravity 할당량 풀(Gemini Models vs Claude and GPT models)을 매칭하며 100% 도달 후 AI-Credits 초과 사용을 제외합니다.',
+        weeklyPoolDisclosure: '할당량 풀별 추정',
         compareNoTranscripts: 'Antigravity 기록이 아직 인덱싱되지 않았습니다.',
       },
     },
     weeklyValue: {
       title: '주간 구독 한도 · API 등가 추정',
-      description: '구독이 얼마나 오래 지속되는지 가늠하기 위해 현재 공식 API 단가를 로컬 Token에 적용하고, 관측된 한도 사용률에서 총량과 미사용량을 추정합니다. 집계 로그에서 확인할 수 없는 요청 단위 추가 요금은 제외합니다. 공식 잔액, 청구액 또는 현금 가치가 아닙니다.',
       period: '기간',
       periodDetails: '기간 세부 정보',
       currentPeriod: '현재 기간',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: '낮음',
       usageOnly: '사용분만',
       noData: '주간 계산에 사용할 로컬 사용 기록이 아직 없습니다.',
-      historyFromLogs: '과거 사용 등가치는 로컬 Token 로그에서 직접 계산합니다. 실제 한도 사용률 관측이 있는 창에서만 총한도와 미사용분을 추정합니다.',
-      calendarFallback: '과거를 정렬할 주간 재설정이 관측되지 않아 사용분 전용 기록은 UTC 월요일부터 월요일까지의 달력 주로 묶습니다.',
-      multiAccount: 'Codex 로컬 기록에는 여러 로그인이 포함될 수 있습니다. 로컬 할당량 계열이 겹쳐도 현재 기간은 마지막 실제 할당량 관측으로 신뢰도 낮은 혼합 내구성 추정을 표시합니다. 귀속이 불명확한 완료 기간은 사용분만 표시합니다. 계정 분리나 공식 잔액은 추정하지 않습니다.',
-      boundaryApproximation: 'Codex 사용량은 일별로 집계됩니다. 기록일 중간에 재설정이 있으면 신뢰도가 낮아지지만 현재 및 완료 창에도 총량과 미사용 근사를 표시할 수 있습니다.',
+      calendarFallback: '월~일 (UTC)',
       boundaryApproximate: '경계 근사',
-      indexedSubtotal: '인덱싱이 끝나지 않아 주간 가치는 보수적인 소계입니다.',
     },
     popup: {
       title: 'Claude Code 사용량',
@@ -1572,7 +1567,7 @@ export const bundle: LocaleBundle = {
     sample: '표본 부족',
     hint: '균등 사용의 주기 평균 기준이며 시작은 초기화 7일 전으로 추정합니다. 계정 전체 사용량에는 다른 기기와 구성원이 포함됩니다.',
     unavailable: '예측을 사용할 수 없음',
-    observed: '관측 시각',
+    observed: '계정 사용량 · 관측 시각',
   },
   apiHeatmapUi: {
     providerLabel: '제공자',
@@ -1742,7 +1737,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "자격 증명: .credentials.json",
     credSourceKeychain: "자격 증명: macOS 키체인",
     credSourceUnknown: "Credentials: unavailable",
-    keychainHint: "macOS 키체인 변경은 자동 감지가 어려우므로 계정 전환 후 할당량 새로고침을 클릭하세요.",
+    keychainHint: "Claude 계정을 전환한 후 할당량을 새로 고치세요.",
     fiveHourLayer: "5시간 롤링 한도",
     sevenDayLayer: "7일 전체 주간 한도",
     scopedLayer: "모델별 주간 한도",
@@ -1757,7 +1752,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "Quiet window — resets in {reset}",
     burnRateLabel: "Recent burn: ~{rate}%/h",
     rateLimitedWait: "Rate-limited by API; retry in {sec}s",
-    weeklyPaceMergedNote: "7일 주간 한도와 사용 속도는 위 「주간 할당량 사용 속도」에 통합 표시됩니다."
+    weeklyPaceMergedNote: "주간 한도는 위의 ‘주간 할당량 사용 속도’를 참조하세요."
   },
   apiHeatmapArtifact: {
     apiEquivalent: "API 환산 금액",

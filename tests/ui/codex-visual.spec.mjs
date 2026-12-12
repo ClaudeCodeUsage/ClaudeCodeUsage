@@ -681,13 +681,9 @@ test('weekly allowance value uses the shared all-time chart and exposes uncertai
     hasText: 'Weekly subscription allowance · API-equivalent estimate · Codex',
   });
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText('not an official balance, bill, or cash value');
-  await expect(panel).toContainText('Historical used equivalents come directly from local token logs');
-  await expect(panel).toContainText('Full and unused estimates appear only for windows with a real quota-utilization observation');
-  await expect(panel).toContainText('current window uses the latest real quota observation for a low-confidence blended durability estimate');
-  await expect(panel).toContainText('ambiguous completed windows remain usage-only');
-  await expect(panel).toContainText('No account split or official balance is invented');
-  await expect(panel).toContainText('A reset inside a recorded day lowers confidence');
+  await expect(panel.locator('.table-hint')).toHaveCount(0);
+  await expect(panel.locator('.stack-legend')).toContainText('Indexed subtotal');
+  await expect(panel.locator('.stack-legend')).not.toContainText('UTC');
   const details = panel.locator('.weekly-value-details');
   await expect(details).not.toHaveAttribute('open', '');
   await expect(details.getByText('Period details', { exact: true })).toBeVisible();
@@ -711,6 +707,21 @@ test('weekly allowance value uses the shared all-time chart and exposes uncertai
   await expect(currentRow.locator('td').nth(5)).toContainText('Low');
 });
 
+test('Claude calendar weeks show one UTC label and no explanatory paragraphs', async ({ page }) => {
+  await openClaude(page, { fixture: 'combined-heatmap', locale: 'zh-CN', timeZone: 'Pacific/Honolulu' });
+  await openOverviewRange(page, 'all');
+  const panel = page.locator('#overview .daily-breakdown').filter({
+    hasText: '每周订阅额度 · API 等效估算 · Claude',
+  });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('p')).toHaveCount(0);
+  await expect(panel.locator('.stack-legend')).toContainText('周一至周日（UTC）');
+  await expect(panel.locator('.hc-xlabel').first()).toHaveText('7月13日 – 7月19日');
+  await panel.locator('.weekly-value-details summary').click();
+  await expect(panel.locator('tbody tr').last().locator('td').first()).toHaveText('2026年7月13日 – 2026年7月19日');
+  await expect(panel.locator('tbody tr').last().locator('td').nth(3)).toHaveText('—');
+});
+
 test('a completed observed Claude period can still show its unused segment', async ({ page }) => {
   await openClaude(page, { fixture: 'weekly-claude-completed' });
   await openOverviewRange(page, 'all');
@@ -718,6 +729,8 @@ test('a completed observed Claude period can still show its unused segment', asy
   const panel = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Weekly subscription allowance · API-equivalent estimate · Claude',
   });
+  await expect(panel.locator('p')).toHaveCount(0);
+  await expect(panel).not.toContainText('UTC');
   await expect(panel.locator('.hc-col .seg-cache-read')).toHaveCount(1);
   await expect(panel.locator('.weekly-value-details')).not.toHaveAttribute('open', '');
   await panel.locator('.weekly-value-details summary').click();
@@ -748,6 +761,9 @@ test('Compare shows both weekly panels by default and hides only those panels wh
   await expect(page.locator('#provider-panel')).toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
   await expect(page.locator('#provider-panel')).toContainText('Weekly subscription allowance · API-equivalent estimate · Codex');
   await expect(page.locator('#compare-usage .compare-provider-name')).toHaveText(['Claude', 'Codex']);
+
+  await expect(page.locator('.weekly-value-details .table-hint')).toHaveCount(0);
+  await expect(page.locator('.weekly-value-chart .stack-legend')).toContainText('Indexed subtotal');
 
   await openCompare(page, { weeklyValue: false });
   await expect(page.locator('#provider-panel')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
@@ -816,7 +832,8 @@ test('weekly used-value history remains visible without historical quota samples
   const panel = page.locator('#overview .daily-breakdown').filter({
     hasText: 'Weekly subscription allowance · API-equivalent estimate · Codex',
   });
-  await expect(panel).toContainText('Monday-to-Monday UTC calendar weeks');
+  await expect(panel.locator('.stack-legend')).toContainText('Mon–Sun (UTC)');
+  await expect(panel.locator('.hc-xlabel')).toHaveText(['Jul 6 – Jul 12', 'Jul 13 – Jul 19']);
   await expect(panel.locator('.weekly-value-details')).not.toHaveAttribute('open', '');
   await panel.locator('.weekly-value-details summary').click();
   await expect(panel.locator('tbody tr')).toHaveCount(2);

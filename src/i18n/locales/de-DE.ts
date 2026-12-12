@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: 'Wöchentliche Kontingentschätzungen trennen Antigravity-Pools (Gemini Models vs. Claude and GPT models) und schließen gesättigte AI-Credits-Übernutzung aus.',
+        weeklyPoolDisclosure: 'Je Kontingentpool',
         compareNoTranscripts: 'Noch keine Antigravity-Transkripte indexiert.',
       },
     },
     weeklyValue: {
       title: 'Wöchentliches Abo-Kontingent · API-Äquivalenzschätzung',
-      description: 'Schätzt die Reichweite des Abonnements, indem aktuelle offizielle API-Preise auf lokale Token angewandt und Gesamt- sowie Restwert aus beobachteter Kontingentnutzung abgeleitet werden. Anfragebezogene Aufpreise, die in aggregierten Logs fehlen, sind ausgeschlossen. Dies ist weder offizielles Guthaben noch Rechnung oder Barwert.',
       period: 'Zeitraum',
       periodDetails: 'Zeitraumdetails',
       currentPeriod: 'Aktueller Zeitraum',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: 'Niedrig',
       usageOnly: 'Nur Nutzung',
       noData: 'Noch keine lokal erfasste Nutzung für die Wochenberechnung verfügbar.',
-      historyFromLogs: 'Historische genutzte Gegenwerte stammen direkt aus lokalen Token-Logs. Gesamtlimit und ungenutzter Anteil werden nur bei real beobachteter Quotenauslastung geschätzt.',
-      calendarFallback: 'Kein historischer Wochen-Reset wurde beobachtet; reine Nutzungsverläufe werden in UTC-Kalenderwochen von Montag bis Montag gruppiert.',
-      multiAccount: 'Der lokale Codex-Verlauf kann mehrere Anmeldungen umfassen. Auch bei überlappenden lokalen Serien nutzt der aktuelle Zeitraum die jüngste reale Kontingentbeobachtung für eine zusammengeführte Schätzung mit niedriger Zuverlässigkeit; mehrdeutige abgeschlossene Zeiträume zeigen nur die Nutzung. Weder Kontotrennung noch offizielles Guthaben werden erfunden.',
-      boundaryApproximation: 'Die Codex-Nutzung wird tageweise aggregiert. Ein Reset innerhalb eines erfassten Tages senkt die Zuverlässigkeit, dennoch können aktuelle und abgeschlossene Fenster Näherungen für Gesamt- und Restwert zeigen.',
+      calendarFallback: 'Mo–So (UTC)',
       boundaryApproximate: 'Grenznäherung',
-      indexedSubtotal: 'Die Indizierung ist unvollständig; Wochenwerte sind konservative Zwischensummen.',
     },
     popup: {
       title: 'Claude Code Nutzung',
@@ -1572,7 +1567,7 @@ export const bundle: LocaleBundle = {
     sample: 'Zu wenig Daten',
     hint: 'Gleichmäßige Zyklusreferenz; Beginn als Zurücksetzen minus 7 Tage abgeleitet. Kontoweite Nutzung umfasst andere Geräte und Mitglieder.',
     unavailable: 'Prognose nicht verfügbar',
-    observed: 'Beobachtet',
+    observed: 'Kontonutzung · Stand',
   },
   apiHeatmapUi: {
     providerLabel: 'Anbieter',
@@ -1742,7 +1737,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "Anmeldedaten: .credentials.json",
     credSourceKeychain: "Anmeldedaten: macOS-Schlüsselbund",
     credSourceUnknown: "Credentials: unavailable",
-    keychainHint: "macOS Keychain changes cannot be file-watched automatically; click Refresh quota after switching Claude accounts.",
+    keychainHint: "Nach einem Claude-Kontowechsel das Kontingent aktualisieren.",
     fiveHourLayer: "5h-Fenster",
     sevenDayLayer: "7-Tage-Limit (alle Modelle)",
     scopedLayer: "Modellspezifische Wochenlimits",
@@ -1757,7 +1752,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "Quiet window — resets in {reset}",
     burnRateLabel: "Recent burn: ~{rate}%/h",
     rateLimitedWait: "Rate-limited by API; retry in {sec}s",
-    weeklyPaceMergedNote: "Wöchentliches Kontingent & Tempo oben im Bereich „Wöchentliches Kontingenttempo“ zusammengeführt."
+    weeklyPaceMergedNote: "Wochenlimit siehe „Wöchentliches Kontingenttempo“ oben."
   },
   apiHeatmapArtifact: {
     apiEquivalent: "API-Äquivalent",

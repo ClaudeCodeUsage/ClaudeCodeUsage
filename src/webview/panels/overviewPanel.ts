@@ -160,12 +160,15 @@ export function renderWeeklyQuotaPace(this: WebviewHost, provider: SettingProvid
         this.escapeHtml(text) + '</div></div>';
     }).join('');
     const observedAt = snapshot?.observedAt;
-    const observed = typeof observedAt === 'number' && Number.isFinite(observedAt) && observedAt > 0 && observedAt <= 8_640_000_000_000_000
-      ? '<p class="model-details">' + this.escapeHtml(copy.observed + ': ' + new Date(observedAt).toISOString()) + '</p>' : '';
+    let observed = '';
+    if (typeof observedAt === 'number' && Number.isFinite(observedAt) && observedAt > 0 && observedAt <= 8_640_000_000_000_000) {
+      const formatted = createCodexLocalizedFormatters(I18n.getLocale(), I18n.getTimezone()).formatDateTime(observedAt);
+      observed = '<p class="model-details">' + this.escapeHtml(copy.observed) +
+        ' <time datetime="' + new Date(observedAt).toISOString() + '">' + this.escapeHtml(formatted) + '</time></p>';
+    }
     return '<section class="usage-summary quota-pace"><div class="section-header"><h3>' +
       this.escapeHtml(copy.title) + '</h3></div>' + (rows ? '<div class="summary-grid">' + rows + '</div>' :
-        '<p class="model-details">' + this.escapeHtml(copy.unavailable) + '</p>') + observed +
-      '<p class="model-details">' + this.escapeHtml(copy.hint) + '</p></section>';
+        '<p class="model-details">' + this.escapeHtml(copy.unavailable) + '</p>') + observed + '</section>';
   }
 
 export function renderQuotaBanner(this: WebviewHost, provider: SettingProvider = 'claude'): string {
@@ -1809,31 +1812,21 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
         ? I18n.t.providers.antigravityBeta
         : I18n.t.providers.claude;
     const heading = this.escapeHtml(`${copy.title} · ${providerLabel}`);
-    const comparing = this.currentProvider === 'compare';
-    const notes = [
-      ...(!comparing ? [copy.description, copy.historyFromLogs] : []),
-      ...(points.some((point) => point.basis === 'calendar-usage')
-        ? [copy.calendarFallback]
-        : []),
-      ...(!comparing && provider === 'codex' ? [copy.multiAccount] : []),
-      ...(provider === 'codex' && points.some((point) => point.boundaryUncertain)
-        ? [copy.boundaryApproximation]
-        : []),
-      ...(provider === 'codex' && this.codexView && !this.codexView.periodCoverage.allTime.complete
-        ? [copy.indexedSubtotal]
-        : []),
-      ...(provider === 'antigravity'
-        ? [I18n.t.providers.antigravity.weeklyPoolDisclosure]
-        : []),
-    ].map((line) => this.escapeHtml(line)).join('<br>');
+    const header = '<div class="daily-breakdown"><div class="section-header"><h3>' + heading + '</h3></div>';
     if (points.length === 0) {
-      if (comparing) return '<div class="daily-breakdown"><div class="section-header"><h3>' +
-        heading + '</h3></div><p class="model-details">' + this.escapeHtml(copy.noData) + '</p></div>';
-      return '<div class="daily-breakdown"><div class="section-header"><h3>' +
-        heading + '</h3></div><p class="table-hint">' + notes + '</p>' +
-        '<div class="no-data"><p>' + this.escapeHtml(copy.noData) + '</p></div></div>';
+      return header + '<p class="model-details">' + this.escapeHtml(copy.noData) + '</p></div>';
     }
 
+    // Calendar buckets run from Monday 00:00 UTC. A local date would label
+    // a single week as eight days in time zones on either side of UTC.
+    const calendarWeek = points.every((point) => point.basis === 'calendar-usage');
+    const timeZone = calendarWeek ? 'UTC' : I18n.getTimezone() || undefined;
+    const status = [
+      calendarWeek && copy.calendarFallback,
+      provider === 'codex' && this.codexView && !this.codexView.periodCoverage.allTime.complete &&
+        I18n.t.providers.codex.indexedSubtotal,
+      provider === 'antigravity' && !calendarWeek && I18n.t.providers.antigravity.weeklyPoolDisclosure,
+    ].filter(Boolean).join(' · ');
     const dateLabel = (value: number, short = false, dateOnly = false): string => {
       try {
         return new Intl.DateTimeFormat(I18n.getLocale(), {
@@ -1852,7 +1845,7 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
                 hour: '2-digit' as const,
                 minute: '2-digit' as const,
               }),
-          timeZone: I18n.getTimezone(),
+          timeZone,
         }).format(new Date(value));
       } catch {
         return new Date(value).toISOString().slice(0, 10);
@@ -1927,6 +1920,7 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
       (chartPoints.some((point) => point.unusedEquivalentUsd !== null)
         ? legend('seg-cache-read', copy.unusedValue)
         : '') +
+      (status ? '<span>' + this.escapeHtml(status) + '</span>' : '') +
       '</div><div class="hc-wrap"><div class="hc-yaxis"><span class="hc-yval">' +
       I18n.formatCurrency(maxValue) + '</span><span class="hc-yval">' +
       I18n.formatCurrency(maxValue / 2) + '</span><span class="hc-yval">' +
@@ -1949,14 +1943,12 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
       '<td>' + this.escapeHtml(confidenceLabel(point)) + '</td>' +
       '<td class="number-cell">' + this.formatPercent(point.pricingCoverage) + '</td></tr>',
     ).join('');
-    return '<div class="daily-breakdown"><div class="section-header"><h3>' + heading +
-      '</h3></div>' + (comparing ? '' : '<p class="table-hint">' + notes + '</p>') + chart +
+    return header + chart +
       '<details class="weekly-value-details"><summary>' + this.escapeHtml(copy.periodDetails) +
       '</summary><div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
       '<th>' + this.escapeHtml(copy.period) + '</th><th>' + this.escapeHtml(copy.usedValue) + '</th>' +
       '<th>' + this.escapeHtml(copy.utilization) + '</th><th>' + this.escapeHtml(copy.fullValue) + '</th>' +
       '<th>' + this.escapeHtml(copy.unusedValue) + '</th><th>' + this.escapeHtml(copy.confidence) + '</th>' +
       '<th>' + this.escapeHtml(copy.pricingCoverage) + '</th></tr></thead><tbody>' +
-      tableRows + '</tbody></table></div>' +
-      (comparing && notes ? '<p class="table-hint">' + notes + '</p>' : '') + '</details></div>';
+      tableRows + '</tbody></table></div></details></div>';
   }

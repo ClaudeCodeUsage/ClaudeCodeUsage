@@ -416,13 +416,12 @@ export const bundle: LocaleBundle = {
           "read-error": 'Unreadable transcript files skipped',
           "quota-capped-overage": 'Pool saturated (AI-Credits overage excluded)',
         },
-        weeklyPoolDisclosure: 'Perkiraan mingguan mencocokkan pool kuota Antigravity (Gemini Models vs Claude and GPT models) dan mengecualikan pemakaian berlebih AI-Credits saat kuota penuh.',
+        weeklyPoolDisclosure: 'Per kelompok kuota',
         compareNoTranscripts: 'Belum ada transkrip Antigravity yang diindeks.',
       },
     },
     weeklyValue: {
       title: 'Batas langganan mingguan · estimasi ekuivalen API',
-      description: 'Memperkirakan daya tahan langganan dengan menerapkan harga API resmi terkini pada Token lokal, lalu menyimpulkan total dan sisa dari pemakaian kuota yang teramati. Biaya tambahan per permintaan yang tidak ada dalam log agregat dikecualikan. Ini bukan saldo resmi, tagihan, atau nilai tunai.',
       period: 'Periode',
       periodDetails: 'Detail periode',
       currentPeriod: 'Periode saat ini',
@@ -441,12 +440,8 @@ export const bundle: LocaleBundle = {
       low: 'Rendah',
       usageOnly: 'Hanya pemakaian',
       noData: 'Belum ada penggunaan lokal yang tercatat untuk perhitungan mingguan.',
-      historyFromLogs: 'Ekuivalen terpakai historis dihitung langsung dari log Token lokal. Total batas dan sisa hanya diestimasi jika ada pengamatan nyata atas persentase kuota.',
-      calendarFallback: 'Tidak ada reset mingguan historis yang teramati; riwayat khusus pemakaian dikelompokkan dalam minggu UTC Senin-ke-Senin.',
-      multiAccount: 'Riwayat lokal Codex dapat mencakup beberapa login. Meski seri lokal tumpang tindih, periode saat ini memakai pengamatan kuota nyata terbaru untuk perkiraan daya tahan gabungan berkeyakinan rendah; periode selesai yang ambigu tetap hanya menampilkan pemakaian. Pemisahan akun atau saldo resmi tidak direka.',
-      boundaryApproximation: 'Penggunaan Codex diagregasi per hari. Reset di tengah hari tercatat menurunkan keyakinan, tetapi jendela saat ini dan selesai tetap dapat menampilkan perkiraan total dan sisa.',
+      calendarFallback: 'Sen–Min (UTC)',
       boundaryApproximate: 'Perkiraan batas',
-      indexedSubtotal: 'Pengindeksan belum selesai; nilai mingguan masih berupa subtotal konservatif.',
     },
     popup: {
       title: 'Claude Code Usage',
@@ -1572,7 +1567,7 @@ export const bundle: LocaleBundle = {
     sample: 'Sampel belum cukup',
     hint: 'Acuan rata-rata siklus dengan pemakaian merata; awal diasumsikan 7 hari sebelum reset. Pemakaian akun mencakup perangkat dan anggota lain.',
     unavailable: 'Perkiraan tidak tersedia',
-    observed: 'Diamati',
+    observed: 'Penggunaan akun · Diamati pada',
   },
   apiHeatmapUi: {
     providerLabel: 'Penyedia',
@@ -1742,7 +1737,7 @@ export const bundle: LocaleBundle = {
     credSourceFile: "Kredensial: .credentials.json",
     credSourceKeychain: "Kredensial: macOS Keychain",
     credSourceUnknown: "Credentials: unavailable",
-    keychainHint: "macOS Keychain changes cannot be file-watched automatically; click Refresh quota after switching Claude accounts.",
+    keychainHint: "Segarkan kuota setelah berganti akun Claude.",
     fiveHourLayer: "Jendela bergulir 5 jam",
     sevenDayLayer: "Batas mingguan 7 hari (semua model)",
     scopedLayer: "Batas mingguan per model",
@@ -1757,7 +1752,7 @@ export const bundle: LocaleBundle = {
     paceIdle: "Quiet window — resets in {reset}",
     burnRateLabel: "Recent burn: ~{rate}%/h",
     rateLimitedWait: "Rate-limited by API; retry in {sec}s",
-    weeklyPaceMergedNote: "Kuota mingguan & proyeksi digabung di bagian Laju kuota mingguan di atas."
+    weeklyPaceMergedNote: "Lihat batas mingguan di “Laju kuota mingguan” di atas."
   },
   apiHeatmapArtifact: {
     apiEquivalent: "Setara API",

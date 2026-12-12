@@ -264,7 +264,6 @@ export interface SharingWorkspaceTranslations {
 
 export interface WeeklyValueCopy {
   title: string;
-  description: string;
   period: string;
   periodDetails: string;
   currentPeriod: string;
@@ -283,12 +282,8 @@ export interface WeeklyValueCopy {
   low: string;
   usageOnly: string;
   noData: string;
-  historyFromLogs: string;
   calendarFallback: string;
-  multiAccount: string;
-  boundaryApproximation: string;
   boundaryApproximate: string;
-  indexedSubtotal: string;
 }
 
 export interface AdviceEffectivenessTranslations {

@@ -169,7 +169,6 @@ export const ANTIGRAVITY_COPY_EN: AntigravityViewCopy = {
     'read-error': 'Unreadable transcript files skipped',
     'quota-capped-overage': 'Pool saturated (AI-Credits overage excluded)',
   },
-  weeklyPoolDisclosure:
-    'Weekly allowance estimates match Antigravity quota pools (Gemini Models vs Claude and GPT models) and exclude saturated AI-Credits overage snapshots.',
+  weeklyPoolDisclosure: 'By quota pool',
   compareNoTranscripts: 'No Antigravity transcripts indexed yet.',
 };
