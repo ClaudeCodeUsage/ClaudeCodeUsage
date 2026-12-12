@@ -252,6 +252,8 @@ export interface SharingWorkspaceTranslations {
   previewPending: string;
   generating: string;
   cardBuildFailed: string;
+  openFile: string;
+  openFailed: string;
   publishGitHub: string;
   publishPreferenceSaveWarning: string;
   claudeHeatmapDisclaimer: string;

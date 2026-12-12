@@ -2259,7 +2259,9 @@ export class UsageWebviewProvider {
           break;
         }
         case 'buildShareCard': {
-          // Preview is a pure local render using only the indexed usage data.
+          // Retire the old export even when the replacement cannot be built.
+          this.shareCardPreviewCache = undefined;
+          this.dataPanelCache.clear();
           if (this.panel && this.allRecords && this.allRecords.length > 0) {
             try {
               const cfg = shareCardConfig(message);
@@ -2281,13 +2283,12 @@ export class UsageWebviewProvider {
                 currency: JSON.stringify(I18n.getCurrencyDisplay()),
               };
               this.lastShareCardConfig = cfg;
-              this.dataPanelCache.clear();
               this.panel.webview.postMessage({ command: 'shareCardResult', svg, previewId: this.shareCardPreviewCache.previewId, configKey: this.shareCardPreviewCache.configKey, requestId: message.requestId });
             } catch (e) {
               this.panel.webview.postMessage({ command: 'shareCardResult', error: I18n.sharingWorkspace.cardBuildFailed, requestId: message.requestId });
             }
           } else {
-            this.panel?.webview.postMessage({ command: 'shareCardResult', error: I18n.sharingWorkspace.previewPending, requestId: message.requestId });
+            this.panel?.webview.postMessage({ command: 'shareCardResult', error: I18n.sharingWorkspace.noClaudeData, requestId: message.requestId });
           }
           break;
         }
@@ -2308,24 +2309,27 @@ export class UsageWebviewProvider {
           // edits cannot alter what the user explicitly chose to export.
           const svg = preview.svg;
           const defaultName = shareCardFilename(range).replace(/\.png$/, '.svg');
-          const uri = await vscode.window.showSaveDialog({
-            defaultUri: vscode.Uri.file(path.join(os.homedir(), defaultName)),
-            filters: { 'SVG image': ['svg'] },
-            saveLabel: 'Export share card',
-          });
-          if (!uri) {
+          let uri: vscode.Uri | undefined;
+          try {
+            uri = await vscode.window.showSaveDialog({
+              defaultUri: vscode.Uri.file(path.join(os.homedir(), defaultName)),
+              filters: { SVG: ['svg'] },
+              saveLabel: combinedHeatmapUiCopy(I18n.getLocale()).exportSvg.replace('…', ''),
+            });
+            if (!uri) break;
+            await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, 'utf8'));
+          } catch {
+            void vscode.window.showErrorMessage(I18n.apiHeatmap.failed);
             break;
           }
-          try {
-            await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, 'utf8'));
-            this.recordAchievementFeature('localShareExport');
-            const open = 'Open';
-            const pick = await vscode.window.showInformationMessage('Usage share card exported.', open);
-            if (pick === open) {
+          this.recordAchievementFeature('localShareExport');
+          const open = I18n.sharingWorkspace.openFile;
+          if (await vscode.window.showInformationMessage(I18n.apiHeatmap.saved, open) === open) {
+            try {
               await vscode.commands.executeCommand('vscode.open', uri);
+            } catch {
+              void vscode.window.showErrorMessage(I18n.sharingWorkspace.openFailed);
             }
-          } catch (e) {
-            vscode.window.showErrorMessage(`Share card export failed: ${(e as Error).message}`);
           }
           break;
         }

@@ -236,9 +236,7 @@ test('legacy share-card errors are rendered as text instead of executable HTML',
   }, hostileError);
 
   await expect(page.locator('#scPreview img')).toHaveCount(0);
-  await expect(page.locator('#scPreview .table-hint')).toHaveText(
-    `Could not build the card: ${hostileError}`,
-  );
+  await expect(page.locator('#scPreview .table-hint')).toHaveText(hostileError);
   expect(await page.evaluate(() => window.__shareCardErrorExecuted)).toBe(false);
   await expect(page.locator('#scExportBtn')).toBeDisabled();
 });

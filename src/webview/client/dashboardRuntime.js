@@ -1376,7 +1376,7 @@ function scSyncPreviewStatus() {
     prev.getAttribute('data-config-key') !== scConfigKey(scReadConfig());
   if (button) { button.disabled = dirty; }
   if (status) {
-    status.hidden = !dirty;
+    status.hidden = !dirty || Boolean(prev?.querySelector('[role="alert"]'));
     status.textContent = __ccuShareCardPending ? __sharingWorkspaceCopy.generating : __dashboardFeedbackCopy.previewDirty;
   }
   return !dirty;
@@ -1453,6 +1453,7 @@ function scApplyDefaultControls() {
 function generateShareCard() {
   var cfg = scReadConfig();
   scSaveDraft();
+  document.querySelector('#scPreview [role="alert"]')?.remove();
   __ccuShareCardPending = true;
   scSyncPreviewStatus();
   vscode.postMessage({ command: 'buildShareCard', requestId: ++__ccuShareCardRequest, range: cfg.range, scope: cfg.scope, theme: cfg.theme, fullNumbers: cfg.fullNumbers, sections: cfg.sections });
@@ -3916,9 +3917,11 @@ window.addEventListener('message', async function(event) {
     if (prev) {
       if (message.error) {
         prev.removeAttribute('data-preview-id');
+        prev.removeAttribute('data-config-key');
         var shareCardError = document.createElement('p');
         shareCardError.className = 'table-hint';
-        shareCardError.textContent = __sharingWorkspaceCopy.cardBuildFailed + ' ' + String(message.error);
+        shareCardError.setAttribute('role', 'alert');
+        shareCardError.textContent = String(message.error);
         prev.replaceChildren(shareCardError);
       } else {
         prev.innerHTML = message.svg || '';

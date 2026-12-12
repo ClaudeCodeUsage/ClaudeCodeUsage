@@ -775,3 +775,38 @@ test('time range accepts only current-document civil dates and preserves the sel
   assert.equal(p.currentTab, 'overview');
   assert.equal(p.globalTimeRange, '30d');
 });
+
+test('a failed share preview retires its previous export and distinguishes missing records', async () => {
+  const p = provider();
+  const cfg = { range: 'last30', scope: 'all', sections: {} };
+  p.buildShareCardSvgFor = () => '<svg>accepted</svg>';
+  await handler({ command: 'buildShareCard', ...cfg });
+  const prior = posted.find(m => m.command === 'shareCardResult')!;
+  p.buildShareCardSvgFor = () => { throw new Error('private details'); };
+  await handler({ command: 'buildShareCard', ...cfg, requestId: 2 });
+  assert.equal(posted.find(m => m.requestId === 2)?.error, I18n.sharingWorkspace.cardBuildFailed);
+  await handler({ command: 'exportShareCard', ...cfg, previewId: prior.previewId });
+  assert.equal(saveDialogs, 0);
+  p.allRecords = [];
+  await handler({ command: 'buildShareCard', ...cfg, requestId: 3 });
+  assert.equal(posted.find(m => m.requestId === 3)?.error, I18n.sharingWorkspace.noClaudeData);
+});
+
+test('share card saving uses localized actions and reports a failed open separately from an export failure', async t => {
+  const p = provider();
+  const locale = I18n.getLocale();
+  t.after(() => I18n.setLanguage(locale as Parameters<typeof I18n.setLanguage>[0]));
+  I18n.setLanguage('zh-CN');
+  const dialog = t.mock.method(vscode.window, 'showSaveDialog');
+  const info = t.mock.method(vscode.window, 'showInformationMessage', async (_text: string, open: string) => open);
+  const errors = t.mock.method(vscode.window, 'showErrorMessage');
+  t.mock.method(vscode.commands, 'executeCommand', async () => { throw new Error('private details'); });
+  p.buildShareCardSvgFor = () => '<svg>accepted</svg>';
+  await handler({ command: 'buildShareCard' });
+  const preview = posted.find(m => m.command === 'shareCardResult')!;
+  await handler({ command: 'exportShareCard', previewId: preview.previewId });
+  assert.deepEqual(writes, [preview.svg]);
+  assert.equal((dialog.mock.calls[0].arguments as any)[0].saveLabel, '导出 SVG');
+  assert.deepEqual(info.mock.calls[0].arguments, ['SVG 已保存。', '打开文件']);
+  assert.deepEqual(errors.mock.calls[0].arguments, ['文件已保存，无法自动打开。']);
+});

@@ -169,3 +169,21 @@ for (const locale of ['en', 'zh-CN']) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: test.info().outputPath(`share-recovery-${locale}-${theme}.png`), fullPage: true });
   });
 }
+
+test('share card preview reports a single actionable failure and allows a clean retry', async ({ page }) => {
+  await openCompare(page, { fixture: 'combined-heatmap', commandTemplate: 'claudeShareCard', locale: 'zh-CN', width: 320 });
+  const update = page.locator('[data-action="generateShareCard"]');
+  const latest = () => page.evaluate(() => window.__ccuPostedMessages.findLast(m => m.command === 'buildShareCard'));
+  await update.click();
+  await dispatch(page, { command: 'shareCardResult', requestId: (await latest()).requestId, error: '无法生成分享卡，请重试。' });
+  await expect(page.locator('#scPreview')).toHaveText('无法生成分享卡，请重试。');
+  await expect(page.locator('#scPreviewStatus')).toBeHidden();
+  await expect(page.locator('#scExportBtn')).toBeDisabled();
+  await update.click();
+  await expect(page.locator('#scPreviewStatus')).toBeVisible();
+  await expect(page.locator('#scPreview')).not.toContainText('无法生成分享卡');
+  await buildReply(page, await latest());
+  await expect(page.locator('#scPreview svg')).toBeVisible();
+  await expect(page.locator('#scPreviewStatus')).toBeHidden();
+  await expect(page.locator('#scExportBtn')).toBeEnabled();
+});
