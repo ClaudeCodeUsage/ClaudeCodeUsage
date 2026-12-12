@@ -418,10 +418,8 @@ ext install GrowthJack.claude-code-usage
 
 项目由 [@jack21](https://github.com/jack21) 创建、
 [@Carl723000](https://github.com/Carl723000) 维护，也受益于社区的 PR、issue、审阅与翻译。
-完整名单按**已合并 PR、issue 提报、未合并提案**分组，见
-[主 README 的 Credits](README.md#credits)。这里不会把“提出问题”误写成“代码已合并”。
-今后的 release 文档会在每项改动旁标注相应贡献者的 `@` 用户名，
-而非只在末尾汇总。感谢所有贡献者。
+感谢 [@ramazansancar](https://github.com/ramazansancar) 提供土耳其语翻译，并为仪表板添加按使用日期匹配模型价格和备份设置的功能（[#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)）。
+[主 README 的完整致谢名单](README.md#credits)按已合并 PR、问题报告和未合并提案分组。
 
 开发工具 [Claude Code](https://claude.com/claude-code) 与
 [OpenAI Codex](https://developers.openai.com/codex/) 单独致谢，

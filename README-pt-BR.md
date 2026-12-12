@@ -142,9 +142,10 @@ Para a referência completa, consulte [inglês](README.md) ou
 
 ## Créditos e licença
 
-A lista completa de autores de PRs e pessoas que relataram issues está nos
-[créditos do README principal](README.md#credits), separando PRs integrados
-de propostas que não foram integradas.
+Agradecemos a [@ramazansancar](https://github.com/ramazansancar) pela tradução para o turco,
+pelo histórico de preços dos modelos e pelo backup das configurações do painel ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
+Os [créditos do README principal](README.md#credits) listam separadamente os autores
+de PRs integrados, os responsáveis pelos relatos de problemas e os autores de propostas não integradas.
 
 Licença MIT. A manutenção usa [Claude Code](https://claude.com/claude-code)
 e [OpenAI Codex](https://developers.openai.com/codex/) como ferramentas;

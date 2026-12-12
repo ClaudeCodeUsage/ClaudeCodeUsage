@@ -149,9 +149,10 @@ unter [Issues](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues) willko
 
 ## Credits und Lizenz
 
-Die vollständige Liste der PR-Autoren und Issue-Meldenden steht unter
-[Credits im Haupt-README](README.md#credits); zusammengeführte PRs und
-nicht übernommene Vorschläge sind dort getrennt.
+Vielen Dank an [@ramazansancar](https://github.com/ramazansancar) für die türkische Übersetzung,
+historische Modellpreise und die Sicherung der Dashboard-Einstellungen ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
+Die [Credits im Haupt-README](README.md#credits) führen die Mitwirkenden nach
+übernommenen PRs, gemeldeten Problemen und nicht übernommenen Vorschlägen auf.
 
 MIT-Lizenz. Die Pflege verwendet [Claude Code](https://claude.com/claude-code)
 und [OpenAI Codex](https://developers.openai.com/codex/) als Werkzeuge;

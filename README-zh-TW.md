@@ -249,7 +249,11 @@ Code 的 `stats-cache` 則逐行累加。本擴充功能不會用倍率去貼合
 
 ## 致謝
 
-由 [@jack21](https://github.com/jack21) 建立、[@Carl723000](https://github.com/Carl723000) 維護；PR 與 issue 貢獻者的完整名單見[主 README 的 Credits](README.md#credits)。開發工具 [Claude Code](https://claude.com/claude-code) 與 [OpenAI Codex](https://developers.openai.com/codex/) 另行致謝。
+由 [@jack21](https://github.com/jack21) 建立、[@Carl723000](https://github.com/Carl723000) 維護。
+感謝 [@ramazansancar](https://github.com/ramazansancar) 提供土耳其語翻譯，並為儀表板新增依使用日期套用模型價格與備份設定的功能（[#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)）。
+[主 README 的完整致謝名單](README.md#credits)依已合併的 PR、問題回報與未合併的提案分組。
+
+開發工具 [Claude Code](https://claude.com/claude-code) 與 [OpenAI Codex](https://developers.openai.com/codex/) 另行致謝。
 
 **歡迎提出 Issue、PR 與想法** —— 這正是專案成長的方式。
 

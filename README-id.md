@@ -264,7 +264,9 @@ faktor pengali agar hasilnya menyerupai cache itu.
 
 ## Kredit
 
-Daftar lengkap penulis PR dan pelapor issue ada di [Credits README utama](README.md#credits), dengan PR yang digabung dibedakan dari usulan yang belum digabung.
+Terima kasih kepada [@ramazansancar](https://github.com/ramazansancar) atas terjemahan bahasa Turki,
+penerapan tarif model sesuai tanggal penggunaan, dan fitur pencadangan pengaturan dasbor ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
+[Daftar kontributor di README utama](README.md#credits) membedakan PR yang digabungkan, laporan masalah, dan usulan yang tidak digabungkan.
 
 Dibuat oleh [@jack21](https://github.com/jack21) dan dikelola oleh [@Carl723000](https://github.com/Carl723000). Berlisensi MIT.
 

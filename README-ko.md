@@ -257,7 +257,9 @@ API 등가 값은 청구액이 아닙니다. 원본 로그 보존은 Claude Code
 
 ## 크레딧
 
-PR 작성자와 issue 제보자의 전체 목록은 [메인 README의 Credits](README.md#credits)에 있습니다. 병합된 변경과 병합되지 않은 제안은 구분합니다.
+튀르키예어 번역, 사용 날짜에 따른 모델 요금 적용, 대시보드 설정 백업에 기여해 주신
+[@ramazansancar](https://github.com/ramazansancar) 님께 감사드립니다([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
+[메인 README의 기여자 목록](README.md#credits)은 병합된 PR, 문제 제보, 병합되지 않은 제안으로 나뉩니다.
 
 [@jack21](https://github.com/jack21)이 만들고 [@Carl723000](https://github.com/Carl723000)이 유지 관리합니다. MIT 라이선스입니다.
 

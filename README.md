@@ -547,11 +547,8 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
 
 ## What's new in 2.0
 
-Turkish localization contribution by [@ramazansancar](https://github.com/ramazansancar).
-
 <details>
 <summary>Official Claude quota, new tabs, pricing, and live status bar</summary>
-
 
 - **Real 5-hour and weekly quota** in the status bar — reads the OAuth session
   from the same Claude profile as the window: explicit `dataDirectory`, then
@@ -840,8 +837,8 @@ only date/hour buckets migrate, without restarting primary history.
 Created by [@jack21](https://github.com/jack21) and maintained by
 [@Carl723000](https://github.com/Carl723000), with community PRs, issue reports,
 reviews, and translations. Thank you to everyone who helped shape the project.
-The contributor credits below are reconciled for v2.5.0; a linked PR
-is not a claim that every proposed line shipped. See
+The credits for v2.6.0 and earlier versions distinguish merged contributions,
+issue reports, and proposals that closed without a merge. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the release-credit convention.
 
 <details open>
@@ -861,12 +858,13 @@ is not a claim that every proposed line shipped. See
 - [@PhisicsLollo0](https://github.com/PhisicsLollo0) — [monthly cost in the status bar](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/41).
 - [@projectronic](https://github.com/projectronic) — reset countdown; Indonesian UI and timezones ([PRs](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pulls?q=is%3Apr+is%3Amerged+author%3Aprojectronic)).
 - [@ptweezy](https://github.com/ptweezy) — [unreadable-log resilience](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/79).
+- [@ramazansancar](https://github.com/ramazansancar) — Turkish localization, historical model pricing, and dashboard settings backup ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
 - [@rsyuzyov](https://github.com/rsyuzyov) — incremental indexing and date-formatting performance ([PRs](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pulls?q=is%3Apr+is%3Amerged+author%3Arsyuzyov)).
 - [@ScherbakovAl](https://github.com/ScherbakovAl) — [status-bar cost toggle and context fill](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/31).
 - [@UfukTanriverdi8](https://github.com/UfukTanriverdi8) — [Sonnet 5 context window](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/50).
 - [@wheelbarrel00](https://github.com/wheelbarrel00) — [model-scoped weekly quota](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/38).
 - [@YuboZhang](https://github.com/YuboZhang) — [model pricing](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/46); [daily date labels](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/71).
-- [@zeyutang](https://github.com/zeyutang) — timezone/cache pricing; weekly quotas and credits tooltip ([PRs](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pulls?q=is%3Apr+is%3Amerged+author%3Azeyutang)).
+- [@zeyutang](https://github.com/zeyutang) — timezone/cache pricing, weekly quotas, the credits tooltip, and [Claude quota sharing across VS Code windows](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/147) ([PRs](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pulls?q=is%3Apr+is%3Amerged+author%3Azeyutang)).
 
 </details>
 
@@ -880,8 +878,12 @@ is not a claim that every proposed line shipped. See
 - [@danielboxer](https://github.com/danielboxer) [#26](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/26) · [@lyrzxz](https://github.com/lyrzxz) [#27](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/27) · [@BarisKuzu](https://github.com/BarisKuzu) [#45](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/45), [#87](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/87)
 - [@ekimminau](https://github.com/ekimminau) [#51](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/51) · [@dbookstaber](https://github.com/dbookstaber) [#54](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/54) · [@eduardogomezgvp](https://github.com/eduardogomezgvp) [#55](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/55) · [@chuccv](https://github.com/chuccv) [#70](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/70)
 - [@nsevene](https://github.com/nsevene) [#80](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/80) · [@arhneu](https://github.com/arhneu) [#82](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/82) · [@jcastillooo](https://github.com/jcastillooo) [#84](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/84)
-- [@HoangJN](https://github.com/HoangJN) [#89](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/89) · [@Bozodragon](https://github.com/Bozodragon) [#91](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/91) · [@aaroncvan](https://github.com/aaroncvan) [#94](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/94) · [@mkgaskin-ops](https://github.com/mkgaskin-ops) [#99](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/99), [#126](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/126)
-- PR authors also reported issues: [@nickearnshaw](https://github.com/nickearnshaw) [#25](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/25), [#33](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/33) · [@oxsean](https://github.com/oxsean) [#40](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/40) · [@projectronic](https://github.com/projectronic) [#74](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/74). The maintainer's own issues are in the [issue history](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues?q=is%3Aissue+author%3ACarl723000).
+- [@JNevermind](https://github.com/JNevermind) [#89](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/89) · [@Bozodragon](https://github.com/Bozodragon) [#91](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/91) · [@aaroncvan](https://github.com/aaroncvan) [#94](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/94) · [@mkgaskin-ops](https://github.com/mkgaskin-ops) [#99](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/99), [#126](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/126)
+- [@rsyuzyov](https://github.com/rsyuzyov) — [notes on processing records that leave the time window](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/130).
+- [@ZYQ-2020](https://github.com/ZYQ-2020) — [customizable Codex status bar](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/132).
+- [@alexandreew](https://github.com/alexandreew) — [Claude quota missing after an OAuth refresh failure](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/145).
+- [@HitLuca](https://github.com/HitLuca) — [excluding gateway models from cost estimates](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/151).
+- Other PR authors who reported issues include [@nickearnshaw](https://github.com/nickearnshaw) [#25](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/25), [#33](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/33) · [@oxsean](https://github.com/oxsean) [#40](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/40) · [@projectronic](https://github.com/projectronic) [#74](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/74). The maintainer's own issues are in the [issue history](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues?q=is%3Aissue+author%3ACarl723000).
 
 </details>
 

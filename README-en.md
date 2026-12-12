@@ -301,9 +301,12 @@ sums the rows. The extension does not multiply its total to match that cache.
 
 Created by [@jack21](https://github.com/jack21), maintained by
 [@Carl723000](https://github.com/Carl723000), and improved by PR authors and
-issue reporters. See the [full contributor credits](README.md#credits), which
-distinguish merged work from proposals. Future release notes credit each change
-beside its contributor, not only in a summary list. MIT-licensed.
+issue reporters. MIT-licensed.
+
+Thanks to [@ramazansancar](https://github.com/ramazansancar) for Turkish localization,
+historical model pricing, and dashboard settings backup ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
+The [full contributor credits](README.md#credits) list merged PRs, issue reports,
+and unmerged proposals separately.
 
 Development-tool credit: repository maintenance uses both [Claude Code](https://claude.com/claude-code) and [OpenAI Codex](https://developers.openai.com/codex/). This credits tools separately from human contributors; Codex is not added to Release Drafter's contributor list and receives no fabricated `Co-Authored-By` identity.
 

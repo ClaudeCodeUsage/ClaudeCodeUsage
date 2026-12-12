@@ -230,8 +230,11 @@ Kullanım dizinleri kaynak günlükleri değiştirmez. İsteğe bağlı Claude o
 
 ## Katkılar ve lisans
 
-Bu uzantı [ClaudeCodeUsage/ClaudeCodeUsage](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage) projesini temel alır. Türkçe yerelleştirme katkısı için [@ramazansancar](https://github.com/ramazansancar)'a teşekkürler.
+Bu uzantı [ClaudeCodeUsage/ClaudeCodeUsage](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage) projesini temel alır.
+Türkçe çeviri, kullanım tarihine göre model fiyatlandırması ve panel ayarlarını yedekleme
+özelliği için [@ramazansancar](https://github.com/ramazansancar)'a teşekkürler ([#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)).
 
-Uzantıyı [@jack21](https://github.com/jack21) oluşturdu, [@Carl723000](https://github.com/Carl723000) bakımını sürdürüyor. [Katkıda bulunanların tam listesi](README.md#credits).
+Uzantıyı [@jack21](https://github.com/jack21) oluşturdu, [@Carl723000](https://github.com/Carl723000) bakımını sürdürüyor.
+[Katkıda bulunanların tam listesinde](README.md#credits) birleştirilen PR'lar, sorun bildirimleri ve birleştirilmeyen öneriler ayrı ayrı yer alır.
 
 Geliştirmede [Claude Code](https://claude.com/claude-code) ve [OpenAI Codex](https://developers.openai.com/codex/) kullanılmıştır. Katkı adımları için [CONTRIBUTING.md](CONTRIBUTING.md), lisans için [LICENSE](LICENSE) dosyasına bakın.

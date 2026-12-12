@@ -259,7 +259,9 @@ Keychain 項目はデフォルトプロファイルにのみ使用されます�
 
 ## クレジット
 
-PR 著者と issue 報告者の全リストは[メイン README の Credits](README.md#credits)を参照してください。統合済みの変更と未統合の提案は区別しています。
+トルコ語訳、利用日ごとのモデル料金の適用、ダッシュボード設定のバックアップにご協力いただいた
+[@ramazansancar](https://github.com/ramazansancar) さんに感謝します（[#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)）。
+[メイン README のクレジット](README.md#credits)では、マージ済みの PR、問題の報告、未マージの提案に分けて貢献者を紹介しています。
 
 [@jack21](https://github.com/jack21) が作成し、[@Carl723000](https://github.com/Carl723000) が保守しています。MIT ライセンスです。
 
