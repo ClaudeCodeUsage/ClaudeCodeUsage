@@ -1,6 +1,7 @@
 import {isValidCodexUsageFormat} from './codexStatus';
 import {parseCustomModelPricing} from './pricing';
 import * as vscode from 'vscode';
+import { isPortableSetting, type PortableSettingChange } from './settingsPortability';
 import {
   CODEX_LIVE_REFRESH_SECONDS,
   LIVE_REFRESH_SECONDS,
@@ -1218,6 +1219,37 @@ export class SettingsStore {
       }
     } else {
       await this.context.globalState.update(STATE_PREFIX + def.key, coerced);
+    }
+  }
+
+  /** Write only the confirmed values. Restore absent overrides as absent on failure. */
+  async applyPortableChanges(changes: readonly PortableSettingChange[]): Promise<boolean> {
+    const undo: Array<() => Thenable<void>> = [];
+    try {
+      // Apply VS Code configuration last so its change listener observes the new state.
+      const stateFirst = (key: string) => Number(BY_KEY.get(key)?.storage === 'config');
+      for (const { key, from, to } of [...changes].sort((a, b) => stateFirst(a.key) - stateFirst(b.key))) {
+        const def = BY_KEY.get(key);
+        if (!def || !isPortableSetting(def) || this.get(key) !== from) throw new Error('stale-import');
+        if (def.storage === 'config') {
+          const cfg = this.cfg();
+          const before = cfg.inspect(key)?.globalValue;
+          await this.set(key, to);
+          undo.push(() => cfg.update(key, before, vscode.ConfigurationTarget.Global));
+        } else {
+          const state = this.context.globalState;
+          const before = state.get(STATE_PREFIX + key);
+          await this.set(key, to);
+          undo.push(() => state.update(STATE_PREFIX + key, before));
+        }
+      }
+      return true;
+    } catch {
+      // Attempt every restoration even if the storage backend keeps failing.
+      for (const restore of undo.reverse()) {
+        try { await restore(); } catch { /* Caller reports failure and refreshes from the store. */ }
+      }
+      return false;
     }
   }
 

@@ -434,7 +434,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     );
   }
 
-export function renderClaudeSessionTelemetryDetail(this: WebviewHost, 
+export function renderClaudeSessionTelemetryDetail(this: WebviewHost,
     session: SessionUsage,
     dc: ReturnType<typeof claudeDiagnosticsCopyFor>,
   ): string {

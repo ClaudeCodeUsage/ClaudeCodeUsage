@@ -79,6 +79,7 @@ export const bundle: LocaleBundle = {
       importSettingsConfirm: '{count} übertragbare Einstellungsänderungen übernehmen? Geheimnisse und lokale Pfade bleiben unverändert.',
       importSettingsDone: '{count} Einstellungen aktualisiert.',
       importSettingsNoChanges: 'Alle übertragbaren Einstellungen stimmen bereits überein.',
+      importSettingsFailed: 'Die Einstellungen konnten nicht vollständig importiert werden. Prüfe die aktuellen Werte vor dem nächsten Versuch.',
       importSettingsInvalid: 'Die ausgewählte Datei ist keine gültige Claude-Code-Usage-Sicherung.',
       importSettingsSkippedNote: '{skipped} ausgeschlossene oder unbekannte Schlüssel übersprungen.',
     },

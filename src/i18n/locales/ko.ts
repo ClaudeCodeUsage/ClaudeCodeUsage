@@ -79,6 +79,7 @@ export const bundle: LocaleBundle = {
       importSettingsConfirm: '이동 가능한 설정 변경 {count}개를 적용할까요? (시크릿과 로컬 경로는 유지됩니다)',
       importSettingsDone: '설정 {count}개를 업데이트했습니다.',
       importSettingsNoChanges: '백업의 모든 이동 가능한 설정이 이미 일치합니다.',
+      importSettingsFailed: '설정 가져오기를 완료하지 못했습니다. 현재 설정을 확인한 후 다시 시도하세요.',
       importSettingsInvalid: '선택한 파일이 올바른 Claude Code Usage 설정 백업이 아닙니다.',
       importSettingsSkippedNote: '제외되었거나 알 수 없는 키 {skipped}개를 건너뛰었습니다.',
     },

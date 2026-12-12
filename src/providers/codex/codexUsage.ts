@@ -198,6 +198,7 @@ type CodexRangeReader = (
   acceptsDay: (day: string) => boolean,
   asSingleDay: string | null,
   section: 'overview' | 'sessions' | 'workspaces' | 'insights',
+  sessionExport?: 'all' | 'range',
 ) => CodexUsageRange;
 
 export interface CodexUsageView {
@@ -1413,7 +1414,15 @@ export function buildCodexUsageView(
     limit: currentLimit(snapshot.limit, now),
     weeklyValueInputs: snapshot.weeklyValueInputs,
   };
-  const readUsageRange: CodexRangeReader = (acceptsDay, asSingleDay, section) => {
+  const readUsageRange: CodexRangeReader = (acceptsDay, asSingleDay, section, sessionExport) => {
+    if (sessionExport === 'all') {
+      // Use complete file totals even when legacy data lacks civil-day slices.
+      // Rebuild on demand instead of retaining uncapped thread rows across refreshes.
+      const sessions = view.recentThreads.length === snapshot.files.length ? view.recentThreads
+        : recentThreadRows(snapshot.files, periodContext, Number.POSITIVE_INFINITY);
+      return { scope: view.allTime, daily: allTimeDaily, hourly: [], projects: [], sessions,
+        partial: Boolean(view.allTime.indexedSubtotal) };
+    }
     const timeZone = periodCoverage.timeZone;
     const coverage = periodCoverage.allTime;
     const partial = aggregateIndexIncomplete || !exactMatrixPeriods;
@@ -1428,7 +1437,8 @@ export function buildCodexUsageView(
         const rows = periodSlicesForFile(file, timeZone, true).filter(([day]) => acceptsDay(day));
         return rows.length ? [[file, rows] as const] : [];
       }));
-      sessions = recentThreadRows(snapshot.files, periodContext, MAX_RECENT_THREAD_ROWS, periodRows);
+      sessions = recentThreadRows(snapshot.files, periodContext,
+        sessionExport === 'range' ? Number.POSITIVE_INFINITY : MAX_RECENT_THREAD_ROWS, periodRows);
     }
     if (section === 'workspaces') {
       selectedProjects = view.projects.flatMap((project) => {

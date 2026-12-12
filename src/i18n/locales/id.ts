@@ -79,6 +79,7 @@ export const bundle: LocaleBundle = {
       importSettingsConfirm: 'Terapkan {count} perubahan pengaturan portabel? Rahasia dan jalur mesin lokal tetap tidak tersentuh.',
       importSettingsDone: '{count} pengaturan diperbarui.',
       importSettingsNoChanges: 'Semua pengaturan portabel di cadangan sudah cocok.',
+      importSettingsFailed: 'Impor pengaturan tidak selesai. Periksa nilai saat ini sebelum mencoba lagi.',
       importSettingsInvalid: 'File yang dipilih bukan cadangan pengaturan Claude Code Usage yang valid.',
       importSettingsSkippedNote: 'Melewati {skipped} kunci yang dikecualikan atau tidak dikenal.',
     },

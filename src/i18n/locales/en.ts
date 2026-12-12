@@ -79,6 +79,7 @@ export const bundle: LocaleBundle = {
       importSettingsConfirm: 'Apply {count} portable setting changes? Secrets and local machine paths stay untouched.',
       importSettingsDone: 'Applied {count} setting updates.',
       importSettingsNoChanges: 'All portable settings in the backup already match.',
+      importSettingsFailed: 'Could not finish importing settings. Check your current values before trying again.',
       importSettingsInvalid: 'Selected file is not a valid Claude Code Usage settings backup.',
       importSettingsSkippedNote: 'Skipped {skipped} excluded/unknown keys.',
     },

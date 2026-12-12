@@ -200,6 +200,8 @@ export function inlineScriptJson(value: unknown): string {
 export interface WebviewBudgetSummary {
   dailySpentUsd: number;
   monthlySpentUsd: number;
+  dailyPricing?: 'partial' | 'unpriced';
+  monthlyPricing?: 'partial' | 'unpriced';
   includesEstimatedEquivalent: boolean;
 }
 

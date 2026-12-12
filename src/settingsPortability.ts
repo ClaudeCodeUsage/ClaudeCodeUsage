@@ -8,12 +8,20 @@ export const SETTINGS_BACKUP_FORMAT = 'claude-code-usage-settings';
 export const SETTINGS_BACKUP_SCHEMA_VERSION = 1;
 export const MAX_SETTINGS_IMPORT_BYTES = 256 * 1024;
 
-/** Machine-local directory and executable paths must never cross between devices. */
+/** Keep paths, private text, request destinations and local permissions on the original machine. */
 export const EXCLUDED_PORTABLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   'dataDirectory',
   'codex.dataDirectory',
   'antigravity.dataDirectory',
   'antigravity.quota.cliPath',
+  'antigravity.quota.enabled',
+  'advice.apiUrl',
+  'advice.apiFormat',
+  'advice.model',
+  'advice.userContext',
+  'usageLimitTracking',
+  'enableSessionActions',
+  'showCostliestMessages',
 ]);
 
 export type PortableSettingValue = boolean | number | string;

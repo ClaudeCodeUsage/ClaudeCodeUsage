@@ -77,7 +77,7 @@ export function projectPathLine(this: WebviewHost, fullPath: string, indent: num
       '</div>';
   }
 
-export function projectMatrixCoverageLabel(this: WebviewHost, 
+export function projectMatrixCoverageLabel(this: WebviewHost,
     coverage: ProjectUsageMatrixSnapshot['coverage'],
     copy: ProjectMatrixUiCopy,
   ): string {

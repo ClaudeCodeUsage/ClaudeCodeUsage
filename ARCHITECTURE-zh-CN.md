@@ -126,6 +126,11 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 `webview/client/settingsUx.ts` 使用 `customModelPricing.ts` 校验价格规则，并双向同步
 可视化编辑器和 JSON 字段。
 
+仅在主动导出明细时，才从内存中的 Claude 记录或 Codex 范围读取器获取不受页面行数限制的分组。
+仪表盘保留显示上限。对比页与 `usageExport.ts` 共用 `comparisonTotals.ts` 计算非金额合计。
+`budgetAlerts.ts` 按自然日统计至当日，提醒检查独立于仪表盘更新。
+`settingsPortability.ts` 负责筛选备份项与校验导入值，`SettingsStore` 写入经确认的改动并处理回滚。
+
 `CompanionViewProvider`（`companionView.ts`）注册可选择启用的侧栏伴侣，仅在视图启用
 且可见时显示已接收的用量和额度数据。`statusBar.ts` 独立控制状态栏悬停快捷操作与
 多供应商概要。快捷操作仅信任明确列入允许列表的命令，动态 Markdown 内容经过转义。

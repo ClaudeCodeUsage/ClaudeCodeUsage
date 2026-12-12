@@ -79,6 +79,7 @@ export const bundle: LocaleBundle = {
       importSettingsConfirm: '{count} 件の移行可能な設定変更を適用しますか？（シークレットやローカルパスは変更されません）',
       importSettingsDone: '{count} 件の設定を更新しました。',
       importSettingsNoChanges: 'バックアップ内の移行可能な設定はすべて現在と一致しています。',
+      importSettingsFailed: '設定のインポートを完了できませんでした。現在の設定を確認してから、もう一度お試しください。',
       importSettingsInvalid: '選択されたファイルは有効な Claude Code Usage の設定バックアップではありません。',
       importSettingsSkippedNote: '{skipped} 件の除外項目・不明なキーをスキップしました。',
     },

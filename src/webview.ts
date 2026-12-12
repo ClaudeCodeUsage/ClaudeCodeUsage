@@ -3141,14 +3141,33 @@ export class UsageWebviewProvider {
     dataset: UsageExportDataset,
     format: UsageExportFormat,
   ): Promise<void> {
+    const nav = I18n.t.dashboardNavigation;
+    let activeProvider = this.currentProvider;
+    if (activeProvider === 'compare' && dataset !== 'compare') {
+      const providers = I18n.t.providers;
+      const choices = [
+        { label: providers.claude, value: 'claude' as const },
+        { label: providers.codexBeta, value: 'codex' as const },
+        { label: providers.antigravityBeta, value: 'antigravity' as const },
+      ].filter(({ value }) => this.providerAvailability[value]);
+      if (!choices.length) {
+        void vscode.window.showInformationMessage(nav.exportEmpty);
+        return;
+      }
+      const choice = await vscode.window.showQuickPick(choices);
+      if (!choice) return;
+      activeProvider = choice.value;
+    }
+    if (dataset !== 'compare' && activeProvider === 'claude' && (this.error || !this.providerAvailability.claude)) {
+      void vscode.window.showInformationMessage(nav.exportEmpty);
+      return;
+    }
     const tz = I18n.getTimezone();
     const range = this.globalTimeRange ?? 'today';
-    const nav = I18n.t.dashboardNavigation;
-    const activeProvider = this.currentProvider;
     const now = Date.now();
 
     let payload;
-    if (dataset === 'compare' || activeProvider === 'compare') {
+    if (dataset === 'compare') {
       const daily = this.dailyDataForEveryDay.length
         ? this.dailyDataForEveryDay
         : this.dailyDataForRolling30Days;
@@ -3177,6 +3196,7 @@ export class UsageWebviewProvider {
     } else if (activeProvider === 'codex') {
       const projected = this.getCodexRange(
         dataset === 'sessions' ? 'sessions' : dataset === 'projects' ? 'workspaces' : 'overview',
+        'export',
       );
       payload = buildUsageExport({
         dataset,
@@ -3194,11 +3214,11 @@ export class UsageWebviewProvider {
           cacheReadTokens: row.total.cachedInput,
           cacheWriteTokens: null,
           totalTokens: row.total.processed,
-          messagesOrTurns: row.threads,
+          messagesOrTurns: null,
+          threads: row.threads,
         })),
         sessionRows: (projected?.sessions ?? []).map((s) => ({
           provider: 'codex',
-          sessionTitle: s.title ?? s.agentNickname ?? s.sessionKey.slice(-8),
           projectName: s.projectName ?? I18n.t.providers.codex.unidentifiedProject,
           models: s.models,
           lastActiveIso: s.observedAt > 0 ? new Date(s.observedAt).toISOString() : '',
@@ -3255,7 +3275,6 @@ export class UsageWebviewProvider {
         })),
         sessionRows: (projected?.sessions ?? []).map((s) => ({
           provider: 'antigravity',
-          sessionTitle: s.shortId,
           projectName: I18n.t.providers.antigravity.projectsUnattributedName,
           models: s.models,
           lastActiveIso: s.lastTimestamp > 0 ? new Date(s.lastTimestamp).toISOString() : '',
@@ -3278,6 +3297,7 @@ export class UsageWebviewProvider {
     } else {
       const projected = this.getClaudeRange(
         dataset === 'sessions' ? 'sessions' : dataset === 'projects' ? 'workspaces' : 'overview',
+        'export',
       );
       payload = buildUsageExport({
         dataset,
@@ -3306,7 +3326,6 @@ export class UsageWebviewProvider {
             s.data.totalInputTokens + s.data.totalCacheCreationTokens + s.data.totalCacheReadTokens;
           return {
             provider: 'claude',
-            sessionTitle: s.title || s.sessionId.slice(0, 8),
             projectName: s.projectName,
             models: Object.keys(s.data.modelBreakdown),
             lastActiveIso: s.endTime.toISOString(),
@@ -3402,6 +3421,11 @@ export class UsageWebviewProvider {
     if (!selected?.length) return;
     let bytes: Uint8Array;
     try {
+      const { size } = await vscode.workspace.fs.stat(selected[0]);
+      if (size > MAX_SETTINGS_IMPORT_BYTES) {
+        this.postPortabilityStatus(ux.importSettingsInvalid, true);
+        return;
+      }
       bytes = await vscode.workspace.fs.readFile(selected[0]);
     } catch {
       this.postPortabilityStatus(ux.importSettingsInvalid, true);
@@ -3439,18 +3463,14 @@ export class UsageWebviewProvider {
       confirmBtn,
     );
     if (choice !== confirmBtn) return;
-    try {
-      for (const change of parsed.changes) {
-        await this.settings.set(change.key, change.to);
-      }
-    } catch (error) {
-      const msg = `${I18n.t.statusBar.error}: ${error instanceof Error ? error.message : String(error)}`;
-      this.postPortabilityStatus(msg, true);
-      void vscode.window.showErrorMessage(msg);
-      return;
-    }
+    const applied = await this.settings.applyPortableChanges(parsed.changes);
     this.dataPanelCache.clear();
     this.onSettingsChanged?.();
+    if (!applied) {
+      this.postPortabilityStatus(ux.importSettingsFailed, true);
+      void vscode.window.showErrorMessage(ux.importSettingsFailed);
+      return;
+    }
     const done = ux.importSettingsDone.replace('{count}', String(parsed.changes.length));
     this.postPortabilityStatus(done, false, true);
     void vscode.window.showInformationMessage(done);
@@ -3502,7 +3522,7 @@ export class UsageWebviewProvider {
     return resolveGlobalTimeRange(this.globalTimeRange ?? 'today', I18n.getTimezone());
   }
 
-  private getClaudeRange(section: RangeSection) {
+  private getClaudeRange(section: RangeSection, purpose: 'dashboard' | 'export' = 'dashboard') {
     return projectClaudeRange({
       daily: this.dailyDataForEveryDay.length ? this.dailyDataForEveryDay : this.dailyDataForRolling30Days,
       allTime: this.allTimeData,
@@ -3517,11 +3537,11 @@ export class UsageWebviewProvider {
       branches: this.branchBreakdown,
       workflows: this.workflowBreakdown,
       groupingMode: this.setting<'git' | 'flat' | 'folder'>('projectGroupingMode', 'git'),
-    }, this.getTimeRangeBounds(), I18n.getTimezone(), section);
+    }, this.getTimeRangeBounds(), I18n.getTimezone(), section, purpose);
   }
 
-  getCodexRange(section: RangeSection) {
-    return this.codexView ? projectCodexRange(this.codexView, this.getTimeRangeBounds(), section) : undefined;
+  getCodexRange(section: RangeSection, purpose: 'dashboard' | 'export' = 'dashboard') {
+    return this.codexView ? projectCodexRange(this.codexView, this.getTimeRangeBounds(), section, purpose) : undefined;
   }
 
   getAntigravityRange(section: RangeSection) {
@@ -6591,9 +6611,9 @@ export class UsageWebviewProvider {
     return chartsPanel.formatDate.call(this.host(), dateString, monthly);
   }
 
-  
 
-  
+
+
 
   getStyles(): string {
     return readInlineFallbackAssets(this.context?.extensionPath).cssText;

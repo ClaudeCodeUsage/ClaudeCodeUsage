@@ -86,7 +86,7 @@ import {
   SettingsLocalDataClearError,
   SettingsStore,
 } from './settings';
-import { evaluatePendingAlerts, type BudgetQuotaWindowInput } from './budgetAlerts';
+import { evaluatePendingAlerts, summarizeBudgetSpend, type BudgetQuotaWindowInput } from './budgetAlerts';
 import { liveQuotaWindows, normalizeQuotaWindows } from './quotaWindows';
 import { codexQuotaWindowLabel, visibleCodexQuotaWindows } from './codexStatus';
 import { visibleAntigravityQuotaWindows } from './antigravityStatus';
@@ -2560,7 +2560,7 @@ export class ClaudeCodeUsageExtension {
     this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
     this.webviewProvider.updateQuota(limits);
     this.webviewProvider.updateQuotaPace?.(pace, this.cache.usageLimits ?? null);
-    this.syncNativeUsageViews(this.getConfiguration());
+    this.syncNativeUsageViews(this.getConfiguration(), true);
   }
 
   /** Export the token heatmap as a GitHub-profile-ready SVG (a "contribution
@@ -3213,7 +3213,7 @@ export class ClaudeCodeUsageExtension {
     };
   }
 
-  private syncNativeUsageViews(config: ExtensionConfig): void {
+  private syncNativeUsageViews(config: ExtensionConfig, deliverDashboard = config.dashboardAutoRefresh !== false): void {
     if (config.statusBarHoverQuickActions || config.statusBarHoverMultiProvider) {
       const names = achievementCopyFor(I18n.getLocale()).groups;
       const providers: CompanionProviderSnapshot[] = config.statusBarHoverMultiProvider
@@ -3235,74 +3235,32 @@ export class ClaudeCodeUsageExtension {
       }));
     }
     if (config.enableSidebarCompanion === true) this.companionView?.update();
-    const budgetSummary = this.computeBudgetSpendSummary(config);
-    this.webviewProvider.setBudgetSummary?.({
-      dailySpentUsd: budgetSummary.dailySpentUsd,
-      monthlySpentUsd: budgetSummary.monthlySpentUsd,
-      includesEstimatedEquivalent: budgetSummary.includesEstimatedEquivalent,
-    });
-    this.maybeNotifyBudgetAndQuotaAlerts(config, budgetSummary);
-  }
+    const budgetsEnabled = config.dailyBudgetUsd > 0 || config.monthlyBudgetUsd > 0;
+    const notify = config.budgetAlertNotifications === true && !this.disposed && this.windowActivity.focused;
+    if (!notify && !(budgetsEnabled && deliverDashboard)) return;
 
-  private computeBudgetSpendSummary(config: ExtensionConfig): {
-    dailySpentUsd: number;
-    monthlySpentUsd: number;
-    dayKey: string;
-    monthKey: string;
-    includesEstimatedEquivalent: boolean;
-  } {
-    const tz = resolveTimeZone(config.timezone);
-    const now = Date.now();
-    const dayKey = dayKeyInZone(new Date(now), tz);
-    const monthKey = dayKey.slice(0, 7);
-
-    const claudeToday = this.claudeRenderSnapshot?.today?.totalCost ?? 0;
-    const claudeMonth = (this.claudeRenderSnapshot?.dailyForAllTime ?? [])
-      .filter((row) => row.date.startsWith(monthKey))
-      .reduce((acc, row) => acc + (row.data.totalCost || 0), 0);
-
-    const codexRows = config.codexEnabled && this.codexView
-      ? (this.codexView.allTimeDaily ?? this.codexView.last30DaysDaily)
-      : [];
-    const codexTodayRow = codexRows.find((r) => r.day === dayKey);
-    const codexToday = codexTodayRow && codexTodayRow.apiEquivalent.pricedTokens > 0
-      ? codexTodayRow.apiEquivalent.equivalentUsd
-      : 0;
-    const codexMonth = codexRows
-      .filter((row) => row.day.startsWith(monthKey))
-      .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0);
-
-    const agRows = config.antigravityEnabled !== false && this.antigravityView
-      ? this.antigravityView.dailyForHeatmap
-      : [];
-    const agToday = config.antigravityEnabled !== false && this.antigravityView
-      ? (this.antigravityView.snapshotDay === dayKey && this.antigravityView.today.apiEquivalent.pricedTokens > 0
-          ? this.antigravityView.today.apiEquivalent.equivalentUsd
-          : (agRows.find((r) => r.day === dayKey)?.apiEquivalent.equivalentUsd ?? 0))
-      : 0;
-    const agMonth = agRows
-      .filter((row) => row.day.startsWith(monthKey))
-      .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0);
-
-    return {
-      dailySpentUsd: claudeToday + codexToday + agToday,
-      monthlySpentUsd: claudeMonth + codexMonth + agMonth,
-      dayKey,
-      monthKey,
-      includesEstimatedEquivalent: Boolean(
-        (config.codexEnabled && this.codexView) ||
-        (config.antigravityEnabled !== false && this.antigravityView),
-      ),
-    };
+    const summary = summarizeBudgetSpend(config.timezone, budgetsEnabled ? {
+      claude: this.claudeRenderSnapshot?.dailyForAllTime,
+      claudeTimeZone: this.cache.claudeIndex?.timeZone,
+      codex: config.codexEnabled ? this.codexView : null,
+      antigravity: config.antigravityEnabled !== false ? this.antigravityView : null,
+    } : {});
+    if (budgetsEnabled && deliverDashboard) {
+      this.webviewProvider.setBudgetSummary?.({
+        dailySpentUsd: summary.dailySpentUsd,
+        monthlySpentUsd: summary.monthlySpentUsd,
+        dailyPricing: summary.dailyPricing,
+        monthlyPricing: summary.monthlyPricing,
+        includesEstimatedEquivalent: summary.includesEstimatedEquivalent,
+      });
+    }
+    if (notify) this.maybeNotifyBudgetAndQuotaAlerts(config, summary);
   }
 
   private maybeNotifyBudgetAndQuotaAlerts(
     config: ExtensionConfig,
     summary: { dailySpentUsd: number; monthlySpentUsd: number; dayKey: string; monthKey: string },
   ): void {
-    if (config.budgetAlertNotifications !== true || this.disposed || !this.windowActivity.focused) {
-      return;
-    }
     const now = Date.now();
     const { popup, providers, dashboardNavigation: nav } = I18n.t;
     const quotaWindows: BudgetQuotaWindowInput[] = [];
@@ -3468,11 +3426,11 @@ export class ClaudeCodeUsageExtension {
       this.statusBar.setProvider('claude');
     }
 
-    this.syncNativeUsageViews(config);
-
     const initialHydration = trigger === 'startup' && !this.codexDashboardHydrated &&
       Boolean(this.codexView);
-    if (!this.shouldDeliverDashboard(trigger) && !initialHydration) return;
+    const deliverDashboard = initialHydration || this.shouldDeliverDashboard(trigger);
+    this.syncNativeUsageViews(config, deliverDashboard);
+    if (!deliverDashboard) return;
     this.webviewProvider.updateProviderData(this.codexView, this.codexInsights, {
       claude: claudeHasData,
       codex: this.codexAvailable,
@@ -4860,13 +4818,17 @@ export class ClaudeCodeUsageExtension {
       this.codexAchievementRevision = undefined;
       this.codexAchievementMoneyRevision = undefined;
       this.codexAchievementSignals = {...this.codexAchievementSignals,effortStatistics:undefined};
+      const displayed = this.codexView;
       this.codexView = {
-        ...this.codexView,
+        ...displayed,
         currentManifestVerified: false,
         ...(this.codexView.outputHourProof ? {
           outputHourProof: { ...this.codexView.outputHourProof, complete: false, hours: [] },
         } : {}),
       };
+      // The snapshot is still visible until its replacement arrives. Its range
+      // reader is non-enumerable and is independent of revoked award evidence.
+      adoptCodexDiagnosticSource(this.codexView, displayed);
       this.syncProviderUiSafely('settings');
     }
     this.codexWorkerCancellationRequested = true;
@@ -6540,7 +6502,7 @@ export class ClaudeCodeUsageExtension {
         }
       }).catch(() => undefined);
 
-      const timeZone = resolveTimeZone('');
+      const timeZone = resolveTimeZone(config.timezone);
       const revisionForIndex = () => `${indexGeneration}:${config.enableContentAnalysis ? 1 : 0}:` +
         `${config.enableContentAnalysis ? config.advicePromptWindowDays : 0}:${timeZone}`;
       recoveryRevision = revisionForIndex();

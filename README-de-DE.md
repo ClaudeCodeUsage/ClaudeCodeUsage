@@ -70,12 +70,12 @@ Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](REA
 
 ## Neu in v2.6
 
+- **Budgets und Export** – Lege Tages- oder Monatsbudgets fest, aktiviere bei Bedarf Benachrichtigungen, exportiere Nutzungsdaten als CSV oder JSON und sichere die Dashboard-Einstellungen. Der Vergleich zeigt geschätzte Kosten je Anbieter.
 - **Claude-Index und Diagnosen** — ein Hintergrundprozess speichert den lokalen Nutzungsindex für den nächsten Start. Sind die Daten vorhanden, zeigt das Dashboard Denk-Tokens, Cache-Laufzeiten, Aufwand und Subagenten an.
 - **Erfolge und Quoten** — entdecke Auszeichnungen für Antigravity, für mehrere Anbieter und für die Arbeitsweise mit Claude. Mit `{5h.eta}` zeigt die Statusleiste bei ausreichender Datenlage die geschätzte Zeit bis zur Ausschöpfung der Claude-Fünf-Stunden-Quote.
 - **Optionale VS-Code-Ansichten** — aktiviere Schnellaktionen beim Überfahren der Statusleiste, eine Anbieterübersicht oder die Seitenleiste „Usage Companion“ für Nutzung, Quoten und Sitzungen.
 - **Gemeinsamer Zeitraum** — wähle zuerst Anbieter und Ansicht. Vordefinierte oder eigene Datumsgrenzen gelten auch für den Vergleich von Claude, Codex und Antigravity. Kostenschätzungen und Quoten werden getrennt angezeigt.
 - **Sitzungen und Einstellungen** — springe von Datum, Modell, Projekt oder Branch zu passenden Sitzungen und öffne Claude-Transkripte in einem Einschub. Durchsuche Einstellungen, prüfe Statusleistenformate in der Vorschau und bearbeite Modellpreise in einer Tabelle.
-- **Weniger Arbeit beim Aktualisieren** — Sprache und aktive Ansicht werden bei Bedarf geladen. Ausgeblendete Ansichten warten mit Aktualisierungen und stellen beim Zurückkehren die Position wieder her.
 
 Weitere Informationen stehen im [Changelog](CHANGELOG.md) und unter [lokale Daten und Datenschutz](LOCAL-DATA.md).
 

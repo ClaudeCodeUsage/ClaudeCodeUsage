@@ -32,9 +32,9 @@ test('buildUsageExport strips OS paths across sessions/projects and keeps formul
     sessionRows: [
       {
         provider: 'claude',
-        sessionTitle: '=HYPERLINK("http://bad","=Fix")',
-        projectName: '/Users/alice/private-org/repo-alpha',
-        models: ['claude-sonnet-4-5'],
+        ...{ sessionTitle: '/Volumes/example/private/path SECRET-TITLE' },
+        projectName: '/Users/alice/private-org/=HYPERLINK("bad")',
+        models: ['vendor/claude-sonnet-4-5', '/srv/private/model', 'C:/Users/test/model'],
         lastActiveIso: '2026-07-20T10:00:00.000Z',
         durationMs: 90_000,
         estimatedUsd: 1.25,
@@ -46,7 +46,10 @@ test('buildUsageExport strips OS paths across sessions/projects and keeps formul
   assert.equal(sessionsCsv.rowCount, 1);
   assert.ok(!sessionsCsv.content.includes('/Users/alice'));
   assert.ok(sessionsCsv.content.includes("'=HYPERLINK("));
-  assert.ok(sessionsCsv.content.includes(',repo-alpha,'));
+  assert.ok(sessionsCsv.content.includes(',vendor/claude-sonnet-4-5,'));
+  assert.doesNotMatch(sessionsCsv.content, /private|SECRET-TITLE|session_title|C:\/Users/);
+  assert.match(sessionsCsv.content, /session_number/);
+  assert.match(sessionsCsv.content, /claude,1,/);
 
   const projectsJson = buildUsageExport({
     dataset: 'projects',
@@ -128,10 +131,24 @@ test('buildUsageExport compare dataset includes aggregated total row', () => {
   assert.equal(totalRow.provider, 'total');
   assert.equal(totalRow.active_days, 2);
   assert.equal(totalRow.sessions, 5);
-  assert.equal(totalRow.estimated_usd, 10);
+  assert.equal(parsed.rows[0].estimated_usd, 8);
+  assert.equal(parsed.rows[1].avg_cost_per_session_usd, 2);
+  assert.equal(totalRow.estimated_usd, null);
   assert.equal(totalRow.uncached_tokens, 3000);
   assert.equal(totalRow.cache_read_tokens, 4000);
-  assert.equal(totalRow.cache_write_tokens, 500);
+  assert.equal(totalRow.cache_write_tokens, null);
   assert.equal(totalRow.cache_hit_rate_pct, 66.7);
-  assert.equal(totalRow.avg_cost_per_session_usd, 2);
+  assert.equal(totalRow.avg_cost_per_session_usd, null);
+  projections[1].sessions = undefined;
+  projections[1].partial = true;
+  const csv = buildUsageExport({
+    dataset: 'compare', format: 'csv', provider: 'compare', range: 'all',
+    timeZone: 'UTC', compareProjections: projections,
+  }).content.trimEnd().split('\n');
+  const headers = csv[0].split(',');
+  const total = csv[3].split(',');
+  for (const key of ['sessions', 'estimated_usd', 'avg_cost_per_session_usd', 'cache_write_tokens']) {
+    assert.equal(total[headers.indexOf(key)], '', key);
+  }
+  assert.equal(total[headers.indexOf('partial')], 'true');
 });

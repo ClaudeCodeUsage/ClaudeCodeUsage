@@ -11,15 +11,18 @@ import {
   projectComparison,
 } from '../timeRangeProjection';
 
+import { comparisonTotals } from '../comparisonTotals';
 import { ClaudeDataLoader } from '../dataLoader';
 import { dayKeyInZone, hourKeyInZone } from '../dateKeys';
 import { I18n } from '../i18n';
+import { setCustomModelPricing } from '../pricing';
 import { buildCodexUsageView } from '../providers/codex/codexUsage';
 import { createEmptyAntigravityIndex, type AntigravityFileAggregate } from '../providers/antigravity/antigravityIndex';
 import { buildAntigravityUsageView } from '../providers/antigravity/antigravityUsage';
 import type { ClaudeUsageRecord } from '../types';
 import { resolveDashboardRoute } from '../dashboardNavigation';
 import { codexWebviewFixture } from './codexWebviewFixtures';
+import { codexFixtureIdentityKey } from './codexFixtures';
 
 const now = Date.parse('2026-03-08T19:00:00Z');
 
@@ -165,6 +168,68 @@ test('scopes the workspace/session totals of a session spanning two civil dates'
   assert.equal(projectAntigravityRange(antigravity, bounds, 'workspaces').projects[0].totals.input, 80);
 });
 
+test('Claude exports include older sessions and projects beyond the dashboard caps in the selected range', () => {
+  const zone = 'Asia/Hong_Kong';
+  const { claude } = providerFixtures(zone);
+  const records = Array.from({ length: 1001 }, (_, i) => ({
+    ...claude.records[1], _sessionId: 'session-' + i, _projectPath: '/demo/repo-' + (i % 61),
+  }));
+  // One session also has usage on the preceding civil day.
+  records.push({ ...records[0], timestamp: timings[0] });
+  const source = {
+    records, groupingMode: 'flat' as const,
+    daily: projectClaudeRange({ records, daily: [] }, resolveGlobalTimeRange('all', zone, now), zone).daily,
+    sessions: ClaudeDataLoader.getSessionBreakdown(records, undefined, zone),
+    projects: ClaudeDataLoader.getProjectBreakdown(records, 60, 'flat', []),
+  };
+  for (const range of ['all', 'today'] as const) {
+    const bounds = resolveGlobalTimeRange(range, zone, now);
+    const expected = (range === 'today' ? 1001 : 1002) * 50;
+    const sessions = projectClaudeRange(source, bounds, zone, 'sessions', 'export').sessions;
+    const projects = projectClaudeRange(source, bounds, zone, 'workspaces', 'export').projects;
+    assert.equal(new Set(sessions.map(row => row.sessionId)).size, 1001, range);
+    assert.equal(new Set(projects.map(row => row.groupName)).size, 61, range);
+    assert.equal(sessions.reduce((sum, row) => sum + row.data.totalInputTokens, 0), expected);
+    assert.equal(projects.reduce((sum, row) => sum + row.data.totalInputTokens, 0), expected);
+    assert.equal(projectClaudeRange(source, bounds, zone, 'sessions').sessions.length, 1000);
+    assert.equal(projectClaudeRange(source, bounds, zone, 'workspaces').projects.length, 60);
+  }
+});
+
+test('Claude exports keep tokens from zero-priced continuations with no new prompt in range', () => {
+  const zone = 'Asia/Hong_Kong';
+  const { claude } = providerFixtures(zone);
+  try {
+    setCustomModelPricing('{"export-fixture":0}');
+    for (const record of claude.records) record.message.model = 'export-fixture';
+    const bounds = resolveGlobalTimeRange('today', zone, now);
+    const exported = projectClaudeRange(claude, bounds, zone, 'sessions', 'export');
+    assert.equal(exported.data.totalCost, 0);
+    assert.equal(exported.sessions.length, 1);
+    assert.equal(exported.sessions[0].data.totalInputTokens, 50);
+  } finally {
+    setCustomModelPricing('');
+  }
+});
+
+test('Codex session export includes all matching threads without expanding dashboard rows', () => {
+  const zone = 'Asia/Hong_Kong';
+  const { codexSnapshot } = providerFixtures(zone);
+  const template = codexSnapshot.files[0];
+  codexSnapshot.files = Array.from({ length: 1001 }, (_, i) => ({
+    ...template, session: { ...template.session, sessionKey: codexFixtureIdentityKey('range-' + i) },
+  }));
+  const view = buildCodexUsageView(codexSnapshot, now);
+  for (const range of ['all', 'today'] as const) {
+    const bounds = resolveGlobalTimeRange(range, zone, now);
+    const exported = projectCodexRange(view, bounds, 'sessions', 'export');
+    assert.equal(new Set(exported.sessions.map(row => row.sessionKey)).size, 1001, range);
+    const expected = (range === 'today' ? 80 : 160) * 1001;
+    assert.equal(exported.sessions.reduce((sum, row) => sum + row.total.input, 0), expected);
+    assert.equal(projectCodexRange(view, bounds, 'sessions').sessions.length, 1000);
+  }
+});
+
 test('does not relabel legacy UTC-only Codex buckets or unassignable Antigravity bins as configured days', () => {
   const timeZone = 'Asia/Hong_Kong';
   const { codexSnapshot, antigravityIndex } = providerFixtures(timeZone);
@@ -217,4 +282,14 @@ test('keeps legacy attribution scopes inside the selected historical date window
   } finally {
     I18n.setTimezone(previousZone);
   }
+});
+
+test('missing Codex cache coverage suppresses provider and combined rates', () => {
+  const zone = 'Asia/Hong_Kong';
+  const { codexSnapshot } = providerFixtures(zone);
+  const codex = buildCodexUsageView(codexSnapshot, now);
+  codex.allTime.cacheInputComplete = false;
+  const projections = projectComparison('all', zone, { codex }, now);
+  assert.equal(projections[0].cacheHitRate, undefined);
+  assert.equal(comparisonTotals(projections).cacheHitRate, undefined);
 });

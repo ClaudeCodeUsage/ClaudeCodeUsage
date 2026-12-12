@@ -161,6 +161,13 @@ document-scoped replies. The Settings panel and `webview/client/settingsUx.ts`
 use `customModelPricing.ts` for validation and synchronize the visual editor
 with its JSON field.
 
+Explicit detail exports request uncapped groups from in-memory Claude records or the
+Codex range reader. Dashboard projections retain their display limits.
+`comparisonTotals.ts` shares non-monetary totals between Compare and `usageExport.ts`.
+`budgetAlerts.ts` uses dated rows through the current civil day. Notification checks
+run independently of dashboard delivery. `settingsPortability.ts` filters backups and
+validates imports before `SettingsStore` applies confirmed changes and handles rollback.
+
 `CompanionViewProvider` (`companionView.ts`) registers the opt-in Usage Companion
 and projects accepted usage and quota only while the view is enabled and visible.
 `statusBar.ts` independently gates hover quick actions and the hover

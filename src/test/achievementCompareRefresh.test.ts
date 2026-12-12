@@ -100,6 +100,10 @@ test('Compare sharing renders a script-free live panel with a stable data-patch 
     assert.equal(first.provider, 'compare');
     assert.equal(first.tab, 'all');
     assert.match(first.panelHtml, /id="achievementSharePreview"/);
+    for (const metric of ['estimated-cost', 'avg-cost-per-session', 'cache-write', 'sessions']) {
+      const row = first.panelHtml.split('data-compare-metric="' + metric + '"')[1]?.split('</tr>')[0];
+      assert.match(row, /data-compare-total="true">—<\/td>/, metric);
+    }
     assert.doesNotMatch(first.panelHtml, /<script(?:\s|>)/i);
     replaceCompareAggregate(provider, { ...provider.allTimeData, totalInputTokens: 101 });
     const next = provider.dashboardLivePatchFor(provider.getWebviewContent());

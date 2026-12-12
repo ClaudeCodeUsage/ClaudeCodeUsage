@@ -1,4 +1,7 @@
 import type { ClaudeFiveHourBurnEstimate } from './claudeQuotaBurn';
+import { dayKeyInZone, resolveTimeZone } from './dateKeys';
+import type { AntigravityUsageView } from './providers/antigravity/antigravityUsage';
+import type { CodexUsageView } from './providers/codex/codexUsage';
 import { compactReset, type ResetCountdownFormat } from './quotaFormat';
 
 export interface BudgetConfig {
@@ -61,6 +64,50 @@ const MAX_FIRED_ALERT_KEYS = 64;
 
 function finiteNonNegative(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** A quota or provider update can arrive before the other providers roll over.
+ * Use dated rows for both windows so an old "today" cannot fire a new alert. */
+export function summarizeBudgetSpend(timeZone: string, sources: {
+  claude?: readonly { date: string; data: { totalCost: number } }[];
+  claudeTimeZone?: string;
+  codex?: Pick<CodexUsageView, 'allTimeDaily' | 'last30DaysDaily' | 'periodCoverage'> | null;
+  antigravity?: Pick<AntigravityUsageView, 'dailyForHeatmap' | 'timeZone'> | null;
+}, now = Date.now()) {
+  const zone = resolveTimeZone(timeZone);
+  const dayKey = dayKeyInZone(new Date(now), zone);
+  const monthKey = dayKey.slice(0, 7);
+  const inZone = (sourceZone?: string) => sourceZone === undefined || resolveTimeZone(sourceZone) === zone;
+  const codex = inZone(sources.codex?.periodCoverage?.timeZone) ? sources.codex : null;
+  const antigravity = inZone(sources.antigravity?.timeZone) ? sources.antigravity : null;
+  const daily = { spent: 0, missing: false, priced: false };
+  const monthly = { ...daily };
+  function add(day: string, usd: number, priced: boolean, missing = false): void {
+    if (day > dayKey || !day.startsWith(monthKey)) return;
+    if (priced) monthly.spent += finiteNonNegative(usd);
+    monthly.priced ||= priced;
+    monthly.missing ||= missing;
+    if (day === dayKey) {
+      if (priced) daily.spent += finiteNonNegative(usd);
+      daily.priced ||= priced;
+      daily.missing ||= missing;
+    }
+  }
+  if (inZone(sources.claudeTimeZone)) {
+    for (const { date, data } of sources.claude ?? []) add(date, data.totalCost, data.totalCost > 0);
+  }
+  for (const rows of [codex?.allTimeDaily ?? codex?.last30DaysDaily, antigravity?.dailyForHeatmap]) {
+    for (const { day, apiEquivalent: cost } of rows ?? []) {
+      add(day, cost.equivalentUsd, cost.pricedTokens > 0, cost.pricedTokens < cost.totalTokens);
+    }
+  }
+  const coverage = (period: typeof daily): 'unpriced' | 'partial' | undefined =>
+    period.missing ? period.priced ? 'partial' : 'unpriced' : undefined;
+  return {
+    dailySpentUsd: daily.spent, monthlySpentUsd: monthly.spent, dayKey, monthKey,
+    dailyPricing: coverage(daily), monthlyPricing: coverage(monthly),
+    includesEstimatedEquivalent: Boolean(codex || antigravity),
+  };
 }
 
 function classifyBudgetLevel(percent: number): BudgetAlertLevel {

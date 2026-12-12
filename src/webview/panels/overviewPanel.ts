@@ -1,4 +1,4 @@
-import { computeBudgetProgress } from '../../budgetAlerts';
+import { computeBudgetProgress, summarizeBudgetSpend } from '../../budgetAlerts';
 import { renderExportButtons } from './exportButtons';
 import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
 import { I18n, achievementCopyFor, weeklyQuotaPaceCopy } from '../../i18n';
@@ -41,7 +41,6 @@ import {
   UsageData,
 } from '../../types';
 import {
-  dayKeyInZone,
   formatHourLabel,
   resolveTimeZone,
   rollingDayKeys,
@@ -74,47 +73,12 @@ export function renderBudgetProgressCard(this: WebviewHost): string {
     if (dailyBudgetUsd <= 0 && monthlyBudgetUsd <= 0) {
       return '';
     }
-    let summary = this.budgetSpendSummary;
-    if (!summary) {
-      const tz = I18n.getTimezone();
-      const now = Date.now();
-      const todayKey = dayKeyInZone(new Date(now), tz);
-      const monthPrefix = todayKey.slice(0, 7);
-      const codexOn = this.setting<boolean>('codex.enabled', true);
-      const agOn = this.setting<boolean>('antigravity.enabled', true);
-      const codexMonth = codexOn && this.codexView
-        ? (this.codexView.allTimeDaily ?? this.codexView.last30DaysDaily)
-            .filter((row) => row.day.startsWith(monthPrefix))
-            .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0)
-        : 0;
-      const agMonth = agOn && this.antigravityView
-        ? this.antigravityView.dailyForHeatmap
-            .filter((row) => row.day.startsWith(monthPrefix))
-            .reduce((acc, row) => acc + (row.apiEquivalent.pricedTokens > 0 ? row.apiEquivalent.equivalentUsd : 0), 0)
-        : 0;
-      const claudeDailyRows = this.dailyDataForEveryDay.length ? this.dailyDataForEveryDay : this.dailyDataForRolling30Days;
-      const claudeMonth = claudeDailyRows
-        .filter((row) => row.date.startsWith(monthPrefix))
-        .reduce((acc, row) => acc + (row.data.totalCost || 0), 0);
-      const codexTodayRow = codexOn && this.codexView
-        ? this.codexView.last30DaysDaily.find((r) => r.day === todayKey)
-        : undefined;
-      const dailySpentUsd =
-        (this.todayData?.totalCost ?? 0) +
-        (codexTodayRow && codexTodayRow.apiEquivalent.pricedTokens > 0
-          ? codexTodayRow.apiEquivalent.equivalentUsd
-          : 0) +
-        (agOn && this.antigravityView?.snapshotDay === todayKey && this.antigravityView.today.apiEquivalent.pricedTokens > 0
-          ? this.antigravityView.today.apiEquivalent.equivalentUsd
-          : 0);
-      summary = {
-        dailySpentUsd,
-        monthlySpentUsd: claudeMonth + codexMonth + agMonth,
-        includesEstimatedEquivalent: Boolean(
-          (codexOn && this.codexView) || (agOn && this.antigravityView),
-        ),
-      };
-    }
+    const summary = this.budgetSpendSummary ?? summarizeBudgetSpend(I18n.getTimezone(), {
+      claude: this.dailyDataForEveryDay.length ? this.dailyDataForEveryDay : this.dailyDataForRolling30Days,
+      claudeTimeZone: this.achievementCalendarTimeZone,
+      codex: this.setting<boolean>('codex.enabled', true) ? this.codexView : null,
+      antigravity: this.setting<boolean>('antigravity.enabled', true) ? this.antigravityView : null,
+    });
     const items = computeBudgetProgress({
       dailyBudgetUsd,
       monthlyBudgetUsd,
@@ -128,7 +92,15 @@ export function renderBudgetProgressCard(this: WebviewHost): string {
     const nav = I18n.t.dashboardNavigation;
     const esc = (text: string): string => this.escapeHtml(text);
     const rowsHtml = items.map((item) => {
-      const label = item.kind === 'daily' ? nav.budgetDaily : nav.budgetMonthly;
+      const period = item.kind === 'daily' ? nav.budgetDaily : nav.budgetMonthly;
+      const pricing = item.kind === 'daily' ? summary.dailyPricing : summary.monthlyPricing;
+      if (pricing === 'unpriced') {
+        return '<div class="budget-row" data-budget-kind="' + item.kind + '" data-budget-level="unpriced">' +
+          '<div class="budget-row-head"><span class="budget-row-label">' + esc(period) + '</span>' +
+          '<span class="budget-row-values">' + esc(I18n.apiHeatmap.unpriced + ' / ' + I18n.formatCurrency(item.limitUsd)) +
+          '</span></div></div>';
+      }
+      const label = pricing === 'partial' ? period + ' · ' + I18n.apiHeatmap.subtotal : period;
       const pctRounded = Math.max(0, Math.round(item.percent));
       const ariaNow = Math.min(100, pctRounded);
       const fillPct = Math.min(100, Math.max(0, item.percent)).toFixed(1);
@@ -669,7 +641,7 @@ export function renderCodexTodayHourly(this: WebviewHost, view: CodexUsageView):
     );
   }
 
-export function renderCodexHourlyBreakdown(this: WebviewHost, 
+export function renderCodexHourlyBreakdown(this: WebviewHost,
     rows: CodexHourlyUsageView[],
     coverage: {
       indexedFiles: number;
@@ -1003,7 +975,7 @@ export function codexProgressText(this: WebviewHost, progress: CodexRenderProgre
       formatters.formatBytes(progress.totalBytes);
   }
 
-export function renderUsageData(this: WebviewHost, 
+export function renderUsageData(this: WebviewHost,
     data: UsageData | null,
     provider: SettingProvider = 'claude',
     codexScope: CodexUsageScopeView | null = null,
@@ -1554,7 +1526,7 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
     return rolling30Summary + dailyBreakdown;
   }
 
-export function renderCodexMonthDailyDetail(this: WebviewHost, 
+export function renderCodexMonthDailyDetail(this: WebviewHost,
     month: string,
     rows: CodexDailyUsageView[],
   ): string {

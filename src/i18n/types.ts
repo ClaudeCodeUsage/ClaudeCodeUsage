@@ -425,6 +425,7 @@ export interface Translations {
     importSettingsDone: string;
     importSettingsNoChanges: string;
     importSettingsInvalid: string;
+    importSettingsFailed: string;
     importSettingsSkippedNote: string;
   };
   dashboardNavigation: {

@@ -79,6 +79,7 @@ export const bundle: LocaleBundle = {
       importSettingsConfirm: 'Aplicar {count} alterações portáteis de configuração? Segredos e caminhos locais permanecem intactos.',
       importSettingsDone: '{count} configurações atualizadas.',
       importSettingsNoChanges: 'Todas as configurações portáteis do backup já correspondem.',
+      importSettingsFailed: 'Não foi possível concluir a importação. Confira as configurações atuais antes de tentar novamente.',
       importSettingsInvalid: 'O arquivo selecionado não é um backup válido do Claude Code Usage.',
       importSettingsSkippedNote: '{skipped} chaves excluídas ou desconhecidas ignoradas.',
     },

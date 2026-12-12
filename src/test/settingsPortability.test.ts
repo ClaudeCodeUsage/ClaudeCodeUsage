@@ -102,3 +102,22 @@ test('parsePortableSettingsImport rejects oversized, malformed, and unsupported 
     { ok: false, errorCode: 'unsupported-version' },
   );
 });
+
+test('backups keep advice destinations, private text and local permissions on the original machine', () => {
+  const sensitive = {
+    'advice.apiUrl': 'https://example.invalid?token=private',
+    'advice.userContext': 'project /srv/private',
+    'advice.model': 'private-deployment',
+    'antigravity.quota.enabled': true,
+    enableSessionActions: true,
+    showCostliestMessages: true,
+  };
+  const backup = serializePortableSettings(makeSnapshot(sensitive));
+  for (const key of Object.keys(sensitive)) assert.ok(!(key in JSON.parse(backup).settings), key);
+  const result = parsePortableSettingsImport(JSON.stringify({
+    ...JSON.parse(backup), settings: { ...sensitive, dailyBudgetUsd: 20 },
+  }), makeSnapshot());
+  assert.ok(result.ok);
+  assert.deepEqual(result.changes.map(c => c.key), ['dailyBudgetUsd']);
+  assert.deepEqual(result.excludedKeys.sort(), Object.keys(sensitive).sort());
+});

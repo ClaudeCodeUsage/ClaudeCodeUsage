@@ -174,7 +174,7 @@ export function renderAntigravityHourlyChart(this: WebviewHost, rows: Antigravit
     return this.renderCodexHourlyChart(mapped);
   }
 
-export function renderAntigravityHourlyBreakdown(this: WebviewHost, 
+export function renderAntigravityHourlyBreakdown(this: WebviewHost,
     rows: AntigravityHourlyUsageView[],
     partial: boolean,
     day?: string,
@@ -313,7 +313,7 @@ export function renderAntigravityTodayData(this: WebviewHost): string {
       coverage;
   }
 
-export function renderAntigravityDailyTable(this: WebviewHost, 
+export function renderAntigravityDailyTable(this: WebviewHost,
     rows: AntigravityDailyUsageView[],
     hourlyByDay: Record<string, AntigravityHourlyUsageView[]>,
     detailIdPrefix: 'codex-hourly-detail-' | 'codex-alltime-hourly-detail-',
@@ -389,7 +389,7 @@ export function renderAntigravityMonthData(this: WebviewHost, selectedRange = fa
     return this.renderAntigravityScopeSummary(scope) + breakdown;
   }
 
-export function renderAntigravityMonthDailyDetail(this: WebviewHost, 
+export function renderAntigravityMonthDailyDetail(this: WebviewHost,
     month: string,
     rows: AntigravityDailyUsageView[],
     hourlyByDay: Record<string, AntigravityHourlyUsageView[]>,

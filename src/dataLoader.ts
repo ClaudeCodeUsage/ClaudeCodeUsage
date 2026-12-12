@@ -2775,6 +2775,7 @@ export class ClaudeDataLoader {
    */
   static getSessionBreakdown(
     records: ClaudeUsageRecord[], limit: number = 1000, timeZone: string = getTimezone(),
+    includeTokenOnly = false,
   ): ClaudeSessionUsage[] {
     const telemetryBySession = getClaudeRecordTelemetry(records);
     // Internal grouping tables have no inherited keys. Public rows/snapshots
@@ -2880,7 +2881,7 @@ export class ClaudeDataLoader {
     return sessions
       // messageCount now means user-typed prompts; keep sessions that have
       // real spend even if no prompt landed in the window (e.g. continuations).
-      .filter((s) => s.data.messageCount > 0 || s.data.totalCost > 0)
+      .filter((s) => s.data.messageCount > 0 || s.data.totalCost > 0 || (includeTokenOnly && hasBillableTokens(s.data)))
       .sort((a, b) => b.endTime.getTime() - a.endTime.getTime())
       .slice(0, limit);
   }

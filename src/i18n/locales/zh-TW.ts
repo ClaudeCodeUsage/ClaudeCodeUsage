@@ -79,6 +79,7 @@ export const bundle: LocaleBundle = {
       importSettingsConfirm: '套用 {count} 項可遷移設定變更？（金鑰與本機路徑維持不變）',
       importSettingsDone: '已套用 {count} 項設定更新。',
       importSettingsNoChanges: '備份中的所有可遷移設定皆與目前相符。',
+      importSettingsFailed: '未能完成設定匯入。請確認目前的設定後再試一次。',
       importSettingsInvalid: '所選檔案並非有效的 Claude Code Usage 設定備份。',
       importSettingsSkippedNote: '已略過 {skipped} 項排除或未知欄位。',
     },

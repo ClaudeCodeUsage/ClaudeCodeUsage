@@ -194,12 +194,12 @@ real account or an installed-VSIX capture.*
 
 ## What's new in 2.6
 
+- **Budgets and exports** — set daily or monthly budgets, opt into alerts, export usage as CSV or JSON, and back up dashboard preferences. Compare keeps cost estimates separate for each provider.
 - **Claude indexing and diagnostics** — a background worker saves a local usage index for reuse on startup. Inspect native thinking counts, cache lifetimes, effort, and subagent activity when your logs provide them.
 - **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available.
 - **Optional VS Code views** — enable status bar hover actions, a side-by-side provider summary, or the Usage Companion sidebar to check usage, quota, and session details.
 - **One date range across the dashboard** — choose a provider, then a view. Pick a preset or custom dates to compare Claude, Codex, and Antigravity over the same period, with estimates and quota shown separately.
 - **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, and edit model prices in a table.
-- **Less work per refresh** — the extension loads the selected language and dashboard view on demand. Hidden views defer updates and restore your place when you return.
 
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md).
 

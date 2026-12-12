@@ -1,4 +1,5 @@
 import type { ComparisonProjection, GlobalTimeRange } from './timeRangeProjection';
+import { comparisonTotals } from './comparisonTotals';
 import { resolveGlobalTimeRange } from './globalTimeRange';
 
 export type UsageExportFormat = 'csv' | 'json';
@@ -14,12 +15,12 @@ export interface UsageExportDailyRow {
   cacheReadTokens: number;
   cacheWriteTokens: number | null;
   totalTokens: number;
-  messagesOrTurns: number;
+  messagesOrTurns: number | null;
+  threads?: number;
 }
 
 export interface UsageExportSessionRow {
   provider: 'claude' | 'codex' | 'antigravity';
-  sessionTitle: string;
   projectName: string;
   models: readonly string[];
   lastActiveIso: string;
@@ -77,15 +78,10 @@ export function csvEscapeCell(value: unknown): string {
   return text;
 }
 
-export function sanitizeExportText(value: string | undefined | null, fallback = 'session'): string {
-  if (typeof value !== 'string') return fallback;
-  const cleaned = value
-    .replace(/[\x00-\x1f\x7f]/g, ' ')
-    .replace(/(?:[A-Za-z]:\\[^\s,;"]+|\/(?:Users|home|var|tmp|private|opt|etc)\/[^\s,;"]+)/g, (match) =>
-      sanitizeExportName(match, ''),
-    )
-    .trim();
-  return cleaned.slice(0, 120) || fallback;
+// Export model identifiers, never arbitrary free text or absolute paths.
+function exportModelId(value: string): string {
+  return /^[a-zA-Z0-9_][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9_.-]+)*$/.test(value)
+    ? value.slice(0, 120) : '';
 }
 
 /**
@@ -96,7 +92,7 @@ export function sanitizeExportName(value: string | undefined | null, fallback = 
   const cleaned = value.replace(/[\x00-\x1f\x7f]/g, ' ').trim();
   if (!cleaned) return fallback;
   const segment = /[\\/]/.test(cleaned)
-    ? cleaned.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? cleaned
+    ? cleaned.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? ''
     : cleaned;
   const result = segment.trim().slice(0, 120);
   return result || fallback;
@@ -117,7 +113,8 @@ function formatCsv(headers: readonly string[], rows: readonly (readonly unknown[
 }
 
 function buildCompareRows(projections: readonly ComparisonProjection[]) {
-  const providerRows = projections.map((p) => {
+  const rows = projections.length >= 2 ? [...projections, comparisonTotals(projections)] : projections;
+  return rows.map((p) => {
     const cacheHitRatePct =
       p.cacheHitRate !== undefined && Number.isFinite(p.cacheHitRate)
         ? roundNumber(p.cacheHitRate * 100, 1)
@@ -128,6 +125,7 @@ function buildCompareRows(projections: readonly ComparisonProjection[]) {
         : null;
     return {
       provider: p.provider,
+      partial: p.partial,
       active_days: p.activeDays,
       sessions: p.sessions ?? null,
       estimated_usd: roundNumber(p.estimatedUsd, 4),
@@ -138,62 +136,6 @@ function buildCompareRows(projections: readonly ComparisonProjection[]) {
       avg_cost_per_session_usd: avgCostPerSessionUsd,
     };
   });
-
-  if (projections.length >= 2) {
-    const unionDays = new Set<string>();
-    let totalCost = 0;
-    let hasCost = false;
-    let totalSessions = 0;
-    let hasSessions = false;
-    let totalFresh = 0;
-    let totalCacheRead = 0;
-    let totalCacheWrite = 0;
-    let hasCacheWrite = false;
-    let totalCacheDenom = 0;
-    let weightedCost = 0;
-    let weightedSessions = 0;
-
-    for (const p of projections) {
-      for (const day of p.daily) unionDays.add(day.day);
-      if (p.estimatedUsd !== undefined && Number.isFinite(p.estimatedUsd)) {
-        totalCost += p.estimatedUsd;
-        hasCost = true;
-      }
-      if (p.sessions !== undefined && Number.isFinite(p.sessions)) {
-        totalSessions += p.sessions;
-        hasSessions = true;
-      }
-      totalFresh += p.freshTokens;
-      totalCacheRead += p.cacheReadTokens;
-      if (p.cacheWriteTokens !== undefined && Number.isFinite(p.cacheWriteTokens)) {
-        totalCacheWrite += p.cacheWriteTokens;
-        hasCacheWrite = true;
-      }
-      totalCacheDenom += p.cacheDenominatorTokens;
-      if (
-        p.estimatedUsd !== undefined &&
-        Number.isFinite(p.estimatedUsd) &&
-        p.sessions !== undefined &&
-        p.sessions > 0
-      ) {
-        weightedCost += p.estimatedUsd;
-        weightedSessions += p.sessions;
-      }
-    }
-
-    providerRows.push({
-      provider: 'total' as never,
-      active_days: unionDays.size,
-      sessions: hasSessions ? totalSessions : null,
-      estimated_usd: hasCost ? roundNumber(totalCost, 4) : null,
-      uncached_tokens: Math.max(0, Math.round(totalFresh)),
-      cache_read_tokens: Math.max(0, Math.round(totalCacheRead)),
-      cache_write_tokens: hasCacheWrite ? Math.max(0, Math.round(totalCacheWrite)) : null,
-      cache_hit_rate_pct: totalCacheDenom > 0 ? roundNumber((totalCacheRead / totalCacheDenom) * 100, 1) : null,
-      avg_cost_per_session_usd: weightedSessions > 0 ? roundNumber(weightedCost / weightedSessions, 4) : null,
-    });
-  }
-  return providerRows;
 }
 
 export function buildUsageExport(input: UsageExportInput): UsageExportPayload {
@@ -220,6 +162,7 @@ export function buildUsageExport(input: UsageExportInput): UsageExportPayload {
       'cache_write_tokens',
       'total_tokens',
       'messages_or_turns',
+      'threads',
     ];
     structuredRows = (input.dailyRows ?? []).map((row) => ({
       date: row.date,
@@ -230,13 +173,14 @@ export function buildUsageExport(input: UsageExportInput): UsageExportPayload {
       cache_read_tokens: Math.max(0, Math.round(row.cacheReadTokens)),
       cache_write_tokens: row.cacheWriteTokens !== null ? Math.max(0, Math.round(row.cacheWriteTokens)) : null,
       total_tokens: Math.max(0, Math.round(row.totalTokens)),
-      messages_or_turns: Math.max(0, Math.round(row.messagesOrTurns)),
+      messages_or_turns: row.messagesOrTurns === null ? null : Math.max(0, Math.round(row.messagesOrTurns)),
+      threads: row.threads ?? null,
     }));
     csvRows = structuredRows.map((row) => csvHeaders.map((key) => row[key]));
   } else if (input.dataset === 'sessions') {
     csvHeaders = [
       'provider',
-      'session_title',
+      'session_number',
       'project_name',
       'models',
       'last_active_iso',
@@ -245,11 +189,11 @@ export function buildUsageExport(input: UsageExportInput): UsageExportPayload {
       'total_tokens',
       'cache_hit_rate_pct',
     ];
-    structuredRows = (input.sessionRows ?? []).map((row) => ({
+    structuredRows = (input.sessionRows ?? []).map((row, index) => ({
       provider: row.provider,
-      session_title: sanitizeExportText(row.sessionTitle, 'session'),
+      session_number: index + 1,
       project_name: sanitizeExportName(row.projectName, 'unattributed'),
-      models: row.models.map((m) => sanitizeExportText(m, '')).filter(Boolean).join('; '),
+      models: row.models.map(exportModelId).filter(Boolean).join('; '),
       last_active_iso: row.lastActiveIso,
       duration_ms: Math.max(0, Math.round(row.durationMs)),
       estimated_usd: roundNumber(row.estimatedUsd, 4),
@@ -282,6 +226,7 @@ export function buildUsageExport(input: UsageExportInput): UsageExportPayload {
   } else {
     csvHeaders = [
       'provider',
+      'partial',
       'active_days',
       'sessions',
       'estimated_usd',

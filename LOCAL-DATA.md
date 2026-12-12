@@ -29,6 +29,30 @@ credential, account-separation or explicit-network-consent restrictions.
 | Local achievements (2.5.0) | Verified numeric usage and deliberate allowlisted local actions | A ≤64 KiB award envelope with public IDs, sequence/reason/unread state and optional first-record day/zone; safe setting-key/feature enums (never values), hour-streak maximum and qualified four-week peak | Default on; off stops new grants and extra proof work. Clear all removes exact achievement state and retains only an empty clear fence | None; sharing requires explicit local preview/export, not GitHub authentication |
 | Advice API key | User-provided secret | Secret value in VS Code SecretStorage only | Until the key or all derived data is cleared | Used only as the authorization credential for the explicitly configured endpoint |
 
+## Usage reports, budgets and settings backups (2.6.0)
+
+CSV and JSON reports use indexed data for the selected provider and dates. Session and
+project exports can include rows beyond the dashboard display limits. Session numbers
+are local to each file. Titles, raw session IDs, prompts and replies are omitted.
+Review project basenames, model identifiers, activity times, usage and estimates before
+sharing. Codex daily reports record `threads` and leave the message count blank.
+In Compare, `partial` marks incomplete index coverage. It does not certify pricing
+coverage. Costs and per-session averages stay provider-specific. Unavailable totals
+use empty CSV cells or JSON `null`.
+
+Daily and monthly budgets use available estimates from enabled providers in the
+configured time zone, independent of dashboard date filters. Quota and budget
+notifications default off. Fired thresholds live in this extension host's memory.
+Budgets do not limit actual usage.
+
+Backups may contain budgets, custom model prices and status bar templates. They exclude
+API keys, advice endpoints and models, personal context, data and executable paths,
+and machine-specific permissions such as quota lookup and session actions.
+Import checks the format, version and 256 KiB limit, skips ineligible entries and
+requires confirmation before writing. Failed writes trigger a rollback attempt.
+Check settings if storage remains unavailable. Reports and backups go to the location
+you select. The extension does not upload them or remove them when clearing local data.
+
 ## Claude index, dashboard restore, and session drawer (2.6.0)
 
 Claude stores a rebuildable schema-1 checkpoint in VS Code extension global

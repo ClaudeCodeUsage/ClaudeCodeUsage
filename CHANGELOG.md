@@ -6,16 +6,13 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
-### Fixed
-- Large Claude conversation logs load the most recent ten prompt rounds using a bounded tail read.
-- Live Claude usage refreshes publish the dashboard before deferred index saves. The extension flushes pending writes on shutdown.
-- Claude diagnostic analyses refresh when usage records, pricing, or the time zone changes.
-- macOS Keychain access times out after five seconds and sends refreshed credentials through standard input.
+### 2.6.0
 
-## [2.6.0] - 2026-12-02
-
-### Added
-- **Budget limits, quota alerts, structured CSV/JSON export, Compare totals & portable settings** — adds optional daily/monthly USD budget progress bars and opt-in threshold notifications (`budgetAlertNotifications`), sanitized `CSV`/`JSON` export across Daily, Sessions, Projects, and Compare datasets (with formula-injection and path-privacy guards), Compare `Total` column / cache-hit rate / per-session average cost + clickable top-model drill-downs, and JSON backup/restore for portable dashboard settings (excluding secrets and machine paths).
+#### Added
+- **Budgets and alerts** — set daily or monthly USD budgets in Settings. Notifications for budget and quota thresholds are optional. The dashboard marks missing prices and shows the priced subtotal when only part of the usage has an estimate.
+- **Usage reports** — save daily, session, project or comparison data as CSV or JSON for the selected dates. Session rows use numbers local to the file. Codex daily reports distinguish threads from messages. Project names and model identifiers remain visible, so review files before sharing.
+- **Compare** — see active days, sessions, cache usage and weighted cache hit rate across providers. Cost and cost per session stay separate for each provider. A dash means the combined figure is unavailable.
+- **Settings backup** — move dashboard preferences between installations using a JSON file. Review the change count before import. Credentials, advice destinations, personal context and machine paths stay on the original machine.
 - **Global dashboard time range** — Today, 7 days, 30 days, All Time, and custom dates apply across the dashboard. Compare aligns the available providers on the same calendar dates and keeps local API cost estimates separate from subscription quotas.
 - **Session drill-down and conversation drawer** — open Sessions from a heatmap day, model, project, or branch. Combine removable filters with search and sorting, then open session telemetry in place. The Claude drawer reads local turns on demand and highlights slow turns and cache breaks.
 - **Settings tools** — search by setting label, key, or description, filter to modified values, and reset settings individually. Preview quota and usage templates with clickable placeholders, and edit custom model prices in a visual table synchronized with JSON.
@@ -27,13 +24,20 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - **Claude official quota 5h burn countdown & manual refresh** — adds an in-memory 5-hour burn-rate / cap-hit ETA estimator, layered quota card (5h, 7d, per-model caps, Extra Usage), credential-source indicator (including macOS Keychain hint), a `{5h.eta}` status bar placeholder, and a manual quota refresh action.
 - **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
 
-### Changed
+#### Changed
 - The dashboard uses provider tabs and up to five domain tabs. Settings opens from the top bar, and Projects, Branches, and Workflows are grouped under Workspaces. Existing tab routes continue to open their corresponding views.
 - The production esbuild build bundles the extension and its Workers, loads translation chunks on demand, and ships reusable dashboard and Companion JavaScript and CSS separately from the HTML. The development build keeps TypeScript modules available for tests.
 - Dashboard refreshes render only the selected tab and reuse cached panels. Hidden panels defer rendering and patch delivery. On reveal the dashboard restores the tab, date range, filters, disclosures, metric, and scroll position.
 - VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.
 
-### Fixed
+#### Fixed
+- Large Claude conversation logs load the most recent ten prompt rounds using a bounded tail read.
+- Live Claude usage refreshes publish the dashboard before deferred index saves. The extension flushes pending writes on shutdown.
+- Claude diagnostic analyses refresh when usage records, pricing, or the time zone changes.
+- macOS Keychain access times out after five seconds and sends refreshed credentials through standard input.
+- Budget alerts follow the selected time zone and avoid counting a previous day's snapshot after midnight. Pausing dashboard refresh leaves optional notifications active.
+- Session and project exports include indexed rows beyond the dashboard display limits. Starting an export from Compare respects the selected report type.
+- Settings import checks file size before reading and attempts to restore previous settings if a write fails.
 - **Dashboard and Companion polish** — aligns heatmap columns and month labels, preserves tri-provider sharing settings, gives sharing fields and Weekly Value dates more room, improves dark-theme controls and Compare trend bars, widens the time range on session drill-down, and refines session filters, drawer search, and Companion utilization indicators.
 - **Codex paginated rollout reconciliation** — recognizes `history_mode: "paginated"` + `history_base` continuation segments in deduplication and achievement proofs so full Codex history reconciles without being held as ambiguous duplicates or forcing a full disk rescan.
 

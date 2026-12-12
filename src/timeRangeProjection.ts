@@ -64,11 +64,15 @@ function groupClaudeRecords(
 
 export function projectClaudeRange(
   source: ClaudeRangeSource, bounds: CivilDayRange, timeZone: string, section: RangeSection = 'overview',
+  purpose: 'dashboard' | 'export' = 'dashboard',
 ) {
   const all = bounds.startDayKey === null && !source.daily.some(({ date }) => date > bounds.endDayKey);
   const hasCivilRows = !source.timeZone || resolveTimeZone(source.timeZone) === resolveTimeZone(timeZone);
-  const needsRecords = !hasCivilRows || source.daily.length === 0 || section === 'insights' || (!all && section !== 'overview');
   const sourceRecords = source.records ?? [];
+  // Materialized all-time detail rows are capped for rendering. Only explicit
+  // exports rebuild those groups from the accepted, in-memory record set.
+  const exportDetails = purpose === 'export' && (section === 'sessions' || section === 'workspaces') && sourceRecords.length > 0;
+  const needsRecords = exportDetails || !hasCivilRows || source.daily.length === 0 || section === 'insights' || (!all && section !== 'overview');
   const records = needsRecords && sourceRecords.length > 0
     ? selectClaudeRecords(sourceRecords, bounds, timeZone) : [];
   const daily: ClaudeDailyPoint[] =
@@ -85,7 +89,8 @@ export function projectClaudeRange(
   const fullSessions = source.sessions ?? [];
   let sessions: readonly SessionUsage[] = [];
   if (section === 'sessions') {
-    if (all) sessions = fullSessions;
+    if (exportDetails) sessions = ClaudeDataLoader.getSessionBreakdown(records, Number.POSITIVE_INFINITY, timeZone, true);
+    else if (all) sessions = fullSessions;
     else {
       const completeRows = new Map(fullSessions
         .filter((session) => timestampIncluded(session.startTime) && timestampIncluded(session.endTime))
@@ -95,14 +100,14 @@ export function projectClaudeRange(
         : [...completeRows.values()];
     }
   }
-  const projects = section !== 'workspaces' ? [] : all ? source.projects ?? []
+  const projects = section !== 'workspaces' ? [] : all && !exportDetails ? source.projects ?? []
     : sourceRecords.length ? ClaudeDataLoader.getProjectBreakdown(
-        records, 60, source.groupingMode, source.projects ?? [],
+        records, exportDetails ? Number.POSITIVE_INFINITY : 60, source.groupingMode, source.projects ?? [],
       ) : (source.projects ?? []).filter((project) => dayKeyInRange(dayKeyInZone(project.lastSeen, timeZone), bounds));
-  const branches = section !== 'workspaces' ? [] : all ? source.branches ?? []
+  const branches = section !== 'workspaces' || exportDetails ? [] : all ? source.branches ?? []
     : sourceRecords.length ? ClaudeDataLoader.getBranchBreakdown(records, 60, true)
       : (source.branches ?? []).filter((branch) => dayKeyInRange(dayKeyInZone(branch.lastSeen, timeZone), bounds));
-  const workflows = section !== 'workspaces' ? [] : all ? source.workflows ?? []
+  const workflows = section !== 'workspaces' || exportDetails ? [] : all ? source.workflows ?? []
     : sourceRecords.length ? ClaudeDataLoader.getWorkflowBreakdown(records)
       : (source.workflows ?? []).filter((workflow) => dayKeyInRange(dayKeyInZone(workflow.endTime, timeZone), bounds));
 
@@ -147,6 +152,7 @@ function codexRangeFallback(
 
 export function projectCodexRange(
   view: CodexUsageView, bounds: CivilDayRange, section: RangeSection = 'overview',
+  purpose: 'dashboard' | 'export' = 'dashboard',
 ): CodexUsageRange {
   const allRows = view.allTimeDaily ?? view.daily;
   const scopedToSingleDay = bounds.startDayKey === bounds.endDayKey ? bounds.endDayKey : null;
@@ -161,8 +167,9 @@ export function projectCodexRange(
     else if (bounds.startDayKey === rollingStart(asOfDay, 30)) materialized = view.last30Days;
   }
 
-  if ((!materialized || (!allTime && (section === 'sessions' || section === 'workspaces'))) && view.readUsageRange) {
-    return view.readUsageRange((day) => dayKeyInRange(day, bounds), scopedToSingleDay, section);
+  const sessionExport = purpose === 'export' && section === 'sessions' ? (allTime ? 'all' : 'range') : undefined;
+  if ((sessionExport || !materialized || (!allTime && (section === 'sessions' || section === 'workspaces'))) && view.readUsageRange) {
+    return view.readUsageRange((day) => dayKeyInRange(day, bounds), scopedToSingleDay, section, sessionExport);
   }
   const daily = sliceDailyPoints(allRows, bounds, ({ day }) => day);
   const scope = materialized ?? codexRangeFallback(view, bounds, daily);
@@ -325,7 +332,8 @@ export function projectComparison(
       cacheReadTokens: scope.total.cachedInput,
       cacheDenominatorTokens,
       cacheHitRate:
-        cacheDenominatorTokens > 0 ? Math.min(1, scope.total.cachedInput / cacheDenominatorTokens) : undefined,
+        scope.cacheInputComplete !== false && cacheDenominatorTokens > 0
+          ? Math.min(1, scope.total.cachedInput / cacheDenominatorTokens) : undefined,
       estimatedUsd: priced(cost) ?? (!partial && matchingZone && scope.total.processed === 0 ? 0 : undefined),
       partial: partial || !matchingZone,
       daily: active.map(({ day, total, apiEquivalent }) => ({

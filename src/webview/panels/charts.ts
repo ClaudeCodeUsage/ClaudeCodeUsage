@@ -16,7 +16,7 @@ import {
 } from '../../types';
 import type { WebviewHost } from '../types';
 
-export function renderCompositionChart(this: WebviewHost, 
+export function renderCompositionChart(this: WebviewHost,
     items: { label: string; data: UsageData | CodexMetricTotals; key?: string }[],
     provider: SettingProvider = 'claude',
     drilldown: 'month' | 'codex-hour' | 'none' = items.some((item) => item.key)
@@ -140,7 +140,7 @@ export function renderCompositionChart(this: WebviewHost,
     );
   }
 
-export function renderDailyChart(this: WebviewHost, 
+export function renderDailyChart(this: WebviewHost,
     provider: SettingProvider = 'claude',
     claudeRows: { date: string; data: UsageData }[] = this.dailyDataForRolling30Days,
     claudeInteractiveDays?: ReadonlySet<string>,
@@ -252,7 +252,7 @@ export function codexCostLabel(this: WebviewHost, cost: EquivalentCostBreakdown,
       : '—';
   }
 
-export function renderMainCostChart(this: WebviewHost, 
+export function renderMainCostChart(this: WebviewHost,
     sortedData: Array<{
       date: string;
       data: UsageData | {
@@ -433,7 +433,7 @@ export function renderCodexHourlyChart(this: WebviewHost, rows: CodexHourlyUsage
       '<div class="hc-xlabels">' + labels + '</div></div></div></div>';
   }
 
-export function renderHourlyChart(this: WebviewHost, 
+export function renderHourlyChart(this: WebviewHost,
     hourlyRows: { hour: string; data: UsageData }[] = this.hourlyDataForToday,
   ): string {
     if (hourlyRows.length === 0) {

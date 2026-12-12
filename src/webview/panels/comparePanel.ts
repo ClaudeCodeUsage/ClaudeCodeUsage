@@ -20,6 +20,7 @@ import {
 import {
   projectComparison, resolveGlobalTimeRange, type ComparisonProjection,
 } from '../../timeRangeProjection';
+import { comparisonTotals } from '../../comparisonTotals';
 import type { WebviewHost } from '../types';
 import { shareCardConfig } from '../types';
 import { combinedHeatmapUiCopy } from '../sharingCopy';
@@ -250,7 +251,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '</section>';
   }
 
-export function renderSharingPresentationPlaceholder(this: WebviewHost, 
+export function renderSharingPresentationPlaceholder(this: WebviewHost,
     template: SharingTemplate,
     title: string,
     description: string,
@@ -388,53 +389,7 @@ export function renderCompareUsage(this: WebviewHost): string {
       '</div></article>';
   }).join('');
   const showTotal = projections.length >= 2;
-  const unionDays = new Set<string>();
-  let totalCost = 0;
-  let hasAnyCost = false;
-  let totalSessions = 0;
-  let hasAnySessions = false;
-  let totalFresh = 0;
-  let totalCacheRead = 0;
-  let totalCacheWrite = 0;
-  let hasAnyCacheWrite = false;
-  let totalCacheDenom = 0;
-  let avgWeightedCost = 0;
-  let avgWeightedSessions = 0;
-  let missingSessionsForPricedProvider = false;
-  for (const p of projections) {
-    for (const day of p.daily) unionDays.add(day.day);
-    if (p.estimatedUsd !== undefined && Number.isFinite(p.estimatedUsd)) {
-      totalCost += p.estimatedUsd;
-      hasAnyCost = true;
-    }
-    if (p.sessions !== undefined && Number.isFinite(p.sessions)) {
-      totalSessions += p.sessions;
-      hasAnySessions = true;
-    }
-    totalFresh += p.freshTokens;
-    totalCacheRead += p.cacheReadTokens;
-    if (p.cacheWriteTokens !== undefined && Number.isFinite(p.cacheWriteTokens)) {
-      totalCacheWrite += p.cacheWriteTokens;
-      hasAnyCacheWrite = true;
-    }
-    totalCacheDenom += p.cacheDenominatorTokens;
-    if (
-      p.estimatedUsd !== undefined &&
-      Number.isFinite(p.estimatedUsd) &&
-      p.sessions !== undefined &&
-      p.sessions > 0
-    ) {
-      avgWeightedCost += p.estimatedUsd;
-      avgWeightedSessions += p.sessions;
-    } else if (
-      p.estimatedUsd !== undefined &&
-      Number.isFinite(p.estimatedUsd) &&
-      p.estimatedUsd > 0 &&
-      !(p.sessions !== undefined && p.sessions > 0)
-    ) {
-      missingSessionsForPricedProvider = true;
-    }
-  }
+  const totals = comparisonTotals(projections);
   const formatAvgCost = (p: ComparisonProjection): string =>
     p.estimatedUsd !== undefined && p.sessions !== undefined && p.sessions > 0
       ? currency(p.estimatedUsd / p.sessions)
@@ -450,49 +405,49 @@ export function renderCompareUsage(this: WebviewHost): string {
       id: 'estimated-cost',
       label: estimatedCost,
       value: (p) => currency(p.estimatedUsd),
-      total: () => currency(hasAnyCost ? totalCost : undefined),
+      total: () => unavailable,
     },
     {
       id: 'active-days',
       label: copy.compareActiveDays,
       value: (p) => number(p.activeDays),
-      total: () => number(unionDays.size),
+      total: () => number(totals.activeDays),
     },
     {
       id: 'sessions',
       label: popup.sessions,
       value: (p) => number(p.sessions),
-      total: () => number(hasAnySessions ? totalSessions : undefined),
+      total: () => number(totals.sessions),
     },
     {
       id: 'uncached-tokens',
       label: copy.compareFreshTokens,
       value: (p) => number(p.freshTokens),
-      total: () => number(totalFresh),
+      total: () => number(totals.freshTokens),
     },
     {
       id: 'cache-read',
       label: cacheRead,
       value: (p) => number(p.cacheReadTokens),
-      total: () => number(totalCacheRead),
+      total: () => number(totals.cacheReadTokens),
     },
     {
       id: 'cache-write',
       label: cacheWrite,
       value: (p) => number(p.cacheWriteTokens),
-      total: () => number(hasAnyCacheWrite ? totalCacheWrite : undefined),
+      total: () => number(totals.cacheWriteTokens),
     },
     {
       id: 'cache-hit-rate',
       label: copy.compareCacheHitRate,
       value: (p) => p.cacheHitRate !== undefined ? escape(this.formatPercent(p.cacheHitRate)) : unavailable,
-      total: () => totalCacheDenom > 0 ? escape(this.formatPercent(totalCacheRead / totalCacheDenom)) : unavailable,
+      total: () => totals.cacheHitRate !== undefined ? escape(this.formatPercent(totals.cacheHitRate)) : unavailable,
     },
     {
       id: 'avg-cost-per-session',
       label: copy.compareAvgCostPerSession,
       value: (p) => formatAvgCost(p),
-      total: () => !missingSessionsForPricedProvider && avgWeightedSessions > 0 ? currency(avgWeightedCost / avgWeightedSessions) : unavailable,
+      total: () => unavailable,
     },
   ];
   const table = '<div class="daily-table-container compare-table-scroll" role="region" tabindex="0" aria-labelledby="compare-metrics-caption">' +
