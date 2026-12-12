@@ -1763,7 +1763,7 @@ export class UsageWebviewProvider {
       state.openDetails = input.openDetails.slice(0, 64).filter(
         (item): item is string =>
           typeof item === 'string' &&
-          /^(?:combined-notes|costly-\d{1,6}|project-(?:filter|basis)-(?:claude|codex|antigravity)|(?:achievement|codex-insight):[a-z][a-z0-9-]{0,63}|analysis:(?:claude:tools|codex:behavior)|diagnostics:(?:claude|codex|antigravity):(?:models|roles|method:[a-z-]{1,24}))$/.test(item),
+          /^(?:overview:claude:quota|costly-\d{1,6}|project-(?:filter|basis)-(?:claude|codex|antigravity)|(?:achievement|codex-insight):[a-z][a-z0-9-]{0,63}|analysis:(?:claude:tools|codex:behavior)|diagnostics:(?:claude|codex|antigravity):(?:models|roles|method:[a-z-]{1,24}))$/.test(item),
       );
     }
     if (input.scrollPositions && typeof input.scrollPositions === 'object' && !Array.isArray(input.scrollPositions)) {

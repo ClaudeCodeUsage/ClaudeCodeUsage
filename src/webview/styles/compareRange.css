@@ -19,15 +19,22 @@
 .compare-usage > .model-details {
   margin: 0 0 var(--ccu-space-3);
 }
-.compare-usage .summary-item {
-  min-width: 0;
+.compare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ccu-space-2);
 }
-.compare-usage .summary-item h3,
-.compare-usage .summary-item p {
-  margin: 0 0 var(--ccu-space-2);
+.compare-metrics small {
+  display: block;
+  min-width: 5em;
+  color: var(--vscode-foreground);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: normal;
 }
-.compare-cost-note {
-  margin: var(--ccu-space-3) 0;
+.compare-metrics [data-compare-metric="estimated-cost"] td {
+  font-weight: 600;
 }
 .compare-table-scroll {
   max-width: 100%;
@@ -43,11 +50,20 @@
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
-.compare-metrics thead th:first-child,
-.compare-metrics tbody th[scope="row"] {
+.compare-metrics thead th:first-child {
   inset-inline-start: 0;
-  max-width: 10rem;
+  z-index: 2;
+}
+.compare-metrics tbody th[scope="row"] {
+  position: sticky;
+  background-color: var(--vscode-editor-background);
+  inset-inline-start: 0;
+  max-width: min(10rem, 30vw);
   z-index: 1;
+}
+.compare-metrics th:not(:first-child),
+.compare-metrics tbody td {
+  text-align: end;
 }
 .compare-metrics td {
   white-space: nowrap;
@@ -64,7 +80,7 @@
 .compare-trend-matrix,
 .compare-trend-row {
   display: grid;
-  grid-template-columns: minmax(0, min(22%, 9rem)) repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, min(30%, 9rem)) repeat(2, minmax(0, 1fr));
   gap: var(--ccu-space-2);
   align-items: center;
 }
@@ -91,6 +107,9 @@
   fill: currentColor;
   opacity: 0.92;
 }
+.compare-models .summary-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+}
 .compare-models .summary-grid > section {
   min-width: 0;
   border-block-start: 1px solid var(--vscode-panel-border);
@@ -98,13 +117,20 @@
 }
 .compare-models ol {
   margin: 0;
-  padding-inline-start: 1.5em;
+  padding-inline-start: 0;
 }
 .compare-models li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ccu-space-1);
   margin-block: var(--ccu-space-1);
 }
+.compare-models li > span {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
 .compare-models li strong {
-  margin-inline-start: var(--ccu-space-2);
   font-variant-numeric: tabular-nums;
 }
 .compare-total-col {

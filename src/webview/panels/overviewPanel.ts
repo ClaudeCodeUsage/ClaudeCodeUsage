@@ -1808,13 +1808,13 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
         ? I18n.t.providers.antigravityBeta
         : I18n.t.providers.claude;
     const heading = this.escapeHtml(`${copy.title} · ${providerLabel}`);
+    const comparing = this.currentProvider === 'compare';
     const notes = [
-      copy.description,
-      copy.historyFromLogs,
+      ...(!comparing ? [copy.description, copy.historyFromLogs] : []),
       ...(points.some((point) => point.basis === 'calendar-usage')
         ? [copy.calendarFallback]
         : []),
-      ...(provider === 'codex' ? [copy.multiAccount] : []),
+      ...(!comparing && provider === 'codex' ? [copy.multiAccount] : []),
       ...(provider === 'codex' && points.some((point) => point.boundaryUncertain)
         ? [copy.boundaryApproximation]
         : []),
@@ -1826,6 +1826,8 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
         : []),
     ].map((line) => this.escapeHtml(line)).join('<br>');
     if (points.length === 0) {
+      if (comparing) return '<div class="daily-breakdown"><div class="section-header"><h3>' +
+        heading + '</h3></div><p class="model-details">' + this.escapeHtml(copy.noData) + '</p></div>';
       return '<div class="daily-breakdown"><div class="section-header"><h3>' +
         heading + '</h3></div><p class="table-hint">' + notes + '</p>' +
         '<div class="no-data"><p>' + this.escapeHtml(copy.noData) + '</p></div></div>';
@@ -1947,12 +1949,13 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
       '<td class="number-cell">' + this.formatPercent(point.pricingCoverage) + '</td></tr>',
     ).join('');
     return '<div class="daily-breakdown"><div class="section-header"><h3>' + heading +
-      '</h3></div><p class="table-hint">' + notes + '</p>' + chart +
+      '</h3></div>' + (comparing ? '' : '<p class="table-hint">' + notes + '</p>') + chart +
       '<details class="weekly-value-details"><summary>' + this.escapeHtml(copy.periodDetails) +
       '</summary><div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
       '<th>' + this.escapeHtml(copy.period) + '</th><th>' + this.escapeHtml(copy.usedValue) + '</th>' +
       '<th>' + this.escapeHtml(copy.utilization) + '</th><th>' + this.escapeHtml(copy.fullValue) + '</th>' +
       '<th>' + this.escapeHtml(copy.unusedValue) + '</th><th>' + this.escapeHtml(copy.confidence) + '</th>' +
       '<th>' + this.escapeHtml(copy.pricingCoverage) + '</th></tr></thead><tbody>' +
-      tableRows + '</tbody></table></div></details></div>';
+      tableRows + '</tbody></table></div>' +
+      (comparing && notes ? '<p class="table-hint">' + notes + '</p>' : '') + '</details></div>';
   }

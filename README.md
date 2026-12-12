@@ -200,7 +200,7 @@ real account or an installed-VSIX capture.*
 - **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available.
 - Codex estimates now include GPT-6.3 Astra. Antigravity marks inferred projects when file operations match a single registered folder.
 - **Optional VS Code views** — enable status bar hover actions, a side-by-side provider summary, or the Usage Companion sidebar to check usage, quota, and session details.
-- **One date range across the dashboard** — choose a provider, then a view. Pick a preset or custom dates to compare Claude, Codex, and Antigravity over the same period, with estimates and quota shown separately.
+- **One date range across the dashboard** — Choose dates above the data. Compare providers first, then open the sharing tools. Expand the Claude quota forecast below the usage summary.
 - **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, and edit model prices in a table.
 
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md).

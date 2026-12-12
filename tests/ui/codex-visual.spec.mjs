@@ -749,12 +749,12 @@ test('Compare shows both weekly panels by default and hides only those panels wh
   await openCompare(page);
   await expect(page.locator('#provider-panel')).toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
   await expect(page.locator('#provider-panel')).toContainText('Weekly subscription allowance · API-equivalent estimate · Codex');
-  await expect(page.locator('#provider-panel .usage-summary .summary-item')).toHaveCount(2);
+  await expect(page.locator('#compare-usage .compare-provider-name')).toHaveText(['Claude', 'Codex']);
 
   await openCompare(page, { weeklyValue: false });
   await expect(page.locator('#provider-panel')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Claude');
   await expect(page.locator('#provider-panel')).not.toContainText('Weekly subscription allowance · API-equivalent estimate · Codex');
-  await expect(page.locator('#provider-panel .usage-summary .summary-item')).toHaveCount(2);
+  await expect(page.locator('#compare-usage .compare-provider-name')).toHaveText(['Claude', 'Codex']);
   await expect(page.locator('#provider-panel .usage-summary')).toContainText('Claude');
   await expect(page.locator('#provider-panel .usage-summary')).toContainText('Codex');
 });

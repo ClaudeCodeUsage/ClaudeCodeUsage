@@ -2320,36 +2320,16 @@
       }
       .combined-share-header {
         display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: var(--ccu-space-4);
-        margin-bottom: var(--ccu-space-5);
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--ccu-space-3);
+        margin-bottom: var(--ccu-space-3);
       }
       .combined-share-header h2 {
-        margin: 3px 0 5px;
-      }
-      .combined-share-header p {
-        max-width: 760px;
         margin: 0;
-        color: var(--vscode-descriptionForeground);
-        line-height: 1.5;
       }
-      .combined-share-eyebrow {
-        color: var(--vscode-charts-purple);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-      }
-      .combined-private-badge {
-        flex: 0 0 auto;
-        padding: 5px 9px;
-        border: 1px solid var(--ccu-border);
-        border-radius: 999px;
-        background: var(--ccu-surface-subtle);
-        color: var(--vscode-foreground);
-        font-size: 10px;
-        white-space: nowrap;
+      .combined-share-header button {
+        margin-inline-start: auto;
       }
       .combined-share-layout {
         display: grid;
@@ -2357,11 +2337,20 @@
         gap: var(--ccu-space-4);
         align-items: start;
       }
-      .sharing-template-field {
+      .combined-share-header .sharing-template-field {
+        display: flex;
+        flex-flow: row wrap;
+        flex: 1 1 19rem;
+        align-items: center;
+        gap: var(--ccu-space-2);
+        min-width: 0;
         max-width: 480px;
-        margin: 0 0 var(--ccu-space-3);
+        margin: 0;
       }
       .sharing-template-field select {
+        flex: 1 1 12rem;
+        min-width: 0;
+        max-width: 100%;
         min-height: 34px;
         font-family: var(--vscode-font-family);
       }
@@ -2541,15 +2530,6 @@
       }
       .combined-privacy-preview p {
         margin: 0;
-      }
-      .combined-notes-details {
-        margin-top: var(--ccu-space-2);
-        font-size: 11px;
-        color: var(--vscode-foreground);
-      }
-      .combined-notes-details > summary {
-        cursor: pointer;
-        width: fit-content;
       }
       [data-codex-mix] {
         display: flex;
@@ -3595,12 +3575,9 @@
         .combined-heatmap-panel {
           padding: var(--ccu-space-3);
         }
-        .combined-share-header {
-          flex-direction: column;
-          gap: var(--ccu-space-2);
-        }
-        .combined-private-badge {
-          white-space: normal;
+        .combined-share-header .sharing-template-field {
+          flex-basis: 100%;
+          order: 1;
         }
         .combined-heatmap-controls {
           grid-template-columns: minmax(0, 1fr);

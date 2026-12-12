@@ -98,19 +98,9 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       paletteChoice('codexBlue', copy.codexBlue, ['#eff6ff', '#93c5fd', '#3b82f6', '#1d4ed8']) +
       paletteChoice('githubGreen', copy.githubGreen, ['#dafbe1', '#6fdd8b', '#2da44e', '#116329']) +
       paletteChoice('custom', copy.customPalette, ['#eee8f8', '#bca5e6', '#8668c7', '#4f2f87']);
-    const notesSummaryLabel: Record<string, string> = {
-      'zh-CN': '口径与隐私说明',
-      'zh-TW': '口徑與隱私說明',
-      'de-DE': 'Hinweise & Methodik',
-      ja: '注記と集計基準',
-      ko: '참고 및 집계 기준',
-      'pt-BR': 'Notas e metodologia',
-      id: 'Catatan & metodologi',
-      tr: 'Notlar ve yöntem',
-    };
     const combinedPresentation = artifact ? '<section class="sharing-presentation combined-sharing-presentation"' +
       presentationState('combinedHeatmap') + ' aria-labelledby="combinedPresentationHeading">' +
-      '<h3 id="combinedPresentationHeading" class="sharing-presentation-title">' +
+      '<h3 id="combinedPresentationHeading" class="sr-only">' +
       this.escapeHtml(workspaceCopy.combinedPresentation) + '</h3>' +
       '<div class="combined-share-layout">' +
       '<div class="combined-preview-column">' +
@@ -160,7 +150,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '<option value="standard" selected>' + this.escapeHtml(apiCopy.presentationStandard) + '</option>' +
       '<option value="compact">' + this.escapeHtml(apiCopy.presentationCompact) + '</option></select></label>' +
       '<label class="sc-field" for="combinedHeatmapTitle"><span>' + this.escapeHtml(copy.titleLabel) + '</span>' +
-      '<input type="text" id="combinedHeatmapTitle" maxlength="80" value="' + this.escapeHtml(artifact.title) + '" data-default-value="' + this.escapeHtml(artifact.title) + '" data-input="combinedHeatmapConfigChanged"></label>' +
+      '<input type="text" id="combinedHeatmapTitle" title="' + this.escapeHtml(apiCopy.titleDisclosure) + '" maxlength="80" value="' + this.escapeHtml(artifact.title) + '" data-default-value="' + this.escapeHtml(artifact.title) + '" data-input="combinedHeatmapConfigChanged"></label>' +
       '<label class="sc-field" for="combinedHeatmapRange"><span>' + this.escapeHtml(copy.rangeLabel) + '</span>' +
       '<select id="combinedHeatmapRange" data-default-value="year" data-change="combinedHeatmapConfigChanged">' +
       '<option value="30d">' + this.escapeHtml(copy.last30) + '</option>' +
@@ -191,10 +181,6 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '<button id="combinedHeatmapExport" class="btn-secondary btn-small" data-action="exportCombinedHeatmap"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.exportSvg) + '</button>' +
       '<button id="combinedHeatmapCopy" class="btn-secondary btn-small" data-action="copyCombinedHeatmapMarkdown"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.copyMarkdown) + '</button>' +
       '<button class="btn-secondary btn-small" data-action="resetCombinedHeatmapPreferences">' + this.escapeHtml(copy.resetSharing) + '</button></div>' +
-      '<details class="combined-notes-details" data-persist="combined-notes"><summary>' +
-      this.escapeHtml(notesSummaryLabel[I18n.getLocale()] ?? 'Notes & methodology') + '</summary>' +
-      '<p class="table-hint">' + this.escapeHtml(copy.activityDisclaimer) + '</p>' +
-      '<p class="table-hint">' + this.escapeHtml(apiCopy.titleDisclosure) + '</p></details>' +
       '</div></div>' +
       '<details class="combined-output-panel"><summary>' + this.escapeHtml(copy.markdownLabel) + '</summary>' +
       '<textarea id="combinedHeatmapMarkdown" class="combined-markdown" rows="2" readonly aria-label="' + this.escapeHtml(copy.markdownLabel) + '">' + this.escapeHtml(artifact.markdown) + '</textarea>' +
@@ -210,11 +196,8 @@ export function renderSharingWorkspace(this: WebviewHost): string {
         (combinedAvailable ? '' : ' — ' + workspaceCopy.combinedUnavailable)) + '</option>';
 
     return '<section class="heatmap-panel combined-heatmap-panel sharing-workspace" aria-labelledby="sharingWorkspaceHeading">' +
-      '<header class="combined-share-header"><div>' +
-      '<span class="combined-share-eyebrow">' + this.escapeHtml(workspaceCopy.eyebrow) + '</span>' +
+      '<header class="combined-share-header">' +
       '<h2 id="sharingWorkspaceHeading">' + this.escapeHtml(workspaceCopy.panelTitle) + '</h2>' +
-      '<p>' + this.escapeHtml(workspaceCopy.description) + '</p></div>' +
-      '<span class="combined-private-badge">◆ ' + this.escapeHtml(workspaceCopy.privacyBadge) + '</span></header>' +
       '<label class="sc-field sharing-template-field" for="sharingTemplate"><span>' +
       this.escapeHtml(workspaceCopy.presentationLabel) + '</span>' +
       '<select id="sharingTemplate" data-change="selectSharingTemplate">' +
@@ -226,7 +209,10 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       (achievementsAvailable ? '<option value="achievements"' + selectedOption('achievements') + '>' +
         this.escapeHtml(achievementCopyFor(I18n.getLocale()).shareTitle) + '</option>' : '') +
       '</select></label>' +
-      '<div class="sharing-preview-stage">' + combinedPresentation +
+      (this.currentProvider === 'compare'
+        ? '<button type="button" class="btn-secondary btn-small" data-action="focusComparison">↑ ' +
+          this.escapeHtml(I18n.t.providers.codex.compareTitle) + '</button>' : '') +
+      '</header><div class="sharing-preview-stage">' + combinedPresentation +
       (selected === 'claudeShareCard'
         ? this.renderShareCardPanel(selected)
         : this.renderSharingPresentationPlaceholder(
@@ -377,18 +363,19 @@ export function renderCompareUsage(this: WebviewHost): string {
     value === undefined ? unavailable : escape(I18n.formatCurrency(value));
   const costLabel = (provider: CompareProvider): string =>
     provider === 'claude' ? estimatedCost : I18n.t.providers[provider].apiEquivalentCost;
-  const cards = projections.map((projection) => {
-    const { provider } = projection;
-    return '<article class="summary-item" data-compare-provider="' + provider + '">' +
-      '<h3>' + escape(providerLabels[provider]) + '</h3>' +
-      (projection.partial ? '<p class="table-hint">' + escape(codexCopy.indexedSubtotal) + '</p>' : '') +
-      '<div class="model-details model-details-stacked">' +
-      '<span><span class="model-stat-label">' + escape(costLabel(provider)) + '</span><strong>' +
-      currency(projection.estimatedUsd) + '</strong></span>' +
-      '<span><span class="model-stat-label">' + escape(copy.compareFreshTokens) +
-      '</span><strong>' + number(projection.freshTokens) + '</strong></span>' +
-      '</div></article>';
-  }).join('');
+  const sharingEnabled = showSharingWorkspace(this);
+  const jumpToSharing = sharingEnabled
+    ? '<button type="button" class="btn-secondary btn-small" data-action="focusSharingTemplate">↓ ' +
+      escape(I18n.sharingWorkspace.eyebrow) + '</button>' : '';
+  const providerHeadings = projections.map(({ provider, partial }) =>
+    '<th scope="col" data-compare-provider="' + provider + '"><span class="compare-provider-name">' +
+      escape(providerLabels[provider]) + '</span>' +
+      (partial ? '<small>' + escape(codexCopy.indexedSubtotal) + '</small>' : '') + '</th>',
+  ).join('');
+  const costCell = (p: ComparisonProjection): string => {
+    const subtotal = p.estimatedUsd !== undefined && p.models.some(model => model.estimatedUsd === undefined);
+    return currency(p.estimatedUsd) + (subtotal ? '<small>' + escape(copy.compareCostNote) + '</small>' : '');
+  };
   const showTotal = projections.length >= 2;
   const totals = comparisonTotals(projections);
   const formatAvgCost = (p: ComparisonProjection): string =>
@@ -405,7 +392,7 @@ export function renderCompareUsage(this: WebviewHost): string {
     {
       id: 'estimated-cost',
       label: estimatedCost,
-      value: (p) => currency(p.estimatedUsd),
+      value: costCell,
       total: () => unavailable,
     },
     {
@@ -454,11 +441,13 @@ export function renderCompareUsage(this: WebviewHost): string {
   const table = '<div class="daily-table-container compare-table-scroll" role="region" tabindex="0" aria-labelledby="compare-metrics-caption">' +
     '<table class="daily-table compare-metrics" data-compare-metrics><caption id="compare-metrics-caption" class="sr-only">' +
     escape(codexCopy.insightEvidence) + '</caption><thead><tr><th scope="col">' + escape(codexCopy.insightEvidence) +
-    '</th>' + projections.map(({ provider }) => '<th scope="col">' + escape(providerLabels[provider]) + '</th>').join('') +
+    '</th>' + providerHeadings +
     (showTotal ? '<th scope="col" class="compare-total-col" data-compare-total>' + escape(copy.compareTotal) + '</th>' : '') +
     '</tr></thead><tbody>' + rows.map(({ id, label, value, total }) => '<tr data-compare-metric="' + id +
       '"><th scope="row">' + escape(label) + '</th>' +
-      projections.map((p) => '<td data-compare-provider="' + p.provider + '">' + value(p) + '</td>').join('') +
+      projections.map((p) => '<td data-compare-provider="' + p.provider + '"' +
+        (id === 'estimated-cost' ? ' title="' + escape(costLabel(p.provider)) + '"' : '') +
+        '>' + value(p) + '</td>').join('') +
       (showTotal && total ? '<td class="compare-total-col" data-compare-total="true">' + total() + '</td>' : '') +
       '</tr>').join('') + '</tbody></table></div>';
   let firstObserved = endDayKey;
@@ -520,9 +509,7 @@ export function renderCompareUsage(this: WebviewHost): string {
         }).join('') + '</ol>' : '<p>—</p>') +
         '</section>';
     }).join('') + '</div></section>';
-  const body = '<div class="summary-grid">' + cards + '</div>' +
-    '<p class="table-hint compare-cost-note" data-compare-cost-note>' + escape(copy.compareCostNote) + '</p>' +
-    table + trend + models;
+  const body = table + trend + models;
   const renderKey = createHash('sha256').update(dateRange + body, 'utf8').digest('hex');
   if (renderKey !== this.compareSnapshotRenderKey) {
     this.compareSnapshotRenderKey = renderKey;
@@ -532,21 +519,25 @@ export function renderCompareUsage(this: WebviewHost): string {
   return '<section id="compare-usage" class="usage-summary compare-usage" aria-labelledby="compare-usage-title"' +
     ' data-compare-start-day="' + firstDay + '" data-compare-end-day="' + endDayKey + '">' +
     '<div class="section-header"><h2 id="compare-usage-title">' + escape(codexCopy.compareTitle) + '</h2>' +
-    renderExportButtons(this, 'compare') + '</div>' +
+    '<div class="compare-actions">' + jumpToSharing + renderExportButtons(this, 'compare') + '</div></div>' +
     '<p class="model-details">' + dateRange + ' · ' + escape(codexCopy.updatedAt) + ': ' +
     escape(formatters.formatDateTime(this.compareSnapshotUpdatedAt)) + '</p>' + body + '</section>';
 }
 
+function showSharingWorkspace(host: WebviewHost): boolean {
+  return host.setting<boolean>('enableShareCard', true) || host.sharingWorkspaceRequested;
+}
+
 export function renderCodexCompare(this: WebviewHost): string {
   const summary = renderCompareUsage.call(this);
-  const sharingWorkspace = (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested)
+  const sharingWorkspace = showSharingWorkspace(this)
     ? this.renderSharingWorkspace()
     : '';
   const weeklyPanels =
     (this.providerAvailability.claude || this.allTimeData ? this.renderWeeklyValuePanel('claude') : '') +
     (this.providerAvailability.codexData || this.codexView ? this.renderWeeklyValuePanel('codex') : '') +
     (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
-  return sharingWorkspace + summary + weeklyPanels;
+  return summary + sharingWorkspace + weeklyPanels;
 }
 
 export function renderShareCardPanel(this: WebviewHost, selected: SharingTemplate): string {
@@ -679,8 +670,7 @@ export function renderShareCardPanel(this: WebviewHost, selected: SharingTemplat
     return (
       '<section class="sharing-presentation claude-share-card-presentation" data-sharing-presentation="claudeShareCard"' +
       (selected === 'claudeShareCard' ? '' : ' hidden') + ' aria-labelledby="claudeShareCardHeading">' +
-      '<h3 id="claudeShareCardHeading" class="sharing-presentation-title">' + esc(copy.claudeCardPresentation) + '</h3>' +
-      '<p class="sharing-presentation-description">' + esc(copy.claudeCardPresentationDescription) + '</p>' +
+      '<h3 id="claudeShareCardHeading" class="sr-only">' + esc(copy.claudeCardPresentation) + '</h3>' +
       '<div class="combined-preview-toolbar"><strong>' + esc(combinedCopy.previewLabel) + '</strong></div>' +
       '<div class="share-preview sharing-artifact-preview" id="scPreview" data-preview-id="' + esc(this.shareCardPreviewCache?.previewId ?? '') + '" data-config-key="' + esc(configKey) + '" role="region" tabindex="0" aria-label="' +
       esc(copy.claudeCardPresentation + ' · ' + combinedCopy.previewLabel) + '">' + preview + '</div>' +
@@ -727,12 +717,10 @@ export function renderClaudeHeatmapPresentation(this: WebviewHost, selected: Sha
     }
     return '<section class="sharing-presentation claude-heatmap-presentation" data-sharing-presentation="claudeHeatmap"' +
       (selected === 'claudeHeatmap' ? '' : ' hidden') + ' aria-labelledby="claudeHeatmapHeading">' +
-      '<h3 id="claudeHeatmapHeading" class="sharing-presentation-title">' + this.escapeHtml(copy.claudeHeatmapPresentation) + '</h3>' +
-      '<p class="sharing-presentation-description">' + this.escapeHtml(copy.claudeHeatmapPresentationDescription) + '</p>' +
+      '<h3 id="claudeHeatmapHeading" class="sr-only">' + this.escapeHtml(copy.claudeHeatmapPresentation) + '</h3>' +
       '<div class="combined-preview-toolbar"><strong>' + this.escapeHtml(combinedCopy.previewLabel) + '</strong></div>' +
       '<div id="claudeHeatmapPreview" class="heatmap-svg combined-heatmap-preview sharing-artifact-preview" role="region" tabindex="0" aria-label="' +
       this.escapeHtml(copy.claudeHeatmapPresentation + ' · ' + combinedCopy.previewLabel) + '">' + svg + '</div>' +
-      '<p class="combined-activity-disclaimer">' + this.escapeHtml(copy.claudeHeatmapDisclaimer) + '</p>' +
       '<div class="sharing-controls-panel claude-heatmap-actions" aria-label="' + this.escapeHtml(combinedCopy.settingsLabel) + '">' +
       '<div class="share-actions">' +
       '<button class="btn-secondary btn-small" data-action="exportHeatmap">' + this.escapeHtml(combinedCopy.exportSvg) + '</button>' +

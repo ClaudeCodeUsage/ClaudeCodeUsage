@@ -140,7 +140,8 @@ test('SVG is deterministic and tooltips disclose both provider totals and the co
   const second = renderCombinedHeatmapSvg(daily, options);
   assert.equal(first, second);
   assert.match(first, /2026-07-20 · Claude: 1\.2M · Codex: 300K · Combined: 1\.5M processed tokens/);
-  assert.match(first, /not productivity, billing, or provider equivalence/);
+  assert.match(first, /Daily token totals/);
+  assert.doesNotMatch(first, /not productivity/);
   assert.match(first, /role="img"/);
   assert.ok(contrastRatio('#2f2142', '#fcfaff') >= 4.5);
   assert.ok(contrastRatio('#685a77', '#fcfaff') >= 4.5);

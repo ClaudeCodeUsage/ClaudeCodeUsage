@@ -692,7 +692,12 @@ function restoreUi() {
   requestLocalDataInventoryForVisibleSettings();
   settingsUx.restore();
   ccuInitializeHeatmapDrilldowns();
-  restoreScrollPosition();
+  if (ccuSharingCommandPending() && document.getElementById('sharingTemplate')) {
+    __ccuUiReady = true;
+    focusSharingTemplate();
+  } else {
+    restoreScrollPosition();
+  }
   restoreAchievementReturnFocus();
   var readyProvider = ccuProviderName();
   var activeTab = ccuCurrentDashboardTab() || 'overview';
@@ -862,6 +867,18 @@ function showProvider(provider, tab) {
 
 /* __INJECT_PROVIDER_NAV_CLIENT__ */
 
+function focusSharingTemplate() {
+  var selector = document.getElementById('sharingTemplate');
+  if (!selector) return;
+  selector.focus({ preventScroll: true });
+  (selector.closest('.sharing-workspace') || selector).scrollIntoView({ block: 'start' });
+}
+function focusComparison() {
+  var button = document.querySelector('#compare-usage [data-action="focusSharingTemplate"]');
+  if (!button) return;
+  button.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
 function selectSharingTemplate(template, save) {
   if (['combinedHeatmap', 'claudeShareCard', 'claudeHeatmap', 'achievements'].indexOf(template) < 0) { return; }
   var selector = document.getElementById('sharingTemplate');
@@ -1568,7 +1585,10 @@ function combinedHeatmapUpdateDisclosure() {
   }
   if (compactDisclosure) { compactDisclosure.hidden = config.presentation !== 'compact'; }
   if (disclosure) { disclosure.hidden = !config.showAmounts; }
-  if (includes) { includes.textContent = '✓ ' + (config.showAmounts ? __apiHeatmapCopy.amountDisclosure : ((config.provider === 'all' && includes.dataset.tokenCopyAll) || includes.dataset.tokenCopy)); }
+  if (includes) {
+    includes.hidden = config.showAmounts;
+    includes.textContent = '✓ ' + ((config.provider === 'all' && includes.dataset.tokenCopyAll) || includes.dataset.tokenCopy);
+  }
 }
 function combinedHeatmapConfigChanged() {
   var titleEl = document.getElementById('combinedHeatmapTitle');
@@ -4982,6 +5002,8 @@ attachDashboardDelegation({
   exportUsageData,
   exportSettingsJson,
   importSettingsJson,
+  focusSharingTemplate,
+  focusComparison,
   generateCombinedHeatmapPreview,
   exportCombinedHeatmap,
   copyCombinedHeatmapMarkdown,

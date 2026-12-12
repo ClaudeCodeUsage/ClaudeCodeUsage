@@ -77,7 +77,7 @@ Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](REA
 - **Erfolge und Quoten** — entdecke Auszeichnungen für Antigravity, für mehrere Anbieter und für die Arbeitsweise mit Claude. Mit `{5h.eta}` zeigt die Statusleiste bei ausreichender Datenlage die geschätzte Zeit bis zur Ausschöpfung der Claude-Fünf-Stunden-Quote.
 - Die Codex-Schätzung berücksichtigt GPT-6.3 Astra. Wenn Dateizugriffe zu genau einem registrierten Ordner passen, kennzeichnet Antigravity die Projektzuordnung als abgeleitet.
 - **Optionale VS-Code-Ansichten** — aktiviere Schnellaktionen beim Überfahren der Statusleiste, eine Anbieterübersicht oder die Seitenleiste „Usage Companion“ für Nutzung, Quoten und Sitzungen.
-- **Gemeinsamer Zeitraum** — wähle zuerst Anbieter und Ansicht. Vordefinierte oder eigene Datumsgrenzen gelten auch für den Vergleich von Claude, Codex und Antigravity. Kostenschätzungen und Quoten werden getrennt angezeigt.
+- **Gemeinsamer Zeitraum** — Wähle den Zeitraum direkt über den Daten. Der Vergleich steht vor den Freigabeoptionen. Die Claude-Prognose lässt sich unter der Nutzungsübersicht aufklappen.
 - **Sitzungen und Einstellungen** — springe von Datum, Modell, Projekt oder Branch zu passenden Sitzungen und öffne Claude-Transkripte in einem Einschub. Durchsuche Einstellungen, prüfe Statusleistenformate in der Vorschau und bearbeite Modellpreise in einer Tabelle.
 
 Weitere Informationen stehen im [Changelog](CHANGELOG.md) und unter [lokale Daten und Datenschutz](LOCAL-DATA.md).

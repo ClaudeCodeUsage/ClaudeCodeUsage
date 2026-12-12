@@ -77,7 +77,7 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 - **Pencapaian dan kuota** — jelajahi pencapaian Antigravity, lintas penyedia, dan cara bekerja dengan Claude. Jika datanya cukup, tambahkan `{5h.eta}` pada format bilah status Claude untuk melihat perkiraan waktu sampai kuota lima jam habis.
 - Estimasi Codex kini mencakup GPT-6.3 Astra. Antigravity menandai proyek sebagai perkiraan jika operasi berkas cocok dengan satu folder terdaftar.
 - **Tampilan opsional di VS Code** — aktifkan tindakan cepat saat mengarahkan kursor ke bilah status, ringkasan antarpenyedia, atau panel samping untuk melihat penggunaan, kuota, dan detail sesi.
-- **Rentang tanggal bersama** — pilih penyedia lalu bagian dasbor. Gunakan rentang siap pakai atau tanggal pilihan untuk membandingkan Claude, Codex, dan Antigravity pada periode yang sama. Estimasi biaya dan kuota langganan ditampilkan terpisah.
+- **Rentang tanggal bersama** — Pilih tanggal di atas data. Perbandingan muncul sebelum alat berbagi. Buka perkiraan kuota Claude di bawah ringkasan penggunaan.
 - **Sesi dan pengaturan** — buka sesi terkait dari tanggal, model, proyek, atau branch, lalu baca percakapan Claude di panel geser. Cari pengaturan, lihat pratinjau format bilah status, dan edit harga model di tabel.
 
 Lihat [catatan perubahan](CHANGELOG.md) dan [data lokal dan privasi](LOCAL-DATA.md).

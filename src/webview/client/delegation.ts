@@ -7,6 +7,8 @@ export interface DashboardDelegationHandlers {
   dismissQuotaWarn(): void;
   refresh(): void;
   openSettings(): void;
+  focusSharingTemplate(): void;
+  focusComparison(): void;
   generateCombinedHeatmapPreview(): void;
   exportCombinedHeatmap(): void;
   copyCombinedHeatmapMarkdown(): void;
@@ -100,6 +102,12 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         break;
       case 'openSettings':
         handlers.openSettings();
+        break;
+      case 'focusSharingTemplate':
+        handlers.focusSharingTemplate();
+        break;
+      case 'focusComparison':
+        handlers.focusComparison();
         break;
       case 'generateCombinedHeatmapPreview':
         handlers.generateCombinedHeatmapPreview();

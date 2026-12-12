@@ -57,7 +57,7 @@ test('Compare opens one preview-first sharing workspace on the combined presenta
     value.includes('Claude:') && value.includes('Codex:') && value.includes('Combined:'),
   )).toBe(true);
   await expect(page.locator('#combinedHeatmapPrivacyPreview')).toContainText('accounts, projects, thread titles, local paths, and log content');
-  await expect(panel).toContainText('not productivity, subscription billing, or provider capability equivalence');
+  await expect(panel).not.toContainText('not productivity');
   const desktopPreviewGeometry = await page.locator('#combinedHeatmapPreview').evaluate((preview) => {
     const svg = preview.querySelector('svg');
     const more = [...preview.querySelectorAll('text')].find((element) => element.textContent === 'More');
@@ -301,12 +301,11 @@ test('sharing workspace is on by default and can be hidden without removing Comp
 test('Compare keeps provider costs and allowance estimates separate instead of summing them', async ({ page }) => {
   await openCompare(page, { fixture: 'combined-heatmap', locale: 'en' });
 
-  const summaryCards = page.locator('#provider-panel > .usage-summary .summary-item');
-  await expect(summaryCards).toHaveCount(2);
-  await expect(summaryCards.locator(':scope > h3')).toHaveText(['Claude', 'Codex']);
-  const summaryText = (await summaryCards.allTextContents()).join('\n');
-  expect(summaryText).toMatch(/Estimated cost|API-equivalent cost/);
-  expect(summaryText).not.toMatch(/quota|allowance/i);
+  const cost = page.locator('[data-compare-metric="estimated-cost"]');
+  await expect(cost.locator('td[data-compare-provider]')).toHaveCount(2);
+  await expect(cost.locator('[data-compare-total]')).toHaveText('—');
+  await expect(cost.locator('[data-compare-provider="codex"]')).toHaveAttribute('title', /API-equivalent cost/i);
+  await expect(cost).not.toContainText(/quota|allowance/i);
 
   const allowancePanels = page.locator('#provider-panel > .daily-breakdown').filter({
     has: page.locator('.weekly-value-details'),
