@@ -450,6 +450,8 @@ export interface Translations {
     compareTotal: string;
     compareCacheHitRate: string;
     compareAvgCostPerSession: string;
+    exportByDay: string;
+    exportAllSessionsInRange: string;
     exportCsv: string;
     exportJson: string;
     exportDone: string;

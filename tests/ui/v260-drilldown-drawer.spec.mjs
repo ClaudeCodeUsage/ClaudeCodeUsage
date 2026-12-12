@@ -60,7 +60,8 @@ test('Sessions searches metadata and sorts grouped rows without leaving the dash
   await path.locator('.copy-path').focus();
   await expect(path.locator('.copy-path')).toBeFocused();
   await expect(path.locator('.copy-path')).toHaveCSS('opacity', '1');
-  await expect(page.locator('.sess-filter[data-group="signal"]')).toHaveCSS('border-inline-start-width', '1px');
+  await expect(page.locator('.session-subagents-filter')).toHaveText('Has subagents (1)');
+  await expect(page.locator('button[data-signal="subagent"]')).toHaveCount(0);
   await page.locator('[data-session-search]').fill('atlas release');
   await expect(count(page)).toHaveText('1 of 3 sessions');
   await expect(sortedRows(page).first()).toContainText('Atlas release review');
@@ -184,4 +185,126 @@ test('Claude heatmap date drill-down widens from Today to All Time so sessions s
   await openClaude(page, { fixture });
   await expect(pills(page)).toContainText('Date: 2026-07-19');
   await expect(count(page)).toHaveText('1 of 3 sessions');
+});
+
+test('Claude restores either saved subagent filter into one checkbox and forgets it when cleared', async ({ page }) => {
+  await openClaude(page, { fixture, locale: 'zh-CN', width: 360, theme: 'dark' });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-sessions').click();
+  const filter = page.getByRole('checkbox', { name: '含子智能体 (1)' });
+  for (const source of ['legacy', 'combined', 'checkbox']) {
+    await page.evaluate(source => {
+      const state = JSON.parse(localStorage.getItem('__ccu-vscode-state'));
+      state.sessionFilters = source === 'legacy' ? {} : {
+        hasSubagents: true, signal: source === 'combined' ? 'subagent' : 'all',
+      };
+      localStorage.setItem('__ccu-vscode-state', JSON.stringify(state));
+      if (source === 'legacy') localStorage.setItem('ccu.sessionSignal', 'subagent');
+    }, source);
+    await page.reload();
+    await expect(filter).toBeChecked();
+    await expect(sortedRows(page)).toHaveCount(1);
+    if (source === 'combined') await page.locator('[data-session-clear]').click();
+    else await filter.uncheck();
+    await expect(sortedRows(page)).toHaveCount(3);
+    await page.reload();
+    await expect(filter).not.toBeChecked();
+    await expect(sortedRows(page)).toHaveCount(3);
+  }
+});
+
+test('Clear all restores an empty session search and keeps the dashboard date range', async ({ page }) => {
+  await openClaude(page, { fixture, locale: 'zh-CN', width: 360 });
+  await page.locator('#tab-sessions').click();
+  const search = page.locator('[data-session-search]');
+  const clear = page.locator('[data-session-clear]');
+  const total = await sortedRows(page).count();
+  expect(total).toBeGreaterThan(0);
+  await search.fill('no-such-session');
+  await expect(sortedRows(page)).toHaveCount(0);
+  await expect(clear).toBeVisible();
+  await clear.press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(clear).toBeHidden();
+  await expect(sortedRows(page)).toHaveCount(total);
+  await expect(page.locator('[data-time-range="today"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Clear all resets session filters across a live patch and reload while keeping sort and columns', async ({ page }) => {
+  await openClaude(page, { fixture });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-workspaces').click();
+  await page.locator('#workspaces [data-session-drilldown="project"][data-drilldown-label="Atlas"]').click();
+  const search = page.locator('[data-session-search]');
+  const subagents = page.locator('[data-session-subagents]');
+  const model = page.locator('.sess-model-select');
+  const clear = page.locator('[data-session-clear]');
+  const columns = page.locator('[data-session-cols-toggle]');
+  const sort = page.locator('[data-session-sort]');
+  await sort.selectOption('cost-low');
+  await columns.click();
+  await subagents.check();
+  await model.selectOption({ index: 1 });
+  await search.fill('no-such-session');
+  await clear.click();
+
+  const assertReset = async () => {
+    await expect(search).toHaveValue('');
+    await expect(subagents).not.toBeChecked();
+    await expect(model).toHaveValue('all');
+    await expect(pills(page).locator('button')).toHaveCount(0);
+    await expect(clear).toBeHidden();
+    await expect(count(page)).toHaveText('3 of 3 sessions');
+    await expect(sortedRows(page).first()).toContainText('Atlas planning notes');
+    await expect(sort).toHaveValue('cost-low');
+    await expect(columns).toHaveAttribute('aria-pressed', 'true');
+  };
+  await assertReset();
+  await expect(search).toBeFocused();
+  await page.evaluate(async () => {
+    const panel = await window.__ccuHarnessFetchPanel(location.search, 'claude', 'sessions', 'all');
+    dispatchEvent(new MessageEvent('message', { data: {
+      ...panel, command: 'dashboardDataPatch', mode: 'active-panel', revision: 1,
+    } }));
+  });
+  await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.some(
+    message => message.command === 'dashboardDataPatchAck' && message.revision === 1 && message.ok,
+  ))).toBe(true);
+  await assertReset();
+  await expect(search).toBeFocused();
+  await page.reload();
+  await assertReset();
+});
+
+test('Clear all remains available when removing a session pill leaves a role filter active', async ({ page }) => {
+  await openAntigravity(page, { fixture: 'antigravity-projects' });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-workspaces').click();
+  await page.locator('#workspaces [data-session-drilldown="project"]').first().click();
+  await page.locator('[data-role="root"]').click();
+  await page.locator('[data-session-remove-filter="project"]').click();
+  await expect(page.locator('[data-role="root"]')).toHaveClass(/active/);
+  await expect(sortedRows(page)).toHaveCount(1);
+  const clear = page.locator('[data-session-clear]');
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(page.locator('[data-role="all"]')).toHaveClass(/active/);
+  await expect(sortedRows(page)).toHaveCount(2);
+  await expect(clear).toBeHidden();
+});
+
+test('narrow sessions keep the result count next to Clear filters and project paths readable', async ({ page }) => {
+  await openClaude(page, { fixture, locale: 'zh-CN', width: 320, theme: 'dark' });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-sessions').click();
+  await page.locator('[data-session-search]').fill('Atlas');
+  const clear = page.locator('[data-session-clear]');
+  await expect(clear).toHaveAccessibleName('清除筛选');
+  const positions = await Promise.all([count(page).boundingBox(), clear.boundingBox()]);
+  const [label, action] = positions;
+  expect(Math.abs(label.y + label.height / 2 - action.y - action.height / 2)).toBeLessThan(2);
+  const path = page.locator('#sessionList .project-path[title="/fixture/Atlas"]').first();
+  await expect(path.locator('..')).toHaveCSS('min-width', '140px');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

@@ -1696,10 +1696,8 @@
         word-break: normal;
         overflow-wrap: anywhere;
       }
-      @media (min-width: 768px) {
-        #sessionList .project-cell {
-          min-width: 140px;
-        }
+      #sessionList .project-cell {
+        min-width: 140px;
       }
       /* Small copy-path icon, revealed on row hover or keyboard focus. */
       .copy-path {
@@ -3928,6 +3926,15 @@ rect[data-heatmap-keyboard-selected] {
   flex-wrap: wrap;
   gap: var(--ccu-space-2);
   align-items: center;
+}
+.export-scope {
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.export-formats {
+  display: inline-flex;
+  gap: var(--ccu-space-2);
 }
 .daily-breakdown > .section-header {
   display: flex;

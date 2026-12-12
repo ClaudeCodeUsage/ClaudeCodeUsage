@@ -11,6 +11,18 @@
   gap: var(--ccu-space-2);
 }
 
+.session-filter-pills {
+  align-items: center;
+}
+
+.session-filter-pills [data-session-result-count] {
+  margin: 0;
+}
+
+[data-session-pills]:empty {
+  display: none;
+}
+
 .session-toolbar-controls {
   margin-bottom: var(--ccu-space-2);
 }

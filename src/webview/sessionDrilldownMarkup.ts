@@ -35,7 +35,7 @@ export function sessionRowMetadata(host: Pick<WebviewHost, 'escapeHtml'>, meta: 
   return ' data-session-meta="' + host.escapeHtml(JSON.stringify(meta)) + '"';
 }
 
-export function renderEnhancedSessionToolbar(host: Pick<WebviewHost, 'escapeHtml'>): string {
+export function renderEnhancedSessionToolbar(host: Pick<WebviewHost, 'escapeHtml'>, subagentCount = 0): string {
   const copy = I18n.t.sessionUx;
   const esc = (value: string) => host.escapeHtml(value);
   const options = [
@@ -51,10 +51,11 @@ export function renderEnhancedSessionToolbar(host: Pick<WebviewHost, 'escapeHtml
       '<label>' + esc(copy.search) + '<input type="search" maxlength="160" data-session-search></label>' +
       '<label>' + esc(copy.sort) + '<select data-session-sort>' +
       options.map(([value, label]) => '<option value="' + value + '">' + esc(label) + '</option>').join('') +
-      '</select></label><label class="session-subagents-filter"><input type="checkbox" data-session-subagents>' +
-      esc(copy.hasSubagents) + '</label>' +
+      '</select></label><label class="session-subagents-filter"><input type="checkbox" data-session-subagents' +
+      (subagentCount > 0 ? ' data-signal="subagent"' : '') + '>' + esc(copy.hasSubagents) +
+      (subagentCount > 0 ? ' (' + esc(I18n.formatNumber(subagentCount)) + ')' : '') + '</label>' +
     '</div><div class="session-filter-pills"><div data-session-pills></div>' +
-    '<button type="button" class="btn-secondary btn-small" data-session-clear hidden>' + esc(copy.clearAll) + '</button></div>' +
     '<p class="table-hint" data-session-result-count data-result-template="' + esc(copy.resultCount) +
-    '" aria-live="polite" aria-atomic="true"></p></div>';
+    '" aria-live="polite" aria-atomic="true"></p>' +
+    '<button type="button" class="btn-secondary btn-small" data-session-clear hidden>' + esc(copy.clearAll) + '</button></div></div>';
 }

@@ -30,8 +30,8 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     if (provider === 'antigravity') {
       return this.renderAntigravitySessionData();
     }
-    const toolbar = renderEnhancedSessionToolbar(this);
     if (provider === 'codex') {
+      const toolbar = renderEnhancedSessionToolbar(this);
       const copy = I18n.t.providers.codex;
       const sessions = this.getCodexRange('sessions')?.sessions ?? [];
       const subtotal = this.renderCodexIndexedSubtotal(
@@ -135,7 +135,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     }
     const sessions = this.getClaudeRange('sessions').sessions;
     if (sessions.length === 0) {
-      return toolbar + '<div class="no-data"><p>' + claudeRangeEmptyMessage(this) + '</p></div>';
+      return renderEnhancedSessionToolbar(this) + '<div class="no-data"><p>' + claudeRangeEmptyMessage(this) + '</p></div>';
     }
 
     const t = I18n.t.popup;
@@ -279,7 +279,6 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         '<tr class="sort-row' + (foreign ? ' session-foreign' : '') + '" data-session-row' + metadata +
         ' data-sort-time="' + s.startTime.getTime() + '"' +
         ' data-models="' + this.escapeHtml(rowModels.join('|').toLowerCase()) + '"' +
-        ' data-has-subagent="' + (subagents.length > 0 ? '1' : '0') + '"' +
         ' data-has-compact="' + (compactCount > 0 ? '1' : '0') + '"' +
         ' data-sort-session="' + this.escapeHtml(fullName.toLowerCase()) + '"' +
         ' data-sort-project="' + this.escapeHtml((s.projectName || '').toLowerCase()) + '"' +
@@ -350,7 +349,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     const total = sessions.length;
     const foreignCount = total - currentCount;
     const showToggle = !!workspacePath && currentCount > 0 && foreignCount > 0;
-    const showSignalFilter = subagentSessionCount > 0 || compactSessionCount > 0;
+    const toolbar = renderEnhancedSessionToolbar(this, subagentSessionCount);
     const modelOptions = [...modelSet]
       .sort()
       .map((m) => '<option value="' + this.escapeHtml(m.toLowerCase()) + '">' + this.escapeHtml(m) + '</option>')
@@ -363,15 +362,10 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
           '<button class="sess-filter-btn active" data-mode="all" data-action="sessionFilter">' + this.escapeHtml(t.sessionFilterAll) + ' (' + total + ')</button>' +
           '</div>'
         : '') +
-      (showSignalFilter
+      (compactSessionCount > 0
         ? '<div class="sess-filter" data-group="signal">' +
           '<button class="sess-filter-btn active" data-signal="all" data-action="sessionSignal">' + this.escapeHtml(dc.sessionSignalAll) + '</button>' +
-          (subagentSessionCount > 0
-            ? '<button class="sess-filter-btn" data-signal="subagent" data-action="sessionSignal">' + this.escapeHtml(dc.sessionSignalSubagent) + ' (' + subagentSessionCount + ')</button>'
-            : '') +
-          (compactSessionCount > 0
-            ? '<button class="sess-filter-btn" data-signal="compact" data-action="sessionSignal">' + this.escapeHtml(dc.sessionSignalCompact) + ' (' + compactSessionCount + ')</button>'
-            : '') +
+          '<button class="sess-filter-btn" data-signal="compact" data-action="sessionSignal">' + this.escapeHtml(dc.sessionSignalCompact) + ' (' + compactSessionCount + ')</button>' +
           '</div>'
         : '') +
       (modelOptions

@@ -2369,17 +2369,52 @@ function ccuSetSessionDrilldown(kind, key, label, provider = ccuProviderName()) 
     }
   }
 }
-function ccuClearSessionDrilldown(kind) {
+function ccuSubagentFilterChange(checked) {
+  // Claude used to expose this same condition as a second signal button.
+  // Retire its preference only on an explicit change, not on a profile switch.
+  const signal = ccuReadUiState().sessionFilters?.signal || ccuGetLocalUiPreference('ccu.sessionSignal');
+  if (ccuProviderName() === 'claude' && signal === 'subagent') {
+    ccuResetLocalStorageKeys(['ccu.sessionSignal']);
+    return { hasSubagents: checked, signal: 'all' };
+  }
+  return { hasSubagents: checked };
+}
+function ccuClearSessionFilters(kind) {
   const provider = ccuProviderName();
-  const filters = ccuSafeSessionDrilldowns(ccuReadUiState().sessionDrilldown);
-  if (kind && filters[provider]) delete filters[provider][kind];
-  else delete filters[provider];
-  ccuWriteUiState('sessionDrilldown', filters);
+  const state = ccuReadUiState();
+  const filters = ccuSafeSessionDrilldowns(state.sessionDrilldown);
+  if (kind) {
+    if (filters[provider]) delete filters[provider][kind];
+  } else {
+    delete filters[provider];
+    __ccuSessionQuery = '';
+    document.querySelector('[data-session-search]').value = '';
+    document.querySelector('[data-session-subagents]').checked = false;
+    // Only reset controls present for this provider. Keep sort, columns and the dashboard range.
+    const session = { ...state.sessionFilters, ...ccuSubagentFilterChange(false) };
+    const keys = [];
+    for (const [field, key] of [['mode', 'ccu.sessionFilter'], ['role', 'ccu.sessionRole'], ['signal', 'ccu.sessionSignal']]) {
+      const all = document.querySelector('.sess-filter-btn[data-' + field + '="all"]');
+      if (!all) continue;
+      ccuSetActive(all);
+      session[field] = 'all';
+      keys.push(key);
+    }
+    const model = document.querySelector('.sess-model-select');
+    if (model) {
+      model.value = session.model = 'all';
+      keys.push('ccu.sessionModel');
+    }
+    ccuResetLocalStorageKeys(keys);
+    state.sessionFilters = session;
+  }
+  state.sessionDrilldown = filters;
+  ccuSaveUiState(state);
   ccuSyncUiStateToHost();
   applySessionFilters();
   (document.querySelector('[data-session-remove-filter]') || document.querySelector('[data-session-search]'))?.focus();
 }
-function ccuRenderSessionPills(filters, rows) {
+function ccuRenderSessionPills(filters, rows, otherFiltersActive) {
   const target = document.querySelector('[data-session-pills]');
   if (!target) return;
   const provider = ccuProviderName();
@@ -2395,7 +2430,7 @@ function ccuRenderSessionPills(filters, rows) {
     }
     return [kind, label ? copy[kind] + ': ' + label : copy[kind]];
   });
-  document.querySelector('[data-session-clear]').hidden = pills.length === 0;
+  document.querySelector('[data-session-clear]').hidden = pills.length === 0 && !otherFiltersActive;
   const signature = JSON.stringify(pills);
   if (target.dataset.pillSignature === signature) return;
   target.dataset.pillSignature = signature;
@@ -2473,10 +2508,10 @@ document.addEventListener('click', (event) => {
     event.preventDefault();
     ccuActivateSessionDrilldown(trigger);
   } else if (event.target.closest?.('[data-session-clear]')) {
-    ccuClearSessionDrilldown();
+    ccuClearSessionFilters();
   } else {
     const remove = event.target.closest?.('[data-session-remove-filter]');
-    if (remove) ccuClearSessionDrilldown(remove.dataset.sessionRemoveFilter);
+    if (remove) ccuClearSessionFilters(remove.dataset.sessionRemoveFilter);
   }
 });
 document.addEventListener('keydown', (event) => {
@@ -2512,7 +2547,7 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', (event) => {
   const target = event.target;
   if (target.matches?.('[data-session-subagents]')) {
-    ccuUpdateSessionFilterState({ hasSubagents: target.checked });
+    ccuUpdateSessionFilterState(ccuSubagentFilterChange(target.checked));
     applySessionFilters();
   }
   if (target.matches?.('[data-session-sort]') && isSessionSort(target.value)) {
@@ -2537,14 +2572,14 @@ function applySessionFilters() {
     ccuSyncUiStateToHost();
   }
   const hasSubagents = document.querySelector('[data-session-subagents]')?.checked === true;
-  ccuRenderSessionPills(filters, rows);
+  const st = ccuSessState();
+  const otherFiltersActive = hasSubagents || !!__ccuSessionQuery || Object.values(st).some(value => value !== 'all');
+  ccuRenderSessionPills(filters, rows, otherFiltersActive);
   let count = 0;
-  var st = ccuSessState();
   rows.forEach(function(tr) {
     var okProject = st.project === 'all' || !tr.classList.contains('session-foreign');
     var okRole = !st.role || st.role === 'all' || (tr.getAttribute('data-sort-role') || '') === st.role;
     var okSignal = !st.signal || st.signal === 'all' ||
-      (st.signal === 'subagent' && tr.getAttribute('data-has-subagent') === '1') ||
       (st.signal === 'compact' && tr.getAttribute('data-has-compact') === '1');
     var okModel = st.model === 'all' || (tr.getAttribute('data-models') || '').split('|').indexOf(st.model) !== -1;
     const meta = ccuSessionRowMetadata(tr);
@@ -2593,7 +2628,7 @@ function sessionSignal(btn) {
   ccuSetActive(btn);
   var val = btn.getAttribute('data-signal');
   try { localStorage.setItem('ccu.sessionSignal', val); } catch (e) {}
-  ccuUpdateSessionFilterState({ signal: val });
+  ccuUpdateSessionFilterState({ signal: val, hasSubagents: document.querySelector('[data-session-subagents]').checked });
   applySessionFilters();
 }
 function sessionModel(sel) {
@@ -2618,12 +2653,14 @@ function restoreSessionFilter() {
     const search = document.querySelector('[data-session-search]');
     if (search) search.value = __ccuSessionQuery;
     const subagents = document.querySelector('[data-session-subagents]');
-    if (subagents) subagents.checked = savedFilters.hasSubagents === true;
+    const signal = savedFilters.signal || ccuGetLocalUiPreference('ccu.sessionSignal');
+    if (subagents) subagents.checked = savedFilters.hasSubagents === true ||
+      (subagents.dataset.signal === 'subagent' && signal === 'subagent');
     const sort = document.querySelector('[data-session-sort]');
     if (sort && isSessionSort(savedFilters.sort)) sort.value = savedFilters.sort;
     restoreSessionFilterButton('data-mode', savedFilters.mode || ccuGetLocalUiPreference('ccu.sessionFilter'));
     restoreSessionFilterButton('data-role', savedFilters.role || ccuGetLocalUiPreference('ccu.sessionRole'));
-    restoreSessionFilterButton('data-signal', savedFilters.signal || ccuGetLocalUiPreference('ccu.sessionSignal'));
+    restoreSessionFilterButton('data-signal', signal);
     var colsPref = typeof savedFilters.compact === 'boolean'
       ? (savedFilters.compact ? '1' : '0') : ccuGetLocalUiPreference('ccu.sessionColsCompact');
     var list = document.getElementById('sessionList');
