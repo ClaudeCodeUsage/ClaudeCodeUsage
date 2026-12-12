@@ -6,11 +6,12 @@ const require = createRequire(import.meta.url);
 const { EFFORT_PROCESSED, EFFORT_OUTPUT, EFFORT_ROOTS } = require('../../out/achievementCollaboration.js');
 const base = `http://127.0.0.1:${process.env.CCU_UI_TEST_PORT ?? 4173}`;
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 const titles = {
   en: 'Effort usage and progress', 'de-DE': 'Denkstufen: Nutzung und Fortschritt',
   'zh-TW': '檔位用量與進度', 'zh-CN': '档位用量与进度', ja: '推論レベル別の使用量と進捗',
   ko: '추론 단계별 사용량과 진행률', 'pt-BR': 'Uso e progresso por esforço', id: 'Penggunaan dan progres per upaya',
+  tr: 'Düzeye göre kullanım ve ilerleme',
 };
 const card = page => page.locator('.achievement-card[data-achievement-key="effort-breadth"]');
 const stats = page => card(page).locator('.achievement-effort-statistics');

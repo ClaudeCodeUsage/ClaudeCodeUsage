@@ -163,7 +163,7 @@ test('i18n proxies preserve strictEqual reference identity and all traps', () =>
   }
 });
 
-test('all 8 locales have structural key parity and zero Codex Beta copy', () => {
+test('all 9 locales have structural key parity and zero Codex Beta copy', () => {
   const previous = I18n.getCurrentLanguage();
   try {
     I18n.setLanguage('en');

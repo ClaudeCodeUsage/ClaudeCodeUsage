@@ -24,6 +24,7 @@ const minimalEntries = [
   'extension/out/i18n/locales/ko.js',
   'extension/out/i18n/locales/pt-BR.js',
   'extension/out/i18n/locales/id.js',
+  'extension/out/i18n/locales/tr.js',
   'extension/out/webview-assets/dashboard.css',
   'extension/out/webview-assets/dashboard.js',
   'extension/out/webview-assets/companion.css',
@@ -186,7 +187,7 @@ test('required VSIX paths retain the exact case used by Linux hosts', () => {
   }
 });
 
-test('VSIX policy requires the manifest, bundled main, 4 workers, 8 locales, webview assets, and the sidebar icon', () => {
+test('VSIX policy requires the manifest, bundled main, 4 workers, 9 locales, webview assets, and the sidebar icon', () => {
   for (const required of minimalEntries) {
     assert.throws(
       () => assertSafeVsixEntries(minimalEntries.filter((entry) => entry !== required)),

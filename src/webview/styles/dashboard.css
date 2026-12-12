@@ -385,9 +385,17 @@
         padding: 4px 6px;
         color: var(--vscode-input-foreground);
         background: var(--vscode-input-background);
-        border: 1px solid var(--vscode-input-border, transparent);
+        border: 1px solid var(--vscode-input-border, var(--ccu-border));
         border-radius: 4px;
         min-width: 230px;
+      }
+      .set-control select {
+        color: var(--vscode-dropdown-foreground);
+        background: var(--vscode-dropdown-background);
+      }
+      .set-control :is(input:not([type="checkbox"]), select, textarea):focus-visible {
+        outline: 1px solid var(--vscode-focusBorder);
+        outline-offset: 1px;
       }
       .set-control input[type="number"] { min-width: 96px; width: 96px; }
       .set-control textarea { resize: vertical; min-width: 260px; }

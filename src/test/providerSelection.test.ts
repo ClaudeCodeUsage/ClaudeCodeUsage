@@ -620,6 +620,7 @@ test('provider and Codex view copy is complete in every UI locale', () => {
     'ko',
     'pt-BR',
     'id',
+    'tr',
   ];
   const previous = I18n.getCurrentLanguage();
   const tokenTerms: Record<SupportedLanguage, readonly string[]> = {
@@ -630,6 +631,7 @@ test('provider and Codex view copy is complete in every UI locale', () => {
     ko: ['캐시되지 않은 입력', '캐시되지 않은 사용량', '처리됨', '입력', '캐시 입력', '출력', '추론'],
     'pt-BR': ['Entrada sem cache', 'Uso sem cache', 'Processado', 'Entrada', 'Entrada em cache', 'Saída', 'Raciocínio'],
     'de-DE': ['Eingabe ohne Cache', 'Nutzung ohne Cache', 'Verarbeitet', 'Eingabe', 'Gecachte Eingabe', 'Ausgabe', 'Reasoning'],
+    tr: ['Önbelleksiz giriş', 'Önbelleksiz kullanım', 'İşlenen', 'Giriş', 'Önbelleğe alınmış giriş', 'Çıkış', 'Akıl yürütme'],
     id: ['Input tanpa cache', 'Penggunaan tanpa cache', 'Diproses', 'Input', 'Input cache', 'Output', 'Penalaran'],
   };
   const equivalentCostLabels: Record<SupportedLanguage, string> = {
@@ -640,6 +642,7 @@ test('provider and Codex view copy is complete in every UI locale', () => {
     ja: 'API 等価コスト',
     ko: 'API 등가 비용',
     'pt-BR': 'Custo equivalente de API',
+    tr: 'API eşdeğeri maliyet',
     id: 'Biaya ekuivalen API',
   };
   try {

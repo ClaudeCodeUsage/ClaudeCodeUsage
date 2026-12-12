@@ -10,7 +10,7 @@ import {
 import { SupportedLanguage } from '../types';
 import { combinedHeatmapUiCopy } from '../webview/sharingCopy';
 
-const LOCALES: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const LOCALES: SupportedLanguage[] = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 const WEBVIEW_TYPES_SOURCE = fs.readFileSync(
   path.join(__dirname, '..', '..', 'src', 'webview', 'types.ts'),
   'utf8',

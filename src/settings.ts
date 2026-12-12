@@ -1,7 +1,7 @@
 import {isValidCodexUsageFormat} from './codexStatus';
 import {parseCustomModelPricing} from './pricing';
 import * as vscode from 'vscode';
-import { isPortableSetting, type PortableSettingChange } from './settingsPortability';
+import { parsePortableSettingsImport, serializePortableSettings } from './settingsPortability';
 import {
   CODEX_LIVE_REFRESH_SECONDS,
   LIVE_REFRESH_SECONDS,
@@ -156,6 +156,7 @@ const CURATED_ZONES: { zone: string; city: string }[] = [
   { zone: 'Europe/Paris', city: 'Paris' },
   { zone: 'Europe/Berlin', city: 'Berlin' },
   { zone: 'Europe/Athens', city: 'Athens' },
+  { zone: 'Europe/Istanbul', city: 'İstanbul' },
   { zone: 'Europe/Moscow', city: 'Moscow' },
   { zone: 'Asia/Dubai', city: 'Dubai' },
   { zone: 'Asia/Karachi', city: 'Karachi' },
@@ -242,7 +243,8 @@ export const SETTINGS: SettingDef[] = [
     group: 'general',
     label: 'Display language',
     help: 'UI language. "auto" follows VS Code.',
-    enumValues: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'],
+    enumValues: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'],
+    enumLabels: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'Türkçe'],
     providers: ['claude', 'codex', 'antigravity'],
   },
   {
@@ -1192,6 +1194,50 @@ export class SettingsStore {
       : value) as T;
   }
 
+  exportPreferences(): string {
+    return serializePortableSettings(this.snapshot());
+  }
+
+  /** Validate once, confirm only counts, then write the exact changes that were reviewed. */
+  async importPreferences(
+    json: string,
+    confirm?: (changes: number, excluded: number) => Promise<boolean>,
+  ): Promise<number> {
+    const plan = parsePortableSettingsImport(json, this.snapshot());
+    if (!plan.ok) throw new Error(plan.errorCode);
+    const { changes, excludedKeys } = plan;
+    if (confirm && !await confirm(changes.length, excludedKeys.length)) return 0;
+    const undo: Array<() => Thenable<void>> = [];
+    try {
+      // Apply VS Code configuration last so its change listener observes the new state.
+      const stateFirst = (key: string) => Number(BY_KEY.get(key)?.storage === 'config');
+      for (const { key, from, to } of changes.sort((a, b) => stateFirst(a.key) - stateFirst(b.key))) {
+        const def = BY_KEY.get(key);
+        if (!def || this.get(key) !== from) throw new Error('stale-import');
+        if (def.storage === 'config') {
+          const cfg = this.cfg();
+          const before = cfg.inspect(key)?.globalValue;
+          await this.set(key, to);
+          undo.push(() => cfg.update(key, before, vscode.ConfigurationTarget.Global));
+        } else {
+          const state = this.context.globalState;
+          const before = state.get(STATE_PREFIX + key);
+          await this.set(key, to);
+          undo.push(() => state.update(STATE_PREFIX + key, before));
+        }
+      }
+      return changes.length;
+    } catch (error) {
+      // Restore the original persisted scopes, including absence of an override.
+      let failed = false;
+      for (const restore of undo.reverse()) {
+        try { await restore(); } catch { failed = true; }
+      }
+      if (failed) throw new Error('Could not restore all preferences');
+      throw error;
+    }
+  }
+
   /** Persist a value to whichever store owns the key. */
   async set(key: string, value: boolean | number | string): Promise<void> {
     const def = BY_KEY.get(key);
@@ -1219,37 +1265,6 @@ export class SettingsStore {
       }
     } else {
       await this.context.globalState.update(STATE_PREFIX + def.key, coerced);
-    }
-  }
-
-  /** Write only the confirmed values. Restore absent overrides as absent on failure. */
-  async applyPortableChanges(changes: readonly PortableSettingChange[]): Promise<boolean> {
-    const undo: Array<() => Thenable<void>> = [];
-    try {
-      // Apply VS Code configuration last so its change listener observes the new state.
-      const stateFirst = (key: string) => Number(BY_KEY.get(key)?.storage === 'config');
-      for (const { key, from, to } of [...changes].sort((a, b) => stateFirst(a.key) - stateFirst(b.key))) {
-        const def = BY_KEY.get(key);
-        if (!def || !isPortableSetting(def) || this.get(key) !== from) throw new Error('stale-import');
-        if (def.storage === 'config') {
-          const cfg = this.cfg();
-          const before = cfg.inspect(key)?.globalValue;
-          await this.set(key, to);
-          undo.push(() => cfg.update(key, before, vscode.ConfigurationTarget.Global));
-        } else {
-          const state = this.context.globalState;
-          const before = state.get(STATE_PREFIX + key);
-          await this.set(key, to);
-          undo.push(() => state.update(STATE_PREFIX + key, before));
-        }
-      }
-      return true;
-    } catch {
-      // Attempt every restoration even if the storage backend keeps failing.
-      for (const restore of undo.reverse()) {
-        try { await restore(); } catch { /* Caller reports failure and refreshes from the store. */ }
-      }
-      return false;
     }
   }
 

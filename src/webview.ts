@@ -215,11 +215,9 @@ import { isWorkspaceTab, resolveDashboardRoute, type WorkspaceTab } from './dash
 import { normalizeGlobalTimeRange, resolveGlobalTimeRange, type GlobalTimeRange } from './globalTimeRange';
 import { projectClaudeRange, projectCodexRange, projectAntigravityRange, projectComparison, type RangeSection } from './timeRangeProjection';
 import { buildUsageExport, type UsageExportDataset, type UsageExportFormat } from './usageExport';
-import {
-  MAX_SETTINGS_IMPORT_BYTES,
-  parsePortableSettingsImport,
-  serializePortableSettings,
-} from './settingsPortability';
+import { MAX_SETTINGS_IMPORT_BYTES } from './settingsPortability';
+import { constants as fsConstants } from 'node:fs';
+import { open, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import * as htmlShell from './webview/htmlShell';
 import {
@@ -2333,6 +2331,7 @@ export class UsageWebviewProvider {
           break;
         }
         case 'setDashboardAutoRefresh':
+          if (this.settingsTransferInProgress) break;
           // Persist the in-dashboard toggle so it survives reload. Lives in the
           // dashboard-managed store now (no longer in VS Code Settings).
           await this.settings?.set('dashboardAutoRefresh', !!message.value);
@@ -2491,6 +2490,7 @@ export class UsageWebviewProvider {
           break;
         }
         case 'updateSetting':
+          if (this.settingsTransferInProgress) break;
           if (this.settings && typeof message.key === 'string') {
             const trackSetting = isAchievementSettingKey(message.key);
             const previous = trackSetting ? this.settings.get(message.key) : undefined;
@@ -2532,6 +2532,7 @@ export class UsageWebviewProvider {
           }
           break;
         case 'resetSetting':
+          if (this.settingsTransferInProgress) break;
           if (this.settings && typeof message.key === 'string') {
             await this.settings.reset(message.key);
             // Repaint this control without refreshing provider sources.
@@ -2545,6 +2546,7 @@ export class UsageWebviewProvider {
           }
           break;
         case 'resetAllSettings':
+          if (this.settingsTransferInProgress) break;
           if (this.settings) {
             const requested = Array.isArray(message.keys)
               ? new Set(message.keys.filter((key: unknown) => typeof key === 'string'))
@@ -2670,11 +2672,11 @@ export class UsageWebviewProvider {
           break;
         }
         case 'exportSettingsJson': {
-          await this.handleExportSettingsJson();
+          await this.transferSettings('export');
           break;
         }
         case 'importSettingsJson': {
-          await this.handleImportSettingsJson();
+          await this.transferSettings('import');
           break;
         }
       }
@@ -3389,91 +3391,91 @@ export class UsageWebviewProvider {
     });
   }
 
-  private async handleExportSettingsJson(): Promise<void> {
-    if (!this.settings) return;
-    const ux = I18n.t.settingsUx;
-    const json = serializePortableSettings(this.settings.snapshot());
-    const baseDir = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
-    const uri = await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.file(path.join(baseDir, 'ccu-settings-backup.json')),
-      filters: { JSON: ['json'] },
-    });
-    if (!uri) return;
+  private settingsTransferInProgress = false;
+
+  private async readPreferencesFile(filePath: string): Promise<string> {
+    const file = await open(filePath, fsConstants.O_RDONLY |
+      (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
     try {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(json, 'utf8'));
-    } catch (error) {
-      const msg = `${I18n.t.statusBar.error}: ${error instanceof Error ? error.message : String(error)}`;
-      this.postPortabilityStatus(msg, true);
-      void vscode.window.showErrorMessage(msg);
-      return;
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > MAX_SETTINGS_IMPORT_BYTES) {
+        throw new Error('Invalid settings backup file');
+      }
+      // Check bytes as well as the initial size, in case the file grows during the read.
+      const buffer = Buffer.alloc(MAX_SETTINGS_IMPORT_BYTES + 1);
+      let length = 0;
+      while (length < buffer.length) {
+        const { bytesRead } = await file.read(buffer, length, buffer.length - length);
+        if (!bytesRead) break;
+        length += bytesRead;
+      }
+      if (length > MAX_SETTINGS_IMPORT_BYTES) throw new Error('Settings backup exceeds size limit');
+      return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
+    } finally {
+      await file.close();
     }
-    this.postPortabilityStatus(ux.exportSettingsDone);
-    void vscode.window.showInformationMessage(ux.exportSettingsDone);
   }
 
-  private async handleImportSettingsJson(): Promise<void> {
-    if (!this.settings) return;
+  private async transferSettings(direction: 'import' | 'export'): Promise<void> {
+    const store = this.settings;
+    if (!store || this.settingsTransferInProgress) return;
+    this.settingsTransferInProgress = true;
     const ux = I18n.t.settingsUx;
-    const selected = await vscode.window.showOpenDialog({
-      canSelectMany: false,
-      filters: { JSON: ['json'] },
-    });
-    if (!selected?.length) return;
-    let bytes: Uint8Array;
+    const filters = { JSON: ['json'] };
+    let applying = false;
     try {
-      const { size } = await vscode.workspace.fs.stat(selected[0]);
-      if (size > MAX_SETTINGS_IMPORT_BYTES) {
-        this.postPortabilityStatus(ux.importSettingsInvalid, true);
+      const uri = direction === 'export'
+        ? await vscode.window.showSaveDialog({
+            filters, saveLabel: ux.exportSettings,
+            defaultUri: vscode.Uri.file(path.join(os.homedir(), 'claude-code-usage-settings.json')),
+          })
+        : (await vscode.window.showOpenDialog({ filters, openLabel: ux.importSettings, canSelectMany: false }))?.[0];
+      if (!uri) return;
+      if (uri.scheme !== 'file' || path.extname(uri.fsPath).toLowerCase() !== '.json') {
+        throw new Error('Expected local JSON');
+      }
+      if (direction === 'export') {
+        await writeFile(uri.fsPath, store.exportPreferences(), { flag: 'wx', mode: 0o600 });
+        this.postPortabilityStatus(ux.exportSettingsDone);
+        void vscode.window.showInformationMessage(ux.exportSettingsDone);
         return;
       }
-      bytes = await vscode.workspace.fs.readFile(selected[0]);
+
+      const backup = await this.readPreferencesFile(uri.fsPath);
+      const count = await store.importPreferences(backup, async (changes, excluded) => {
+        const detail = excluded > 0 ? ux.importSettingsSkippedNote.replace('{skipped}', String(excluded)) : undefined;
+        if (!changes) {
+          this.postPortabilityStatus(detail ? ux.importSettingsNoChanges + ' ' + detail : ux.importSettingsNoChanges);
+          return false;
+        }
+        const apply = I18n.t.dashboardNavigation.apply;
+        const prompt = ux.importSettingsConfirm.replace('{count}', String(changes));
+        const choice = await vscode.window.showWarningMessage(prompt, { modal: true, detail }, apply);
+        applying = choice === apply;
+        return applying;
+      });
+      if (count === 0) return;
+      const done = ux.importSettingsDone.replace('{count}', String(count));
+      this.postPortabilityStatus(done, false, true);
+      void vscode.window.showInformationMessage(done);
     } catch {
-      this.postPortabilityStatus(ux.importSettingsInvalid, true);
-      return;
+      // Never expose paths or raw backend messages in a webview or notification.
+      const failure = direction === 'export' ? ux.exportSettingsFailed
+        : applying ? ux.importSettingsFailed : ux.importSettingsInvalid;
+      this.postPortabilityStatus(failure, true);
+      void vscode.window.showErrorMessage(failure);
+    } finally {
+      this.settingsTransferInProgress = false;
+      if (applying) {
+        // Re-read effective settings even after a rollback or storage failure.
+        if (!store.get<boolean>('enableAchievements') || !store.get<boolean>('enableShareCard')) {
+          this.acceptedAchievementPreview.clear();
+        }
+        if (!store.get<boolean>('enableShareCard')) this.sharingWorkspaceRequested = false;
+        this.dataPanelCache.clear();
+        this.onSettingsChanged?.();
+      }
     }
-    if (bytes.byteLength > MAX_SETTINGS_IMPORT_BYTES) {
-      this.postPortabilityStatus(ux.importSettingsInvalid, true);
-      return;
-    }
-    const parsed = parsePortableSettingsImport(
-      Buffer.from(bytes).toString('utf8'),
-      this.settings.snapshot(),
-    );
-    if (!parsed.ok) {
-      this.postPortabilityStatus(ux.importSettingsInvalid, true);
-      return;
-    }
-    if (parsed.changes.length === 0) {
-      const skipped = parsed.excludedKeys.length + parsed.skippedKeys.length + parsed.invalidKeys.length;
-      const msg = skipped > 0
-        ? ux.importSettingsNoChanges + ' ' + ux.importSettingsSkippedNote.replace('{skipped}', String(skipped))
-        : ux.importSettingsNoChanges;
-      this.postPortabilityStatus(msg);
-      return;
-    }
-    const confirmBtn = I18n.t.dashboardNavigation.apply;
-    const prompt = ux.importSettingsConfirm.replace('{count}', String(parsed.changes.length));
-    const skipped = parsed.excludedKeys.length + parsed.skippedKeys.length + parsed.invalidKeys.length;
-    const detail = skipped > 0
-      ? ux.importSettingsSkippedNote.replace('{skipped}', String(skipped))
-      : undefined;
-    const choice = await vscode.window.showInformationMessage(
-      prompt,
-      { modal: true, ...(detail ? { detail } : {}) },
-      confirmBtn,
-    );
-    if (choice !== confirmBtn) return;
-    const applied = await this.settings.applyPortableChanges(parsed.changes);
-    this.dataPanelCache.clear();
-    this.onSettingsChanged?.();
-    if (!applied) {
-      this.postPortabilityStatus(ux.importSettingsFailed, true);
-      void vscode.window.showErrorMessage(ux.importSettingsFailed);
-      return;
-    }
-    const done = ux.importSettingsDone.replace('{count}', String(parsed.changes.length));
-    this.postPortabilityStatus(done, false, true);
-    void vscode.window.showInformationMessage(done);
   }
 
   private renderQuotaBanner(provider: SettingProvider = 'claude'): string {

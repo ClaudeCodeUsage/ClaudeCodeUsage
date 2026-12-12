@@ -1,6 +1,6 @@
 import { test, expect, openClaude, openCodex, openCompare, openOverviewRange } from './support/app.mjs';
 
-const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 
 async function pageWidths(page) {
   return page.evaluate(() => ({

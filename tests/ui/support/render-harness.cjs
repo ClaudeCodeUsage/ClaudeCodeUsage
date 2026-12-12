@@ -85,6 +85,13 @@ const {
   buildAdviceEffectivenessFixture,
 } = require('./advice-effectiveness-fixture.cjs');
 
+const {
+  PRICING_FIXTURE_NOW,
+  pricingCatalogCodexSnapshot,
+  addPricingCatalogClaudeData,
+  expandPricingCatalogAntigravity,
+} = require('./pricing-catalog-fixture.cjs');
+
 Module._load = originalLoad;
 
 // Synthetic equivalent of VS Code resource authorization, not native URI
@@ -786,7 +793,9 @@ async function renderHarness({
   const displayCurrency = localCurrencyFixture ? 'EUR' : 'USD';
   I18n.setCurrencyDisplay(displayCurrency);
   vscodeHost.window.activeColorTheme.kind = theme === 'highContrast' ? 3 : theme === 'dark' ? 2 : 1;
-  const paceRenderTime = fixture !== 'weekly-quota-pace' ? CODEX_WEBVIEW_NOW
+  const pricingCatalog = fixture === 'pricing-catalog';
+  const now = pricingCatalog ? PRICING_FIXTURE_NOW : CODEX_WEBVIEW_NOW;
+  const paceRenderTime = fixture !== 'weekly-quota-pace' ? now
     : quotaPaceState === 'stale' ? CODEX_WEBVIEW_NOW + 31 * 60_000
     : quotaPaceState === 'reset' ? CODEX_WEBVIEW_NOW + 3 * QUOTA_PACE_WEEK_MS / 4
     : CODEX_WEBVIEW_NOW;
@@ -801,7 +810,7 @@ async function renderHarness({
         : fixture === 'unknown-models'
           ? unknownModelCodexWebviewFixture()
           : codexWebviewFixture();
-    const snapshot = fixture === 'weekly-usage-only'
+    const snapshot = pricingCatalog ? pricingCatalogCodexSnapshot(baseSnapshot, timeZone) : fixture === 'weekly-usage-only'
       ? {
           ...baseSnapshot,
           weeklyValueInputs: {
@@ -819,7 +828,7 @@ async function renderHarness({
         : fixture === 'complete-index'
           ? completedHistorySnapshot(baseSnapshot)
         : baseSnapshot;
-    const view = buildCodexUsageView(snapshot, CODEX_WEBVIEW_NOW);
+    const view = buildCodexUsageView(snapshot, now);
     if (fixture === 'weekly-quota-pace' && view.limit) {
       // Give Codex the same valid 29% weekly numeric sample. Its local-log
       // account attribution remains unknown and must never yield 116%.
@@ -840,8 +849,8 @@ async function renderHarness({
     const adviceContentFixture = adviceEffectivenessFixture
       || adviceOptimizerFixture
       || fixture === 'advice-effectiveness-disabled';
-    const antigravityQuota = ['antigravity-quota', 'three-provider', 'navigation-three-provider'].includes(fixture);
-    const includeAntigravity = selectedProvider === 'antigravity' ||
+    const antigravityQuota = pricingCatalog || ['antigravity-quota', 'three-provider', 'navigation-three-provider'].includes(fixture);
+    const includeAntigravity = pricingCatalog || selectedProvider === 'antigravity' ||
       fixture.startsWith('antigravity') ||
       ['three-provider', 'navigation-three-provider'].includes(fixture) ||
       /^\d{4}-\d{2}$/.test(antigravityMonth);
@@ -858,7 +867,8 @@ async function renderHarness({
       quotaPace,
       antigravityQuota,
     });
-    if (!codexOnly && fixture !== 'achievement-calendar-subset') addClaudeData(provider, { fixture, enableContent: adviceContentFixture || fixture === 'navigation-three-provider' });
+    if (pricingCatalog) addPricingCatalogClaudeData(provider, timeZone);
+    else if (!codexOnly && fixture !== 'achievement-calendar-subset') addClaudeData(provider, { fixture, enableContent: adviceContentFixture || fixture === 'navigation-three-provider' });
     if (fixture === 'achievement-token-stages') {
       // Synthetic materialized Token history for presentation, not a calendar
       // proof fixture or an injected grant. Run the actual rule evaluator.
@@ -930,8 +940,9 @@ async function renderHarness({
     let agSnapshot = null;
     let agView = null;
     if (includeAntigravity) {
-      agSnapshot = buildAntigravityHarnessSnapshot(antigravityQuota, CODEX_WEBVIEW_NOW);
-      agView = buildAntigravityUsageView(agSnapshot, { timeZone, now: CODEX_WEBVIEW_NOW });
+      agSnapshot = buildAntigravityHarnessSnapshot(antigravityQuota, now);
+      if (pricingCatalog) expandPricingCatalogAntigravity(agSnapshot);
+      agView = buildAntigravityUsageView(agSnapshot, { timeZone, now });
       provider.updateAntigravityData(
         agView,
         { antigravity: true, antigravityData: true },
@@ -939,6 +950,7 @@ async function renderHarness({
       );
     }
     provider.currentProvider = selectedProvider;
+    if (pricingCatalog) provider.globalTimeRange = 'all';
     if (timeRange) provider.globalTimeRange = timeRange;
     if (workspaceTab) provider.workspaceTab = workspaceTab;
     const route = resolveDashboardRoute(tab);

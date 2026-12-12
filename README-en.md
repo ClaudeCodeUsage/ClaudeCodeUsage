@@ -1,6 +1,6 @@
 # Claude Code Usage
 
-🌐 **Language**: [🏠 Main](README.md) | **English** | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | [日本語](README-ja.md) | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | [Bahasa Indonesia](README-id.md)
+🌐 **Language**: [🏠 Main](README.md) | **English** | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | [日本語](README-ja.md) | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | [Bahasa Indonesia](README-id.md) | [Türkçe](README-tr.md)
 
 ---
 
@@ -220,12 +220,16 @@ Also on the [Open VSX Registry](https://open-vsx.org/extension/GrowthJack/claude
 
 ## Configuration
 
+Use **Export settings** and **Import settings** in the dashboard Settings tab to move portable preferences as a JSON file. Credentials, local paths, free text, and usage data stay on the original installation.
+
+Select `tr` for Turkish or keep `auto` to follow VS Code. The Common timezone list includes **(UTC+03:00) İstanbul** (`Europe/Istanbul`).
+
 Open the dashboard's ⚙ Settings tab for most options, including the BYOK API
 key, which is stored in SecretStorage and is not synced. VS Code Settings
 (`Ctrl+,`) retains only `language`, `dataDirectory`, and
 `codex.dataDirectory`. The most useful options are:
 
-- `language` — UI language (`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id`).
+- `language` — UI language (`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr`).
 - `timezone` — IANA timezone for date display (e.g. `Asia/Hong_Kong`).
 - `usageLimitTracking` — show the real 5h / weekly quota indicator.
 - `showCost` / `showContext` — toggle the cost item and the context-window fill indicator (like `/context`) in the status bar.

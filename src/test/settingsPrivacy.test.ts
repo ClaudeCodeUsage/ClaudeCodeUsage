@@ -740,3 +740,80 @@ test('Codex usage template persists as an opt-in bounded preference across store
   state.set('ccu.setting.'+key, '{unsupported}');
   assert.equal(store.get(key), '', 'unvalidated persisted text falls back without a migration write');
 });
+
+test('portable settings round-trip selected preferences and omit local text and secrets', async () => {
+  activeConfiguration = fakeConfiguration();
+  const context = fakeContext();
+  const source = new SettingsStore(context);
+  await source.set('language', 'tr');
+  await source.set('timezone', 'Europe/Istanbul');
+  await source.set('showAchievementNotices', false);
+  await source.set('advice.apiKey', 'secret-test-value');
+  await source.set('advice.userContext', 'local-context-test-value');
+  const json = source.exportPreferences();
+  assert.match(json, /Europe\/Istanbul/);
+  assert.doesNotMatch(json, /secret-test-value|local-context-test-value|apiKey|dataDirectory|customModelPricing/);
+
+  activeConfiguration = fakeConfiguration({ global: '/local/private' });
+  const destination = new SettingsStore(fakeContext());
+  await destination.set('advice.apiKey', 'existing-secret');
+  await destination.set('advice.userContext', 'existing-context');
+  await destination.set('advice.apiFormat', 'anthropic');
+  await destination.importPreferences(json);
+  assert.equal(destination.get('language'), 'tr');
+  assert.equal(destination.get('timezone'), 'Europe/Istanbul');
+  assert.equal(destination.get('showAchievementNotices'), false);
+  assert.equal(destination.get('advice.apiKey'), 'existing-secret');
+  assert.equal(destination.get('advice.userContext'), 'existing-context');
+  assert.equal(destination.get('advice.apiFormat'), 'anthropic');
+
+  await destination.importPreferences('{"schemaVersion":1,"preferences":{"showAchievementNotices":true}}');
+  assert.equal(destination.get('timezone'), 'Europe/Istanbul');
+  assert.equal(destination.get('showAchievementNotices'), true);
+});
+
+test('settings import rejects unapproved keys and malformed values before any write', async () => {
+  const context = fakeContext();
+  const store = new SettingsStore(context);
+  for (const invalid of [
+    '{"schemaVersion":1,"preferences":{"timezone":"Europe/Istanbul","__proto__":{}}}',
+    '{"schemaVersion":1,"preferences":{"timezone":"Europe/Istanbul","advice.apiKey":"secret"}}',
+    '{"schemaVersion":1,"preferences":{"timezone":"Europe/Istanbul","dataDirectory":"/tmp"}}',
+    '{"schemaVersion":1,"preferences":{"timezone":"Europe/Istanbul","showCost":"false"}}',
+    '{"schemaVersion":1,"preferences":{"timezone":"Invalid/Zone"}}',
+    '{"schemaVersion":1,"preferences":{"decimalPlaces":-1}}',
+    '{"schemaVersion":2,"preferences":{}}',
+    'null',
+    ' '.repeat(64 * 1024 + 1),
+  ]) {
+    await assert.rejects(store.importPreferences(invalid));
+    assert.equal(context._state.size, 0);
+  }
+});
+
+test('settings import restores earlier preferences if a later write fails', async () => {
+  const context = fakeContext();
+  const store = new SettingsStore(context);
+  const update = context.globalState.update;
+  context.globalState.update = async (key: string, value: unknown) => {
+    if (key === 'ccu.setting.showAchievementNotices') throw new Error('injected write failure');
+    return update(key, value);
+  };
+  await assert.rejects(store.importPreferences(
+    '{"schemaVersion":1,"preferences":{"timezone":"Europe/Istanbul","showAchievementNotices":false}}',
+  ));
+  assert.equal(context._state.has('ccu.setting.timezone'), false);
+});
+
+test('preferences changed during confirmation cannot be overwritten by the import', async () => {
+  activeConfiguration = fakeConfiguration();
+  const context = fakeContext();
+  const store = new SettingsStore(context);
+  const json = '{"schemaVersion":1,"preferences":{"language":"tr","dailyBudgetUsd":10,"monthlyBudgetUsd":100}}';
+  await assert.rejects(store.importPreferences(json, async () => {
+    await store.set('monthlyBudgetUsd', 20);
+    return true;
+  }));
+  assert.deepEqual([...context._state], [['ccu.setting.monthlyBudgetUsd', 20]]);
+  assert.equal(activeConfiguration.updates.length, 0);
+});

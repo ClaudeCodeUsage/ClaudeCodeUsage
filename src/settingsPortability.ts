@@ -1,128 +1,62 @@
-import { isValidCodexUsageFormat } from './codexStatus';
-import { normalizeDisplayCurrencyCode } from './currencyDisplay';
-import { parseCustomModelPricing } from './customModelPricing';
-import { isValidQuotaStatusTemplate } from './quotaFormat';
 import type { SettingDef, SettingView } from './settings';
 
-export const SETTINGS_BACKUP_FORMAT = 'claude-code-usage-settings';
-export const SETTINGS_BACKUP_SCHEMA_VERSION = 1;
-export const MAX_SETTINGS_IMPORT_BYTES = 256 * 1024;
+export const MAX_SETTINGS_IMPORT_BYTES = 64 * 1024;
+const SETTINGS_BACKUP_SCHEMA_VERSION = 1;
+const LEGACY_SETTINGS_FORMAT = 'claude-code-usage-settings';
 
-/** Keep paths, private text, request destinations and local permissions on the original machine. */
+/** Earlier v1 backups can include these, but they belong to the destination machine. */
 export const EXCLUDED_PORTABLE_SETTING_KEYS: ReadonlySet<string> = new Set([
-  'dataDirectory',
-  'codex.dataDirectory',
-  'antigravity.dataDirectory',
-  'antigravity.quota.cliPath',
   'antigravity.quota.enabled',
-  'advice.apiUrl',
-  'advice.apiFormat',
-  'advice.model',
-  'advice.userContext',
   'usageLimitTracking',
   'enableSessionActions',
   'showCostliestMessages',
+  'advice.apiFormat',
 ]);
 
-export type PortableSettingValue = boolean | number | string;
+/** The pre-release envelope could contain these strings. Never transfer their values. */
+const LEGACY_TEXT_KEYS = new Set([
+  'advice.apiUrl', 'advice.model', 'advice.userContext',
+  'codex.statusBarUsageFormat', 'statusBarQuotaFormat', 'customModelPricing',
+]);
 
+type PreferenceValue = boolean | number | string;
 export interface PortableSettingChange {
   key: string;
-  from: PortableSettingValue;
-  to: PortableSettingValue;
+  from: PreferenceValue;
+  to: PreferenceValue;
 }
 
-export type ParsePortableSettingsResult =
-  | {
-      ok: true;
-      changes: PortableSettingChange[];
-      unchangedCount: number;
-      excludedKeys: string[];
-      skippedKeys: string[];
-      invalidKeys: string[];
+type ParsePortableSettingsResult =
+  | { ok: true; changes: PortableSettingChange[]; excludedKeys: string[] }
+  | { ok: false; errorCode: 'too-large' | 'invalid-json' | 'invalid-format' | 'unsupported-version' | 'invalid-settings' };
+
+function isPreferenceValue(def: SettingDef, value: unknown): value is PreferenceValue {
+  switch (def.type) {
+    case 'boolean': return typeof value === 'boolean';
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) &&
+        def.min !== undefined && def.max !== undefined && value >= def.min && value <= def.max;
+    case 'enum': return typeof value === 'string' && def.enumValues?.includes(value) === true;
+    default: return false;
+  }
+}
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isVisiblePreference(def: SettingDef): boolean {
+  return def.visible !== false && !def.secret && def.storage !== 'secret';
+}
+
+export function serializePortableSettings(snapshot: readonly SettingView[]): string {
+  const preferences: Record<string, PreferenceValue> = {};
+  for (const def of snapshot) {
+    if (isVisiblePreference(def) && !EXCLUDED_PORTABLE_SETTING_KEYS.has(def.key) && isPreferenceValue(def, def.value)) {
+      preferences[def.key] = def.value;
     }
-  | {
-      ok: false;
-      errorCode:
-        | 'too-large'
-        | 'invalid-json'
-        | 'invalid-format'
-        | 'unsupported-version'
-        | 'invalid-settings';
-    };
-
-export function isPortableSetting(def: Pick<SettingDef, 'key' | 'storage' | 'secret' | 'visible'>): boolean {
-  return (
-    def.storage !== 'secret' &&
-    !def.secret &&
-    def.visible !== false &&
-    !EXCLUDED_PORTABLE_SETTING_KEYS.has(def.key)
-  );
-}
-
-export function serializePortableSettings(
-  snapshot: readonly SettingView[],
-  exportedAt = new Date().toISOString(),
-): string {
-  const entries = snapshot
-    .filter((item) => isPortableSetting(item))
-    .sort((a, b) => a.key.localeCompare(b.key))
-    .map((item) => [item.key, item.value] as const);
-
-  return (
-    JSON.stringify(
-      {
-        format: SETTINGS_BACKUP_FORMAT,
-        schemaVersion: SETTINGS_BACKUP_SCHEMA_VERSION,
-        exportedAt,
-        settings: Object.fromEntries(entries),
-      },
-      null,
-      2,
-    ) + '\n'
-  );
-}
-
-function validateSettingValue(
-  def: SettingView,
-  raw: unknown,
-): { ok: true; value: PortableSettingValue } | { ok: false } {
-  if (def.type === 'boolean') {
-    if (typeof raw !== 'boolean') return { ok: false };
-    return { ok: true, value: def.optIn ? raw === true : raw };
   }
-  if (def.type === 'number') {
-    if (typeof raw !== 'number' || !Number.isFinite(raw)) return { ok: false };
-    let num = raw;
-    if (def.min !== undefined) num = Math.max(def.min, num);
-    if (def.max !== undefined) num = Math.min(def.max, num);
-    return { ok: true, value: num };
-  }
-  if (def.type === 'enum') {
-    if (typeof raw !== 'string') return { ok: false };
-    if (def.key === 'displayCurrency') {
-      return { ok: true, value: normalizeDisplayCurrencyCode(raw) };
-    }
-    const allowed = def.enumValues ?? [];
-    if (!allowed.includes(raw)) return { ok: false };
-    return { ok: true, value: raw };
-  }
-  if (typeof raw !== 'string') return { ok: false };
-  const text = def.key === 'codex.statusBarUsageFormat' ? raw.trim() : raw;
-  const bounded =
-    def.maxLength === undefined
-      ? text
-      : Array.from(text).slice(0, def.maxLength).join('');
-  if (def.key === 'customModelPricing' && !parseCustomModelPricing(bounded).ok) {
-    return { ok: false };
-  }
-  if (def.key === 'codex.statusBarUsageFormat' && !isValidCodexUsageFormat(bounded)) {
-    return { ok: false };
-  }
-  if (def.key === 'statusBarQuotaFormat' && bounded !== '' && !isValidQuotaStatusTemplate(bounded)) {
-    return { ok: false };
-  }
-  return { ok: true, value: bounded };
+  return JSON.stringify({ schemaVersion: SETTINGS_BACKUP_SCHEMA_VERSION, preferences }, null, 2) + '\n';
 }
 
 export function parsePortableSettingsImport(
@@ -132,69 +66,41 @@ export function parsePortableSettingsImport(
   if (typeof rawText !== 'string' || Buffer.byteLength(rawText, 'utf8') > MAX_SETTINGS_IMPORT_BYTES) {
     return { ok: false, errorCode: 'too-large' };
   }
-  let parsed: unknown;
+  let backup: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    backup = JSON.parse(rawText);
   } catch {
     return { ok: false, errorCode: 'invalid-json' };
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, errorCode: 'invalid-format' };
-  }
-  const obj = parsed as Record<string, unknown>;
-  if (obj.format !== SETTINGS_BACKUP_FORMAT) {
-    return { ok: false, errorCode: 'invalid-format' };
-  }
-  if (obj.schemaVersion !== SETTINGS_BACKUP_SCHEMA_VERSION) {
+  if (!isJsonRecord(backup)) return { ok: false, errorCode: 'invalid-format' };
+  if (backup.schemaVersion !== SETTINGS_BACKUP_SCHEMA_VERSION) {
     return { ok: false, errorCode: 'unsupported-version' };
   }
-  if (!obj.settings || typeof obj.settings !== 'object' || Array.isArray(obj.settings)) {
-    return { ok: false, errorCode: 'invalid-settings' };
+  // Accept only one unambiguous envelope. Both paths use the same catalog and bounds.
+  const legacy = backup.format === LEGACY_SETTINGS_FORMAT;
+  const preferences = legacy ? backup.settings : backup.preferences;
+  const expectedKeys = legacy ? ('exportedAt' in backup ? 4 : 3) : 2;
+  if (!isJsonRecord(preferences) || Object.keys(backup).length !== expectedKeys ||
+      (legacy && 'exportedAt' in backup && typeof backup.exportedAt !== 'string')) {
+    return { ok: false, errorCode: 'invalid-format' };
   }
 
-  const byKey = new Map<string, SettingView>(currentSnapshot.map((item) => [item.key, item]));
+  const byKey = new Map(currentSnapshot.map(item => [item.key, item]));
   const changes: PortableSettingChange[] = [];
-  let unchangedCount = 0;
   const excludedKeys: string[] = [];
-  const skippedKeys: string[] = [];
-  const invalidKeys: string[] = [];
-
-  for (const [key, rawValue] of Object.entries(obj.settings as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(preferences)) {
     const def = byKey.get(key);
-    if (!def) {
-      if (EXCLUDED_PORTABLE_SETTING_KEYS.has(key) || key === 'advice.apiKey') {
-        excludedKeys.push(key);
-      } else {
-        skippedKeys.push(key);
-      }
-      continue;
-    }
-    if (def.storage === 'secret' || def.secret || EXCLUDED_PORTABLE_SETTING_KEYS.has(key)) {
+    if (!def || !isVisiblePreference(def)) return { ok: false, errorCode: 'invalid-settings' };
+    if (legacy && LEGACY_TEXT_KEYS.has(key) && def.type === 'string' && typeof value === 'string') {
       excludedKeys.push(key);
       continue;
     }
-    if (def.visible === false) {
-      skippedKeys.push(key);
-      continue;
-    }
-    const validated = validateSettingValue(def, rawValue);
-    if (!validated.ok) {
-      invalidKeys.push(key);
-      continue;
-    }
-    if (validated.value === def.value) {
-      unchangedCount += 1;
-    } else {
-      changes.push({ key, from: def.value, to: validated.value });
+    if (!isPreferenceValue(def, value)) return { ok: false, errorCode: 'invalid-settings' };
+    if (EXCLUDED_PORTABLE_SETTING_KEYS.has(key)) {
+      excludedKeys.push(key);
+    } else if (def.value !== value) {
+      changes.push({ key, from: def.value, to: value });
     }
   }
-
-  return {
-    ok: true,
-    changes,
-    unchangedCount,
-    excludedKeys,
-    skippedKeys,
-    invalidKeys,
-  };
+  return { ok: true, changes, excludedKeys };
 }

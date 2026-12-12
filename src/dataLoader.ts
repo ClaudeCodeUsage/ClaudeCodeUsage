@@ -1602,7 +1602,7 @@ export class ClaudeDataLoader {
       }
 
       // Cost split by token type; the total is the sum of the four components.
-      const costParts = calculateCostBreakdownDetailed(usage, model);
+      const costParts = calculateCostBreakdownDetailed(usage, model, record.timestamp);
       const calculatedCost = costParts.input + costParts.output + costParts.cacheWrite + costParts.cacheRead;
 
       data.totalInputTokens += usage.input_tokens;
@@ -1936,7 +1936,7 @@ export class ClaudeDataLoader {
       if (!key) {
         continue;
       }
-      const cb = calculateCostBreakdown(u, model);
+      const cb = calculateCostBreakdown(u, model, r.timestamp);
       const d = daily[key] ?? (daily[key] = { tokens: 0, cost: 0, sessions: 0 });
       d.tokens += tokens;
       d.cost += cb.input + cb.output + cb.cacheWrite + cb.cacheRead;
@@ -2037,7 +2037,7 @@ export class ClaudeDataLoader {
         if (!u || !model || model === '<synthetic>' || r.isApiErrorMessage) {
           continue;
         }
-        const cb = calculateCostBreakdownDetailed(u, model);
+        const cb = calculateCostBreakdownDetailed(u, model, r.timestamp);
         const cost = cb.input + cb.output + cb.cacheWrite + cb.cacheRead;
         const nowMs = Date.parse(r.timestamp);
         const gapMs = prevTurnMs !== undefined && !isNaN(nowMs) ? nowMs - prevTurnMs : undefined;
@@ -2616,7 +2616,7 @@ export class ClaudeDataLoader {
         continue;
       }
       const kind: 'skill' | 'plugin' = r._skill ? 'skill' : 'plugin';
-      const cb = calculateCostBreakdown(u, m);
+      const cb = calculateCostBreakdown(u, m, r.timestamp);
       const cost = cb.input + cb.output + cb.cacheWrite + cb.cacheRead;
       const a = agg[name] ?? (agg[name] = { kind, costUsd: 0, outputTokens: 0, turns: 0 });
       a.costUsd += cost;
@@ -3101,7 +3101,7 @@ export class ClaudeDataLoader {
     if (this.tokenSum(record) === 0) {
       return 0;
     }
-    const parts = calculateCostBreakdown(record.message.usage, record.message.model);
+    const parts = calculateCostBreakdown(record.message.usage, record.message.model, record.timestamp);
     return parts.input + parts.output + parts.cacheWrite + parts.cacheRead;
   }
 

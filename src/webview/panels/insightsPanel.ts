@@ -1064,7 +1064,7 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
       for (const {dimension,result} of dimensions) {
         const label=dimension==='models'?copy.model:copy.role;
         changeBody += '<details data-persist="diagnostics:' + provider + ':' + dimension + '"><summary>' + esc(label) + ' · ' +
-          (result.delta===null?'—':esc(signed(result.delta)+' Token')) + '</summary>' + (result.delta===null
+          (result.delta===null?'—':esc(signed(result.delta)+' '+copy.tokenUnit)) + '</summary>' + (result.delta===null
             ? '<p class="table-hint">' + esc(copy.unavailable) + '</p>'
             : '<div class="diagnostic-evidence">' + result.rows.map(row=>'<div><span>' + esc(labels[row.key]??row.key) +
               '</span><span>' + esc(copy.before+': '+I18n.formatNumber(row.before)+' → '+copy.after+': '+I18n.formatNumber(row.after)) +

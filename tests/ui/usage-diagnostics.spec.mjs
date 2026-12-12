@@ -1,5 +1,5 @@
 import {test,expect,openCodex,openClaude,selectTimeRange} from './support/app.mjs';
-const locales=['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id'];
+const locales=['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id','tr'];
 const open=(page,provider,options={})=>(provider==='codex'?openCodex:openClaude)(page,{fixture:'usage-diagnostics-on',width:320,...options});
 for(const provider of ['claude','codex'])for(const locale of locales){
  test(`${provider} diagnostics ${locale}: real renderer, 320px, no raw identity`,async({page},info)=>{
@@ -7,7 +7,13 @@ for(const provider of ['claude','codex'])for(const locale of locales){
   const panel=page.locator(`[data-usage-diagnostics="${provider}"]`);await expect(panel).toBeVisible();
   await expect(panel.locator('[data-diagnostic]')).toHaveCount(2);
   await expect(panel.locator('[data-diagnostic="quota"]')).toHaveCount(0);
-  await expect(panel).toContainText('TPS');await expect(panel).toContainText('Token');
+  if (locale === 'tr') {
+    await expect(panel).toContainText('Gerçek üretim hızı (belirteç/saniye) hesaplanamıyor.');
+    await expect(panel.locator('[data-persist$=":models"] > summary')).toHaveText(/Model · [+-]?[\d.,]+ belirteç/);
+  } else {
+    await expect(panel).toContainText('TPS');
+    await expect(panel).toContainText('Token');
+  }
   await panel.locator('details').first().locator('summary').click();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   expect(await page.content()).not.toMatch(/SYNTHETIC_ACCOUNT_FINGERPRINT|SYNTHETIC_WINDOW_FINGERPRINT/);

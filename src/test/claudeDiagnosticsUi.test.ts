@@ -346,7 +346,7 @@ test('External proxy models badge cleanly and Content merges global Cache Warmth
           cost: 2.0,
           count: 4,
         },
-        'glm-5.3-flash': {
+        'glm-5.3-flash-unlisted': {
           inputTokens: 5000,
           outputTokens: 1000,
           cacheCreationTokens: 0,

@@ -69,7 +69,7 @@ test('pending and stale card explanations describe their own proof scope without
   const stale=html.match(/<article[^>]*data-achievement-key="astra-regular"[\s\S]*?<\/article>/)![0];
   assert.match(stale,/data-proof-explanation="stale"/);
   assert.match(stale,/saved awards remain/);
-  for(const locale of ['en','zh-CN','zh-TW','de-DE','ja','ko','pt-BR','id']){
+  for(const locale of ['en','zh-CN','zh-TW','de-DE','ja','ko','pt-BR','id','tr']){
     const copy=(require('../i18n') as any).achievementEvidenceHintCopyFor(locale);
     for(const key of ['calendar','lineage','money','index','stale'])assert.ok(copy[key]?.length>10,locale+':'+key);
   }

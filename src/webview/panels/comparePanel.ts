@@ -106,6 +106,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       ko: '참고 및 집계 기준',
       'pt-BR': 'Notas e metodologia',
       id: 'Catatan & metodologi',
+      tr: 'Notlar ve yöntem',
     };
     const combinedPresentation = artifact ? '<section class="sharing-presentation combined-sharing-presentation"' +
       presentationState('combinedHeatmap') + ' aria-labelledby="combinedPresentationHeading">' +

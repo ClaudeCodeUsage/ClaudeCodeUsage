@@ -7,7 +7,7 @@ const base = `http://127.0.0.1:${process.env.CCU_UI_TEST_PORT ?? 4173}`;
 const pace = page => page.locator('#weeklyQuotaPace');
 const setting = page => page.locator('#set_showWeeklyQuotaPace');
 const posted = page => page.evaluate(() => window.__ccuPostedMessages);
-const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 // Independent copy expectations, rather than importing the same translations
 // that generate the HTML and allowing a missing locale to pass tautologically.
 const copy = {
@@ -19,6 +19,7 @@ const copy = {
   ko: ['주간 할당량 사용 속도', '사용량', '기준 진행률', '초기화 시 예상 ≈', '예측을 사용할 수 없음', '계정 전체 사용량에는 다른 기기와 구성원이 포함됩니다.'],
   'pt-BR': ['Ritmo da cota semanal', 'Usado', 'Progresso de referência', 'Estimativa na redefinição ≈', 'Previsão indisponível', 'O uso da conta inclui outros dispositivos e membros.'],
   id: ['Laju kuota mingguan', 'Terpakai', 'Progres acuan', 'Perkiraan saat reset ≈', 'Perkiraan tidak tersedia', 'Pemakaian akun mencakup perangkat dan anggota lain.'],
+  tr: ['Haftalık kota temposu', 'Kullanılan', 'Referans ilerleme', 'Sıfırlamada tahmini ≈', 'Tahmin yok', 'Hesap genelindeki kullanıma diğer cihazlar ve üyeler de dahildir.'],
 };
 
 async function open(page, options = {}) {

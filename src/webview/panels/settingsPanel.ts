@@ -240,11 +240,12 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
       }
       if (it.enumGroups && it.enumGroups.length > 0) {
         // Grouped <optgroup> rendering (e.g. timezone: Common / All zones).
+        const groupText = (label: string) => it.key === 'timezone' ? I18n.timezoneOptionText(label) : label;
         opts += it.enumGroups
           .map(
             (g) =>
-              '<optgroup label="' + esc(g.label) + '">' +
-              g.values.map((v, i) => option(v, g.labels[i] || (v === '' ? '(default)' : v))).join('') +
+              '<optgroup label="' + esc(groupText(g.label)) + '">' +
+              g.values.map((v, i) => option(v, groupText(g.labels[i] || (v === '' ? '(default)' : v)))).join('') +
               '</optgroup>'
           )
           .join('');

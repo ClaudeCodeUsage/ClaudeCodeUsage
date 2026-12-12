@@ -153,8 +153,8 @@ test('both Token output retains the exact existing combined renderer contract', 
   } }, { range: '30d', endDateISO: '2026-06-30', locale: 'en' }));
 });
 
-test('all eight locales contain compact quality and semantics copy in SVG, summary and Markdown', () => {
-  assert.equal(Object.keys(API_HEATMAP_COPY).length, 8);
+test('all nine locales contain compact quality and semantics copy in SVG, summary and Markdown', () => {
+  assert.equal(Object.keys(API_HEATMAP_COPY).length, 9);
   for (const [locale, copy] of Object.entries(API_HEATMAP_COPY)) {
     const artifact = buildApiHeatmapArtifact({ '2026-06-30': { claude: day(100, 2, 'partial') } },
       { ...options, provider: 'claude', locale });
@@ -304,7 +304,7 @@ test('amount and single-provider Token cells honor palettes, accents and intensi
   }
 });
 
-test('custom amount titles keep provider semantics, current-price evidence and missing styles in all eight locales', () => {
+test('custom amount titles keep provider semantics, current-price evidence and missing styles in all nine locales', () => {
   const daily = {
     '2026-06-27': { claude: day(100, null, 'unpriced'), codex: day(100, null, 'unpriced') },
     '2026-06-28': { claude: { ...day(100, 2, 'partial'), estimated: true }, codex: day(100, 3, 'partial') },

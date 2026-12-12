@@ -29,95 +29,93 @@ function makeSnapshot(overrides: Record<string, unknown> = {}): SettingView[] {
   );
 }
 
-test('serializePortableSettings excludes secrets, hidden settings, and machine paths', () => {
+const localSettings = {
+  'antigravity.quota.enabled': true,
+  usageLimitTracking: false,
+  showCostliestMessages: true,
+  enableSessionActions: true,
+  'advice.apiFormat': 'anthropic',
+};
+
+const newSettings = {
+  dailyBudgetUsd: 25,
+  monthlyBudgetUsd: 300,
+  budgetAlertNotifications: true,
+  enableSidebarCompanion: true,
+  statusBarHoverQuickActions: true,
+  statusBarHoverMultiProvider: true,
+};
+
+const privateText = {
+  'advice.apiUrl': 'https://example.invalid?token=private',
+  'advice.userContext': 'project /srv/private',
+  'advice.model': 'private-deployment',
+  'codex.statusBarUsageFormat': 'CX {input}',
+  statusBarQuotaFormat: '{5h.used}',
+  customModelPricing: '{"example":0}',
+};
+
+test('exports only validated v1 preferences and round-trips the new numeric and boolean options', () => {
   const snapshot = makeSnapshot({
-    dataDirectory: '/Users/fixture/.claude',
-    'codex.dataDirectory': '/Users/fixture/.codex',
-    'antigravity.dataDirectory': '/Users/fixture/.gemini/antigravity',
-    'antigravity.quota.cliPath': '/usr/local/bin/agy',
-    dailyBudgetUsd: 25,
-    displayCurrency: 'CNY',
+    ...newSettings, ...localSettings, ...privateText, displayCurrency: 'CNY',
+    dataDirectory: '/synthetic/private', decimalPlaces: -1, timezone: 'Invalid/Zone',
   });
-  const exported = JSON.parse(serializePortableSettings(snapshot, '2026-12-07T00:00:00Z')) as {
-    format: string;
-    schemaVersion: number;
-    settings: Record<string, unknown>;
-  };
-  assert.equal(exported.format, 'claude-code-usage-settings');
-  assert.equal(exported.schemaVersion, 1);
-  assert.equal(exported.settings.dailyBudgetUsd, 25);
-  assert.equal(exported.settings.displayCurrency, 'CNY');
-  assert.equal('advice.apiKey' in exported.settings, false);
-  for (const excluded of EXCLUDED_PORTABLE_SETTING_KEYS) {
-    assert.equal(excluded in exported.settings, false, `must exclude ${excluded}`);
+  const raw = serializePortableSettings(snapshot);
+  const backup = JSON.parse(raw);
+  assert.deepEqual(Object.keys(backup).sort(), ['preferences', 'schemaVersion']);
+  assert.equal(backup.schemaVersion, 1);
+  assert.equal(backup.preferences.displayCurrency, 'CNY');
+  for (const [key, value] of Object.entries(newSettings)) assert.equal(backup.preferences[key], value, key);
+  for (const item of snapshot) {
+    if (item.type === 'string' || item.visible === false || EXCLUDED_PORTABLE_SETTING_KEYS.has(item.key)) {
+      assert.equal(item.key in backup.preferences, false, item.key);
+    }
+  }
+  for (const key of [...Object.keys(localSettings), 'decimalPlaces', 'timezone']) {
+    assert.equal(key in backup.preferences, false, key);
+  }
+  const result = parsePortableSettingsImport(raw, makeSnapshot());
+  assert.ok(result.ok);
+  assert.deepEqual(Object.fromEntries(result.changes.map(({ key, to }) => [key, to])),
+    { ...newSettings, displayCurrency: 'CNY' });
+});
+
+test('accepts original v1 and legacy candidate backups but never transfers local permissions or text', () => {
+  for (const [backup, skipped] of [
+    [{ schemaVersion: 1, preferences: { ...localSettings, dailyBudgetUsd: 50 } }, localSettings],
+    [{ format: 'claude-code-usage-settings', schemaVersion: 1, exportedAt: '2026-12-01T00:00:00Z',
+       settings: { ...localSettings, ...privateText, dailyBudgetUsd: 50 } }, { ...localSettings, ...privateText }],
+  ] as const) {
+    const result = parsePortableSettingsImport(JSON.stringify(backup), makeSnapshot({ dailyBudgetUsd: 10 }));
+    assert.ok(result.ok);
+    assert.deepEqual(result.changes, [{ key: 'dailyBudgetUsd', from: 10, to: 50 }]);
+    assert.deepEqual(result.excludedKeys.sort(), Object.keys(skipped).sort());
   }
 });
 
-test('parsePortableSettingsImport validates payloads, isolates invalid entries, and protects excluded keys', () => {
-  const current = makeSnapshot({ dailyBudgetUsd: 10, compactNumbers: false });
-  const incoming = JSON.stringify({
-    format: 'claude-code-usage-settings',
-    schemaVersion: 1,
-    settings: {
-      dailyBudgetUsd: 50,
-      monthlyBudgetUsd: 300,
-      compactNumbers: false, // unchanged
-      'advice.apiKey': 'sk-secret-must-never-apply',
-      dataDirectory: '/tmp/evil-path',
-      'codex.statusBarUsageFormat': 'CX {invalid}',
-      customModelPricing: '{not-valid-json',
-      unknownLegacyKey: 123,
-    },
-  });
-
-  const result = parsePortableSettingsImport(incoming, current);
-  assert.equal(result.ok, true);
-  if (!result.ok) return;
-  assert.deepEqual(result.changes, [
-    { key: 'dailyBudgetUsd', from: 10, to: 50 },
-    { key: 'monthlyBudgetUsd', from: 0, to: 300 },
-  ]);
-  assert.equal(result.unchangedCount, 1);
-  assert.deepEqual(result.excludedKeys.sort(), ['advice.apiKey', 'dataDirectory']);
-  assert.deepEqual(result.invalidKeys.sort(), ['codex.statusBarUsageFormat', 'customModelPricing']);
-  assert.deepEqual(result.skippedKeys, ['unknownLegacyKey']);
-});
-
-test('parsePortableSettingsImport rejects oversized, malformed, and unsupported backup payloads', () => {
+test('rejects the complete import on malformed, unsupported, unknown or invalid values in either envelope', () => {
   const current = makeSnapshot();
-  assert.deepEqual(parsePortableSettingsImport('x'.repeat(MAX_SETTINGS_IMPORT_BYTES + 1), current), {
-    ok: false,
-    errorCode: 'too-large',
-  });
-  assert.deepEqual(parsePortableSettingsImport('{bad-json', current), {
-    ok: false,
-    errorCode: 'invalid-json',
-  });
-  assert.deepEqual(parsePortableSettingsImport('{"format":"other","schemaVersion":1,"settings":{}}', current), {
-    ok: false,
-    errorCode: 'invalid-format',
-  });
-  assert.deepEqual(
-    parsePortableSettingsImport('{"format":"claude-code-usage-settings","schemaVersion":99,"settings":{}}', current),
-    { ok: false, errorCode: 'unsupported-version' },
-  );
-});
-
-test('backups keep advice destinations, private text and local permissions on the original machine', () => {
-  const sensitive = {
-    'advice.apiUrl': 'https://example.invalid?token=private',
-    'advice.userContext': 'project /srv/private',
-    'advice.model': 'private-deployment',
-    'antigravity.quota.enabled': true,
-    enableSessionActions: true,
-    showCostliestMessages: true,
-  };
-  const backup = serializePortableSettings(makeSnapshot(sensitive));
-  for (const key of Object.keys(sensitive)) assert.ok(!(key in JSON.parse(backup).settings), key);
-  const result = parsePortableSettingsImport(JSON.stringify({
-    ...JSON.parse(backup), settings: { ...sensitive, dailyBudgetUsd: 20 },
-  }), makeSnapshot());
-  assert.ok(result.ok);
-  assert.deepEqual(result.changes.map(c => c.key), ['dailyBudgetUsd']);
-  assert.deepEqual(result.excludedKeys.sort(), Object.keys(sensitive).sort());
+  for (const raw of [
+    '{bad-json', 'null', '[]', '{"format":"other","schemaVersion":1,"settings":{}}',
+    '{"schemaVersion":1,"preferences":{},"settings":{}}',
+    '{"schemaVersion":1,"preferences":{"customModelPricing":""}}',
+    '{"schemaVersion":1,"preferences":{"advice.apiUrl":"https://example.invalid"}}',
+    '{"schemaVersion":1,"preferences":{},"extra":true}',
+    '{"schemaVersion":2,"preferences":{}}',
+  ]) assert.equal(parsePortableSettingsImport(raw, current).ok, false, raw);
+  for (const [key, value] of [
+    ['__proto__', {}], ['advice.apiKey', 'private'], ['dataDirectory', '/private'], ['showHeatmap', false],
+    ['decimalPlaces', -1], ['displayCurrency', 'bad'], ['timezone', 'Invalid/Zone'], ['showCost', 'true'],
+    ['unknown', 1], ['antigravity.quota.enabled', 'yes'], ['advice.apiFormat', 'invalid'],
+  ] as const) {
+    const rows = { dailyBudgetUsd: 50, [key]: value };
+    for (const backup of [
+      { schemaVersion: 1, preferences: rows },
+      { format: 'claude-code-usage-settings', schemaVersion: 1, settings: rows },
+    ]) assert.equal(parsePortableSettingsImport(JSON.stringify(backup), current).ok, false, key);
+  }
+  assert.equal(MAX_SETTINGS_IMPORT_BYTES, 64 * 1024);
+  const atLimit = '{"schemaVersion":1,"preferences":{}}'.padEnd(MAX_SETTINGS_IMPORT_BYTES);
+  assert.equal(parsePortableSettingsImport(atLimit, current).ok, true);
+  assert.equal(parsePortableSettingsImport(atLimit + ' ', current).ok, false);
 });

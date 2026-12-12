@@ -313,7 +313,9 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
     const tip = opts.tooltip
       ? opts.tooltip(c.dateISO, usage, c.value, metric)
       : c.value <= 0
-        ? `${copy.no} ${noun || copy.usage} ${copy.on} ${when}`
+        ? locale === 'tr'
+          ? `${when} · ${noun || copy.usage} ${copy.no}`
+          : `${copy.no} ${noun || copy.usage} ${copy.on} ${when}`
         : metric === 'cost'
           ? `$${compactNum(c.value, locale)} ${copy.on} ${when}`
           : `${compactNum(c.value, locale)} ${noun} ${copy.on} ${when}`;

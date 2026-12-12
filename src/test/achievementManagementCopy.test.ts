@@ -6,6 +6,7 @@ import { ACHIEVEMENT_DEFINITIONS } from '../achievements';
 import { SupportedLanguage } from '../types';
 
 const ranks: Record<SupportedLanguage, string[]> = {
+  tr: ['Bronz', 'Gümüş', 'Altın'],
   en: ['Bronze', 'Silver', 'Gold'], 'zh-CN': ['铜', '银', '金'],
   'zh-TW': ['銅', '銀', '金'], 'de-DE': ['Bronze', 'Silber', 'Gold'],
   ja: ['ブロンズ', 'シルバー', 'ゴールド'], ko: ['브론즈', '실버', '골드'],
@@ -15,6 +16,7 @@ const keys = ['expandAll', 'collapseAll', 'recalibrate', 'recalibrating', 'recal
   'recalibrationFailed', 'recalibratedPartial', 'currentValue', 'verifiedDay', 'firstRecorded', 'unknownDay',
   'dateNote', 'sharedConditions', 'dateUnavailable'].sort() as (keyof AchievementManagementCopy)[];
 const dateMarkers: Record<SupportedLanguage, RegExp[]> = {
+  tr: [/en eski/, /günlük/, /Hesap geçmişinin tamamını yansıtmaz/],
   en: [/earliest/i, /logs/i, /not.*complete.*account history/i],
   'zh-CN': [/最早/, /日志/, /不.*账户.*完整历史/],
   'zh-TW': [/最早/, /日誌/, /不.*帳戶.*完整歷史/],
@@ -25,6 +27,7 @@ const dateMarkers: Record<SupportedLanguage, RegExp[]> = {
   id: [/paling awal/, /log/, /bukan.*riwayat lengkap akun/],
 };
 const calibrationMarkers: Record<SupportedLanguage, [RegExp, RegExp]> = {
+  tr: [/Kazanılan rozetler korundu/, /koşulların doğrulanması gerekir/],
   en: [/badges are kept/, /new awards still require verified conditions/],
   'zh-CN': [/已获徽章保留/, /新增授奖仍须满足已核验的条件/],
   'zh-TW': [/已獲徽章保留/, /新增授獎仍須滿足已核驗的條件/],

@@ -1,12 +1,14 @@
 # Claude Code Usage
 
-🌐 **Sprache**: [Hauptseite](README.md) · [English](README-en.md) · **Deutsch** · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [Português (Brasil)](README-pt-BR.md) · [Bahasa Indonesia](README-id.md)
+🌐 **Sprache**: [Hauptseite](README.md) · [English](README-en.md) · **Deutsch** · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [Português (Brasil)](README-pt-BR.md) · [Bahasa Indonesia](README-id.md) · [Türkçe](README-tr.md)
 
 **Lokale Nutzungsübersicht für Claude Code und Codex in der VS-Code-Statusleiste.**
 Die Erweiterung liest lokale Nutzungsprotokolle und zeigt Anbieter-Daten mit
 jeweils passender Bedeutung an. Sie ist **kein Abrechnungswerkzeug**.
 
 ## Visualisierungs- und Quotenupdates
+
+Wähle `tr` für Türkisch oder `auto` für die VS-Code-Sprache. Unter den gängigen Zeitzonen findest du **(UTC+03:00) İstanbul** (`Europe/Istanbul`).
 
 - Die Auszeichnungsseiten von Claude und Codex verwenden ein klareres gemeinsames Layout. Grafiken behalten ihre volle Größe mit Rangverzierungen am Rand; Freigabekarten stellen die Grafiken in zentrierten Abzeichenreihen heraus. Vergabekriterien bleiben erhalten.
 - Projektdiagramme bündeln den gewählten 30/90-Tage-Zeitraum, die indizierte Token-Teilsumme und die Abdeckung über ausgerichteten Legenden und Diagrammen. Zuerst erscheinen aktuelle Daten; die gewählte Scrollposition bleibt erhalten. Tages-, Wochen- und Monatsansichten, Projektfilter sowie unbekannte Werte, Nullen und Teilsummen bleiben verfügbar.
@@ -122,6 +124,8 @@ Fehlende oder noch nicht indizierte Protokolle können die Anzeige verkleinern;
 die Codex-Quote bleibt die letzte lokale Beobachtung.
 
 ## Installation und Datenschutz
+
+Im Dashboard lassen sich über **Einstellungen exportieren** und **Einstellungen importieren** übertragbare Einstellungen als JSON-Datei sichern und einlesen. Zugangsdaten, lokale Pfade, Freitext und Nutzungsdaten bleiben auf der ursprünglichen Installation.
 
 In VS Code unter **Erweiterungen** nach `Claude Code Usage` suchen oder
 `ext install GrowthJack.claude-code-usage` ausführen. Das Dashboard öffnet

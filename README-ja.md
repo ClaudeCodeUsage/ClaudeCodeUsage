@@ -1,6 +1,6 @@
 # Claude Code 使用量モニター
 
-🌐 **言語**: [🏠 Main](README.md) | [English](README-en.md) | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | **日本語** | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | [Bahasa Indonesia](README-id.md)
+🌐 **言語**: [🏠 Main](README.md) | [English](README-en.md) | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | **日本語** | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | [Bahasa Indonesia](README-id.md) | [Türkçe](README-tr.md)
 
 ---
 
@@ -194,9 +194,13 @@ Cursor / Windsurf 向けに [Open VSX Registry](https://open-vsx.org/extension/G
 
 ## 設定
 
+ダッシュボードの設定タブにある **設定をエクスポート** と **設定をインポート** を使って、移行可能な設定を JSON ファイルで移行できます。認証情報、ローカルパス、自由入力のテキスト、使用量データは元の環境に残ります。
+
+トルコ語には `tr` を選択し、VS Code の言語に従うには `auto` を使います。一般的なタイムゾーンから **(UTC+03:00) İstanbul**（`Europe/Istanbul`）を選べます。
+
 設定（`Ctrl+,`）を開き **`Claude Code Usage`** を検索。すべて任意です。よく使うもの：
 
-- `language` — UI 言語（`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id`）。
+- `language` — UI 言語（`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr`）。
 - `timezone` — 日付表示用の IANA タイムゾーン（例 `Asia/Tokyo`）。
 - `usageLimitTracking` — 実際の 5 時間 / 週間クォータ表示。
 - `showCost` / `showContext` — ステータスバーのコスト表示と、コンテキストウィンドウ使用率（`/context` 風）の切り替え。

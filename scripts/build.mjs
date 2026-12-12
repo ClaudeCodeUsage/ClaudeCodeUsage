@@ -11,7 +11,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 const esbuild = require('esbuild');
 
-const LOCALES = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const LOCALES = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 
 const WORKER_ENTRIES = [
   ['src/claudeIndexWorker.ts', 'out/claudeIndexWorker.js'],
@@ -155,7 +155,7 @@ async function buildProd() {
     ),
   );
 
-  // 3. All 8 externalized locale chunks
+  // 3. Externalized locale chunks
   await Promise.all(
     LOCALES.map((locale) =>
       esbuild.build({

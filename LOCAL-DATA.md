@@ -45,11 +45,11 @@ configured time zone, independent of dashboard date filters. Quota and budget
 notifications default off. Fired thresholds live in this extension host's memory.
 Budgets do not limit actual usage.
 
-Backups may contain budgets, custom model prices and status bar templates. They exclude
-API keys, advice endpoints and models, personal context, data and executable paths,
-and machine-specific permissions such as quota lookup and session actions.
-Import checks the format, version and 256 KiB limit, skips ineligible entries and
-requires confirmation before writing. Failed writes trigger a rollback attempt.
+Settings backups can include budgets. They exclude free text such as custom model
+prices and status bar templates, credentials, personal context, paths and permissions
+for quota lookups and session actions. Imports validate the JSON file (up to 64 KiB),
+skip ineligible preferences and require confirmation before writing.
+Failed writes trigger a rollback attempt.
 Check settings if storage remains unavailable. Reports and backups go to the location
 you select. The extension does not upload them or remove them when clearing local data.
 
@@ -226,6 +226,16 @@ rates dated 2026-09-09. Rates are not editable and no lookup is performed.
 Converted estimates carry `≈`; provider-native money such as actual usage
 credits remains in its reported currency. The snapshot derives currency-per-USD
 values from the [ECB euro reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
+
+## Settings transfers
+
+The dashboard uses local file pickers to export and import JSON preferences.
+Version 1 includes visible boolean, bounded numeric, and enumerated selections.
+It excludes credentials, custom paths, URLs, custom pricing text, free text,
+usage records, derived data, and consent records. Exports create a new local
+JSON file. Imports validate the complete file (up to 64 KiB) and ask for
+confirmation before replacing listed preferences. Preferences omitted from
+the file keep their current values. File contents stay local.
 
 ## Sharing workspace and exports
 

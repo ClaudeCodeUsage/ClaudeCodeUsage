@@ -92,6 +92,8 @@ function requireLocaleModule(lang: SupportedLanguage): { default?: LocaleBundle;
       return require('./i18n/locales/pt-BR');
     case 'id':
       return require('./i18n/locales/id');
+    case 'tr':
+      return require('./i18n/locales/tr');
   }
 }
 
@@ -374,6 +376,8 @@ export class I18n {
         return 'Deutsch (German)';
       case 'pt-BR':
         return 'Português Brasileiro (Brazilian Portuguese)';
+      case 'tr':
+        return 'Türkçe (Turkish)';
       case 'id':
         return 'Bahasa Indonesia (Indonesian)';
       case 'en':
@@ -419,6 +423,17 @@ export class I18n {
     return loadLocaleBundle(this.currentLanguage).dashboardFeedback;
   }
 
+  static timezoneOptionText(label: string): string {
+    if (this.currentLanguage !== 'tr') return label;
+    switch (label) {
+      case 'System': return 'Sistem';
+      case 'System default': return 'Sistem varsayılanı';
+      case 'Common': return 'Yaygın';
+      case 'UTC offset': return 'UTC farkı';
+      default: return label;
+    }
+  }
+
   /** Localised label / help for a settings-panel entry, for the current UI
    * language. Missing entries fall back to the English catalog in settings.ts. */
   static settingText(key: string): { label?: string; help?: string } {
@@ -450,6 +465,7 @@ export class I18n {
     if (locale === 'ja' || locale.startsWith('ja-')) return 'ja';
     if (locale === 'ko' || locale.startsWith('ko-')) return 'ko';
     if (locale === 'pt' || locale.startsWith('pt-')) return 'pt-BR';
+    if (locale === 'tr' || locale.startsWith('tr-')) return 'tr';
     if (locale === 'id' || locale.startsWith('id-')) return 'id';
 
     return 'en';

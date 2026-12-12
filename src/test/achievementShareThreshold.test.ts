@@ -5,7 +5,7 @@ import {ACHIEVEMENT_COPY} from '../i18n';
 import {achievementMoneyCopyFor} from '../achievementMoneyCopy';
 import type {AchievementId} from '../achievements';
 
-const locales=['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id'] as const;
+const locales=['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id','tr'] as const;
 function render(locale:typeof locales[number],id:AchievementId):string {
  const copy=ACHIEVEMENT_COPY[locale];
  return renderAchievementShareSvg({selected:[id],titles:copy.titles,heading:copy.shareTitle,subtitle:copy.intro,

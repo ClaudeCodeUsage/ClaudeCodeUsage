@@ -18,7 +18,7 @@ test('existing Claude and nonconsecutive activity routes continue beyond Gold wi
     const targets = ids.map(id => ACHIEVEMENT_DEFINITIONS.find(row=>row.id===id)!.target);
     assert.ok(targets.every((value,i) => Number.isSafeInteger(value) && value>0 && (!i || value>targets[i-1])),series);
     for (const id of ids.slice(3)) assert.equal(isLegacyAchievementId(id),false,'new rank cannot be imported as v1 proof');
-    for (const locale of ['en','zh-CN','zh-TW','de-DE','ja','ko','pt-BR','id']) {
+    for (const locale of ['en','zh-CN','zh-TW','de-DE','ja','ko','pt-BR','id','tr']) {
       const copy=achievementCopyFor(locale);
       for (const [index,id] of ids.entries()) {
         assert.ok(copy.titles[id],`${locale}:${id}`);

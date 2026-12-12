@@ -60,7 +60,7 @@ limitations, not private conversations or agent execution instructions.
 
 - [ ] Relevant checks and any unrun layers are reported accurately above.
 - [ ] The diff and evidence contain no private provider data or credentials.
-- [ ] If user-visible strings changed, `I18n` covers **all eight UI locales**.
-- [ ] If behavior/settings documentation changed, **all nine README files** are updated together; user-visible changes also update `CHANGELOG.md`.
+- [ ] If user-visible strings changed, `I18n` covers **all nine UI locales**.
+- [ ] If behavior/settings documentation changed, **all ten README files** are updated together; user-visible changes also update `CHANGELOG.md`.
 - [ ] Existing defaults and read-only ingestion are preserved, or any exception is explained with maintainer approval.
 - [ ] No new runtime dependencies, unless explicit maintainer approval is linked.

@@ -13,6 +13,7 @@ const editions = {
   'README-ko.md': 'v2.6 새로운 기능',
   'README-pt-BR.md': 'Novidades da v2.6',
   'README-id.md': 'Yang baru di v2.6',
+  'README-tr.md': 'v2.6 yenilikleri',
 };
 
 for (const [file, heading] of Object.entries(editions)) {

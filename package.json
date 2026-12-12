@@ -79,7 +79,8 @@
             "ja",
             "ko",
             "pt-BR",
-            "id"
+            "id",
+            "tr"
           ],
           "default": "auto",
           "description": "Display language (auto-detection or manual selection). All other settings now live in the dashboard's ⚙ Settings tab (Show Usage Details)."

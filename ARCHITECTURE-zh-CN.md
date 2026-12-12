@@ -50,7 +50,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `claudeApiClient.ts` | 既有 Claude OAuth／额度请求及最近成功请求所用凭证的运行期单向身份信号；周节奏只读取该信号，不新增请求或凭证查询。另以只读方式为所选 Claude profile 当前持有的凭证派生同一信号，用于匹配其他窗口已核验的观测。 |
 | `dataLoader.ts` | 为精确兼容保留的 Claude 解析、校验、归因和内容分析 primitive。 |
 | `claudeIncrementalIndex.ts`、`claudeIndexStorage.ts`、`claudeIndexWorker.ts`、`claudeIndexClient.ts` | 生产环境 Claude per-file 增量索引（`P1c`）：append-tail 解析、精确跨文件 response 去重、受影响 group 聚合、原生 thinking／effort／`cost-state`／1h 缓存／subagent 提取、脱敏磁盘持久化（`claude-index-v1-<hmac>.json`）及独立 Worker 后台冷启动。 |
-| `claudeQuotaBurn.ts`、`claudeUiCopy.ts` | 纯内存 5 小时窗口燃烧速率／撞墙倒计时估算与 Claude 诊断／官方额度 8 语言本地化文案。 |
+| `claudeQuotaBurn.ts`、`claudeUiCopy.ts` | 纯内存 5 小时窗口燃烧速率／撞墙倒计时估算与 Claude 诊断／官方额度 9 语言本地化文案。 |
 | `achievements.ts`、`achievementSnapshot.ts`、`achievementCalendar.ts`、`achievementHours.ts` | 带版本的规则与数值 Token／日／周／小时证据；`codexAchievementCalendarProjection` 先解析全清单祖先关系，再选择有见证的日期，区分正向子集与全清单完整性。 |
 | `achievementActivity.ts`、`achievementIcons.ts`、`achievementShare.ts` | 白名单内的主动本地行为枚举、随插件打包的徽章查找与明确触发的自包含 SVG 导出。 |
 | `achievementGallery.ts`、`achievementOverview.ts`、`achievementRecordStore.ts` | 纯主题归属／记录投影、稳定目标、自动／手动展示选择及 ≤64 KiB 权威 v2 封套；最多六项有序手动固定，共用 v1 租约／迁移屏障。 |
@@ -64,7 +64,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `achievementDetailPresentation.ts`、`achievementHistoryDates.ts`、`achievementCalibration.ts` | 精确共同条件展示、仅运行期逐级日志日期归约及受 guard 保护的本地增量校准；不新增持久存储或来源解析器。 |
 | `achievementEffortStatistics.ts`、`achievementCollaboration.ts` | 当前完整索引的 Codex 根任务 × effort 统计及既有联合等级条件；可选 `CodexAchievementSignals.effortStatistics` 按证明修订缓存，仅在已有 effort 广度详情显示。 |
 | `apiHeatmapDaily.ts`、`pricing.ts#getCurrentEstimatePricing` | 最多 366 日只读投影，按次缓存选中型号／组件的内存单价准入；保留当前成本标量，排除通用未知型号回退覆盖，不联网、不读全量记录。 |
-| `apiHeatmap.ts`、`apiHeatmapCopy.ts` | 白名单供应商／指标配置及规范本地 SVG／Markdown 产物；默认 Token、主动选择金额、供应商金额分块及八语产物文案。 |
+| `apiHeatmap.ts`、`apiHeatmapCopy.ts` | 白名单供应商／指标配置及规范本地 SVG／Markdown 产物；默认 Token、主动选择金额、供应商金额分块及九语产物文案。 |
 | `quotaPace.ts`、`quotaPaceAdapters.ts`、`quotaPaceSource.ts` | 纯周期均速计算、最多 16 个窗口的数值适配及使用原始成功额度观测的运行期账号／窗口连续性所有者；无 I/O、定时器或持久历史。 |
 | `providers/codex/codexHourProof.ts` | 与规范文件、已验证偏移、当前身份与谱系绑定的有界 UTC 输出小时证明；可选旧索引证明迁移不清零主用量。 |
 | `providers/codex/codexAchievementOrigin.ts` | 仅运行期主尾部 Token／固定参考金额下界；已知原生逐事件计价、受影响聚合差额准入、稳定规范谱系及固定复制 worker DTO；无持久索引字段或额外正文读取。 |
@@ -92,7 +92,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `statusBar.ts` / `codexStatus.ts` | Provider-specific 状态展示和通用 Claude 配额格式化；周节奏提示复用共享 I18n 文案，不改变简短文字及自定义格式。 |
 | `webview.ts` | Claude/Codex 唯一一套 provider-aware dashboard shell、共享 render function／client 行为、provider tab、Compare 与分享；当前也拥有宿主成就观测／收据／提示状态，不是纯展示模块。 |
 | `dashboardRefreshClient.ts` | 共享实时补丁的滚动锚点／焦点恢复，拒绝禁用控件并回退到稳定摘要；不执行供应商 I/O。 |
-| `i18n.ts` | 八个 UI locale 的全部用户可见文案。 |
+| `i18n.ts` | 九个 UI locale 的全部用户可见文案。 |
 | `types.ts` | 共享 extension 和 Claude contract。 |
 
 `quotaFormat.ts`、`dateKeys.ts`、`shareCard.ts`、`heatmap.ts`、`conversationLog.ts`、
@@ -107,7 +107,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 
 `npm run compile` 用 TypeScript 生成开发用 CommonJS 模块，并用 esbuild 构建浏览器资源。
 `npm run vscode:prepublish` 检查两套目标的类型，用 esbuild 生成生产 CommonJS 包
-`out/extension.js`，并将 VS Code API 保留为外部依赖。八个语言文件独立打包，
+`out/extension.js`，并将 VS Code API 保留为外部依赖。九个语言文件独立打包，
 由 `i18n.ts` 按当前语言按需加载。四个 CommonJS 工作线程入口保留在 `out/` 下的
 既定路径。`workerPath.ts` 从打包输出根目录或未打包调用方旁解析工作线程路径。
 
@@ -278,6 +278,36 @@ client action，Webview 验证十三个 allowlist localStorage key 均已删除�
 Claude record 带 Anthropic 的四个 token bucket。扩展对其校验、去重、求和并按模型计价。
 Claude 成本仍是根据费率表的估算，不是发票。
 
+对有可核验价格变动的型号，Claude 用量按记录时间选用内置的历史费率。同一记录的
+金额用于会话、项目、按日和按小时汇总。Sonnet 5.5 直连与 Bedrock 区域内的缓存读价在
+2026-10-07 前按原价计算，从当天起按下调后的价格计算。发布方仅提供日期时，以该日
+UTC 零点作为估算切换边界。用户自定义价格仍优先。API 等价基准继续使用当前参考价，
+成就的冻结价格独立计算。
+
+### 按日期记录的参考费率
+
+金额单位为美元／百万 Token。起始日期包含当天，结束日期不包含当天。结束留空表示
+开放期间；已发布的未来费率从生效日开始。发布方未给出时刻时，日期采用 UTC。
+
+| 模型与后端 | 开始 | 结束 | 输入 | 输出 | 缓存读 | 5 分钟写 | 1 小时写 |
+|---|---|---|---:|---:|---:|---:|---:|
+| Claude Sonnet 5.5 API | 2026-09-28 | 2026-10-07 | 2 | 10 | 0.20 | 2.50 | 4.00 |
+| Claude Sonnet 5.5 API | 2026-10-07 |  | 2 | 10 | 0.10 | 2.50 | 4.00 |
+| Claude Sonnet 5.5 Bedrock 区域内 | 2026-09-28 | 2026-10-07 | 2.20 | 11 | 0.22 | 2.75 | 4.40 |
+| Claude Sonnet 5.5 Bedrock 区域内 | 2026-10-07 |  | 2.20 | 11 | 0.11 | 2.75 | 4.40 |
+| Gemini 4 Argon | 2026-10-13 | 2026-12-01 | 2 | 10 | 0.10 |  |  |
+| Gemini 4 Argon | 2026-12-01 |  | 4 | 20 | 0.20 |  |  |
+| Gemini 4 Carbon | 2026-11-10 | 2026-12-01 | 2 | 10 | 0.10 |  |  |
+| Gemini 4 Carbon | 2026-12-01 |  | 4 | 20 | 0.20 |  |  |
+| Gemini 3.6 Flash | 2026-07-21 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.6 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+| Gemini 3.7 Flash | 2026-08-13 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.7 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+| Gemini 3.8 Flash | 2026-09-02 | 2027-01-01 | 0.75 | 3.75 | 0.075 |  |  |
+| Gemini 3.8 Flash | 2027-01-01 |  | 1.50 | 7.50 | 0.15 |  |  |
+
+[Anthropic 发布与降价](https://www.anthropic.com/claude-haiku-5-5) · [AWS Bedrock 缓存费率](https://www.repost.aws/articles/ARszIS-NP_SgaZfvPK5eYDAw/find-and-explore-prompt-caching-savings-across-your-amazon-bedrock-estate) · [Google 型号可用日期](https://ai.google.dev/gemini-api/docs/changelog) · [Google Standard 费率](https://ai.google.dev/gemini-api/docs/pricing)
+
 计价诊断在整个 Extension Host 生命周期内保持有界。每个此前未知、符合模型名称格式的
 标签最多提示一次；最多保留 128 个标签，每个不超过 160 个字符，另有一条停止提示的摘要。
 格式异常、过长或呈路径形式的标签共用匿名占位符。刷新与标签轮换不会重置这一上限；
@@ -421,7 +451,7 @@ Claude 家族标签仅允许明确的 `global`、`us`、`eu`、`jp`、`apac`、`
 计价别名，也不证明上游路由或可用性。
 
 图鉴按已启用供应商分别统计系列与等级。计数之前，记录加载中、暂不可用、状态已变更及
-已关闭四种状态使用八语明确说明，不显示貌似空图鉴的 `0 / 0`。已启用的 Codex 来源尚未
+已关闭四种状态使用九语明确说明，不显示貌似空图鉴的 `0 / 0`。已启用的 Codex 来源尚未
 核验时，可信 Claude 累计小计显示为 `≥` 下界，未知 Codex 用量不视为精确零。
 稳定系列键负责等级变化后的展开／焦点恢复，
 兼容旧的等级键。全部／待解锁／已获得筛选仅保存本地界面枚举，不调度供应商任务。
@@ -511,7 +541,7 @@ period 游标一致，前缀／时区须符合当前 period 语义，且无 peri
 周一始自然周正金额仅为下界，覆盖标为部分并附运行期 `scopeLowerBound`；部分范围
 的纯零值／空值仍待补齐。正金额按精确单位判断，即使整数 microUSD 向下取整为零。
 定价覆盖独立于日期／清单覆盖：未知型号仍未定价，溢出金额
-仍不可用。累计及任务范围不变。不新增价格或规则；复用既有八语证据说明，更新文案
+仍不可用。累计及任务范围不变。不新增价格或规则；复用既有九语证据说明，更新文案
 以涵盖无法核验的 Codex 谱系或日期用量。即使身份覆盖完整，存在日期／周金额范围
 下界时页脚也显示该说明。见证／摘要不把原始身份带入渲染、导出或持久索引状态。
 
@@ -895,7 +925,7 @@ SVG 原字节写入，不重新构建；随后读回同一 URI，逐字节比较
 周期平均消耗，包含其他设备／成员。前六小时显示样本不足；超过三十分钟或重置后
 撤回预测。凭证失效把成功缓存时间清零即立即撤回。既有刷新回调发送绑定文档／供应商
 的最小宿主补丁，暂停自动刷新仍可更新；客户端不乐观重绘预测。不新增请求、定时器、
-历史扫描或持久字段。仪表盘与状态栏提示共用八语 `weeklyQuotaPaceCopy`，简短状态栏及自定义格式不变。
+历史扫描或持久字段。仪表盘与状态栏提示共用九语 `weeklyQuotaPaceCopy`，简短状态栏及自定义格式不变。
 
 图鉴工具列先于展示柜／概览。小／中／大设置图鉴图标为 56／80／112 px，展示柜为
 56／72／96 px，保留字号及点击区域。固定错误位于对应控件附近；控件禁用或消失
@@ -913,7 +943,7 @@ SVG 原字节写入，不重新构建；随后读回同一 URI，逐字节比较
 紧凑标签。此次展示调整保留控件 ID、状态保存、资格判断及宿主／客户端消息协议。
 早期数据证据仍在调查；此布局调整不证明数据已修复，也不新增运行期／原生验收结论。
 
-待补齐／已过期卡片详情通过 I18n 八语文案说明日期、模型归属、金额及当前来源的要求，
+待补齐／已过期卡片详情通过 I18n 九语文案说明日期、模型归属、金额及当前来源的要求，
 说明旁带信息图标；这是范围要求，不是精确根因分类，不暴露原始来源／错误详情，
 也不赋予新的证据效力。
 
@@ -1170,8 +1200,8 @@ v2.3.0 不推断 20、100 或 200 美元的订阅档位。本地 Codex 日志没
   `UI Test` 汇总以 `if: always()` 运行，仅在全部分片成功时通过；失败、取消或跳过
   任一分片均按失败处理。`Node Tests` 与 `Release Package` 检查名称不变，打包仍依赖
   Node 及汇总 UI 门禁成功。此配置本身不证明某次 CI 运行已通过。
-- 用户可见字符串覆盖 `en`、`de-DE`、`zh-TW`、`zh-CN`、`ja`、`ko`、`pt-BR`、`id`；
-  九份 README（首页加八份语言版）同步。
+- 用户可见字符串覆盖 `en`、`de-DE`、`zh-TW`、`zh-CN`、`ja`、`ko`、`pt-BR`、`id`、`tr`；
+  十份 README（首页加九份语言版）同步。
 - dormant 的 preparation/experiment 模块与仅供评审的 v2.3.1 文档必须保持不可从生产 command graph 到达，并排除出 VSIX。
 - 不手工修改 `package.json` 版本。发布已审阅的 Release Drafter draft 后才创建 tag，
   publish workflow 再从 tag 写入包版本。

@@ -18,6 +18,7 @@ export const SUPPORTED_LANGUAGES: readonly SupportedLanguage[] = [
   'ko',
   'pt-BR',
   'id',
+  'tr',
 ] as const;
 
 export const SHARE_BADGE_IDS: readonly string[] = [
@@ -426,6 +427,7 @@ export interface Translations {
     importSettingsNoChanges: string;
     importSettingsInvalid: string;
     importSettingsFailed: string;
+    exportSettingsFailed: string;
     importSettingsSkippedNote: string;
   };
   dashboardNavigation: {
