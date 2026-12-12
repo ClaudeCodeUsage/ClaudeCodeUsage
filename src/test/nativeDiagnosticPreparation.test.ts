@@ -73,6 +73,8 @@ test('native diagnostic macOS roots keep the observed IPC socket below the 103-c
 
 test('native diagnostic stage contains unchanged runtime modules but excludes maps and Node unit tests', async t => {
   const { plan, manifest } = await prepared(t), stage = plan.directories.developmentExtension;
+  assert.equal(await fs.readFile(path.join(stage, 'native-soak.cjs'), 'utf8'), 'synthetic-soak.cjs');
+  await assert.rejects(fs.stat(path.join(stage, 'native-soak-options.json')), { code: 'ENOENT' });
   assert.equal(await fs.readFile(path.join(stage, 'out/extension.js'), 'utf8'), "exports.activate = async () => {};\n");
   await assert.rejects(fs.stat(path.join(stage, 'out/extension.js.map')), { code: 'ENOENT' });
   await assert.rejects(fs.stat(path.join(stage, 'out/test')), { code: 'ENOENT' });

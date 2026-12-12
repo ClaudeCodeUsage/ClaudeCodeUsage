@@ -83,3 +83,44 @@ test('native settle does not turn a retirement failure into a passing resource a
     codexProviderRetirementFailure: new Error('test-only'), codexBackgroundStateWrite: Promise.resolve() };
   await assert.rejects(native().settle(instance), /native-test-runner:provider-retirement/);
 });
+
+test('native toggle accepts only a stable public readback, including after a transient rollback', async () => {
+  const key = 'enableContentAnalysis';
+  const start = performance.now();
+  let samples = 0;
+  const api = {
+    context: { globalState: { get: (name: string) => {
+      assert.equal(name, 'ccu.setting.' + key);
+      samples++;
+      return samples !== 2;
+    } } },
+    instance: { settings: { get: () => true }, getConfiguration: () => ({ [key]: true }) },
+  };
+  const result = await native().waitForSettingReadback(api, key, true);
+  assert.equal(result.mismatches, 1);
+  assert.ok(result.convergenceMs >= 500);
+  assert.ok(performance.now() - start >= 500);
+});
+
+test('native toggle fails closed if any setting layer stays stale', async () => {
+  for (const stale of ['memento', 'store', 'configuration']) {
+    const api = {
+      context: { globalState: { get: () => stale !== 'memento' } },
+      instance: { settings: { get: () => stale !== 'store' },
+        getConfiguration: () => ({ enableAchievements: stale !== 'configuration' }) },
+    };
+    await assert.rejects(native().waitForSettingReadback(api, 'enableAchievements', true, 650),
+      /setting-readback-timeout/);
+  }
+});
+
+test('native settle includes scheduled Codex work before a provider starts reading', async () => {
+  const instance = { initializationWrites: Promise.resolve(), refreshGate: { active: false },
+    codexRefreshGate: { active: true }, codexRefreshDrain: Promise.resolve() as Promise<void> | null,
+    activeCodexRefreshes: new Set(), pendingResourceStops: new Set(), codexProviderRetirements: new Set(),
+    codexBackgroundStateWrite: Promise.resolve() };
+  setTimeout(() => { instance.codexRefreshGate.active = false; }, 10);
+  setTimeout(() => { instance.codexRefreshDrain = null; }, 45);
+  await native().settle(instance);
+  assert.equal(instance.codexRefreshDrain, null);
+});

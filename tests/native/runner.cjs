@@ -79,10 +79,27 @@ function assertZeroBodyWarmRefreshes(io, minimum) {
   assert.equal(io.claude.unknownBytesRead, 0, 'known warm I/O');
   assert.equal(io.claude.bytesRead, 0, 'zero warm body bytes');
 }
+function settingMatches(api, key, expected) {
+  return api.context.globalState.get('ccu.setting.' + key) === expected &&
+    api.instance.settings.get(key) === expected && api.instance.getConfiguration()[key] === expected;
+}
+async function waitForSettingReadback(api, key, expected, timeoutMs = 5000) {
+  const { createReadbackStability } = require(path.basename(__filename) === 'native-runner.cjs'
+    ? './native-soak.cjs' : './soak.cjs');
+  const probe = createReadbackStability(), start = performance.now();
+  while (performance.now() - start < timeoutMs) {
+    if (probe.observe(Math.floor(performance.now() - start), settingMatches(api, key, expected))) {
+      return probe.snapshot();
+    }
+    await delay(25);
+  }
+  throw new Error('native-test-runner:setting-readback-timeout');
+}
 async function settle(instance) {
   await bounded(instance.initializationWrites, 60_000, 'initialization-timeout');
   const deadline = Date.now() + 60_000;
-  while (instance.refreshGate.active || instance.activeCodexRefreshes.size ||
+  while (instance.refreshGate.active || instance.codexRefreshGate?.active || instance.codexRefreshDrain ||
+      instance.activeCodexRefreshes.size ||
       instance.codexCheckpointHydration || instance.pendingResourceStops.size ||
       instance.codexProviderRetirements.size) {
     if (Date.now() >= deadline) throw new Error('native-test-runner:settle-timeout');
@@ -110,7 +127,7 @@ async function run() {
     return require('./native-soak.cjs').run(plan, JSON.parse(soak));
   }
   const manifest = JSON.parse(await fs.readFile(path.join(plan.root, 'native-stage-manifest.json'), 'utf8'));
-  const samples = [], assertions = [], started = Date.now();
+  const samples = [], assertions = [], readbacks = [], started = Date.now();
   let api, stage = 'activation', failureStage, stopCompleted = false, warmIo = null, outputAppend;
   const sample = phase => {
     const owned = api.instance.resourceOwnership.snapshotForTests(), memory = process.memoryUsage();
@@ -178,12 +195,24 @@ async function run() {
       stage = 'panel-lifecycle';
     }
     assertions.push('twenty actual WebviewPanel disposal events clear map/set caches and directly seeded synthetic preview artifacts, not share-consent/export acceptance');
-    stage = 'feature-toggle';
+    // Keep the production write → immediate notification sequence. Host events
+    // may temporarily replay an older memento after the notification. Observe
+    // convergence between toggles without retrying a write or dispatch.
+    const toggle = async (key, enabled, phase) => {
+      stage = phase + '-write';
+      await api.instance.settings.set(key, enabled);
+      stage = phase + '-dispatch';
+      assert.ok(settingMatches(api, key, enabled), 'immediate setting readback');
+      api.instance.onSettingsChangedFromPanel(key);
+      stage = phase + '-settle';
+      await settle(api.instance);
+      stage = phase + '-readback';
+      readbacks.push(await waitForSettingReadback(api, key, enabled));
+      stage = phase + '-verify';
+    };
     const originalProvider = api.instance.codexProvider;
     for (const enabled of [false, true]) {
-      await api.instance.settings.set('enableAchievements', enabled);
-      api.instance.onSettingsChangedFromPanel('enableAchievements');
-      await settle(api.instance);
+      await toggle('enableAchievements', enabled, enabled ? 'achievements-on' : 'achievements-off');
       assert.equal(api.instance.codexProvider, originalProvider);
       assert.equal(api.instance.getConfiguration().enableAchievements, enabled);
       sample(enabled ? 'achievements-on' : 'achievements-off');
@@ -192,14 +221,15 @@ async function run() {
     stage = 'analysis-provider-retirement';
     for (let cycle = 0; cycle < 20; cycle++) {
       const enabled = cycle % 2 !== 0, priorProvider = api.instance.codexProvider;
-      await api.instance.settings.set('enableContentAnalysis', enabled);
-      api.instance.onSettingsChangedFromPanel('enableContentAnalysis');
-      await settle(api.instance);
+      const phase = 'analysis-toggle-' + (cycle + 1);
+      await toggle('enableContentAnalysis', enabled, phase);
       assert.notEqual(api.instance.codexProvider, priorProvider);
       assert.equal(api.instance.codexProviderRetirements.size, 0);
       assert.equal(api.instance.getConfiguration().enableContentAnalysis, enabled);
+      stage = phase + '-refresh';
       await api.instance.refreshData(false, 'manual');
       await settle(api.instance);
+      assert.ok(settingMatches(api, 'enableContentAnalysis', enabled), 'post-refresh setting readback');
       sample('content-analysis-toggle-' + (cycle + 1));
     }
     assertions.push('twenty actual own-state content-analysis toggles await old provider retirement before refreshing the replacement');
@@ -224,7 +254,7 @@ async function run() {
       sourceHead: manifest.sourceHead, stagedRuntimeVersion: manifest.packageVersion,
       vscodeVersion: vscode.version, platform: process.platform,
       outcome: failureStage ? 'fail' : 'pass', failureStage: failureStage ?? null,
-      assertions, samples, warmIo, stopCompleted, elapsedMs: Date.now() - started,
+      assertions, samples, readbacks, warmIo, stopCompleted, elapsedMs: Date.now() - started,
       heapLeakConclusionEstablished: false, pixelVisualAcceptancePassed: false, finalInstallF5Passed: false,
       limits: { sampledHostRssBytes: 2 * 1024 ** 3, panelCycles: 20, warmRefreshes: 20, contentAnalysisToggles: 20 },
     };
@@ -232,5 +262,5 @@ async function run() {
   }
   if (failureStage) throw new Error('native-test-runner:failed-' + failureStage);
 }
-module.exports = { run, waitForPanelReady, disposePanelAndWait, assertNativePanelCachesCleared, settle,
+module.exports = { run, waitForSettingReadback, waitForPanelReady, disposePanelAndWait, assertNativePanelCachesCleared, settle,
   createRefreshIoProbe, assertZeroBodyWarmRefreshes };

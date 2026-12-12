@@ -82,6 +82,13 @@ are required, and no raw channel text is retained. The content-analysis setting
 path legitimately replaces providers; its I/O is separate from unchanged warm
 refreshes and is not asserted to be a presentation-only zero-I/O operation.
 
+For each achievement and analysis toggle, the diagnostic checks the immediate
+readback and calls the normal settings handler once. After refresh and retirement
+settle, it samples the memento, setting and effective configuration every 25 ms
+for up to five seconds. They must agree for 500 ms before the next operation.
+The report includes only timing and sample counts. Writes are never retried.
+The analysis setting is checked again after each manual refresh.
+
 Before claiming non-disruption, inspect the normal instance's relevant storage
 metadata/settings and installed-runtime hashes before/after. A separate window,
 directory naming or this guard is not an OS sandbox. Changes during active

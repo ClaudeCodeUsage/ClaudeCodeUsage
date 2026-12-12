@@ -99,11 +99,11 @@ async function prepareNativeDiagnostic({ repository, sourceHead, mode = 'diagnos
     }
     await copyTree(path.join(repository, 'assets'), path.join(stage, 'assets'), '', () => true, assetFiles, budget);
     for (const [source, target] of [['isolation.cjs', 'native-isolation.cjs'],
-      ['bootstrap.cjs', 'native-bootstrap.cjs'], ['runner.cjs', 'native-runner.cjs']]) {
+      ['bootstrap.cjs', 'native-bootstrap.cjs'], ['runner.cjs', 'native-runner.cjs'],
+      ['soak.cjs', 'native-soak.cjs']]) {
       await fs.writeFile(path.join(stage, target), await regularBytes(path.join(repository, 'tests/native', source)), { flag: 'wx' });
     }
     if (soak) {
-      await fs.writeFile(path.join(stage, 'native-soak.cjs'), await regularBytes(path.join(repository, 'tests/native/soak.cjs')), { flag: 'wx' });
       const optionsName = mode === 'background' ? 'native-background-options.json' : 'native-soak-options.json';
       await fs.writeFile(path.join(stage, optionsName), JSON.stringify(soak) + '\n', { flag: 'wx' });
       if (mode === 'background') {
