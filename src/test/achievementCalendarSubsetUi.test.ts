@@ -121,5 +121,22 @@ test('Codex witnessed date subsets show bounded progress but do not enable a com
     assert.match(card('sol-days',host.renderAchievementData()),/≥8/);
     await Promise.all([host.achievementWrite,host.achievementHourWrite,host.achievementCalendarWrite]);
     assert.equal(host.achievementCalendarPeak,undefined,'partial dates never retain a four-week maximum');
+    const orphan = structuredClone(good);
+    orphan.session = {sessionKey:'child',role:'subagent',parentSessionKey:'gone'};
+    orphan.period.days = { '2026-11-02': {...slice,total:tokens,byModel:{'gpt-6.1-sol':tokens}} };
+    const local = codexAchievementCalendarProjection([good,orphan],'UTC',true,true).evidence;
+    host.codexView.coverage.identity.complete = true;
+    host.codexView.periodCoverage.allTime.complete = true;
+    host.codexAchievementSignals = {...host.codexAchievementSignals, dayEvidence:local};
+    const cleanWeeks = card('weekly-average',host.renderAchievementData());
+    assert.match(cleanWeeks,/data-achievement-proof="ready"/);
+    assert.match(cleanWeeks,/≥250M/);
+    assert.equal(host.achievementEvidenceStates['combined-calendar'],'pending');
+    assert.equal(host.achievementCalendarPeak,undefined);
+    host.codexView.periodCoverage.allTime.complete = false;
+    assert.match(card('weekly-average',host.renderAchievementData()),/data-achievement-proof="pending"/,
+      'same-reference full-period permission is revocable');
+    host.codexView.periodCoverage.allTime.complete = true;
+    assert.match(card('weekly-average',host.renderAchievementData()),/≥250M/);
   } finally {I18n.setTimezone(zone);I18n.setLanguage(language as any);(Module as any)._load=load;}
 });

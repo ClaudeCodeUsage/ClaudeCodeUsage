@@ -121,3 +121,48 @@ test('a fully dated child behind invalid ancestry stays withheld, regardless of 
   assert.equal(project([good,root,child]).evidence.days[0].processed,125_000_001);
   assert.equal(money([child,root,good]).completedRollingSevenDayPeak,1_000_000_040);
 });
+
+test('a fully located orphan excludes its dates, leaving unrelated complete days and four-week windows usable', () => {
+  const dated = (key: string, date: string, parent?: string) => {
+    const row = file(key, parent);
+    row.period.days = { [date]: { total: row.total, byModel: row.byModel, byEffort: {}, structural: {} } };
+    return row;
+  };
+  const clean = dated('verified', '2026-10-05');
+  const tainted = dated('other', '2026-11-02');
+  const orphan = dated('orphan', '2026-11-02', 'missing');
+  const projection = (excluded: any[], indexed = true, complete = true) =>
+    calendar.codexAchievementCalendarProjection([clean, tainted, ...excluded], 'UTC', indexed, complete).evidence;
+  const evaluate = (codex: any, asOfDay = '2026-11-30') => {
+    const other = { complete: true, timeZone: 'UTC', days: ['2026-10-05', '2026-11-02'].map(day =>
+      ({day, processed: 2_000_000, output: 1, models: {}})) };
+    return calendar.achievementCalendarSignals({claude: other, antigravity: other, codex, asOfDay});
+  };
+  const proof = projection([orphan]);
+  const facts = evaluate(proof);
+  assert.equal(facts.triProviderDays, 1, 'the orphan day cannot count even with a separate trusted contribution');
+  assert.equal(facts.dualProviderDays, 2, 'Claude and Antigravity still qualify on their own');
+  assert.equal(facts.peakFourWeekAverage, 126_000_001);
+  assert.equal(facts.peakEvidenceComplete, false, 'never persist a global maximum from a subset');
+  assert.equal(facts.codexEvidenceComplete, false);
+  assert.equal(evaluate(proof, '2026-10-31').peakFourWeekAverage, 0);
+  assert.equal(proof.days[1].processed, 500_000_004, 'the orphan contributes no usage');
+  const blocked = (evidence: any) => {
+    const result = evaluate(evidence);
+    assert.equal(result.triProviderDays, 0);
+    assert.equal(result.peakFourWeekAverage, 0);
+  };
+  blocked(projection([orphan],false));
+  blocked(projection([orphan],true,false));
+  blocked(projection([orphan, orphan]));
+  blocked(projection([dated('cyclic', '2026-11-02', 'cyclic')]));
+  for (const mutate of [(f:any) => delete f.achievementPeriodWitness,
+    (f:any) => f.achievementPeriodWitness.offset--, (f:any) => f.period.days = {},
+    (f:any) => f.period.timeZone = 'Asia/Shanghai', (f:any) => f.period.lineagePrefixEvents++]) {
+    const bad = structuredClone(orphan);
+    mutate(bad);
+    blocked(projection([bad]));
+  }
+  const inside = projection([dated('inside', '2026-10-18', 'missing')]);
+  assert.equal(evaluate(inside, '2026-11-02').peakFourWeekAverage, 0, 'gaps invalidate even otherwise empty weeks');
+});

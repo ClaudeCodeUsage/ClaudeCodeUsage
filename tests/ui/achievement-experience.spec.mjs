@@ -142,13 +142,21 @@ test('integer-only progress and folded evidence stay keyboard-accessible without
   expect(progress.length).toBe(await verified.count());
   expect(await pending.count()).toBeGreaterThan(0);
   await expect(pending.locator('progress,.achievement-progress-label')).toHaveCount(0);
-  const rollingPendingKeys = new Set(['weekly-volume', 'claude-api-week', 'codex-api-week']);
   for (const card of await pending.all()) {
-    const rolling = rollingPendingKeys.has(await card.getAttribute('data-achievement-key'));
-    const proofLabel = rolling ? 'No verified closed seven-day window yet.' : 'Evidence pending';
-    await expect(card.locator('.achievement-disclosure > summary')).toHaveAttribute('aria-label',
-      rolling ? /No verified closed seven-day window yet\./ : /Evidence pending/);
+    const key = await card.getAttribute('data-achievement-key');
+    const scope = await card.locator('[data-proof-explanation]').getAttribute('data-proof-explanation');
+    const reason = key === 'weekly-volume' || key.endsWith('-api-week') ? 'No verified closed seven-day window yet.'
+      : key === 'output-hours' || key === 'night-output-peak' ? 'Hourly records incomplete'
+      : { calendar: 'Date records incomplete', lineage: 'Session ownership unverified',
+        money: 'Amount unverified', index: 'Usage source unverified' }[scope];
+    expect(reason).toBeTruthy();
+    const earned = await card.getAttribute('data-achievement-earned') === 'true';
+    const proofLabel = earned ? 'Current value · ' + reason : reason;
+    const summary = card.locator('.achievement-disclosure > summary');
+    expect(await summary.getAttribute('aria-label')).toContain(proofLabel);
+    if (earned) await expect(summary.locator('.achievement-rank')).toContainText(/earned/i);
     await expect(card.locator('.achievement-next-target')).toHaveText(proofLabel);
+    await expect(card.locator('.achievement-proof-status').first()).toHaveText(proofLabel);
   }
   for (const text of progress) expect(text).not.toMatch(/\d+[.,]\d+[kMBT]/);
   await expect(page.locator('.achievement-state')).toHaveCount(0);

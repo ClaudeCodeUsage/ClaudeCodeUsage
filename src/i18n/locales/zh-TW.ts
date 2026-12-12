@@ -708,8 +708,14 @@ export const bundle: LocaleBundle = {
     heading: '本機成就',
     intro: '根據已索引的本機用量解鎖；記錄使用經歷，不評價能力或生產力。',
     evidenceTitle: '資料依據',
-    evidencePending: '證據待補齊',
-    evidenceStale: '證據已過期',
+    evidenceLoading: '正在載入用量…',
+    evidenceSource: '無法核驗用量來源',
+    evidenceCalendar: '日期記錄不完整',
+    evidenceLineage: '無法核驗會話歸屬',
+    evidenceHours: '小時記錄不完整',
+    evidenceMoney: '無法核驗金額',
+    evidenceEffort: '推理檔位記錄不完整',
+    evidenceStale: '用量紀錄待更新',
     lowerBoundNote: '≥ 已核驗下界；無法核驗的 Codex 譜系或日期用量未計入。',
     lowerBoundDetails: '日曆成就須核實留存日誌；四週均值排除首筆事件所在週。刪除或輪替的日誌可能留下缺口。',
     codexPaginatedNote: '分頁 Codex 工作階段日誌已跨片段對帳合併，避免重複計算。',
@@ -1821,7 +1827,7 @@ export const bundle: LocaleBundle = {
     window: "已結束七天視窗",
     legacy: "依舊自然週規則獲得的徽章保留，原首次記錄日期不變。",
     legacyShort: "舊自然週規則",
-    pending: "尚無可核驗的已結束七天視窗。"
+    pending: "尚無完整的七天紀錄"
   },
   combinedHeatmap: {
     intensityLabel: "色階映射",

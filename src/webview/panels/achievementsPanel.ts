@@ -42,12 +42,20 @@ import {
 import type { WebviewHost } from '../types';
 import { combinedHeatmapUiCopy } from '../sharingCopy';
 
+export function achievementCalibrationStatus(host: WebviewHost): string {
+    const copy = I18n.achievementManagement;
+    if (host.achievementCalibrationPending) return copy.recalibrating;
+    if (host.achievementCalibrationFailed) return copy.recalibrationFailed;
+    if (host.achievementCalibrationPartial) return copy.recalibratedPartial;
+    return host.achievementCalibrationCompleted ? copy.recalibrated : '';
+}
+
 export function renderAchievementEffortStatistics(this: WebviewHost, tierInput: number): string {
     if (!this.setting<boolean>('enableAchievements',true)) return '';
     const locale = I18n.getCurrentLanguage(), copy = achievementEffortCopyFor(locale);
     const badge = achievementCopyFor(locale);
-    const pending = '<p class="achievement-proof-status">' + this.escapeHtml(badge.evidencePending) + '</p>';
-    if (this.revokedAchievementEvidence.has('codex')) return pending;
+    const unavailable = (reason: string) => '<p class="achievement-proof-status">' + this.escapeHtml(reason) + '</p>';
+    if (this.revokedAchievementEvidence.has('codex')) return unavailable(badge.evidenceStale);
     const data = (this.acceptedCodexAchievement?.signals ?? this.codexAchievementSignals).effortStatistics;
     if (!data || data.pricingVersion !== EFFORT_STATISTICS_PRICEBOOK_VERSION ||
         data.referenceDate !== EFFORT_STATISTICS_REFERENCE_DATE || !Array.isArray(data.rows) || data.rows.length !== 6 ||
@@ -55,7 +63,9 @@ export function renderAchievementEffortStatistics(this: WebviewHost, tierInput: 
           [row.processed,row.output,row.qualifyingRoots,row.pricedTokens,row.unpricedTokens].some(value =>
             !Number.isSafeInteger(value) || value < 0) || row.output > row.processed ||
           row.pricedTokens + row.unpricedTokens !== row.processed ||
-          !Number.isFinite(row.pricingCoverage) || row.pricingCoverage < 0 || row.pricingCoverage > 1)) return pending;
+          !Number.isFinite(row.pricingCoverage) || row.pricingCoverage < 0 || row.pricingCoverage > 1)) {
+      return unavailable(this.codexLoading ? badge.evidenceLoading : badge.evidenceEffort);
+    }
     const tier = Number.isInteger(tierInput) && tierInput >= 0 && tierInput < 3 ? tierInput : 0;
     const targets = [EFFORT_PROCESSED[tier],EFFORT_OUTPUT[tier],EFFORT_ROOTS[tier]];
     const labels = [copy.processed,copy.output,copy.tasks];
@@ -144,6 +154,23 @@ export function renderAchievementData(this: WebviewHost): string {
       const quality=rule ? this.achievementMoneyFacts[rule.group]?.coverage[rule.scope] : undefined;
       return rule && !['complete','partial','empty'].includes(quality?.status ?? '') ? 'pending' : base;
     };
+    const loading = { claude: this.isLoading, codex: this.codexLoading, antigravity: this.antigravityLoading };
+    const combinedLoading = (Object.keys(loading) as (keyof typeof loading)[])
+      .some(provider => this.providerAvailability[provider] && loading[provider]);
+    const missingProgressReason = (result: AchievementResult, state: AchievementEvidenceState, unpriced: boolean) => {
+      if (state === 'ready') return '';
+      if (state === 'stale') return copy.evidenceStale;
+      if (unpriced) return moneyCopy.unpriced;
+      const group = result.group;
+      if (group === 'combined' ? combinedLoading : group !== 'plugin' && loading[group]) return copy.evidenceLoading;
+      if (isRollingSevenDayAchievement(result.id)) return rollingCopy.pending;
+      if (isAchievementMoneyId(result.id)) return copy.evidenceMoney;
+      const domain = achievementEvidenceDomain(result);
+      if (domain.includes('calendar')) return copy.evidenceCalendar;
+      if (domain === 'hours') return copy.evidenceHours;
+      if (domain === 'codex-lineage') return copy.evidenceLineage;
+      return copy.evidenceSource;
+    };
     const unitFor = (id: AchievementId): string => achievementUnitFor(id,copy.units,moneyCopy.unit);
     const tokenDisplayUnits = new Set([copy.units.tokens,copy.units.outputTokens,copy.units.codexCachedTokens,copy.units.cacheReadTokens,copy.units.cacheCreationTokens,copy.units.weeklyAverage]);
     const faceUnitFor = (id:AchievementId):string => {
@@ -182,6 +209,20 @@ export function renderAchievementData(this: WebviewHost): string {
         hasNextTier: highestEarnedIndex < tiers.length - 1,
         tier: highestEarnedIndex < 0 && milestones.some(isEarned) ? '' : tierOrder[Math.max(0, highestEarnedIndex)],
       };
+    }).map(entry => {
+      // A saved rank and the current measurement are independent in both views.
+      const { nextResult, earnedTiers, tierCount, tier } = entry;
+      const earned = earnedTiers > 0 || isEarned(entry.result) || entry.milestones.some(isEarned);
+      const evidenceState = evidenceFor(nextResult);
+      const monetary = API_ACHIEVEMENT_DEFINITIONS.find(row => row.id === nextResult.id);
+      const moneyProof = monetary ? this.achievementMoneyFacts[monetary.group] : undefined;
+      const quality = monetary ? moneyProof?.coverage[monetary.scope] : undefined;
+      const reason = missingProgressReason(nextResult, evidenceState, quality?.status === 'unpriced');
+      const rank = earnedTiers > 0 ? copy.levels[tierOrder.indexOf(tier)] : earned ? copy.milestone : copy.locked;
+      const retained = earned && evidenceState !== 'ready';
+      const levelName = retained ? rank + ' · ' + (tierCount > 0 && earnedTiers === tierCount ? copy.complete : copy.earned) : rank;
+      const proofLabel = retained ? management.currentValue + ' · ' + reason : reason;
+      return { ...entry, earned, evidenceState, monetary, moneyProof, quality, levelName, proofLabel };
     });
     const themeName = (key: string, result: AchievementResult): string => {
       let name = key === 'active-day-streak' ? copy.streakTheme :
@@ -205,15 +246,8 @@ export function renderAchievementData(this: WebviewHost): string {
         '<path d="M8 3h8l-1 6 4 4v2h-6v6l-1 1-1-1v-6H5v-2l4-4z"/></svg></button>';
     };
     const card = ({ key, milestones, result, nextResult, series, tiers, tierCount, earnedTiers, earnedLevels, nextTierIndex,
-      hasNextTier, tier }: typeof presentation[number]): string => {
-      const earned = earnedTiers > 0 || isEarned(result) || milestones.some(isEarned);
-      const monetary = API_ACHIEVEMENT_DEFINITIONS.find(row=>row.id===nextResult.id);
-      const moneyProof = monetary ? this.achievementMoneyFacts[monetary.group] : undefined;
-      const quality = monetary ? moneyProof?.coverage[monetary.scope] : undefined;
-      const evidenceState = evidenceFor(nextResult);
+      hasNextTier, tier, earned, evidenceState, monetary, moneyProof, quality, levelName, proofLabel }: typeof presentation[number]): string => {
       const proofReady = evidenceState === 'ready';
-      const proofLabel = evidenceState === 'stale' ? copy.evidenceStale : quality?.status==='unpriced' ? moneyCopy.unpriced :
-        isRollingSevenDayAchievement(nextResult.id)&&!proofReady ? rollingCopy.pending : copy.evidencePending;
       const peakWindow=key==='weekly-volume'?this.achievementCalendarCache?.value.rollingSevenDayWindow:
         monetary?.scope==='completedRollingSevenDayPeak'?moneyProof?.rollingSevenDayWindow:undefined;
       const peakWindowLabel=proofReady&&peakWindow?'<small class="achievement-window">'+
@@ -239,8 +273,6 @@ export function renderAchievementData(this: WebviewHost): string {
         (quality?.status==='partial' || (moneyProof?.coverage.excludedFiles ?? 0)>0) :
         this.achievementCalendarLowerBounds.has(nextResult.id) ||
         cumulativeLowerBound && (cumulativeVolume || result.group === 'codex')) ? '≥' : '';
-      const levelName = series && earnedTiers > 0
-        ? copy.levels[tierOrder.indexOf(tier)] : earned ? copy.milestone : copy.locked;
       const iconSrc = this.achievementWebviewIconSrc(result.id);
       const seriesAttrs = series
         ? ' data-achievement-series="' + series + '" data-achievement-tier="' + tier + '"'
@@ -384,10 +416,10 @@ export function renderAchievementData(this: WebviewHost): string {
     const overviewRows = visibleCards.map(entry => ({
       key: entry.key, group: entry.result.group,
       earnedLevel: entry.series ? entry.earnedLevels.lastIndexOf(true) + 1 : 1,
-      earned: entry.earnedTiers > 0 || isEarned(entry.result) || entry.milestones.some(isEarned),
+      earned: entry.earned,
       next: entry.series ? entry.hasNextTier : !(entry.result.unlocked || this.achievementGrants.has(entry.result.id)),
       progress: entry.nextResult.progress, target: entry.nextResult.target,
-      proof: evidenceFor(entry.nextResult),
+      proof: entry.evidenceState,
       nextEligible: entry.key === 'model-rainbow'
         ? modelRainbowNextEligibility(entry.nextResult.target, this.providerAvailability) : undefined,
     }));
@@ -425,12 +457,8 @@ export function renderAchievementData(this: WebviewHost): string {
           const entry = visibleCards.find(entry => entry.key === key)!;
           const state = overviewRows.find(row => row.key === key)!;
           const name = themeName(key, kind==='next' ? entry.nextResult : entry.result);
-          const rank = kind==='next' && entry.series ? copy.nextTarget+' · '+copy.levels[entry.nextTierIndex] :
-            entry.series && state.earnedLevel > 0 ? copy.levels[state.earnedLevel - 1] :
-            state.earned ? copy.milestone : copy.locked;
-          const proofLabel = state.proof === 'stale' ? copy.evidenceStale : copy.evidencePending;
-          const monetary=API_ACHIEVEMENT_DEFINITIONS.find(row=>row.id===entry.nextResult.id);
-          const moneyProof=monetary ? this.achievementMoneyFacts[monetary.group] : undefined;
+          const rank = kind==='next' && entry.series ? copy.nextTarget+' · '+copy.levels[entry.nextTierIndex] : entry.levelName;
+          const { proofLabel, monetary, moneyProof } = entry;
           const moneyLowerBound=monetary && !moneyValue(entry.nextResult.id,state.progress).startsWith('<') &&
             (moneyProof?.coverage[monetary.scope].status==='partial' || (moneyProof?.coverage.excludedFiles ?? 0)>0);
           const progress = (state.proof === 'ready' ?
@@ -576,8 +604,7 @@ export function renderAchievementData(this: WebviewHost): string {
       '<button id="achievementRecalibrate" class="btn-secondary btn-small achievement-action" data-action="requestAchievementCalibration"'+
         (this.achievementCalibrationPending?' disabled aria-busy="true"':'')+'>'+achievementUiIcon('recalibrate')+
         this.escapeHtml(management.recalibrate)+'</button></div></div>'+
-      '<p id="achievementCalibrationStatus" class="table-hint" role="status">'+this.escapeHtml(this.achievementCalibrationPending?
-        management.recalibrating:this.achievementCalibrationFailed?management.recalibrationFailed:'')+'</p>'+
+      '<p id="achievementCalibrationStatus" class="table-hint" role="status">'+this.escapeHtml(achievementCalibrationStatus(this))+'</p>'+
       '<p id="achievementPinStatus" class="table-hint" role="status"></p>' +
       '<p id="achievementUnreadStatus" class="table-hint" role="status"></p>' +
       showcaseEditor + '<div class="achievement-showcase">' + overviewSection('badges', copy.myBadges) +

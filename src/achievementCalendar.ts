@@ -142,6 +142,10 @@ function validatedDays(evidence: AchievementDayEvidence, asOf: number, additiveC
   return rows;
 }
 
+// Only a fresh full-census projection can certify unaffected dates. Keep the
+// exceptions attached to its immutable object, never to a serializable flag.
+const localizedCodexGaps = new WeakMap<AchievementDayEvidence, ReadonlySet<string>>();
+
 export function achievementCalendarSignals(input: {
   claude: AchievementDayEvidence; codex: AchievementDayEvidence; antigravity?: AchievementDayEvidence; asOfDay: string;
 }): AchievementCalendarSignals {
@@ -195,14 +199,16 @@ export function achievementCalendarSignals(input: {
   }
   const hasQualifiedDay = (row: AchievementDay | undefined): boolean =>
     !!row && row.processed >= 1_000_000 && row.output > 0;
+  const gaps = codexProof && localizedCodexGaps.get(input.codex);
   const allDates = new Set<string>([...claude.keys(), ...codex.keys(), ...antigravity.keys()]);
   for (const date of allDates) {
     let providersQualified = 0;
     if (result.claudeEvidenceComplete && hasQualifiedDay(claude.get(date))) providersQualified++;
-    if (result.codexEvidenceComplete && hasQualifiedDay(codex.get(date))) providersQualified++;
+    const codexDayComplete = result.codexEvidenceComplete || (gaps && !gaps.has(date));
+    if (codexDayComplete && hasQualifiedDay(codex.get(date))) providersQualified++;
     if (result.antigravityEvidenceComplete && hasQualifiedDay(antigravity.get(date))) providersQualified++;
     if (providersQualified >= 2) result.dualProviderDays++;
-    if (result.claudeEvidenceComplete && result.codexEvidenceComplete && result.antigravityEvidenceComplete && providersQualified === 3) {
+    if (providersQualified === 3) {
       result.triProviderDays!++;
     }
   }
@@ -238,10 +244,11 @@ export function achievementCalendarSignals(input: {
   }
   const currentWeek = monday(asOf);
   result.activeWeeks = [...weekOutputDays].filter(([week, days]) => week < currentWeek && days.size >= 4).length;
-  // All present providers must be complete. A missing provider is an explicit
-  // complete-empty input; incomplete evidence never supplies a combined mean.
-  if (!result.claudeEvidenceComplete || !result.codexEvidenceComplete || !result.antigravityEvidenceComplete) return result;
-  result.peakEvidenceComplete = true;
+  // A window must be fully covered by every provider. A peak from a
+  // restricted set of windows is a lower bound and cannot be retained.
+  if (!result.claudeEvidenceComplete || !result.antigravityEvidenceComplete || (!result.codexEvidenceComplete && !gaps)) return result;
+  result.peakEvidenceComplete = result.codexEvidenceComplete;
+  const excludedWeeks = new Set(Array.from(gaps ?? [], day => monday(dayTimestamp(day))));
   if (!Number.isFinite(first)) return result;
   const firstWeek = monday(first) + (first === monday(first) ? 0 : 7 * DAY_MS);
   // Examine only windows containing an observed week: O(number of data weeks),
@@ -251,7 +258,11 @@ export function achievementCalendarSignals(input: {
   for (const start of starts) {
     if (start < firstWeek || start + 4 * 7 * DAY_MS > currentWeek) continue;
     let sum = 0;
-    for (let offset = 0; offset < 4; offset++) sum += weekTotals.get(start + offset * 7 * DAY_MS) ?? 0;
+    for (let offset = 0; offset < 4; offset++) {
+      const week = start + offset * 7 * DAY_MS;
+      if (excludedWeeks.has(week)) { sum = NaN; break; }
+      sum += weekTotals.get(week) ?? 0;
+    }
     if (count(sum)) result.peakFourWeekAverage = Math.max(result.peakFourWeekAverage, Math.floor(sum / 4));
   }
   return result;
@@ -353,6 +364,41 @@ export function codexAchievementDayEvidence(files: readonly CodexFileAggregate[]
     ...(!whole && [...combined.values()].some(day=>day.processed>0) ? {scope:'verified-subset' as const} : {}) };
 }
 
+function witnessedCodexDays(file: CodexFileAggregate, timeZone: string): AchievementDayEvidence | undefined {
+  const witness = file.achievementPeriodWitness, period = file.period;
+  if (!witness || !period || !count(witness.size) || !count(witness.offset) ||
+    witness.size !== witness.offset || witness.offset !== period.indexedThrough ||
+    witness.timeZone !== timeZone || !count(witness.expectedPrefixEvents) ||
+    witness.expectedPrefixEvents !== period.lineagePrefixEvents) return undefined;
+  return codexFileDays(file, timeZone);
+}
+
+// An isolated child without its parent cannot add usage. Its independent,
+// reconciled period can still tell us exactly which dates to exclude. Reject
+// ambiguous identities, chains, cycles and any unallocated or unwitnessed use.
+function isolatedOrphanDays(files: readonly CodexFileAggregate[], selected: CodexFileAggregate[],
+  excludedCount: number, timeZone: string): Set<string> | undefined {
+  const verified = new Set(selected.map(file => file.session.sessionKey));
+  const excluded = new Map<string, CodexFileAggregate>();
+  for (const file of files) {
+    const key = file?.session?.sessionKey;
+    if (verified.has(key)) continue;
+    if (typeof key !== 'string' || !key.trim() || excluded.has(key)) return undefined;
+    excluded.set(key, file);
+  }
+  if (excluded.size !== excludedCount) return undefined;
+  const gaps = new Set<string>();
+  for (const file of excluded.values()) {
+    const { role, parentSessionKey: parent } = file.session;
+    if ((role !== 'subagent' && role !== 'approval-reviewer') || typeof parent !== 'string' ||
+      !parent.trim() || verified.has(parent) || excluded.has(parent)) return undefined;
+    const proof = witnessedCodexDays(file, timeZone);
+    if (!proof?.complete) return undefined;
+    for (const row of proof.days) gaps.add(row.day);
+  }
+  return gaps.size ? gaps : undefined;
+}
+
 export interface CodexAchievementCalendarProjection {
   evidence: AchievementDayEvidence;
   /** Fully dated files selected AFTER full-census ancestry validation. Money
@@ -385,12 +431,7 @@ export function codexAchievementCalendarProjection(files: readonly CodexFileAggr
   const { files: selected, coveredInputCount } = verifiedCodexAchievementFilesWithCoverage(files);
   const proofs: AchievementDayEvidence[] = [], completeDateFiles: CodexFileAggregate[] = [], moneyDays: AchievementDay[] = [];
   for (const file of selected) {
-    const witness=file.achievementPeriodWitness, period=file.period;
-    if (!witness || !period || !count(witness.size) || !count(witness.offset) ||
-      witness.size!==witness.offset || witness.offset!==period.indexedThrough ||
-      witness.timeZone!==timeZone || !count(witness.expectedPrefixEvents) ||
-      witness.expectedPrefixEvents!==period.lineagePrefixEvents) continue;
-    const proof=codexFileDays(file,timeZone);
+    const proof = witnessedCodexDays(file, timeZone);
     if (!proof) continue;
     proofs.push(proof);
     if (proof.complete) {completeDateFiles.push(file); moneyDays.push(...proof.days);}
@@ -404,6 +445,14 @@ export function codexAchievementCalendarProjection(files: readonly CodexFileAggr
   const projection: CodexAchievementCalendarProjection = {evidence:{complete:whole,days,timeZone,sourceRevision,
     ...(!whole && days.some(day=>day.processed>0) ? {scope:'verified-subset' as const} : {})},
     completeDateFiles, completeDateEvidence:{complete:true,days:[...moneyRows.values()],timeZone}};
+  if (wholeCensusComplete && coveredInputCount < files.length && completeDateFiles.length === selected.length &&
+      projection.evidence.scope === 'verified-subset') {
+    const gaps = isolatedOrphanDays(files, selected, files.length - coveredInputCount, timeZone);
+    if (gaps) {
+      freezeDayEvidence(projection.evidence);
+      localizedCodexGaps.set(projection.evidence, gaps);
+    }
+  }
   if (isImmutableCodexAchievementFiles(files)) {
     freezeDayEvidence(projection.evidence); freezeDayEvidence(projection.completeDateEvidence);
     Object.freeze(projection.completeDateFiles); Object.freeze(projection);

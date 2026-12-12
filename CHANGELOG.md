@@ -6,9 +6,9 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
-### 2.6.0
+## [2.6.0] - 2026-12-13
 
-#### Added
+### Added
 - **Turkish language support** — select `tr` or follow the VS Code display
   language with `auto`. The Common timezone list includes İstanbul
   (`Europe/Istanbul`, UTC+03:00). Thanks [@ramazansancar](https://github.com/ramazansancar)
@@ -33,7 +33,7 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - **Claude official quota 5h burn countdown & manual refresh** — adds an in-memory 5-hour burn-rate / cap-hit ETA estimator, layered quota card (5h, 7d, per-model caps, Extra Usage), credential-source indicator (including macOS Keychain hint), a `{5h.eta}` status bar placeholder, and a manual quota refresh action.
 - **Nov 2026 model pricing** — adds `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano`, `claude-fable-5-2` / `claude-mythos-5-2`, `claude-haiku-5-5` (direct & Bedrock), and `gemini-3.6-flash` across live cost calculation and frozen `api-reference-2026-11-*-v1` achievement books while keeping `2026-10` records valid.
 
-#### Changed
+### Changed
 - Codex and Antigravity Insights follow Claude’s summary and breakdown layout. They use the selected dates for token composition, model shares and thread or session details. Antigravity also supports optional output per elapsed hour and model changes. Codex no longer compares a fixed 30-day thread sample with another period’s total.
 - API-equivalent heatmaps use the same color scale for priced amounts and partial subtotals. The title or summary labels the subtotal, and the dashed border and legend are gone. Short labels replace repeated estimates and coverage explanations on the weekly panels. Calendar weeks use Monday through Sunday in UTC.
 - Antigravity now labels inferred projects in Workspaces, Sessions and exported reports. For default log locations, file operations must match exactly one registered local folder. Missing or conflicting matches stay unattributed. Turn off **Infer Antigravity projects** in Settings to disable matching.
@@ -44,11 +44,12 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 - Dashboard refreshes render only the selected tab and reuse cached panels. Hidden panels defer rendering and patch delivery. On reveal the dashboard restores the tab, date range, filters, disclosures, metric, and scroll position.
 - VS Code windows can reuse recent local usage indexes and quota observations from a peer window. Manual refresh and recalibration still run against the current source.
 
-#### Fixed
+### Fixed
 - **First use** — missing default Claude logs no longer trigger a false failure for users starting with Codex or Antigravity. You can check data directories in Settings or retry directly from the empty or error screen.
 - **Share cards** — failed previews show a single retry message and disable export until a new preview succeeds. If a saved file cannot be opened, the notification confirms that it was saved.
 - **Antigravity achievements** — a single refresh now finishes indexing large histories in batches. Recalibration also checks local Antigravity logs, even when it is the only provider in use.
-  中文：修复 Antigravity 历史记录较多时全部成就长时间显示“证据待补齐”的问题。一次刷新会分批完成索引，单独使用 Antigravity 也能校准成就记录。
+- **Achievement progress** — Codex checks the local index when a second window opens. Paused dashboards receive the first verified update for Codex and Antigravity. A missing Codex parent session with known dates no longer blocks unrelated shared days or complete four-week windows. Earned ranks stay visible when current progress is unavailable.
+  中文：在多个窗口打开扩展或暂停自动刷新时，Codex 和 Antigravity 成就也能显示首次核验的进度。缺少父会话的 Codex 记录若能确定日期，其他完整日期和四周窗口仍可参与统计。已获得的等级会保留，当前进度缺失时会显示具体原因。
 - **Historical Claude cost estimates** ([@ramazansancar](https://github.com/ramazansancar), [#153](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/pull/153)) — apply dated reference rates to usage
   records when a verified rate history exists. For Sonnet 5.5, cache reads before
   October 7, 2026 retain the pre-cut direct API or Bedrock rates. User-defined

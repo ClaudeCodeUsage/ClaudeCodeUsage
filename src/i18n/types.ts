@@ -34,7 +34,13 @@ export interface AchievementCopy {
   heading: string;
   intro: string;
   evidenceTitle: string;
-  evidencePending: string;
+  evidenceLoading: string;
+  evidenceSource: string;
+  evidenceCalendar: string;
+  evidenceLineage: string;
+  evidenceHours: string;
+  evidenceMoney: string;
+  evidenceEffort: string;
   evidenceStale: string;
   lowerBoundNote: string;
   lowerBoundDetails: string;

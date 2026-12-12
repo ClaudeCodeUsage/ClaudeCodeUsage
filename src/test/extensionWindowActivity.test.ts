@@ -568,6 +568,94 @@ test('real paused host routes worker tail proof through the facade into shared u
   }
 });
 
+for (const paused of [false, true]) test(`Codex follower verifies achievement evidence once and after revocation (paused=${paused})`, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccu-codex-peer-proof-'));
+  const home = path.join(root, 'home'), sessions = path.join(home, 'sessions');
+  const previousZone = I18n.getTimezone();
+  const { CodexProvider } = require('../providers/codex/codexProvider') as typeof import('../providers/codex/codexProvider');
+  const { UsageWebviewProvider } = require('../webview');
+  const options = { enabled: true, codexHome: home, indexPath: path.join(root, 'index.json'),
+    salt: 'synthetic-peer-proof', timeZone: 'UTC', allowAchievementHourProof: true };
+  const peer = new CodexProvider(options), local = new CodexProvider(options);
+  t.after(async () => {
+    I18n.setTimezone(previousZone);
+    await Promise.all([peer.dispose(), local.dispose()]);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  I18n.setTimezone('UTC');
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.writeFileSync(path.join(sessions, 'fixture.jsonl'), [
+    { type: 'session_meta', payload: { id: 'synthetic' } },
+    { type: 'turn_context', payload: { model: 'gpt-6.1-astra', effort: 'max' } },
+    { timestamp: new Date(Date.now() - 86_400_000).toISOString(), type: 'event_msg', payload: { type: 'token_count',
+      info: { total_token_usage: { input_tokens: 100_000, output_tokens: 1_000_000, total_tokens: 1_100_000 } } } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n');
+  assert.equal((await peer.refresh('foreground')).outcome, 'success');
+  const { extension, config } = coordinatorHarness(!paused);
+  Object.assign(config, { codexDataDirectory: home, timezone: 'UTC', enableAchievements: true });
+  const owner = new UsageWebviewProvider({});
+  owner.settings = { get: (key: string) => config[key] };
+  owner.providerAvailability = { claude: false, codex: false, codexData: false, antigravity: false };
+  extension.webviewProvider = owner;
+  extension.providerRefreshStates.antigravity = { failed: false };
+  extension.codexProvider = local;
+  const refresh = t.mock.method(local, 'refresh');
+  const adopt = t.mock.method(local, 'adoptPersistedSnapshot');
+  const panels = t.mock.method(owner, 'updateProviderData');
+  await extension.runCodexRefresh('startup');
+  assert.equal(refresh.mock.callCount(), 1, 'a display checkpoint alone cannot establish a local baseline');
+  assert.equal((await refresh.mock.calls[0].result)?.diagnostic?.bodyReads, 0);
+  const accepted = owner.acceptedCodexAchievement;
+  assert.equal(accepted?.view.currentManifestVerified, true);
+  for (const domain of ['codex-lineage', 'codex-tokens', 'codex-calendar', 'combined-usage', 'combined-calendar']) {
+    assert.equal(owner.achievementEvidenceStates[domain], 'ready', domain);
+  }
+  if (paused) {
+    assert.equal(panels.mock.callCount(), 1);
+    assert.equal(owner.codexView?.currentManifestVerified, true, 'the one startup delivery waits for local proof');
+  }
+
+  // Simulate a peer renewing the unchanged index after the local verification.
+  const renew = () => {
+    const now = new Date(Date.now() - 3_000);
+    fs.utimesSync(options.indexPath, now, now);
+  };
+  renew();
+  await extension.runCodexRefresh('poll');
+  await extension.runCodexRefresh('poll');
+  assert.equal(adopt.mock.callCount(), 2);
+  assert.equal(refresh.mock.callCount(), 1);
+  assert.equal(extension.codexView.currentManifestVerified, false, 'peer snapshots stay display-only');
+  assert.equal(owner.acceptedCodexAchievement, accepted);
+  if (paused) assert.equal(panels.mock.callCount(), 1);
+
+  extension.recordRefreshState('codex', true, 'watch');
+  assert.equal(owner.acceptedCodexAchievement, undefined);
+  await extension.runCodexRefresh('poll');
+  assert.equal(refresh.mock.callCount(), 2);
+  assert.equal((await refresh.mock.calls[1].result)?.diagnostic?.bodyReads, 0);
+  assert.equal(owner.acceptedCodexAchievement?.view.currentManifestVerified, true);
+  assert.equal(owner.achievementEvidenceStates['codex-calendar'], 'ready');
+  // A previous local pass may have indexed the total before migrating dates.
+  // A complete peer checkpoint alone cannot finish that local proof.
+  const observation = await owner.beginCodexAchievementObservation(() => true);
+  const { view, signals } = owner.acceptedCodexAchievement;
+  owner.acceptCodexAchievementSnapshot({ ...view, periodCoverage: { ...view.periodCoverage,
+    allTime: { ...view.periodCoverage.allTime, complete: false } } }, signals, observation);
+  assert.equal(owner.achievementEvidenceStates['codex-calendar'], 'pending');
+  renew();
+  await extension.runCodexRefresh('poll');
+  assert.equal(refresh.mock.callCount(), 3);
+  assert.equal(owner.achievementEvidenceStates['codex-calendar'], 'ready');
+  config.enableAchievements = false;
+  extension.onSettingsChangedFromPanel('enableAchievements');
+  renew();
+  await extension.runCodexRefresh('poll');
+  assert.equal(refresh.mock.callCount(), 3, 'disabled achievements never force a local pass');
+  assert.equal(adopt.mock.callCount(), 3);
+  assert.equal(owner.acceptedCodexAchievement, undefined);
+});
+
 test('coordinator paused refresh still invalidates prepared advice source revisions without delivering panels', () => {
   const { extension, deliveries } = coordinatorHarness();
   const sourceRevision = 'current-verified-source';
@@ -4555,7 +4643,12 @@ for (const focused of [false, true]) {
   test(`provider replacement withdraws dashboard proof even when retirement fails (focused=${focused})`, async () => {
     const extension = bareExtension();
     extension.windowActivity = new WindowActivityGate(focused);
-    extension.webviewProvider = { invalidatePreparedAiRequests: () => undefined };
+    const { UsageWebviewProvider } = require('../webview');
+    const owner = new UsageWebviewProvider({});
+    extension.webviewProvider = {
+      invalidatePreparedAiRequests: () => undefined,
+      invalidateAchievementEvidence: owner.invalidateAchievementEvidence.bind(owner),
+    };
     extension.statusBar = { setVisibility: () => undefined };
     extension.getConfiguration = () => ({
       language: 'en', decimalPlaces: 2, tokenDecimalPlaces: 0,
@@ -4578,6 +4671,10 @@ for (const focused of [false, true]) {
       today: { total: { processed: 123 } },
     };
     extension.codexView = verified;
+    owner.acceptedCodexAchievement = { view: verified };
+    const claude = owner.acceptedClaudeAchievement = { records: [] };
+    owner.usageAchievementReceipts.set('sonnet-main', { guard: () => true });
+    owner.achievementGrants.add('codex-output-bronze');
     const published: any[] = [];
     extension.syncProviderUi = () => published.push(extension.codexView);
     let workerStarted = false;
@@ -4588,6 +4685,10 @@ for (const focused of [false, true]) {
     };
     extension.createCodexProvider = () => ({ cancel: () => undefined, dispose: async () => undefined });
     extension.onConfigurationChanged();
+    assert.equal(owner.acceptedCodexAchievement, undefined);
+    assert.equal(owner.acceptedClaudeAchievement, claude);
+    assert.equal(owner.usageAchievementReceipts.has('sonnet-main'), true);
+    assert.equal(owner.achievementGrants.has('codex-output-bronze'), true);
     assert.equal(extension.codexView.currentManifestVerified, false);
     assert.equal(extension.codexView.outputHourProof.complete, false);
     assert.deepEqual(extension.codexView.outputHourProof.hours, []);

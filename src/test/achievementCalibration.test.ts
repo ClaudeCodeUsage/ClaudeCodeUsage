@@ -999,3 +999,43 @@ test('persisted real Codex worker result reaches handoff after cancellation befo
     } finally { await provider?.dispose(); await rm(root, { recursive: true, force: true }); }
   }
 });
+
+test('Antigravity startup verifies the saved preview and delivers the first current snapshot even when paused', async () => {
+  for (const paused of [true, false]) {
+    const {extension: host, config} = antigravityCalibrationExtension();
+    Object.assign(config, { dashboardAutoRefresh: !paused, antigravityQuotaEnabled: false });
+    const preview = { index: {files: {}, coverage: { complete: true, totalFiles: 1, indexedFiles: 1, failedFiles: 0 }} };
+    const current = structuredClone(preview);
+    const deliveries: Array<[unknown, boolean]> = [];
+    Object.assign(host, {
+      antigravityProvider: {
+        isAvailable: async () => true,
+        loadPersistedSnapshot: async () => preview,
+        refresh: async () => ({ outcome: 'success', snapshot: current }),
+      },
+      syncProviderUiSafely: host.syncProviderUi,
+      syncNativeUsageViews: () => undefined,
+      currentStatusBarProvider: () => 'claude',
+      combinedStatusBarProviders: () => undefined,
+      codexDashboardProgress: () => null,
+    });
+    host.statusBar.setProvider = () => undefined;
+    host.webviewProvider.updateProviderData = () => undefined;
+    host.webviewProvider.updateAntigravityData = (_view: unknown, _state: unknown, snapshot: unknown, trusted: boolean) =>
+      deliveries.push([snapshot, trusted]);
+    await host.refreshAntigravityData('startup');
+    assert.ok(deliveries.some(([snapshot, trusted]) => snapshot === current && trusted));
+    assert.ok(!deliveries.some(([snapshot, trusted]) => snapshot === preview && trusted));
+    if (paused) {
+      assert.equal(deliveries.length, 1);
+      await host.refreshAntigravityData('poll');
+      assert.equal(deliveries.length, 1, 'polling still respects a paused dashboard');
+    } else {
+      assert.ok(deliveries.some(([snapshot, trusted]) => snapshot === preview && !trusted));
+    }
+    host.antigravityProvider.isAvailable = async () => false;
+    await host.refreshAntigravityData('manual');
+    assert.equal(host.providerRefreshStates.antigravity.failed, true);
+    assert.equal(deliveries[deliveries.length - 1]?.[1], false, 'the last display cannot grant when its source disappears');
+  }
+});

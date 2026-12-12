@@ -701,7 +701,12 @@ unknown, not six zero rows. No new effort preference, rule, storage or log read 
 Once the verified current manifest is fully indexed, positive Codex milestones
 may use independently verified lineages, excluding conflicting branches and
 descendants. Sound witnessed dates support activity/family/weekly Token lower
-bounds; partial history cannot prove zero, a four-week mean or a retained peak.
+bounds. When the only gap is an isolated child session with a missing parent
+and all its usage reconciles to verified dates, those dates are excluded from
+Codex shared-day counts and any four-week windows that include them are skipped.
+Only fully covered days and windows can contribute to these lower bounds.
+Unlocated gaps still block these calculations. Partial history cannot prove
+zero or update the retained four-week peak.
 Weekly money revalidates the full-census revision and day vectors, then requires
 exact billable/model date equality in each selected fully dated file. Only positive
 amounts support a partial-scope lower bound; partial zero-only/empty remains pending.

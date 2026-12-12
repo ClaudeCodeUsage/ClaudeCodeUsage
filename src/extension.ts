@@ -676,6 +676,8 @@ export class ClaudeCodeUsageExtension {
   private antigravityProvider?: AntigravityProvider;
   private readonly antigravitySalt: string;
   private antigravitySnapshot: AntigravityProviderSnapshot | null = null;
+  private antigravitySnapshotVerified = false;
+  private antigravityDashboardHydrated = false;
   private antigravityView: AntigravityUsageView | null = null;
   private antigravityAvailable = false;
   private antigravityHasData = false;
@@ -2311,6 +2313,8 @@ export class ClaudeCodeUsageExtension {
         await this.removeDerivedFileFamily(indexPath, 'antigravity-index');
       }
       this.antigravitySnapshot = null;
+      this.antigravitySnapshotVerified = false;
+      this.antigravityDashboardHydrated = false;
       this.antigravityView = null;
       this.antigravityHasData = false;
       this.antigravityRefreshing = false;
@@ -3461,8 +3465,12 @@ export class ClaudeCodeUsageExtension {
       this.statusBar.setProvider(selected[0]);
     }
 
-    const initialHydration = trigger === 'startup' && !this.codexDashboardHydrated &&
-      Boolean(this.codexView);
+    // A display-only checkpoint must not consume a paused dashboard's one
+    // startup delivery before the worker returns current achievement data.
+    const codexReady = this.codexView && (!this.codexRefreshing || config.enableAchievements === false);
+    const antigravityReady = this.antigravityView && this.antigravitySnapshotVerified && !this.antigravityRefreshing;
+    const initialHydration = trigger === 'startup' && Boolean(
+      (!this.codexDashboardHydrated && codexReady) || (!this.antigravityDashboardHydrated && antigravityReady));
     const deliverDashboard = initialHydration || this.shouldDeliverDashboard(trigger);
     this.syncNativeUsageViews(config, deliverDashboard);
     if (!deliverDashboard) return;
@@ -3474,7 +3482,8 @@ export class ClaudeCodeUsageExtension {
       codexProgress: this.codexDashboardProgress(),
     }, this.codexView ? this.codexAchievementSignals : undefined,
     !this.providerRefreshStates.codex.failed);
-    if (this.codexView) this.codexDashboardHydrated = true;
+    if (codexReady) this.codexDashboardHydrated = true;
+    if (antigravityReady) this.antigravityDashboardHydrated = true;
     if (typeof this.webviewProvider.updateAntigravityData === 'function') this.publishAntigravityData();
     if (trigger === 'settings' || trigger === 'pricing') {
       this.publishRefreshState('claude', trigger);
@@ -3493,7 +3502,7 @@ export class ClaudeCodeUsageExtension {
         antigravityProgress: this.antigravityProgress,
       },
       this.antigravitySnapshot,
-      !this.providerRefreshStates.antigravity.failed,
+      (!this.antigravitySnapshot || this.antigravitySnapshotVerified) && !this.providerRefreshStates.antigravity.failed,
     );
   }
 
@@ -4292,7 +4301,10 @@ export class ClaudeCodeUsageExtension {
           try {
             const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh({
               indexPath: provider.indexPath,
-              authoritative: isAuthoritativeRefreshTrigger(trigger) || Boolean(calibration),
+              // A fresh peer checkpoint is display-only. Verify this window's
+              // source once before allowing subsequent automatic adoption.
+              authoritative: isAuthoritativeRefreshTrigger(trigger) ||
+                achievementObservation?.needsManifestVerification === true,
               shouldCancel: () => !ownsCurrentSource(),
               tryAdopt: async () => {
                 if (!ownsCurrentSource()) return null;
@@ -4838,6 +4850,8 @@ export class ClaudeCodeUsageExtension {
       retiringAntigravityProvider.cancel();
       void retiringAntigravityProvider.dispose();
       this.antigravityProvider = this.createAntigravityProvider(config);
+      this.antigravitySnapshotVerified = false;
+      this.tryProviderUiUpdate(() => this.webviewProvider.invalidateAchievementEvidence?.('antigravity'));
       if (this.antigravitySnapshot?.projectLabels &&
           (config.antigravityInferProjects === false || config.antigravityDataDirectory?.trim())) {
         this.antigravitySnapshot = { ...this.antigravitySnapshot, projectLabels: undefined };
@@ -4849,6 +4863,7 @@ export class ClaudeCodeUsageExtension {
     if (this.codexView) {
       // A replacement provider has not verified the published display data.
       // Withdraw award proof before any asynchronous retirement or blur return.
+      this.tryProviderUiUpdate(() => this.webviewProvider.invalidateAchievementEvidence?.('codex'));
       this.codexAchievementRevision = undefined;
       this.codexAchievementMoneyRevision = undefined;
       this.codexAchievementSignals = {...this.codexAchievementSignals,effortStatistics:undefined};
@@ -5405,6 +5420,8 @@ export class ClaudeCodeUsageExtension {
         this.antigravityRefreshing = false;
         this.antigravityProgress = null;
         this.antigravitySnapshot = null;
+        this.antigravitySnapshotVerified = false;
+        this.antigravityDashboardHydrated = false;
         this.antigravityView = null;
         this.syncProviderUiSafely(trigger);
         return;
@@ -5415,6 +5432,7 @@ export class ClaudeCodeUsageExtension {
       if (!stillCurrent()) return;
       if (!calibration) this.antigravityAvailable = available || Boolean(this.antigravityView);
       if (!available) {
+        if (this.antigravityView) this.recordRefreshState('antigravity', true, trigger);
         this.antigravityRefreshing = false;
         this.antigravityProgress = null;
         this.syncProviderUiSafely(trigger);
@@ -5425,6 +5443,7 @@ export class ClaudeCodeUsageExtension {
         if (!stillCurrent()) return;
         if (persisted && persisted.index.coverage.indexedFiles > 0) {
           this.antigravitySnapshot = persisted;
+          this.antigravitySnapshotVerified = false;
           this.antigravityView = buildAntigravityUsageView(persisted, {
             timeZone: resolveTimeZone(config.timezone),
           });
@@ -5539,6 +5558,7 @@ export class ClaudeCodeUsageExtension {
           this.recordRefreshState('antigravity', true, trigger);
         } else {
           this.antigravitySnapshot = result.snapshot;
+          this.antigravitySnapshotVerified = true;
           this.antigravityView = buildAntigravityUsageView(result.snapshot, {
             timeZone: resolveTimeZone(this.getConfiguration().timezone),
           });

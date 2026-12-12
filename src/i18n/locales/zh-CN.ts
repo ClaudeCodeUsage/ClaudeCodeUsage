@@ -708,8 +708,14 @@ export const bundle: LocaleBundle = {
     heading: '本地成就',
     intro: '依据已索引的本地用量解锁；记录使用经历，不评价能力或生产力。',
     evidenceTitle: '数据依据',
-    evidencePending: '证据待补齐',
-    evidenceStale: '证据已过期',
+    evidenceLoading: '正在加载用量…',
+    evidenceSource: '无法核验用量来源',
+    evidenceCalendar: '日期记录不完整',
+    evidenceLineage: '无法核验会话归属',
+    evidenceHours: '小时记录不完整',
+    evidenceMoney: '无法核验金额',
+    evidenceEffort: '推理档位记录不完整',
+    evidenceStale: '用量记录待刷新',
     lowerBoundNote: '≥ 已核验下界；无法核验的 Codex 谱系或日期用量未计入。',
     lowerBoundDetails: '日历成就须核实留存日志；四周均值排除首条事件所在周。删除或轮转的日志可能留下缺口。',
     codexPaginatedNote: '分页 Codex 会话日志已按片段对账合并，避免重复计数。',
@@ -1821,7 +1827,7 @@ export const bundle: LocaleBundle = {
     window: "已闭合七天窗口",
     legacy: "按旧自然周规则获得的徽章保留，原首次记录日期不变。",
     legacyShort: "旧自然周规则",
-    pending: "尚无可核验的已闭合七天窗口。"
+    pending: "暂无完整的七天记录"
   },
   combinedHeatmap: {
     intensityLabel: "色阶映射",

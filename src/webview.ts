@@ -405,6 +405,7 @@ export class UsageWebviewProvider {
     claudeComplete: boolean;
     codexComplete: boolean;
     codexDatesUsable: boolean;
+    currentCodexPeriods: boolean;
     antigravityComplete: boolean;
     claudeEnabled: boolean;
     codexEnabled: boolean;
@@ -4062,6 +4063,7 @@ export class UsageWebviewProvider {
         dayKeyInZone(now, I18n.getTimezone()),
         Math.floor(now.getTime() / 3_600_000),
         this.providerAvailability,
+        this.isLoading, this.codexLoading, this.antigravityLoading,
         this.settings?.snapshot?.().map((s) => [s.key, s.value]),
         [...this.achievementGrants].sort(),
         this.achievementLegacyRuleGrants,
@@ -4242,7 +4244,10 @@ export class UsageWebviewProvider {
   /** Read the canonical receipt fence before the producer's observation window.
    * This does not render, read logs, or add a watcher/timer. Failed receipt reads
    * withhold live provenance, but never prevent the ordinary usage refresh. */
-  async beginCodexAchievementObservation(current: () => boolean, sourceCurrent:()=>boolean=current): Promise<{ readonly window?: CodexAchievementUsageWindow } | undefined> {
+  async beginCodexAchievementObservation(current: () => boolean, sourceCurrent:()=>boolean=current): Promise<{
+    readonly window?: CodexAchievementUsageWindow;
+    readonly needsManifestVerification: boolean;
+  } | undefined> {
     const epoch = this.achievementPersistenceEpoch, evidenceEpoch = this.codexUsageObservationEpoch;
     const timeZone = resolveTimeZone(I18n.getTimezone());
     const enabled = this.setting<boolean>('enableAchievements', true);
@@ -4272,10 +4277,18 @@ export class UsageWebviewProvider {
     if (!admit()) return undefined;
     const before = this.achievementResults();
     const through = Date.now();
-    const window = state && this.acceptedCodexAchievement && !this.revokedAchievementEvidence.has('codex') &&
-      this.acceptedCodexAchievement.view.periodCoverage.timeZone === timeZone
+    const accepted = this.acceptedCodexAchievement?.view;
+    const currentProof = accepted?.currentManifestVerified === true && !this.revokedAchievementEvidence.has('codex') &&
+      accepted.periodCoverage.timeZone === timeZone;
+    const window = state && currentProof
       ? copyCodexUsageWindow({ after: this.codexAchievementObservedThrough, through }) : undefined;
-    const handle = Object.freeze({ window: window ? Object.freeze(window) : undefined });
+    // An adopted checkpoint cannot supply the local witnesses for a missing
+    // or still-migrating baseline. Keep the last accepted proof across later
+    // display-only adoptions once the local pass has completed.
+    const handle = Object.freeze({ window: window ? Object.freeze(window) : undefined,
+      needsManifestVerification: !currentProof || !accepted.coverage.complete ||
+        !accepted.coverage.identity.complete || !accepted.periodCoverage.allTime.complete ||
+        (accepted.outputHourProof?.backfillableFiles ?? 0) > 0 });
     this.codexAchievementObservation = { handle, before, beforeMoney:this.achievementMoneyFacts.codex, generation: state?.generation,
       sequence: state?.sequence, through, timeZone, guard };
     this.queueUsageAchievementReceipts();
@@ -4497,9 +4510,7 @@ export class UsageWebviewProvider {
     if(!pending)this.queueUsageAchievementReceipts();
     void this.panel?.webview.postMessage({command:'achievementCalibrationState',
       documentId:this.dashboardDocumentId,pending,failed,
-      text:pending?I18n.achievementManagement.recalibrating:failed?I18n.achievementManagement.recalibrationFailed:
-        this.achievementCalibrationPartial?I18n.achievementManagement.recalibratedPartial:
-        this.achievementCalibrationCompleted?I18n.achievementManagement.recalibrated:''});
+      text:achievementsPanel.achievementCalibrationStatus(this.host())});
   }
   async recalibrateAchievementsFromCurrentData(current:()=>boolean=()=>true):Promise<boolean|'partial'>{
     if(!current())throw new Error('achievement-calibration:retired');
@@ -4674,6 +4685,8 @@ export class UsageWebviewProvider {
         dayEvidence?.complete === true && dayEvidence.timeZone === timeZone);
     const codexDatesUsable = codexIndexTrusted && dayEvidence?.timeZone === timeZone &&
       (codexComplete || (dayEvidence.scope === 'verified-subset' && typeof dayEvidence.sourceRevision === 'string'));
+    const currentCodexPeriods = availability.codex && codexDatesUsable && codexVolumeTrusted &&
+      codexView?.periodCoverage.allTime.complete === true && codexView.periodCoverage.timeZone === timeZone;
     const antigravityEvidence = availability.antigravity
       ? antigravityAchievementDayEvidence(agIndex, timeZone, agUsageComplete)
       : { complete: true, days: [], timeZone };
@@ -4681,6 +4694,7 @@ export class UsageWebviewProvider {
     const calendarCache = this.achievementCalendarCache;
     const reusableCalendar = calendarCache && calendarCache.days === claudeDays &&
       calendarCache.codexEvidence === dayEvidence &&
+      calendarCache.currentCodexPeriods === currentCodexPeriods &&
       calendarCache.antigravityIndex === agIndex &&
       calendarCache.timeZone === timeZone &&
       calendarCache.asOfDay === asOfDay && calendarCache.claudeComplete === claudeComplete &&
@@ -4695,6 +4709,7 @@ export class UsageWebviewProvider {
         ? claudeAchievementDayEvidence(claudeDays, timeZone, claudeComplete)
         : { complete: true, days: [], timeZone };
     const codexProof: AchievementDayEvidence = reusableCalendar ? calendarCache.codexProof
+      : currentCodexPeriods ? dayEvidence!
       : availability.codex
         ? { complete: codexComplete, days: codexDatesUsable ? dayEvidence!.days : [], timeZone,
           ...(codexDatesUsable && !codexComplete ? {scope:'verified-subset' as const} : {}) }
@@ -4704,7 +4719,7 @@ export class UsageWebviewProvider {
       : achievementCalendarSignals({ claude: claudeProof, codex: codexProof, antigravity: antigravityProof, asOfDay });
     this.achievementCalendarCache = {
       days: claudeDays, codexEvidence: dayEvidence, antigravityIndex: agIndex, timeZone, asOfDay,
-      claudeComplete, codexComplete, codexDatesUsable, antigravityComplete: agCalendarComplete, value: calendar,
+      claudeComplete, codexComplete, codexDatesUsable, currentCodexPeriods, antigravityComplete: agCalendarComplete, value: calendar,
       claudeProof, codexProof, antigravityProof,
       claudeEnabled: availability.claude, codexEnabled: availability.codex, antigravityEnabled: availability.antigravity,
     };
@@ -4866,7 +4881,7 @@ export class UsageWebviewProvider {
     });
     this.achievementCalendarLowerBounds = new Set(results.filter(result => !weekCoverageComplete &&
       positiveCalendarProof && result.progress > 0 &&
-      (/^(active-days-|active-day-streak|active-weeks-|weekly-volume-|dual-provider-days-|tri-provider-days-)/.test(result.id) ||
+      (/^(active-days-|active-day-streak|active-weeks-|weekly-volume-|weekly-average-|dual-provider-days-|tri-provider-days-)/.test(result.id) ||
         result.id === 'streak-machine' || result.id === 'three-family-day' ||
         result.id === 'dual-provider-day' || result.id === 'tri-provider-day' ||
         (!calendar.codexEvidenceComplete && /^(astra|sol|luna)-days-/.test(result.id)) ||

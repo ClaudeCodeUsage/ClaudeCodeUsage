@@ -194,7 +194,8 @@ test('missing and stale proof are not zero progress, while an earned badge remai
     const pending = card();
     assert.match(pending, /data-achievement-earned="true"/);
     assert.match(pending, /data-achievement-proof="pending"/);
-    assert.match(pending, /Evidence pending/);
+    assert.match(pending, /Bronze · Earned/);
+    assert.match(pending, /Current value · Date records incomplete/);
     assert.doesNotMatch(pending, /<progress|0 \/ 30|class="achievement-progress-label"/);
     assert.match(pending, /data-achievement-next="false"/);
     provider.achievementEvidenceStates['codex-calendar'] = 'stale';
@@ -205,8 +206,79 @@ test('missing and stale proof are not zero progress, while an earned badge remai
     assert.doesNotMatch(stale, /<progress/);
     provider.achievementGrants = new Set(ACHIEVEMENT_SERIES['astra-days']);
     const finished = card().split('</summary>')[0];
-    assert.match(finished, /class="achievement-next-target">Evidence outdated/,
+    assert.match(finished, /Gold · All levels earned/);
+    assert.match(finished, /class="achievement-next-target">Current value · Evidence outdated/,
       'completed historical tiers still show current proof status without opening');
+  });
+});
+
+test('gallery and showcase separate retained awards from the reason current progress is unavailable', async () => {
+  await gallery(provider => {
+    I18n.setLanguage('zh-CN');
+    provider.achievementEvidenceStates = { 'codex-calendar': 'pending', 'codex-lineage': 'ready', 'combined-calendar': 'pending' };
+    provider.achievementMoneyFacts = { codex: { coverage: {
+      cumulative: { status: 'unpriced' }, completedRollingSevenDayPeak: { status: 'scopepending' },
+      maxSessionTask: { status: 'invalid' },
+    } } };
+    for (const [key, id, reason] of [
+      ['codex-api-week', 'codex-api-week-bronze', '暂无完整的七天记录'],
+      ['codex-api-total', 'codex-api-total-bronze', '用量尚未定价。'],
+      ['codex-api-task', 'codex-api-task-bronze', '无法核验金额'],
+      ['three-family-day', 'three-family-day', '日期记录不完整'],
+    ]) {
+      provider.achievementGrants = new Set([id]);
+      provider.achievementOverviewSelection = undefined;
+      const html = provider.renderAchievementData();
+      const card = html.match(new RegExp('<article[^>]*data-achievement-key="' + key + '"[\\s\\S]*?</article>'))![0];
+      const badge = html.match(new RegExp('<button[^>]*data-achievement-open="' + key + '"[\\s\\S]*?</button>'))![0];
+      for (const fragment of [card, badge]) {
+        assert.ok(fragment.includes('已获得'), key);
+        assert.ok(fragment.includes('当前值 · ' + reason), key);
+        assert.doesNotMatch(fragment, /<progress|achievement-(?:current-progress|progress-track)|0 \/ /);
+      }
+      assert.match(card, /data-achievement-next="false"/);
+      assert.doesNotMatch(html, /data-achievement-overview="next"/);
+    }
+  });
+});
+
+test('missing dates, hours and source data are distinct from loading and revoked sources', async () => {
+  await gallery(provider => {
+    provider.achievementEvidenceStates = {
+      'codex-calendar': 'pending', 'claude-calendar': 'pending', 'codex-tokens': 'pending',
+      'antigravity-usage': 'pending', hours: 'pending',
+    };
+    const summary = (key: string) => provider.renderAchievementData()
+      .match(new RegExp('<article[^>]*data-achievement-key="' + key + '"[\\s\\S]*?</summary>'))![0];
+    assert.match(summary('astra-days'), /Date records incomplete/);
+    assert.match(summary('output-hours'), /Hourly records incomplete/);
+    assert.match(summary('codex-output'), /Usage source unverified/);
+    assert.match(provider.renderAchievementEffortStatistics(0), /Effort records incomplete/);
+    provider.codexLoading = true;
+    assert.match(summary('codex-output'), /Loading usage/);
+    assert.match(summary('sonnet-days'), /Date records incomplete/);
+    assert.match(summary('antigravity-output'), /Usage source unverified/);
+    provider.antigravityLoading = true;
+    assert.match(summary('antigravity-output'), /Loading usage/);
+    provider.achievementEvidenceStates['codex-calendar'] = 'stale';
+    provider.revokedAchievementEvidence.add('codex');
+    assert.match(summary('astra-days'), /Evidence outdated/);
+    assert.match(provider.renderAchievementEffortStatistics(0), /Evidence outdated/);
+  });
+});
+
+test('calibration feedback survives gallery renders without implying complete coverage', async () => {
+  await gallery(provider => {
+    const status = () => provider.renderAchievementData().match(/id="achievementCalibrationStatus"[^>]*>([^<]*)/)[1];
+    assert.equal(status(), '');
+    provider.achievementCalibrationCompleted = true;
+    assert.equal(status(), I18n.achievementManagement.recalibrated);
+    provider.achievementCalibrationPartial = true;
+    assert.equal(status(), I18n.achievementManagement.recalibratedPartial);
+    provider.achievementCalibrationFailed = true;
+    assert.equal(status(), I18n.achievementManagement.recalibrationFailed);
+    provider.achievementCalibrationPending = true;
+    assert.equal(status(), I18n.achievementManagement.recalibrating);
   });
 });
 
@@ -230,7 +302,7 @@ test('a long Token ladder exposes current and target while retaining display-onl
     provider.achievementEvidenceStates = { 'codex-lineage': 'pending' };
     const pending = read().split('</summary>')[0];
     assert.doesNotMatch(pending, /class="achievement-current-progress"|class="achievement-stage-target"/);
-    assert.match(pending, /Evidence pending/);
+    assert.match(pending, /Session ownership unverified/);
     assert.equal((provider.renderAchievementData().match(/data-achievement-level=/g) ?? []).length, catalogLevelCount);
   });
 });
@@ -309,13 +381,17 @@ test('one compact next target precedes detailed rules for every level', async ()
   });
 });
 
-test('experience copy exists in all eight languages and does not call live unlocks imported history', () => {
+test('experience copy in each language names distinct progress gaps and keeps live unlocks separate from history', () => {
   const keys = ['seriesCount', 'levelCount', 'filterLabel', 'filterAll', 'filterNext', 'filterEarned',
     'filterEmpty', 'settingsTitle', 'shareSelect', 'shareLimit', 'sharePending', 'shareStale', 'shareFailed',
     'shareExportFailed', 'shareSaved', 'shareCancelled', 'shareSaving', 'shareSelectionChanged',
     'shareBack', 'allLevels', 'complete', 'shownCount'];
-  for (const copy of Object.values(ACHIEVEMENT_COPY)) {
+  for (const [locale, copy] of Object.entries(ACHIEVEMENT_COPY)) {
     for (const key of keys) assert.ok(typeof (copy as any)[key] === 'string' && (copy as any)[key].trim(), key);
+    const reasons = [copy.evidenceLoading, copy.evidenceCalendar, copy.evidenceSource, copy.evidenceLineage,
+      copy.evidenceHours, copy.evidenceMoney, copy.evidenceEffort, copy.evidenceStale];
+    assert.ok(reasons.every(reason => reason.trim()), locale);
+    assert.equal(new Set(reasons).size, reasons.length, locale);
   }
   assert.doesNotMatch(ACHIEVEMENT_COPY.en.unlockedBatch, /history/);
 });
