@@ -78,6 +78,15 @@ export interface AntigravityQuotaSharingHooks {
   onQuotaFetched?: (limits: ProviderLimitSnapshot[]) => Promise<void>;
 }
 
+interface AntigravityRefreshOptions {
+  profile?: 'background' | 'foreground';
+  /** Recalibration leaves the existing quota observation untouched. */
+  localOnly?: boolean;
+  quotaEnabled?: boolean;
+  quotaCliPath?: string;
+  quotaSharing?: AntigravityQuotaSharingHooks;
+}
+
 export class AntigravityProvider {
   private lastSnapshot: AntigravityProviderSnapshot | null = null;
   private lastLimits: ProviderLimitSnapshot[] = [];
@@ -129,12 +138,8 @@ export class AntigravityProvider {
     return snapshot;
   }
 
-  private async resolveQuota(options: {
-    profile?: 'background' | 'foreground';
-    quotaEnabled?: boolean;
-    quotaCliPath?: string;
-    quotaSharing?: AntigravityQuotaSharingHooks;
-  }): Promise<void> {
+  private async resolveQuota(options: AntigravityRefreshOptions): Promise<void> {
+    if (options.localOnly) return;
     const quotaEnabled = options.quotaEnabled ?? this.options.quotaEnabled ?? false;
     if (!quotaEnabled) {
       this.lastLimits = [];
@@ -194,12 +199,7 @@ export class AntigravityProvider {
    * Adopt a freshly persisted Antigravity index produced by a peer window
    * without spawning an indexing Worker, while still resolving shared quota.
    */
-  async adoptPersistedSnapshot(options: {
-    profile?: 'background' | 'foreground';
-    quotaEnabled?: boolean;
-    quotaCliPath?: string;
-    quotaSharing?: AntigravityQuotaSharingHooks;
-  } = {}): Promise<AntigravityProviderResult | null> {
+  async adoptPersistedSnapshot(options: AntigravityRefreshOptions = {}): Promise<AntigravityProviderResult | null> {
     if (!this.options.enabled) return null;
     const loaded = await loadAntigravityIndex(this.options.indexPath);
     if (!loaded || loaded.salt !== this.options.salt || !loaded.coverage.complete) return null;
@@ -219,12 +219,8 @@ export class AntigravityProvider {
     return { outcome, snapshot };
   }
 
-  async refresh(options: {
-    profile?: 'background' | 'foreground';
+  async refresh(options: AntigravityRefreshOptions & {
     onProgress?: (progress: AntigravityIndexProgress) => void;
-    quotaEnabled?: boolean;
-    quotaCliPath?: string;
-    quotaSharing?: AntigravityQuotaSharingHooks;
   } = {}): Promise<AntigravityProviderResult> {
     if (!this.options.enabled) {
       const empty: AntigravityProviderSnapshot = {

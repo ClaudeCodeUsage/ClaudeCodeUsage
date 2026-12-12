@@ -154,3 +154,33 @@ test('registered local folders resolve only in matching Antigravity snapshots an
   ]));
   assert.deepEqual(labels((await reader.refresh()).snapshot), []);
 });
+
+test('Antigravity local-only refresh retains observed limits without calling the CLI or quota sharing hooks', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-ag-quota-local-'));
+  const dir = path.join(root, 'fixture', '.system_generated', 'logs');
+  const limit = { provider: 'antigravity' as const, observedAt: Date.now(), source: 'cli-usage' as const,
+    confidence: 'last-observed' as const, windows: [{ usedPercent: 15 }] };
+  const calls: string[] = [];
+  const provider = new AntigravityProvider({
+    enabled: true, dataDirectory: root, indexPath: path.join(root, 'index.json'),
+    salt: 'synthetic-ag-quota', quotaEnabled: true,
+  }, undefined, async () => { calls.push('cli'); return { limits: [limit], primary: limit }; });
+  t.after(async () => { await provider.dispose(); await rm(root, { recursive: true, force: true }); });
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'transcript.jsonl'), serializeTranscriptLines(ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS));
+  assert.equal((await provider.refresh()).snapshot.limit, limit);
+  const options = {
+    localOnly: true,
+    quotaSharing: {
+      adoptSharedQuota: async () => { calls.push('adopt'); return null; },
+      onQuotaFetched: async () => { calls.push('persist'); },
+    },
+  };
+  const local = await provider.refresh({ ...options, quotaEnabled: false });
+  assert.equal(local.outcome, 'success');
+  assert.deepEqual(local.snapshot.limits, [limit]);
+  assert.equal(local.snapshot.limit, limit);
+  assert.equal((await provider.adoptPersistedSnapshot(options))?.snapshot.limit, limit);
+  assert.deepEqual(calls, ['cli']);
+  assert.equal((await provider.refresh({ quotaEnabled: false })).snapshot.limit, null);
+});

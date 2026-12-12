@@ -1242,34 +1242,44 @@ export class ClaudeCodeUsageExtension {
     // A permanently busy source fails explicitly instead of adding a retry loop.
     for (let attempt = 0; attempt < 4; attempt++) {
       if (!current()) return;
-      const drains = [this.claudeRefreshDrain, this.codexRefreshDrain].filter(
+      const drains = [this.claudeRefreshDrain, this.codexRefreshDrain, this.antigravityRefreshInFlight].filter(
         (value): value is Promise<void> => !!value);
       if (!drains.length) break;
       await Promise.all(drains);
     }
     if (!current()) return;
-    if (this.claudeRefreshDrain || this.codexRefreshDrain || this.codexRefreshSuspensionDepth > 0) {
+    if (this.claudeRefreshDrain || this.codexRefreshDrain || this.codexRefreshSuspensionDepth > 0 ||
+        this.antigravityRefreshInFlight || this.antigravityRefreshSuspensionDepth > 0) {
       throw new Error('achievement-calibration:refresh-busy');
     }
     const config = this.getConfiguration(), provider = this.codexProvider;
+    const antigravity = this.antigravityProvider;
     const generation = this.configurationGeneration;
     const indexGeneration = this.claudeIndexGeneration;
     const achievementGeneration = this.achievementCalibrationGeneration;
     const sourceCurrent = () => !this.disposed && !this.clearingAllLocalData && !this.localDataClearedRequiresReload &&
       this.getConfiguration().enableAchievements !== false && achievementGeneration === this.achievementCalibrationGeneration &&
-      generation === this.configurationGeneration && indexGeneration === this.claudeIndexGeneration && provider === this.codexProvider;
+      generation === this.configurationGeneration && indexGeneration === this.claudeIndexGeneration &&
+      provider === this.codexProvider && antigravity === this.antigravityProvider;
     const ownsSources = () => current() && sourceCurrent();
     const claudeDirectory = await ClaudeDataLoader.findClaudeDataDirectory(config.dataDirectory || undefined);
     if (!ownsSources()) throw new Error('achievement-calibration:source-retired');
     const codexAvailable = config.codexEnabled ? await provider.isAvailable() : false;
     if (!ownsSources()) throw new Error('achievement-calibration:source-retired');
+    const antigravityEnabled = config.antigravityEnabled !== false;
+    const antigravityAvailable = antigravityEnabled && antigravity && await antigravity.isAvailable();
+    if (!ownsSources()) throw new Error('achievement-calibration:source-retired');
     // An absent, never-loaded provider is optional. A previously verified or
     // explicitly configured source disappearing is a real failure.
+    if (antigravityEnabled && !antigravityAvailable && (this.antigravityView || config.antigravityDataDirectory)) {
+      this.recordRefreshState('antigravity', true, 'manual');
+      throw new Error('achievement-calibration:source-unavailable');
+    }
     if ((!claudeDirectory && (this.cache.manifest !== null || !!config.dataDirectory)) ||
         (config.codexEnabled && !codexAvailable && (!!this.codexView || !!config.codexDataDirectory))) {
       throw new Error('achievement-calibration:source-unavailable');
     }
-    if (!claudeDirectory && !codexAvailable) throw new Error('achievement-calibration:no-source');
+    if (!claudeDirectory && !codexAvailable && !antigravityAvailable) throw new Error('achievement-calibration:no-source');
 
     if (claudeDirectory) {
       // No await between admission and starting the owned local pass.
@@ -1291,6 +1301,12 @@ export class ClaudeCodeUsageExtension {
           this.codexView?.currentManifestVerified !== true || this.codexView.coverage.complete !== true) {
         throw new Error('achievement-calibration:codex-refresh-failed');
       }
+    }
+    if (antigravityAvailable) {
+      const calibration = { current: ownsSources, accepted: false };
+      await this.refreshAntigravityData('manual', calibration);
+      if (!ownsSources()) throw new Error('achievement-calibration:source-retired');
+      if (!calibration.accepted) throw new Error('achievement-calibration:antigravity-refresh-failed');
     }
   }
 
@@ -3117,7 +3133,7 @@ export class ClaudeCodeUsageExtension {
     this.providerRefreshStates[provider] = failed
       ? { ...previous, failed: true }
       : { failed: false, lastSuccessfulAt: Date.now() };
-    if (failed && (provider === 'claude' || provider === 'codex')) {
+    if (failed) {
       // Revoke award authority even when automatic panel delivery is paused.
       // Numeric display data remains the last verified snapshot.
       this.tryProviderUiUpdate(() => this.webviewProvider.invalidateAchievementEvidence?.(provider));
@@ -3442,19 +3458,16 @@ export class ClaudeCodeUsageExtension {
     }, this.codexView ? this.codexAchievementSignals : undefined,
     !this.providerRefreshStates.codex.failed);
     if (this.codexView) this.codexDashboardHydrated = true;
-    (this.webviewProvider as unknown as {
-      updateAntigravityData?: (
-        view: AntigravityUsageView | null,
-        availability: {
-          antigravity: boolean;
-          antigravityData: boolean;
-          antigravityLoading: boolean;
-          antigravityProgress: AntigravityIndexProgress | null;
-        },
-        snapshot: AntigravityProviderSnapshot | null,
-        evidenceTrusted?: boolean,
-      ) => void;
-    }).updateAntigravityData?.(
+    if (typeof this.webviewProvider.updateAntigravityData === 'function') this.publishAntigravityData();
+    if (trigger === 'settings' || trigger === 'pricing') {
+      this.publishRefreshState('claude', trigger);
+      this.publishRefreshState('codex', trigger);
+      this.publishRefreshState('antigravity', trigger);
+    }
+  }
+
+  private publishAntigravityData(): void {
+    this.webviewProvider.updateAntigravityData(
       this.antigravityView,
       {
         antigravity: this.antigravityAvailable,
@@ -3465,11 +3478,6 @@ export class ClaudeCodeUsageExtension {
       this.antigravitySnapshot,
       !this.providerRefreshStates.antigravity.failed,
     );
-    if (trigger === 'settings' || trigger === 'pricing') {
-      this.publishRefreshState('claude', trigger);
-      this.publishRefreshState('codex', trigger);
-      this.publishRefreshState('antigravity', trigger);
-    }
   }
 
   private tryProviderUiUpdate(update: () => void): void {
@@ -5354,7 +5362,7 @@ export class ClaudeCodeUsageExtension {
     this.codexWatchedHome = null;
   }
 
-  private async refreshAntigravityData(trigger: RefreshTrigger): Promise<void> {
+  private async refreshAntigravityData(trigger: RefreshTrigger, calibration?: AchievementCalibrationRefresh): Promise<void> {
     if (
       this.disposed ||
       this.localDataClearedRequiresReload ||
@@ -5363,12 +5371,16 @@ export class ClaudeCodeUsageExtension {
     ) {
       return;
     }
+    if (calibration && !calibration.current()) return;
     if (this.antigravityRefreshInFlight) {
+      if (calibration) throw new Error('achievement-calibration:refresh-busy');
       return this.antigravityRefreshInFlight;
     }
     const generation = this.configurationGeneration;
     const provider = this.antigravityProvider;
     const config = this.getConfiguration();
+    const stillCurrent = () => !this.disposed && generation === this.configurationGeneration &&
+      provider === this.antigravityProvider && (!calibration || calibration.current());
     const run = (async () => {
       if (config.antigravityEnabled === false) {
         this.antigravityAvailable = false;
@@ -5380,22 +5392,20 @@ export class ClaudeCodeUsageExtension {
         this.syncProviderUiSafely(trigger);
         return;
       }
-      const available = await provider.isAvailable();
-      if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
-        return;
-      }
-      this.antigravityAvailable = available || Boolean(this.antigravityView);
+      // Calibration already probed availability. Only the fresh local result
+      // can supply proof, never the display checkpoint or an in-flight refresh.
+      const available = calibration ? true : await provider.isAvailable();
+      if (!stillCurrent()) return;
+      if (!calibration) this.antigravityAvailable = available || Boolean(this.antigravityView);
       if (!available) {
         this.antigravityRefreshing = false;
         this.antigravityProgress = null;
         this.syncProviderUiSafely(trigger);
         return;
       }
-      if (!this.antigravityView) {
+      if (!calibration && !this.antigravityView) {
         const persisted = await provider.loadPersistedSnapshot();
-        if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
-          return;
-        }
+        if (!stillCurrent()) return;
         if (persisted && persisted.index.coverage.indexedFiles > 0) {
           this.antigravitySnapshot = persisted;
           this.antigravityView = buildAntigravityUsageView(persisted, {
@@ -5404,9 +5414,11 @@ export class ClaudeCodeUsageExtension {
           this.antigravityHasData = true;
         }
       }
-      this.antigravityRefreshing = true;
-      this.antigravityProgress = null;
-      this.syncProviderUiSafely(trigger);
+      if (!calibration) {
+        this.antigravityRefreshing = true;
+        this.antigravityProgress = null;
+        this.syncProviderUiSafely(trigger);
+      }
       try {
         const profile: 'background' | 'foreground' =
           trigger === 'manual' || trigger === 'settings' || trigger === 'pricing'
@@ -5414,10 +5426,7 @@ export class ClaudeCodeUsageExtension {
             : 'background';
         const authoritative =
           isAuthoritativeRefreshTrigger(trigger) || trigger === 'settings' || trigger === 'pricing';
-        const stillCurrent = (): boolean =>
-          !this.disposed &&
-          generation === this.configurationGeneration &&
-          provider === this.antigravityProvider;
+        const quotaEnabled = !calibration && config.antigravityQuotaEnabled === true;
         const quotaGeneration = this.quotaObservationGeneration ?? 0;
         const quotaCurrent = (): boolean => stillCurrent() && !this.clearingQuotaHistory &&
           !this.localDataClearedRequiresReload &&
@@ -5427,7 +5436,7 @@ export class ClaudeCodeUsageExtension {
         const antigravityQuotaFreshnessMs = 5 * 60_000;
         const adoptSharedAntigravityQuota = async () => {
           if (
-            config.antigravityQuotaEnabled !== true ||
+            !quotaEnabled ||
             !quotaRepository ||
             !quotaSalt ||
             !quotaCurrent()
@@ -5454,7 +5463,7 @@ export class ClaudeCodeUsageExtension {
           }
         };
         const quotaSharing: AntigravityQuotaSharingHooks | undefined =
-          config.antigravityQuotaEnabled === true &&
+          quotaEnabled &&
           quotaRepository?.storagePath &&
           quotaSalt
             ? {
@@ -5472,14 +5481,12 @@ export class ClaudeCodeUsageExtension {
             : undefined;
         const refreshOptions = {
           profile,
-          quotaEnabled: config.antigravityQuotaEnabled === true,
+          localOnly: !!calibration,
+          quotaEnabled,
           quotaCliPath: config.antigravityQuotaCliPath ?? '',
           quotaSharing,
           onProgress: (progress: AntigravityIndexProgress) => {
-            if (!stillCurrent()) {
-              return;
-            }
-            this.antigravityProgress = progress;
+            if (!calibration && stillCurrent()) this.antigravityProgress = progress;
           },
         };
         let result: Awaited<ReturnType<AntigravityProvider['refresh']>>;
@@ -5493,6 +5500,7 @@ export class ClaudeCodeUsageExtension {
               return provider.adoptPersistedSnapshot(refreshOptions);
             },
             runLeader: async () => {
+              if (!stillCurrent()) throw new CodexIndexLeaseCancelledError();
               const leaderResult = await provider.refresh(refreshOptions);
               return {
                 result: leaderResult,
@@ -5505,12 +5513,12 @@ export class ClaudeCodeUsageExtension {
         } else {
           result = await provider.refresh(refreshOptions);
         }
-        if (!stillCurrent()) {
-          return;
-        }
+        if (!stillCurrent()) return;
         this.antigravityRefreshing = false;
         this.antigravityProgress = null;
-        if (result.outcome === 'error') {
+        const coverage = result.snapshot.index.coverage;
+        if (result.outcome === 'error' || (calibration && (result.outcome !== 'success' ||
+            !coverage.complete || coverage.failedFiles !== 0 || coverage.totalFiles === 0))) {
           this.recordRefreshState('antigravity', true, trigger);
         } else {
           this.antigravitySnapshot = result.snapshot;
@@ -5519,27 +5527,22 @@ export class ClaudeCodeUsageExtension {
           });
           this.antigravityHasData = result.snapshot.index.coverage.totalFiles > 0;
           this.antigravityAvailable = this.antigravityHasData || available;
-          this.refreshQuotaObservationViews();
+          if (!calibration) this.refreshQuotaObservationViews();
           this.recordRefreshState('antigravity', false, trigger);
+          if (calibration) {
+            this.publishAntigravityData();
+            calibration.accepted = true;
+          }
         }
       } catch (error) {
-        if (error instanceof CodexIndexLeaseCancelledError ||
-            (error instanceof CodexIndexLeaseBusyError && trigger !== 'manual')) {
-          if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
-            return;
-          }
-          this.antigravityRefreshing = false;
-          this.antigravityProgress = null;
-          return;
-        }
-        if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
-          return;
-        }
+        if (!stillCurrent()) return;
         this.antigravityRefreshing = false;
         this.antigravityProgress = null;
+        if (error instanceof CodexIndexLeaseCancelledError ||
+            (error instanceof CodexIndexLeaseBusyError && trigger !== 'manual')) return;
         this.recordRefreshState('antigravity', true, trigger);
       }
-      this.syncProviderUiSafely(trigger);
+      if (!calibration) this.syncProviderUiSafely(trigger);
     })();
     this.activeAntigravityRefreshes.add(run);
     this.antigravityRefreshInFlight = run;
