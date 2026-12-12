@@ -74,7 +74,7 @@ These five v2.3 captures use the production renderer, synthetic fixtures, and VS
 
 ## What's new in v2.6
 
-- **Budgets and exports** — set daily or monthly budgets, opt into alerts, export usage as CSV or JSON, and back up dashboard preferences. Compare keeps cost estimates separate for each provider. Codex estimates now include GPT-6.3 Astra.
+- **Budgets and exports** — set daily or monthly budgets, opt into alerts, export usage as CSV or JSON, and back up dashboard preferences. Session exports include all indexed sessions in the selected date range. Compare keeps cost estimates separate for each provider. Codex estimates now include GPT-6.3 Astra.
 - **Claude indexing and diagnostics** — a background worker saves a local usage index for reuse on startup. Inspect native thinking counts, cache lifetimes, effort, and subagent activity when your logs provide them.
 - **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Recalibration now includes local Antigravity history. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available. Expand the Claude quota forecast below the usage summary.
 - **Optional VS Code views** — enable status bar hover actions, a side-by-side provider summary, or the Usage Companion sidebar to check usage, quota, and session details.

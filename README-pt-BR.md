@@ -69,7 +69,7 @@ imagens e detalhes na [página principal completa em inglês](README.md).
 
 ## Novidades da v2.6
 
-- **Orçamentos e exportação** — defina orçamentos diários ou mensais, ative alertas se quiser, exporte o uso em CSV ou JSON e salve as preferências do painel. A comparação mostra os custos estimados de cada provedor separadamente. As estimativas do Codex incluem o GPT-6.3 Astra.
+- **Orçamentos e exportação** — defina orçamentos diários ou mensais, ative alertas se quiser, exporte o uso em CSV ou JSON e salve as preferências do painel. A exportação inclui todas as sessões indexadas no período selecionado. A comparação mostra os custos estimados de cada provedor separadamente. As estimativas do Codex incluem o GPT-6.3 Astra.
 - **Índice e diagnóstico do Claude** — o processamento em segundo plano salva o índice local de uso para reutilização na próxima inicialização. Quando os registros incluem esses dados, é possível ver tokens de raciocínio, duração do cache, esforço e atividade de subagentes.
 - **Conquistas e cotas** — há novas conquistas do Antigravity, de uso entre provedores e de formas de trabalhar com o Claude. A recalibração também inclui o histórico local do Antigravity. Com dados suficientes, `{5h.eta}` mostra na barra de status do Claude a estimativa de tempo até esgotar a cota de cinco horas. Expanda a previsão de cota do Claude abaixo do resumo de uso.
 - **Recursos opcionais do VS Code** — ative ações ao passar o ponteiro na barra de status, um resumo de provedores ou a barra lateral de uso para consultar sessões, uso e cotas.

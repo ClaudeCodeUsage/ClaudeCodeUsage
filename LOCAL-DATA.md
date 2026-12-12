@@ -32,7 +32,8 @@ credential, account-separation or explicit-network-consent restrictions.
 ## Usage reports, budgets and settings backups (2.6.0)
 
 CSV and JSON reports use indexed data for the selected provider and dates. Session and
-project exports can include rows beyond the dashboard display limits. Session numbers
+project exports can include rows beyond the dashboard display limits. Session search
+and table filters only affect the on-screen list. Session numbers
 are local to each file. Titles, raw session IDs, prompts and replies are omitted.
 Review project basenames, model identifiers, activity times, usage and estimates before
 sharing. Codex daily reports record `threads` and leave the message count blank.

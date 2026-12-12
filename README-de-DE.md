@@ -72,7 +72,7 @@ Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](REA
 
 ## Neu in v2.6
 
-- **Budgets und Export** – Lege Tages- oder Monatsbudgets fest, aktiviere bei Bedarf Benachrichtigungen, exportiere Nutzungsdaten als CSV oder JSON und sichere die Dashboard-Einstellungen. Der Vergleich zeigt geschätzte Kosten je Anbieter. Die Codex-Schätzung berücksichtigt GPT-6.3 Astra.
+- **Budgets und Export** – Lege Tages- oder Monatsbudgets fest, aktiviere bei Bedarf Benachrichtigungen, exportiere Nutzungsdaten als CSV oder JSON und sichere die Dashboard-Einstellungen. Der Sitzungsexport umfasst alle indizierten Sitzungen im gewählten Zeitraum. Der Vergleich zeigt geschätzte Kosten je Anbieter. Die Codex-Schätzung berücksichtigt GPT-6.3 Astra.
 - **Claude-Index und Diagnosen** — ein Hintergrundprozess speichert den lokalen Nutzungsindex für den nächsten Start. Sind die Daten vorhanden, zeigt das Dashboard Denk-Tokens, Cache-Laufzeiten, Aufwand und Subagenten an.
 - **Erfolge und Quoten** — entdecke Auszeichnungen für Antigravity, für mehrere Anbieter und für die Arbeitsweise mit Claude. Beim erneuten Abgleich wird auch der lokale Antigravity-Verlauf berücksichtigt. Mit `{5h.eta}` zeigt die Statusleiste bei ausreichender Datenlage die geschätzte Zeit bis zur Ausschöpfung der Claude-Fünf-Stunden-Quote. Die Claude-Prognose lässt sich unter der Nutzungsübersicht aufklappen.
 - **Optionale VS-Code-Ansichten** — aktiviere Schnellaktionen beim Überfahren der Statusleiste, eine Anbieterübersicht oder die Seitenleiste „Usage Companion“ für Nutzung, Quoten und Sitzungen.

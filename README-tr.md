@@ -57,7 +57,7 @@ hazırlanmıştır.
 ## v2.6 yenilikleri
 
 - **Türkçe arayüz** — VS Code dilini izleyin veya Türkçeyi seçin. Yaygın saat dilimleri listesinde İstanbul da var.
-- **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz. Codex tahminlerine GPT-6.3 Astra eklendi.
+- **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Oturum raporu seçilen tarih aralığındaki tüm dizine eklenmiş oturumları içerir. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz. Codex tahminlerine GPT-6.3 Astra eklendi.
 - **Ortak tarih aralığı** — Tarihleri verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür.
 - **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
 - **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Başarıları yeniden değerlendirirken yerel Antigravity geçmişi de hesaba katılır. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin. Claude kota tahminini kullanım özetinin altında açabilirsiniz.

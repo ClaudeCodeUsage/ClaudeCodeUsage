@@ -72,7 +72,7 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 
 ## Yang baru di v2.6
 
-- **Anggaran dan ekspor** — tetapkan anggaran per hari atau per bulan, aktifkan pemberitahuan bila perlu, ekspor penggunaan dalam format CSV atau JSON, dan cadangkan pengaturan dasbor. Tampilan perbandingan memisahkan estimasi biaya tiap penyedia. Estimasi Codex kini mencakup GPT-6.3 Astra.
+- **Anggaran dan ekspor** — tetapkan anggaran per hari atau per bulan, aktifkan pemberitahuan bila perlu, ekspor penggunaan dalam format CSV atau JSON, dan cadangkan pengaturan dasbor. Ekspor sesi mencakup semua sesi yang terindeks dalam rentang tanggal yang dipilih. Tampilan perbandingan memisahkan estimasi biaya tiap penyedia. Estimasi Codex kini mencakup GPT-6.3 Astra.
 - **Indeks dan diagnostik Claude** — pemrosesan di latar belakang menyimpan indeks penggunaan lokal agar dapat dipakai saat aplikasi dibuka lagi. Jika tersedia dalam log, lihat token penalaran, durasi cache, tingkat upaya, dan aktivitas subagen.
 - **Pencapaian dan kuota** — jelajahi pencapaian Antigravity, lintas penyedia, dan cara bekerja dengan Claude. Kalibrasi ulang juga mencakup riwayat lokal Antigravity. Jika datanya cukup, tambahkan `{5h.eta}` pada format bilah status Claude untuk melihat perkiraan waktu sampai kuota lima jam habis. Buka perkiraan kuota Claude di bawah ringkasan penggunaan.
 - **Tampilan opsional di VS Code** — aktifkan tindakan cepat saat mengarahkan kursor ke bilah status, ringkasan antarpenyedia, atau panel samping untuk melihat penggunaan, kuota, dan detail sesi.
