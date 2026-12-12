@@ -5,6 +5,8 @@ import { I18n, SUPPORTED_LANGUAGES } from '../i18n';
 
 import {
   announcementForUpgrade,
+  formatReleaseAnnouncementDetail,
+  formatReleaseAnnouncementModalTitle,
   latestAnnouncementVersion,
 } from '../releaseAnnouncements';
 
@@ -55,19 +57,51 @@ test('downgrades and invalid versions never masquerade as upgrades', () => {
   }
 });
 
-test('2.6.0 release copy is distinct in all supported locales and preserves the status format token', () => {
+test('release announcement formatting builds a clean multi-line modal detail and title', () => {
+  assert.equal(
+    formatReleaseAnnouncementModalTitle("What's new in Claude Code Usage {version}", '2.6.0'),
+    "What's new in Claude Code Usage 2.6.0",
+  );
+  assert.equal(
+    formatReleaseAnnouncementDetail('  • First item  \r\n\n  • Second item\n• Third item  '),
+    '• First item\n\n• Second item\n\n• Third item',
+  );
+});
+
+test('2.6.0 release copy has concise single-line toast summary and structured multi-line notes in all locales', () => {
   const previous = I18n.getCurrentLanguage();
+  const summaries = new Set<string>();
   const bodies = new Set<string>();
+  const viewButtons = new Set<string>();
   try {
     for (const locale of SUPPORTED_LANGUAGES) {
       I18n.setLanguage(locale);
-      const body = I18n.t.releaseAnnouncement.v260;
+      const notes = I18n.t.releaseAnnouncement;
+      const summary = notes.v260Summary;
+      const body = notes.v260;
+      const bullets = body.split('\n').map((line) => line.trim()).filter(Boolean);
+
+      assert.ok(notes.viewDetails.trim().length > 0, `${locale} viewDetails`);
+      assert.match(notes.modalTitle, /\{version\}/, `${locale} modalTitle`);
+      assert.ok(summary.trim().length > 0 && summary.length <= 220, `${locale} v260Summary length=${summary.length}`);
+      assert.doesNotMatch(summary, /[\r\n]/, `${locale} v260Summary must be single-line`);
+      assert.doesNotMatch(summary, /Codex Beta/, `${locale} v260Summary Codex Beta`);
+
+      assert.ok(bullets.length >= 4, `${locale} expected >=4 bullet lines, got ${bullets.length}`);
+      for (const bullet of bullets) {
+        assert.ok(bullet.startsWith('• '), `${locale} bullet should start with "• ": ${bullet}`);
+      }
       assert.match(body, /\{5h\.eta\}/, locale);
       assert.match(body, /esbuild/, locale);
       assert.doesNotMatch(body, /Codex Beta/, locale);
+
+      summaries.add(summary);
       bodies.add(body);
+      viewButtons.add(notes.viewDetails);
     }
+    assert.equal(summaries.size, SUPPORTED_LANGUAGES.length);
     assert.equal(bodies.size, SUPPORTED_LANGUAGES.length);
+    assert.ok(viewButtons.size >= SUPPORTED_LANGUAGES.length - 1);
   } finally {
     I18n.setLanguage(previous);
   }

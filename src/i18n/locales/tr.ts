@@ -131,11 +131,20 @@ export const bundle: LocaleBundle = {
       noData: "Veri yok",
     },
     releaseAnnouncement: {
+      viewDetails: "Yenilikleri gör",
+      modalTitle: "Claude Code Usage {version} yenilikleri",
       v230: "Yenilikler · Codex kullanım verileri, yerel iyileştirme önerileri ve sürüme özel notlar. Eski, Opus'a özel haftalık seçenek kaldırıldı.",
       v231: "Son 30 günün kesin Codex toplamları, kota sıfırlamasını hesaba katan haftalık tahminler ve yerel SVG ve Markdown paylaşımı sunan birleşik etkinlik ısı haritası.",
       v232: "2.3.2 yenilikleri · Claude ve Codex için 30 veya 90 günlük proje etkinliği matrisi, grafik ayrıntıları, görünümü koruyan yenileme ve sabit kurlu para birimi seçici.",
       v252: "2.5.2 yenilikleri · Salt okunur Antigravity (Beta) oturum takibi, isteğe bağlı agy CLI kota takibi (varsayılan olarak kapalı), customModelPricing ile özel fiyatlandırma, üç sağlayıcı için karşılaştırma ve ısı haritası paylaşımı.",
-      v260: "Claude dizini arka planda oluşturulup diske kaydediliyor ve sonraki açılışlarda yeniden kullanılıyor. Panel artık Claude’un kendi kullanım ölçümlerini ve tanılama verilerini gösteriyor. Başarılar üç sağlayıcıyı kapsıyor. {5h.eta}, beş saatlik kotanın dolmasına kalan süreyi tahmin ediyor. Durum çubuğunda fareyle üzerine gelince görünen işlemleri ve kenar çubuğundaki kullanım özetini isteğe bağlı olarak açabilirsiniz. İki düzeyli gezinme ve ortak tarih aralığıyla üç sağlayıcının toplamlarını karşılaştırabilir, farklı görünümlerden oturum ayrıntılarını açabilirsiniz. Ayarlarda arama yapabilir, model fiyatlarını tabloda düzenleyebilir ve taşınabilir ayarlarınızı JSON olarak yedekleyebilirsiniz. Günlük ve aylık bütçeleri takip edebilir, kota uyarılarını açabilir ve hassas bilgilerden arındırılmış CSV veya JSON raporları alabilirsiniz. esbuild ile hazırlanan modüler paketler ve yalnızca etkin görünümün çizilmesi açılış ve yenileme yükünü azaltıyor.",
+      v260Summary: "Birleşik 3 sağlayıcı karşılaştırma ve analiz, ortak tarih aralığı, oturum inceleme, bütçe uyarıları, çoklu durum çubuğu ve hızlı arka plan dizinleme.",
+      v260: [
+        "• Birleşik 3 sağlayıcı görünümü: iki düzeyli gezinme, ortak tarih aralığı ve Claude, Codex ile Antigravity için hizalanmış Karşılaştırma ve Analiz.",
+        "• Oturum inceleme ve ayarlar: her görünümden yerleşik oturum paneline geçin, ayarlarda arama yapın, model fiyatlarını tabloda düzenleyin ve ayarları JSON olarak yedekleyin.",
+        "• Bütçe, uyarılar ve dışa aktarma: günlük/aylık bütçeler, isteğe bağlı kota eşiği uyarıları ve hassas bilgilerden arındırılmış CSV/JSON raporları.",
+        "• Başarılar, kota ve durum çubuğu: üç sağlayıcıyı kapsayan başarılar, {5h.eta} beş saatlik kota tahmini, çoklu sağlayıcı durum çubuğu ve isteğe bağlı kenar çubuğu / üzerine gelme işlemleri.",
+        "• Hızlı dizinleme ve tanılama: arka planda disk üzerinde Claude dizini, yerel telemetri tanılamaları, modüler esbuild paketleri ve yalnızca etkin görünümün çizilmesi.",
+      ].join('\n'),
     },
     providers: {
       claude: "Claude",

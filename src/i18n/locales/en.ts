@@ -131,17 +131,20 @@ export const bundle: LocaleBundle = {
       noData: 'No data available',
     },
     releaseAnnouncement: {
+      viewDetails: 'View release notes',
+      modalTitle: "What's new in Claude Code Usage {version}",
       v230: "What's new — Codex usage and local optimization guidance, exact-version release notes, and removal of the obsolete model-specific weekly Opus option.",
       v231: 'Accurate 30-day Codex totals, reset-aware weekly allowance estimates, and a private combined activity heatmap with local SVG and Markdown sharing.',
       v232: 'New in 2.3.2: a 30/90-day project activity matrix for Claude and Codex, complete chart drill-downs, state-preserving refresh, and a compact fixed-rate currency selector.',
       v252: 'New in 2.5.2: Antigravity (Beta) read-only transcript tracking, optional agy CLI quota tracking (off by default), customModelPricing overrides, and 3-provider Compare & Heatmap sharing.',
-      v260: 'A background worker builds and reuses the Claude index on disk. The dashboard shows native telemetry and diagnostics. ' +
-        'Achievements span three providers, and {5h.eta} estimates time to the five-hour quota cap. ' +
-        'Status bar hover actions and the sidebar companion are opt-in. ' +
-        'Two-level navigation, a shared custom date range, and three-provider Compare make usage easier to explore. ' +
-        'Drill into sessions across views, open the session drawer, search settings, and edit model prices in a table. ' +
-        'Track daily/monthly budgets and opt-in quota alerts, export sanitized CSV/JSON reports, see tri-provider Compare totals, and back up portable settings as JSON. ' +
-        'Modular esbuild bundles and active-view rendering reduce startup and refresh work.',
+      v260Summary: 'Unified 3-provider Compare & Insights, global dates, session drill-down, budgets/alerts, combined status bar, and faster background indexing.',
+      v260: [
+        '• Unified 3-provider views: two-level navigation, a shared custom date range, and aligned Compare & Insights across Claude, Codex, and Antigravity.',
+        '• Session drill-down & settings: jump into sessions from any view in the built-in drawer, search settings, edit model prices in a table, and back up settings as JSON.',
+        '• Budgets, alerts & exports: daily/monthly budgets, opt-in quota threshold alerts, and sanitized CSV/JSON reports.',
+        '• Achievements, quota & status bar: three-provider achievements, {5h.eta} five-hour cap ETA, combined multi-provider status bar, plus opt-in hover actions and sidebar companion.',
+        '• Faster indexing & diagnostics: background Claude disk index, native telemetry diagnostics, modular esbuild bundles, and active-view rendering.',
+      ].join('\n'),
     },
     providers: {
       claude: 'Claude',

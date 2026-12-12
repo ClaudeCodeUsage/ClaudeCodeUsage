@@ -175,6 +175,8 @@ import {
 } from './providers/codex/codexInsights';
 import {
   announcementForUpgrade,
+  formatReleaseAnnouncementDetail,
+  formatReleaseAnnouncementModalTitle,
   latestAnnouncementVersion,
   ReleaseAnnouncementCatalog,
 } from './releaseAnnouncements';
@@ -235,6 +237,7 @@ import {
 interface LocalizedReleaseAnnouncement {
   version: string;
   body: () => string;
+  summary?: () => string;
 }
 
 interface ProviderRefreshState {
@@ -509,6 +512,7 @@ const WHATS_NEW: ReleaseAnnouncementCatalog<LocalizedReleaseAnnouncement> = {
   },
   '2.6.0': {
     version: '2.6.0',
+    summary: () => I18n.t.releaseAnnouncement.v260Summary,
     body: () => I18n.t.releaseAnnouncement.v260,
   },
 };
@@ -1052,13 +1056,52 @@ export class ClaudeCodeUsageExtension {
       }).catch(() => undefined);
       return;
     }
+    if (announcement.summary) {
+      const viewDetails = I18n.t.releaseAnnouncement.viewDetails;
+      const openDashboard = I18n.t.dashboardNavigation.alertOpenDashboard;
+      const summary = announcement.summary();
+      void Promise.resolve(
+        vscode.window.showInformationMessage(
+          `Claude Code Usage ${version}: ${summary}`,
+          viewDetails,
+          openDashboard,
+        ),
+      ).then((pick) => {
+        if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
+        if (pick === openDashboard) {
+          void vscode.commands.executeCommand('claudeCodeUsage.showDetails');
+        } else if (pick === viewDetails) {
+          const modalTitle = formatReleaseAnnouncementModalTitle(
+            I18n.t.releaseAnnouncement.modalTitle,
+            version,
+          );
+          const detail = formatReleaseAnnouncementDetail(announcement.body());
+          void Promise.resolve(
+            vscode.window.showInformationMessage(
+              modalTitle,
+              { modal: true, detail },
+              openDashboard,
+            ),
+          ).then((modalPick) => {
+            if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
+            if (modalPick === openDashboard) {
+              void vscode.commands.executeCommand('claudeCodeUsage.showDetails');
+            }
+          }).catch(() => undefined);
+        }
+      }).catch(() => undefined);
+      return;
+    }
     const open = I18n.t.popup.title; // "Show details" entry point label
     const body = version === '2.5.0' ? achievementCopyFor(I18n.getLocale()).upgradeOff : announcement.body();
-    void vscode.window.showInformationMessage(`Claude Code Usage ${version}: ${body}`, open).then((pick) => {
+    void Promise.resolve(
+      vscode.window.showInformationMessage(`Claude Code Usage ${version}: ${body}`, open),
+    ).then((pick) => {
+      if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
       if (pick === open) {
-        vscode.commands.executeCommand('claudeCodeUsage.showDetails');
+        void vscode.commands.executeCommand('claudeCodeUsage.showDetails');
       }
-    });
+    }).catch(() => undefined);
   }
 
   /** Force-show the newest what's-new entry, ignoring the once-per-version

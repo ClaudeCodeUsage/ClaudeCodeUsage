@@ -131,17 +131,20 @@ export const bundle: LocaleBundle = {
       noData: 'Tidak ada data',
     },
     releaseAnnouncement: {
+      viewDetails: 'Lihat pembaruan',
+      modalTitle: 'Yang baru di Claude Code Usage {version}',
       v230: 'Yang baru: penggunaan Codex dan panduan optimasi lokal, catatan rilis yang sesuai dengan versi lengkap terpasang, serta penghapusan opsi Opus mingguan khusus model yang sudah usang.',
       v231: 'Yang baru: statistik 30 hari Codex yang akurat, estimasi batas mingguan yang mengenali reset, dan heatmap aktivitas gabungan privat dengan ekspor SVG serta Markdown lokal.',
       v232: 'Baru di 2.3.2: matriks aktivitas proyek 30/90 hari untuk Claude dan Codex, drill-down grafik lengkap, refresh yang mempertahankan state, serta pemilih mata uang ringkas dengan kurs referensi tetap.',
       v252: 'Baru di 2.5.2: pelacakan log lokal Antigravity (Beta) baca-saja, kuota agy opsional (nonaktif secara default), tarif kustom customModelPricing, serta perbandingan dan heatmap 3 penyedia.',
-      v260: 'Log Claude diindeks di latar belakang dan indeksnya digunakan kembali dari disk. Dasbor menampilkan telemetri serta diagnostik bawaan. ' +
-        'Pencapaian mencakup tiga penyedia, dan {5h.eta} memperkirakan waktu hingga batas kuota lima jam. ' +
-        'Aksi saat mengarahkan kursor ke bilah status dan panel samping dapat diaktifkan sesuai kebutuhan. ' +
-        'Navigasi dua tingkat, rentang tanggal kustom bersama, dan perbandingan tiga penyedia memudahkan penelusuran penggunaan. ' +
-        'Telusuri sesi dari berbagai tampilan, buka panel sesi, cari pengaturan, dan edit harga model dalam tabel. ' +
-        'Pantau anggaran harian/bulanan dengan peringatan kuota opsional, ekspor laporan CSV/JSON aman, lihat total perbandingan, dan cadangkan pengaturan sebagai JSON. ' +
-        'Bundel esbuild modular dan perenderan tampilan aktif mengurangi beban saat memulai dan menyegarkan dasbor.',
+      v260Summary: 'Perbandingan & analitik 3 penyedia terpadu, rentang tanggal global, detail sesi, anggaran/peringatan, bilah status gabungan, dan pengindeksan latar belakang lebih cepat.',
+      v260: [
+        '• Tampilan 3 penyedia terpadu: navigasi dua tingkat, rentang tanggal kustom bersama, serta Perbandingan & Analitik selaras untuk Claude, Codex, dan Antigravity.',
+        '• Penelusuran sesi & pengaturan: buka detail sesi dari tampilan mana pun di panel bawaan, cari pengaturan, edit harga model dalam tabel, dan cadangkan pengaturan sebagai JSON.',
+        '• Anggaran, peringatan & ekspor: anggaran harian/bulanan, peringatan ambang kuota opsional, dan ekspor laporan CSV/JSON aman.',
+        '• Pencapaian, kuota & bilah status: pencapaian lintas tiga penyedia, perkiraan waktu batas 5 jam {5h.eta}, bilah status gabungan, serta aksi hover dan panel samping opsional.',
+        '• Pengindeksan & performa lebih cepat: indeks disk Claude di latar belakang, telemetri & diagnostik bawaan, bundel esbuild modular, dan perenderan tampilan aktif saja.',
+      ].join('\n'),
     },
     providers: {
       claude: 'Claude',

@@ -482,10 +482,13 @@ export interface Translations {
     noData: string;
   };
   releaseAnnouncement: {
+    viewDetails: string;
+    modalTitle: string;
     v230: string;
     v231: string;
     v232: string;
     v252: string;
+    v260Summary: string;
     v260: string;
   };
   providers: ProviderTranslations;
