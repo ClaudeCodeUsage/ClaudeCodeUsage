@@ -436,7 +436,7 @@ export class I18n {
 
   /** Localised label / help for a settings-panel entry, for the current UI
    * language. Missing entries fall back to the English catalog in settings.ts. */
-  static settingText(key: string): { label?: string; help?: string } {
+  static settingText(key: string): Partial<LocaleBundle['settingsI18n'][string]> {
     const m = loadLocaleBundle(this.currentLanguage).settingsI18n;
     return (m && m[key]) || {};
   }

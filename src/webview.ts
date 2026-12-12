@@ -1793,11 +1793,16 @@ export class UsageWebviewProvider {
     return Object.keys(state).length ? state : undefined;
   }
 
-  show(tab?: string): void {
+  show(tab?: string, provider?: SettingProvider): void {
     this.achievementOverviewSelection = undefined;
     if (tab) {
       const previousTab = this.currentTab;
       const previousProvider = this.currentProvider;
+      if (provider && this.providerAvailability[provider]) {
+        this.achievementUnreadPacket = undefined;
+        this.providerSelectionInitialized = true;
+        this.currentProvider = provider;
+      }
       if (tab === 'settings' && this.currentProvider === 'compare') {
         this.currentProvider = defaultDashboardProvider(
           this.providerAvailability.claude,

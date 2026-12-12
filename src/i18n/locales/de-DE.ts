@@ -1535,8 +1535,14 @@ export const bundle: LocaleBundle = {
       help: 'Was das erste Statusleistenelement zeigt: heutige Kosten oder die heutige Gesamt-Tokenanzahl (k/M).',
     },
     statusBarProvider: {
-      label: 'Statusleisten-Anbieter',
-      help: 'Auto bevorzugt Claude, wenn beide Anbieter Daten haben.',
+      label: 'Anbieter in der Statusleiste',
+      help: 'Automatische Reihenfolge: Claude, Codex, Antigravity. Kombinationen zeigen nur aktivierte Anbieter.',
+      options: { auto: 'Automatisch' },
+    },
+    statusBarMultiMetric: {
+      label: 'Kennzahl für Kombinationen',
+      help: 'Nur bei mehreren Anbietern. Die Auswahl aktiviert keine Kontingentverfolgung.',
+      options: { weekly: 'Wochenkontingent genutzt (%)', fiveHour: '5-Stunden-Kontingent genutzt (%)', usage: 'Nutzung je Anbieter' },
     },
     statusBarQuotaFormat: {
       label: 'Kontingent: Statusleisten-Format',

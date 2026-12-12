@@ -829,6 +829,12 @@ export interface VisualizationCopyTranslations {
   readonly completed: string;
 }
 
+interface SettingTranslation {
+  label: string;
+  help: string;
+  options?: Record<string, string>;
+}
+
 export interface LocaleBundle {
   readonly locale: SupportedLanguage;
   readonly translations: Translations;
@@ -844,15 +850,17 @@ export interface LocaleBundle {
   readonly shareCardArtifact: ShareCardArtifactTranslations;
   readonly heatmapArtifact: HeatmapArtifactTranslations;
   readonly shareBadges: Record<string, ShareBadgeEntry>;
-  readonly settingsI18n: Record<string, { label: string; help: string }> &
+  readonly settingsI18n: Record<string, SettingTranslation> &
     Record<
+      | 'statusBarProvider'
+      | 'statusBarMultiMetric'
       | 'statusBarHoverQuickActions'
       | 'statusBarHoverMultiProvider'
       | 'enableSidebarCompanion'
       | 'dailyBudgetUsd'
       | 'monthlyBudgetUsd'
       | 'budgetAlertNotifications',
-      { label: string; help: string }
+      SettingTranslation
     >;
   readonly weeklyQuotaPace: WeeklyQuotaPaceTranslations;
   readonly apiHeatmapUi: ApiHeatmapUiTranslations;

@@ -1529,8 +1529,14 @@ export const bundle: LocaleBundle = {
       help: "İlk öğede bugünkü maliyeti, bu ayın maliyetini veya bugünkü belirteç toplamını gösterir.",
     },
     statusBarProvider: {
-      label: "Durum çubuğu sağlayıcısı",
-      help: "Otomatik seçim, birden çok sağlayıcıda veri varsa Claude'a öncelik verir.",
+      label: 'Durum çubuğu sağlayıcısı',
+      help: 'Otomatik seçim sırası Claude, Codex ve Antigravity şeklindedir. Birleşimlerde yalnızca etkin sağlayıcılar görünür.',
+      options: { auto: 'Otomatik' },
+    },
+    statusBarMultiMetric: {
+      label: 'Birleşimlerde gösterilen ölçüm',
+      help: 'Yalnızca birden çok sağlayıcı seçildiğinde geçerlidir. Bu seçim kota takibini açmaz.',
+      options: { weekly: 'Haftalık kota kullanımı (%)', fiveHour: '5 saatlik kota kullanımı (%)', usage: 'Sağlayıcıya göre kullanım' },
     },
     statusBarQuotaFormat: {
       label: "Kota · Durum çubuğu biçimi",

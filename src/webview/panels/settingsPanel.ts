@@ -214,7 +214,7 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
     const label = tr.label ?? it.label;
     const help = tr.help !== undefined ? tr.help : it.help;
     const id = 'set_' + it.key.replace(/[^a-zA-Z0-9]/g, '_');
-    const helpId = it.optIn && help ? id + '_help' : '';
+    const helpId = (it.optIn || tr.options) && help ? id + '_help' : '';
     const onCh = (type: string): string =>
       it.key === 'codex.statusBarUsageFormat' ? ' data-change="setCodexUsageFormat"' :
       ` data-change="setSetting" data-setting-key="${it.key}" data-setting-type="${type}"`;
@@ -252,9 +252,10 @@ export function renderSettingRow(this: WebviewHost, it: SettingView): string {
       } else {
         const values = it.enumValues || [];
         const labels = it.enumLabels || [];
-        opts += values.map((v, i) => option(v, labels[i] || (v === '' ? '(default)' : v))).join('');
+        opts += values.map((v, i) => option(v, tr.options?.[v] || labels[i] || (v === '' ? '(default)' : v))).join('');
       }
-      control = '<select id="' + id + '"' + onCh('string') + '>' + opts + '</select>';
+      control = '<select id="' + id + '"' + (helpId ? ' aria-describedby="' + helpId + '"' : '') +
+        onCh('string') + '>' + opts + '</select>';
     } else if (it.type === 'number') {
       control =
         '<input type="number" id="' +

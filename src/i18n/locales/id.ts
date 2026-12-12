@@ -1535,8 +1535,14 @@ export const bundle: LocaleBundle = {
       help: 'Apa yang ditampilkan item status bar pertama: biaya hari ini, biaya bulan ini, atau total token hari ini (k/M).',
     },
     statusBarProvider: {
-      label: 'Penyedia status bar',
-      help: 'Otomatis memprioritaskan Claude saat keduanya memiliki data.',
+      label: 'Penyedia di bilah status',
+      help: 'Mode otomatis memprioritaskan Claude, lalu Codex dan Antigravity. Kombinasi hanya menampilkan penyedia aktif.',
+      options: { auto: 'Otomatis' },
+    },
+    statusBarMultiMetric: {
+      label: 'Metrik kombinasi',
+      help: 'Hanya berlaku untuk kombinasi. Memilih metrik tidak mengaktifkan pelacakan kuota.',
+      options: { weekly: 'Kuota mingguan terpakai (%)', fiveHour: 'Kuota 5 jam terpakai (%)', usage: 'Metrik tiap penyedia' },
     },
     statusBarQuotaFormat: {
       label: 'Kuota: format bilah status',

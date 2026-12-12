@@ -5011,3 +5011,26 @@ test('no default Claude home leaves first-run and other providers usable, and ma
   await extension.refreshData(true, 'settings');
   assert.equal(extension.providerRefreshStates.claude.failed, true, 'explicit missing directory still reports an error');
 });
+
+test('combined status selection updates both provider snapshots and never routes a composite ID to the companion', () => {
+  const { extension, config, statuses } = coordinatorHarness();
+  config.statusBarProvider = 'codex+antigravity';
+  config.statusBarMultiMetric = 'weekly';
+  config.antigravityEnabled = true;
+  extension.codexView = {today:{}, limit:null};
+  extension.antigravityView = {today:{}, limits:[], limit:null};
+  extension.statusBar.updateAntigravity = (view: unknown) => statuses.push({kind:'ag',value:view});
+  extension.statusBar.setMultiProviderDisplay = (...args: unknown[]) => statuses.push({kind:'combo',value:args});
+  extension.syncProviderUi('poll');
+  assert.equal(extension.currentStatusBarProvider(config), 'codex');
+  assert.equal(statuses.find(s=>s.kind==='codex')?.value, extension.codexView.today);
+  assert.equal(statuses.find(s=>s.kind==='ag')?.value, extension.antigravityView);
+  assert.deepEqual(statuses[statuses.length - 1]?.value, [['codex','antigravity'], 'weekly']);
+  config.codexEnabled = false;
+  extension.syncProviderUi('poll');
+  assert.equal(extension.currentStatusBarProvider(config), 'antigravity');
+  assert.deepEqual(statuses[statuses.length - 1]?.value, [['antigravity'], 'weekly']);
+  config.statusBarProvider = 'claude';
+  extension.syncProviderUi('poll');
+  assert.deepEqual(statuses[statuses.length - 1], {kind:'provider',value:'claude'});
+});

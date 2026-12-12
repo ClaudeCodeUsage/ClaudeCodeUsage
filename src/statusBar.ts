@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { ClaudeApiUsageResponse, ContextWindowInfo, UsageData } from './types';
+import { multiProviderQuota } from './multiProviderQuota';
+import { ClaudeApiUsageResponse, ContextWindowInfo, StatusBarMultiMetric, UsageData } from './types';
 import type { ClaudeCredentialStatus } from './claudeApiClient';
 import type { ClaudeFiveHourBurnEstimate } from './claudeQuotaBurn';
 import { claudeQuotaCopyFor } from './claudeUiCopy';
@@ -8,6 +9,7 @@ import {
   CONTEXT_FILL_THRESHOLDS,
   QUOTA_FILL_THRESHOLDS,
   fillLevel,
+  compactReset,
   formatMonthlyReset,
   formatQuotaStatusText,
   formatResetCell,
@@ -98,6 +100,7 @@ export class StatusBarManager {
   private resetCountdownFormat: ResetCountdownFormat = 'decimal'; // style of that countdown (#74)
   private quotaFormat: string = '';           // statusBarQuotaFormat; '' keeps the built-in layout
   private provider: UsageProvider = 'claude';
+  private combination?: {providers: readonly UsageProvider[]; metric: StatusBarMultiMetric};
   private lastClaudeUsage: {
     todayData: UsageData | null;
     workspaceTodayData: UsageData | null;
@@ -144,6 +147,7 @@ export class StatusBarManager {
 
   setLoading(loading: boolean): void {
     this.isLoading = loading;
+    if (this.combination) return;
     if ((this.provider === 'codex' && this.lastCodex) ||
         (this.provider === 'antigravity' && this.lastAntigravity)) {
       return;
@@ -151,7 +155,100 @@ export class StatusBarManager {
     this.updateStatusBar();
   }
 
+  /** Reuse the three existing entries, one per enabled selection, in provider order. */
+  setMultiProviderDisplay(providers: readonly UsageProvider[], metric: StatusBarMultiMetric): void {
+    this.combination = { providers, metric };
+    this.provider = providers[0] ?? 'claude';
+    this.renderCombination();
+  }
+
+  private clearCombinedItem(item: vscode.StatusBarItem): void {
+    item.hide();
+    item.command = 'claudeCodeUsage.showDetails';
+    item.backgroundColor = undefined;
+    item.text = '';
+    item.tooltip = undefined;
+  }
+
+  private renderCombination(): void {
+    if (!this.combination) return;
+    const { providers, metric } = this.combination;
+    const enabled = metric === 'usage' ? this.showCost : this.usageLimitTracking;
+    const now = Date.now();
+    const items = [this.statusBarItem, this.quotaItem, this.contextItem];
+    items.forEach((item, index) => {
+      const provider = providers[index];
+      if (!enabled || !provider) {
+        this.clearCombinedItem(item);
+        if (!index) {
+          item.text = '$(graph)';
+          item.command = HOVER_COMMANDS.settings;
+          const preference = !provider ? 'statusBarProvider' : metric === 'usage' ? 'showCost' : 'usageLimitTracking';
+          const label = I18n.settingText(preference).label ?? (metric === 'usage'
+            ? I18n.t.popup.today : I18n.t.popup.quota5h + ' / ' + I18n.t.popup.quotaWeekly);
+          item.tooltip = this.withHoverConsole(I18n.t.popup.settings + ' · ' + label);
+          item.show();
+        }
+        return;
+      }
+      const name = provider === 'codex' ? 'Codex' : provider === 'antigravity' ? 'Antigravity' : 'Claude';
+      const prefix = provider === 'codex' ? 'CX' : provider === 'antigravity' ? 'AG' : 'CC';
+      item.command = { command: 'claudeCodeUsage.showDetails', title: name, arguments: [provider] };
+      item.backgroundColor = undefined;
+      if (metric === 'usage') {
+        item.text = this.combinedUsageText(provider, now) ?? prefix + ' —';
+        item.tooltip = this.withHoverConsole(name + ' · ' + item.text);
+      } else {
+        const quota = multiProviderQuota(provider === 'claude'
+          ? {provider, usage: this.lastClaudeQuota}
+          : provider === 'codex'
+            ? {provider, limit: this.lastCodex?.limit ?? null}
+            : {provider, limits: this.lastAntigravity?.limits ?? [], limit: this.lastAntigravity?.limit ?? null},
+          metric, now);
+        const period = metric === 'weekly' ? 'wk' : '5h';
+        const used = quota ? Math.round(quota.usedPercent) + '%' : '—';
+        const reset = quota?.resetsAt ? new Date(quota.resetsAt).toISOString() : undefined;
+        const countdown = reset && this.showResetInBar ? compactReset(reset, now, this.resetCountdownFormat) : '';
+        item.text = prefix + ' ' + period + ' ' + I18n.t.providers.codex.used + ' ' + used +
+          (countdown ? ' ↻' + countdown : '');
+        item.tooltip = this.withHoverConsole([
+          name, quota?.groupLabel, I18n.settingText('statusBarMultiMetric').options?.[metric], used,
+          reset && formatResetCell(reset, {now, format: this.resetCountdownFormat}),
+        ].filter(Boolean).join(' · '));
+        if (quota) item.backgroundColor = this.fillBackground(fillLevel(quota.usedPercent, QUOTA_FILL_THRESHOLDS));
+      }
+      item.show();
+    });
+  }
+
+  private combinedUsageText(provider: UsageProvider, now: number): string | undefined {
+    if (provider === 'codex') {
+      const cx = this.lastCodex;
+      if (!cx) return;
+      const text = formatCodexStatus(cx.scope, cx.metric, null, now, {usageFormat: this.codexUsageFormat}).text;
+      return /^(CX|Codex)\b/i.test(text) ? text : 'CX ' + text;
+    }
+    if (provider === 'antigravity') {
+      const ag = this.lastAntigravity;
+      return ag ? formatAntigravityStatus(ag.view.today, ag.metric, null, now).text : undefined;
+    }
+    const usage = this.lastClaudeUsage;
+    if (!usage?.todayData || usage.error) return;
+    if (this.metric === 'monthly-cost') {
+      return usage.monthData ? 'CC $(calendar) ' + I18n.formatCurrency(usage.monthData.totalCost) : undefined;
+    }
+    const d = usage.todayData;
+    return 'CC ' + (this.metric === 'tokens'
+      ? I18n.formatTokensCompact(d.totalInputTokens + d.totalOutputTokens + d.totalCacheCreationTokens + d.totalCacheReadTokens)
+      : I18n.formatCurrency(d.totalCost));
+  }
+
   setProvider(provider: UsageProvider): void {
+    if (this.combination) {
+      this.combination = undefined;
+      for (const item of [this.statusBarItem, this.quotaItem, this.contextItem]) this.clearCombinedItem(item);
+      if (provider === 'claude' && !this.lastClaudeUsage) this.showNoData();
+    }
     this.provider = provider;
     if (provider === 'codex') {
       this.contextItem.hide();
@@ -228,6 +325,7 @@ export class StatusBarManager {
   }
 
   private renderHoverChanges(): void {
+    if (this.combination) return this.renderCombination();
     const wasLoading = this.isLoading;
     this.setProvider(this.provider);
     if (wasLoading) this.setLoading(true);
@@ -309,6 +407,7 @@ export class StatusBarManager {
         this.lastCodex.previousPace = null;
       }
     }
+    if (this.combination) return this.renderCombination();
     if (!showContext) {
       this.contextItem.hide();
     }
@@ -380,6 +479,7 @@ export class StatusBarManager {
       error,
       monthData: monthData ?? null,
     };
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'claude') {
       return;
     }
@@ -454,6 +554,7 @@ export class StatusBarManager {
    */
   updateContext(info: ContextWindowInfo | null): void {
     this.lastClaudeContext = info;
+    if (this.combination) return;
     if (this.provider !== 'claude') {
       this.contextItem.hide();
       return;
@@ -523,6 +624,7 @@ export class StatusBarManager {
     const activeCred = this.lastClaudeCredentialStatus;
     this.lastClaudePace = this.showWeeklyQuotaPace && this.usageLimitTracking ? pace : null;
     this.previousClaudePace = this.lastClaudePace ? previousPace : null;
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'claude') {
       return;
     }
@@ -618,6 +720,7 @@ export class StatusBarManager {
   ): void {
     const retainedPace = this.showWeeklyQuotaPace && this.usageLimitTracking ? pace : null;
     this.lastCodex = { scope, metric, limit, pace: retainedPace, previousPace: retainedPace ? previousPace : null };
+    if (this.combination) return this.renderCombination();
     if (this.provider === 'codex') {
       this.renderCodex(scope, metric, limit, this.lastCodex.pace, this.lastCodex.previousPace);
     }
@@ -627,6 +730,7 @@ export class StatusBarManager {
   clearCodex(): void {
     const hadSnapshot = this.lastCodex !== null;
     this.lastCodex = null;
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'codex' || !hadSnapshot) return;
     this.quotaItem.text = '';
     this.quotaItem.tooltip = undefined;
@@ -641,6 +745,7 @@ export class StatusBarManager {
     limit: ProviderLimitSnapshot | null,
   ): void {
     this.lastAntigravity = { view, metric, limits, limit };
+    if (this.combination) return this.renderCombination();
     if (this.provider === 'antigravity') {
       this.renderAntigravity(view, metric, limits, limit);
     }
@@ -649,6 +754,7 @@ export class StatusBarManager {
   clearAntigravity(): void {
     const hadSnapshot = this.lastAntigravity !== null;
     this.lastAntigravity = null;
+    if (this.combination) return this.renderCombination();
     if (this.provider !== 'antigravity' || !hadSnapshot) return;
     this.quotaItem.text = '';
     this.quotaItem.tooltip = undefined;

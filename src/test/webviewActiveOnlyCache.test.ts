@@ -846,3 +846,24 @@ test('ccuApplyDashboardDataPatch supports active-panel mode, quota banner update
   assert.deepEqual(appliedRanges, ['30d', 'today', '30d']);
   assert.deepEqual(savedTabs, ['overview', 'overview', 'overview']);
 });
+
+test('status item actions open the selected provider overview without changing dates or selecting disabled providers', () => {
+  const { provider, capture, restore } = createHarness({ initialVisible: true });
+  try {
+    provider.providerSelectionInitialized = false;
+    provider.currentProvider = 'claude';
+    provider.globalTimeRange = '7d';
+    provider.show('overview', 'antigravity');
+    provider.normalizeCurrentProvider();
+    const cap = capture();
+    assert.equal(provider.currentProvider, 'antigravity');
+    assert.equal(provider.globalTimeRange, '7d');
+    assert.match(cap.htmlWrites[0], /id="provider-tab-antigravity"[^>]*aria-selected="true"/);
+    provider.show('overview', 'codex');
+    assert.equal(provider.currentProvider, 'codex');
+    assert.match(cap.htmlWrites[cap.htmlWrites.length-1], /id="provider-tab-codex"[^>]*aria-selected="true"/);
+    provider.providerAvailability.antigravity = false;
+    provider.show('overview', 'antigravity');
+    assert.equal(provider.currentProvider, 'codex');
+  } finally { restore(); }
+});

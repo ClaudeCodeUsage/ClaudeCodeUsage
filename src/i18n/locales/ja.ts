@@ -1536,7 +1536,13 @@ export const bundle: LocaleBundle = {
     },
     statusBarProvider: {
       label: 'ステータスバーのプロバイダー',
-      help: '両方にデータがある場合、自動は Claude を優先します。',
+      help: '自動では Claude、Codex、Antigravity の順に選択します。組み合わせでは有効なプロバイダーのみ表示します。',
+      options: { auto: '自動' },
+    },
+    statusBarMultiMetric: {
+      label: '複数表示の指標',
+      help: '複数のプロバイダーを選んだときだけ適用されます。指標を選んでも使用枠の追跡は開始されません。',
+      options: { weekly: '週間使用率（%）', fiveHour: '5 時間の使用率（%）', usage: '各プロバイダーの使用量' },
     },
     statusBarQuotaFormat: {
       label: 'クォータ：ステータスバーの書式',

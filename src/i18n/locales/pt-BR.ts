@@ -1539,8 +1539,14 @@ export const bundle: LocaleBundle = {
       help: 'O que o primeiro item da barra de status mostra: o custo de hoje ou o total de tokens de hoje (k/M).',
     },
     statusBarProvider: {
-      label: 'Provedor da barra de status',
-      help: 'Auto prioriza Claude quando ambos têm dados.',
+      label: 'Provedor na barra de status',
+      help: 'A seleção automática prioriza Claude, depois Codex e Antigravity. As combinações mostram apenas provedores ativos.',
+      options: { auto: 'Automático' },
+    },
+    statusBarMultiMetric: {
+      label: 'Métrica da combinação',
+      help: 'Aplica-se apenas a combinações. A escolha não ativa o monitoramento de cotas.',
+      options: { weekly: 'Cota semanal usada (%)', fiveHour: 'Cota de 5 horas usada (%)', usage: 'Uso de cada provedor' },
     },
     statusBarQuotaFormat: {
       label: 'Cota: formato da barra de status',

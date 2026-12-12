@@ -1078,8 +1078,12 @@ export class ClaudeCodeUsageExtension {
         // dashboardAutoRefresh is off.
         void this.refreshData(true, 'manual');
       }),
-      vscode.commands.registerCommand('claudeCodeUsage.showDetails', () => {
-        this.webviewProvider.show();
+      vscode.commands.registerCommand('claudeCodeUsage.showDetails', (provider?: unknown) => {
+        if (provider === 'claude' || provider === 'codex' || provider === 'antigravity') {
+          this.webviewProvider.show('overview', provider);
+        } else {
+          this.webviewProvider.show();
+        }
       }),
       vscode.commands.registerCommand('claudeCodeUsage.openSettings', () => {
         this.webviewProvider.show('settings');
@@ -2968,7 +2972,8 @@ export class ClaudeCodeUsageExtension {
       antigravityQuotaEnabled: s.get<boolean>('antigravity.quota.enabled'),
       antigravityQuotaCliPath: s.get<string>('antigravity.quota.cliPath'),
       customModelPricing: s.get<string>('customModelPricing'),
-      statusBarProvider: s.get<'auto' | 'claude' | 'codex' | 'antigravity'>('statusBarProvider'),
+      statusBarProvider: s.get<ExtensionConfig['statusBarProvider']>('statusBarProvider'),
+      statusBarMultiMetric: s.get<NonNullable<ExtensionConfig['statusBarMultiMetric']>>('statusBarMultiMetric'),
       codexStatusMetric: s.get<'fresh' | 'processed' | 'output'>(
         'codex.statusMetric',
       ),
@@ -3190,8 +3195,17 @@ export class ClaudeCodeUsageExtension {
     };
   }
 
+  private combinedStatusBarProviders(config: ExtensionConfig): CompanionProviderId[] | undefined {
+    if (!config.statusBarProvider?.includes('+')) return undefined;
+    const requested = config.statusBarProvider.split('+');
+    return enabledNativeProviders(config).filter(id => requested.includes(id));
+  }
+
   private currentStatusBarProvider(config: ExtensionConfig): CompanionProviderId {
-    if (config.statusBarProvider !== 'auto') return config.statusBarProvider;
+    const selected = config.statusBarProvider;
+    if (selected === 'claude' || selected === 'codex' || selected === 'antigravity') return selected;
+    const combined = this.combinedStatusBarProviders(config);
+    if (combined) return combined[0] ?? 'claude';
     if (this.cache.records.length > 0) return 'claude';
     if (this.codexHasData) return 'codex';
     if (this.antigravityHasData) return 'antigravity';
@@ -3414,8 +3428,9 @@ export class ClaudeCodeUsageExtension {
     this.tryProviderUiUpdate(() => this.webviewProvider.updateAdviceEffectivenessData(
       this.buildAdviceEffectivenessProviderStates(config),
     ));
-    const selected = this.currentStatusBarProvider(config);
-    if (selected === 'codex') {
+    const combined = this.combinedStatusBarProviders(config);
+    const selected = combined ?? [this.currentStatusBarProvider(config)];
+    if (selected.includes('codex')) {
       if (this.codexView) {
         this.statusBar.updateCodex(
           this.codexView.today,
@@ -3427,8 +3442,8 @@ export class ClaudeCodeUsageExtension {
       } else {
         this.statusBar.clearCodex?.();
       }
-      this.statusBar.setProvider('codex');
-    } else if (selected === 'antigravity') {
+    }
+    if (selected.includes('antigravity')) {
       if (this.antigravityView) {
         this.statusBar.updateAntigravity?.(
           this.antigravityView,
@@ -3439,9 +3454,11 @@ export class ClaudeCodeUsageExtension {
       } else {
         this.statusBar.clearAntigravity?.();
       }
-      this.statusBar.setProvider('antigravity');
+    }
+    if (combined) {
+      this.statusBar.setMultiProviderDisplay(combined, config.statusBarMultiMetric ?? 'weekly');
     } else {
-      this.statusBar.setProvider('claude');
+      this.statusBar.setProvider(selected[0]);
     }
 
     const initialHydration = trigger === 'startup' && !this.codexDashboardHydrated &&
@@ -4643,7 +4660,7 @@ export class ClaudeCodeUsageExtension {
     // next tick.
     'showCost', 'showContext', 'statusBarMetric',
     'showScopedWeekly', 'quotaFiveHourOnly', 'showResetInStatusBar', 'resetCountdownFormat',
-    'statusBarQuotaFormat', 'statusBarProvider', 'codex.statusMetric', 'codex.statusBarUsageFormat',
+    'statusBarQuotaFormat', 'statusBarProvider', 'statusBarMultiMetric', 'codex.statusMetric', 'codex.statusBarUsageFormat',
     'antigravity.statusMetric', 'showWeeklyQuotaPace',
     'statusBarHoverQuickActions', 'statusBarHoverMultiProvider',
   ]);

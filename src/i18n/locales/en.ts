@@ -1282,6 +1282,16 @@ export const bundle: LocaleBundle = {
       label: 'Show sidebar companion',
       help: 'Show a compact usage and quota view in the VS Code sidebar.',
     },
+    statusBarProvider: {
+      label: 'Status-bar provider',
+      help: 'Auto prefers Claude, then Codex, then Antigravity. Combinations show only enabled providers.',
+      options: { auto: 'Auto' },
+    },
+    statusBarMultiMetric: {
+      label: 'Metric for combined providers',
+      help: 'Applies only to combinations. Choosing a metric leaves quota tracking unchanged.',
+      options: { weekly: 'Weekly quota used (%)', fiveHour: '5-hour quota used (%)', usage: 'Provider usage metrics' },
+    },
     statusBarHoverQuickActions: {
       label: 'Status bar hover actions',
       help: 'Refresh usage or quotas, switch providers, or open dashboard settings from the hover.',

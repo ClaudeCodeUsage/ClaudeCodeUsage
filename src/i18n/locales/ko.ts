@@ -1536,7 +1536,13 @@ export const bundle: LocaleBundle = {
     },
     statusBarProvider: {
       label: '상태 표시줄 공급자',
-      help: '두 공급자 모두 데이터가 있으면 자동은 Claude를 우선합니다.',
+      help: '자동 모드에서는 Claude, Codex, Antigravity 순으로 선택합니다. 조합에는 활성화된 공급자만 표시됩니다.',
+      options: { auto: '자동' },
+    },
+    statusBarMultiMetric: {
+      label: '여러 공급자 표시 지표',
+      help: '공급자 조합에만 적용됩니다. 지표를 선택해도 할당량 추적이 켜지지 않습니다.',
+      options: { weekly: '주간 할당량 사용률(%)', fiveHour: '5시간 할당량 사용률(%)', usage: '공급자별 사용량 지표' },
     },
     statusBarQuotaFormat: {
       label: '할당량: 상태 표시줄 형식',

@@ -1536,7 +1536,13 @@ export const bundle: LocaleBundle = {
     },
     statusBarProvider: {
       label: '状态栏供应商',
-      help: '两个供应商都有数据时，自动模式优先显示 Claude。',
+      help: '自动模式依次选择 Claude、Codex、Antigravity。组合仅显示已启用的供应商。',
+      options: { auto: '自动' },
+    },
+    statusBarMultiMetric: {
+      label: '组合显示指标',
+      help: '仅适用于多供应商组合，选择指标不会开启额度跟踪。',
+      options: { weekly: '每周额度已用比例', fiveHour: '5 小时额度已用比例', usage: '各自的用量指标' },
     },
     statusBarQuotaFormat: {
       label: '配额：状态栏格式',

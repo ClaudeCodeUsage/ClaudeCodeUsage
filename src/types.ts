@@ -408,6 +408,8 @@ export interface UsageAttribution {
   models: AttributionEntry[];
 }
 
+export type StatusBarMultiMetric = 'weekly' | 'fiveHour' | 'usage';
+
 export interface ExtensionConfig {
   refreshInterval: number;
   dataDirectory: string;
@@ -424,7 +426,9 @@ export interface ExtensionConfig {
   antigravityQuotaEnabled?: boolean;
   antigravityQuotaCliPath?: string;
   customModelPricing?: string;
-  statusBarProvider: 'auto' | 'claude' | 'codex' | 'antigravity';
+  statusBarProvider: 'auto' | 'claude' | 'codex' | 'antigravity' |
+    'claude+codex' | 'claude+antigravity' | 'codex+antigravity' | 'claude+codex+antigravity';
+  statusBarMultiMetric?: StatusBarMultiMetric;
   statusBarHoverQuickActions: boolean;
   statusBarHoverMultiProvider: boolean;
   enableSidebarCompanion: boolean;

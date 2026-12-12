@@ -1536,7 +1536,13 @@ export const bundle: LocaleBundle = {
     },
     statusBarProvider: {
       label: '狀態列供應商',
-      help: '兩個供應商都有資料時，自動模式優先顯示 Claude。',
+      help: '自動模式依序選擇 Claude、Codex、Antigravity。組合僅顯示已啟用的供應商。',
+      options: { auto: '自動' },
+    },
+    statusBarMultiMetric: {
+      label: '組合顯示指標',
+      help: '僅適用於多供應商組合，選擇指標不會開啟額度追蹤。',
+      options: { weekly: '每週額度已用比例', fiveHour: '5 小時額度已用比例', usage: '各自的用量指標' },
     },
     statusBarQuotaFormat: {
       label: '配額：狀態列格式',
