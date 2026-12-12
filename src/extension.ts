@@ -667,6 +667,8 @@ export class ClaudeCodeUsageExtension {
   private claudeRenderSnapshot?: ReturnType<typeof claudeUsageDashboardSnapshot>;
   private claudeUsageSource?: string;
   private codexDashboardHydrated = false;
+  private codexStartupPending = false;
+  private antigravityStartupPending = false;
   private providerRefreshStates: Record<UsageProvider, ProviderRefreshState> = {
     claude: { failed: false },
     codex: { failed: false },
@@ -2315,6 +2317,7 @@ export class ClaudeCodeUsageExtension {
       this.antigravitySnapshot = null;
       this.antigravitySnapshotVerified = false;
       this.antigravityDashboardHydrated = false;
+      this.antigravityStartupPending = false;
       this.antigravityView = null;
       this.antigravityHasData = false;
       this.antigravityRefreshing = false;
@@ -3093,6 +3096,7 @@ export class ClaudeCodeUsageExtension {
     this.codexProgress = null;
     this.codexProgressLastRenderedAt = 0;
     this.codexDashboardHydrated = false;
+    this.codexStartupPending = false;
     this.tryProviderUiUpdate(() => this.webviewProvider.invalidateAchievementEvidence?.('codex'));
     this.providerRefreshStates.codex = { failed: false };
     delete this.deliveredRefreshStates.codex;
@@ -3467,10 +3471,17 @@ export class ClaudeCodeUsageExtension {
 
     // A display-only checkpoint must not consume a paused dashboard's one
     // startup delivery before the worker returns current achievement data.
-    const codexReady = this.codexView && (!this.codexRefreshing || config.enableAchievements === false);
-    const antigravityReady = this.antigravityView && this.antigravitySnapshotVerified && !this.antigravityRefreshing;
-    const initialHydration = trigger === 'startup' && Boolean(
-      (!this.codexDashboardHydrated && codexReady) || (!this.antigravityDashboardHydrated && antigravityReady));
+    if (trigger === 'startup') {
+      if (!this.codexDashboardHydrated && (this.codexRefreshing || this.codexView)) this.codexStartupPending = true;
+      if (!this.antigravityDashboardHydrated && (this.antigravityRefreshing || this.antigravityView)) this.antigravityStartupPending = true;
+    }
+    const codexReady = this.codexView && (config.enableAchievements !== true ||
+      (!this.codexRefreshing && this.codexView.currentManifestVerified && this.codexView.coverage.complete &&
+       this.codexView.periodCoverage.allTime.complete));
+    const antigravityReady = this.antigravityView && !this.antigravityRefreshing &&
+      (config.enableAchievements !== true || (this.antigravitySnapshotVerified && this.antigravityView.coverage.complete));
+    const initialHydration = Boolean((this.codexStartupPending && codexReady) ||
+      (this.antigravityStartupPending && antigravityReady));
     const deliverDashboard = initialHydration || this.shouldDeliverDashboard(trigger);
     this.syncNativeUsageViews(config, deliverDashboard);
     if (!deliverDashboard) return;
@@ -3482,8 +3493,14 @@ export class ClaudeCodeUsageExtension {
       codexProgress: this.codexDashboardProgress(),
     }, this.codexView ? this.codexAchievementSignals : undefined,
     !this.providerRefreshStates.codex.failed);
-    if (codexReady) this.codexDashboardHydrated = true;
-    if (antigravityReady) this.antigravityDashboardHydrated = true;
+    if (codexReady) {
+      this.codexDashboardHydrated = true;
+      this.codexStartupPending = false;
+    }
+    if (antigravityReady) {
+      this.antigravityDashboardHydrated = true;
+      this.antigravityStartupPending = false;
+    }
     if (typeof this.webviewProvider.updateAntigravityData === 'function') this.publishAntigravityData();
     if (trigger === 'settings' || trigger === 'pricing') {
       this.publishRefreshState('claude', trigger);
@@ -4308,7 +4325,7 @@ export class ClaudeCodeUsageExtension {
               shouldCancel: () => !ownsCurrentSource(),
               tryAdopt: async () => {
                 if (!ownsCurrentSource()) return null;
-                return provider.adoptPersistedSnapshot();
+                return provider.adoptPersistedSnapshot(Boolean(achievementObservation));
               },
               runLeader: runCodexLeader,
             });
@@ -5422,6 +5439,7 @@ export class ClaudeCodeUsageExtension {
         this.antigravitySnapshot = null;
         this.antigravitySnapshotVerified = false;
         this.antigravityDashboardHydrated = false;
+        this.antigravityStartupPending = false;
         this.antigravityView = null;
         this.syncProviderUiSafely(trigger);
         return;
@@ -5529,11 +5547,16 @@ export class ClaudeCodeUsageExtension {
         if (provider.indexPath && typeof provider.adoptPersistedSnapshot === 'function') {
           const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh({
             indexPath: provider.indexPath,
-            authoritative,
+            // Establish proof locally before sharing a matching index. Keep
+            // quota coordination separate from this local verification.
+            authoritative: authoritative || (config.enableAchievements === true &&
+              (!this.antigravitySnapshotVerified || !this.antigravitySnapshot?.index.coverage.complete ||
+                this.providerRefreshStates.antigravity.failed)),
             shouldCancel: () => !stillCurrent(),
             tryAdopt: async () => {
               if (!stillCurrent()) return null;
-              return provider.adoptPersistedSnapshot(refreshOptions);
+              return provider.adoptPersistedSnapshot(refreshOptions,
+                config.enableAchievements === true ? this.antigravitySnapshot?.index : undefined);
             },
             runLeader: async () => {
               if (!stillCurrent()) throw new CodexIndexLeaseCancelledError();

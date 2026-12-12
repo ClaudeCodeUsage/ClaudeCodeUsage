@@ -1039,3 +1039,57 @@ test('Antigravity startup verifies the saved preview and delivers the first curr
     assert.equal(deliveries[deliveries.length - 1]?.[1], false, 'the last display cannot grant when its source disappears');
   }
 });
+
+test('a fresh peer index cannot replace Antigravity verification at startup or after usage changes', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-ag-peer-'));
+  const brain = path.join(root, 'brain'), dir = path.join(brain, 'fixture', '.system_generated', 'logs');
+  const {extension: host, config} = antigravityCalibrationExtension();
+  Object.assign(config, {antigravityQuotaEnabled: false});
+  const options = {enabled: true, dataDirectory: brain, indexPath: path.join(root, 'storage', 'index.json'),
+    salt: 'synthetic-ag-peer', quotaEnabled: false};
+  const peer = new AntigravityProvider(options), local = new AntigravityProvider(options);
+  t.after(async () => { await Promise.all([peer.dispose(), local.dispose()]); await rm(root, {recursive:true,force:true}); });
+  host.antigravityProvider = local;
+  await mkdir(dir, {recursive: true});
+  const transcript = path.join(dir, 'transcript.jsonl');
+  const source = serializeTranscriptLines(ANTIGRAVITY_ROOT_TRANSCRIPT_ROWS);
+  await writeFile(transcript, source);
+  assert.equal((await peer.refresh()).outcome, 'success');
+  const refresh = t.mock.method(local, 'refresh');
+  await host.refreshAntigravityData('startup');
+  assert.equal(refresh.mock.callCount(), 1, 'the cached preview is never direct proof');
+  assert.equal(host.antigravityView.allTime.totals.processed, 76_150);
+  // Another window publishes different data before this window polls.
+  await writeFile(transcript, source.split('\n')[0] + '\n');
+  assert.equal((await peer.refresh()).outcome, 'success');
+  await host.refreshAntigravityData('poll');
+  assert.equal(refresh.mock.callCount(), 2, 'changed evidence needs a local pass');
+  assert.ok(host.antigravityView.allTime.totals.processed < 76_150);
+  const other = new AntigravityProvider(options);
+  t.after(() => other.dispose());
+  const adopted = await other.adoptPersistedSnapshot();
+  assert.ok(adopted);
+  assert.ok(await local.adoptPersistedSnapshot({}, host.antigravitySnapshot.index), 'the same index remains reusable');
+});
+
+test('a paused dashboard that starts with an unverified checkpoint gets one current delivery after recovery', () => {
+  const {extension: host} = antigravityCalibrationExtension();
+  const received: boolean[] = [];
+  Object.assign(host, {
+    syncNativeUsageViews: () => undefined, currentStatusBarProvider: () => 'claude',
+    combinedStatusBarProviders: () => undefined, codexDashboardProgress: () => null,
+    codexView: {currentManifestVerified: false, coverage:{complete: true},periodCoverage:{allTime:{complete:true}}},
+    codexRefreshing: false,
+  });
+  host.statusBar.setProvider = () => undefined;
+  host.webviewProvider.updateAntigravityData = () => undefined;
+  host.webviewProvider.updateProviderData = (view: any) => received.push(view.currentManifestVerified && view.coverage.complete);
+  host.syncProviderUi('startup');
+  host.codexView.currentManifestVerified = true;
+  host.codexView.coverage.complete = false;
+  host.syncProviderUi('poll');
+  host.codexView.coverage.complete = true;
+  host.syncProviderUi('poll');
+  host.syncProviderUi('watch');
+  assert.deepEqual(received.filter(Boolean), [true]);
+});

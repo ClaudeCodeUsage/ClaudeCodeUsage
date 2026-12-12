@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { isAntigravityAvailable, resolveAntigravityRoots } from './antigravityDiscovery';
 import {
   AntigravityIndexProgress,
@@ -199,16 +200,23 @@ export class AntigravityProvider {
    * Adopt a freshly persisted Antigravity index produced by a peer window
    * without spawning an indexing Worker, while still resolving shared quota.
    */
-  async adoptPersistedSnapshot(options: AntigravityRefreshOptions = {}): Promise<AntigravityProviderResult | null> {
+  async adoptPersistedSnapshot(options: AntigravityRefreshOptions = {},
+    expectedIndex?: AntigravityIndexV1): Promise<AntigravityProviderResult | null> {
     if (!this.options.enabled) return null;
     const loaded = await loadAntigravityIndex(this.options.indexPath);
     if (!loaded || loaded.salt !== this.options.salt || !loaded.coverage.complete) return null;
+    // JSON storage drops undefined fields and the Worker clone can change
+    // dictionary prototypes. Compare one persisted contribution at a time.
+    if (expectedIndex && (!isDeepStrictEqual(loaded.coverage, expectedIndex.coverage) ||
+      Object.keys(loaded.files).length !== Object.keys(expectedIndex.files).length ||
+      Object.keys(loaded.files).some(key =>
+        JSON.stringify(loaded.files[key]) !== JSON.stringify(expectedIndex.files[key])))) return null;
     const catalog = await this.projectCatalog();
     if (Object.values(loaded.files).some(file => file.projectCatalogRevision !== catalog?.revision)) return null;
     await this.resolveQuota(options);
     const snapshot: AntigravityProviderSnapshot = {
       provider: 'antigravity',
-      index: loaded,
+      index: expectedIndex ?? loaded,
       projectLabels: resolveAntigravityProjects(loaded, catalog),
       limits: this.lastLimits,
       limit: this.lastPrimaryLimit,

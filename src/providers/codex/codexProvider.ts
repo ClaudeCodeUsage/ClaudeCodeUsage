@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { immutableCodexAchievementFiles } from '../../codexAchievementRevision';
 
 import {
@@ -143,6 +144,20 @@ function displayOnlySnapshot(snapshot: CodexProviderSnapshot): CodexProviderSnap
       outputHourProof: { ...snapshot.outputHourProof, complete: false, hours: [] },
     } : {}),
   };
+}
+
+/** A follower can keep its local evidence only while the peer's usage still
+ * matches. Compare one aggregate at a time without serializing the entire index.
+ * The runtime witness is intentionally absent from display checkpoints. */
+function sameCheckpointUsage(current: CodexProviderSnapshot | null, peer: CodexProviderSnapshot): boolean {
+  if (!current || current.indexGeneration !== peer.indexGeneration ||
+      current.files.length !== peer.files.length || !isDeepStrictEqual(current.total, peer.total) ||
+      !isDeepStrictEqual(current.coverage, peer.coverage)) return false;
+  return current.files.every((file, i) => {
+    if (!file.achievementPeriodWitness) return isDeepStrictEqual(file, peer.files[i]);
+    const { achievementPeriodWitness: _witness, ...usage } = file;
+    return isDeepStrictEqual(usage, peer.files[i]);
+  });
 }
 
 export type CodexIndexClientFactory = () => CodexIndexClientLike;
@@ -456,7 +471,7 @@ export class CodexProvider {
    * without spawning a Worker or rescanning source JSONL logs. Keeps
    * `currentManifestVerified = false` so achievement proof invariants stay intact.
    */
-  async adoptPersistedSnapshot(): Promise<CodexProviderResult | null> {
+  async adoptPersistedSnapshot(requireUnchangedUsage = false): Promise<CodexProviderResult | null> {
     if (this.disposed || !(await this.isAvailable())) {
       return null;
     }
@@ -490,8 +505,9 @@ export class CodexProvider {
       ) {
         return null;
       }
-      this.snapshotGeneration += 1;
       const snapshot = snapshotFromIndex(index, sessionTitles, false);
+      if (requireUnchangedUsage && !sameCheckpointUsage(this.currentSnapshot, snapshot)) return null;
+      this.snapshotGeneration += 1;
       this.currentSnapshot = snapshot;
       return {
         outcome: 'success',

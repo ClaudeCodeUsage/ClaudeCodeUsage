@@ -584,7 +584,12 @@ for (const paused of [false, true]) test(`Codex follower verifies achievement ev
   });
   I18n.setTimezone('UTC');
   fs.mkdirSync(sessions, { recursive: true });
-  fs.writeFileSync(path.join(sessions, 'fixture.jsonl'), [
+  const log = path.join(sessions, 'fixture.jsonl');
+  const addUsage = (output: number) => fs.appendFileSync(log, JSON.stringify({
+    timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'token_count',
+      info: { total_token_usage: { input_tokens: 100_000, output_tokens: output, total_tokens: 100_000 + output } } },
+  }) + '\n');
+  fs.writeFileSync(log, [
     { type: 'session_meta', payload: { id: 'synthetic' } },
     { type: 'turn_context', payload: { model: 'gpt-6.1-astra', effort: 'max' } },
     { timestamp: new Date(Date.now() - 86_400_000).toISOString(), type: 'event_msg', payload: { type: 'token_count',
@@ -647,12 +652,40 @@ for (const paused of [false, true]) test(`Codex follower verifies achievement ev
   await extension.runCodexRefresh('poll');
   assert.equal(refresh.mock.callCount(), 3);
   assert.equal(owner.achievementEvidenceStates['codex-calendar'], 'ready');
+
+  // Another window checkpoints the same session's tail before this one polls.
+  // Its new usage must trigger a local verification, even when UI is paused.
+  addUsage(2_000_000);
+  assert.equal((await peer.refresh('foreground')).outcome, 'success');
+  await extension.runCodexRefresh('poll');
+  assert.equal(refresh.mock.callCount(), 4);
+  assert.equal((await refresh.mock.calls[3].result)?.diagnostic?.bodyReads, 0);
+  assert.equal(owner.acceptedCodexAchievement.signals.tokenEvidence.output, 2_000_000);
+  assert.equal(owner.acceptedCodexAchievement.view.currentManifestVerified, true);
+  assert.equal(accepted.signals.tokenEvidence.output, 1_000_000, 'previous publication was not mutated');
+  if (paused) assert.equal(panels.mock.callCount(), 1);
+
+  // Same byte count and totals, but a different model family in the checkpoint.
+  const prior = local.snapshot()!;
+  fs.writeFileSync(log, fs.readFileSync(log, 'utf8').replace('gpt-6.1-astra', 'gpt-6.1-terra'));
+  fs.utimesSync(log, new Date(), new Date(Date.now() - 5_000));
+  const replaced = (await peer.refresh('foreground')).snapshot;
+  assert.deepEqual(replaced.total, prior.total);
+  assert.deepEqual(replaced.coverage, prior.coverage);
+  assert.notDeepEqual(replaced.files[0].byModel, prior.files[0].byModel);
+  await extension.runCodexRefresh('poll');
+  assert.equal(refresh.mock.callCount(), 5);
+  assert.equal((await refresh.mock.calls[4].result)?.diagnostic?.bodyReads, 0);
+  assert.equal(owner.acceptedCodexAchievement.signals.familyProcessedTokens.astra, 0);
+
   config.enableAchievements = false;
   extension.onSettingsChangedFromPanel('enableAchievements');
-  renew();
+  addUsage(3_000_000);
+  assert.equal((await peer.refresh('foreground')).outcome, 'success');
   await extension.runCodexRefresh('poll');
-  assert.equal(refresh.mock.callCount(), 3, 'disabled achievements never force a local pass');
-  assert.equal(adopt.mock.callCount(), 3);
+  assert.equal(refresh.mock.callCount(), 5, 'disabled achievements still accept a changed peer checkpoint');
+  assert.equal(extension.codexView.currentManifestVerified, false);
+  assert.equal(extension.codexView.allTime.total.output, 3_000_000);
   assert.equal(owner.acceptedCodexAchievement, undefined);
 });
 

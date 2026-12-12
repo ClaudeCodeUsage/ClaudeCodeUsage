@@ -740,9 +740,14 @@ aggregate witnesses are stripped; failed refreshes cannot reuse them as authorit
 The projection resolves ancestry over the full census before selecting dates,
 excluding conflicting branches and descendants. Sound positive dated components
 remain `verified-subset` lower bounds for activity, family and weekly Token rules,
-even with undated residuals or an incomplete global calendar fence. A subset never
-proves complete/zero history, a four-completed-week mean or a retained calendar peak;
-dual-provider date rules also retain their existing full-proof fence.
+even with undated residuals or an incomplete global calendar fence. Such evidence
+cannot prove zero or update the retained calendar peak. If the manifest and period
+migrations are complete and only isolated orphan sessions are excluded, each
+orphan's day totals must reconcile to its whole file under a current witness.
+The projection binds the excluded dates to its frozen in-memory result. Only
+unaffected, fully covered dates can count toward shared days and only four-week
+windows free of gaps can contribute to a lower bound. Conflicts, missing
+witnesses and undated amounts prevent this exception.
 
 `codexAchievementMoneyScopes` obtains the validated projection of the original
 full census, reusing it only for the immutable snapshots described above, and checks
@@ -769,8 +774,8 @@ three), without changing formal conditions, pins or gallery visibility.
 Positive combined calendar rules have a bounded runtime set of per-rule lower
 bounds derived from independently validated provider days. Active days, streaks,
 active weeks, weekly Token peak and a proved three-family day can show `≥` while
-another provider is incomplete. Zero partial counts remain unknown; shared dates
-and four-week averages retain full-proof fences. This does not reopen the combined
+another provider is incomplete. Zero partial counts remain unknown. Shared dates
+and four-week averages require full coverage of each contributing day or window. This does not reopen the combined
 notice latch or invent dates for imported grants. `normalizeClaudeNativeUsage`
 restores a missing flat cache-creation count only from both explicit safe known
 TTL components, without mutating the source. Full and compact/incremental reducers
@@ -1110,8 +1115,8 @@ indexing and independently verified canonical lineages. Identity conflicts block
 only affected branches and descendants, not unrelated positive proof. Selection
 and root resolution are iterative/memoized; invalid vectors, orphan/cyclic/unknown
 roles and unsafe sums fail closed. Calendar selection uses the full-census ancestry
-and runtime-witness contract above; only whole-census completeness authorizes zero,
-four-week means and retained peaks. Positive-output UTC hours piggyback on normal parsing; existing
+and runtime-witness contract above. Only whole-census completeness authorizes
+zero and retained peaks. Individual four-week windows require full coverage. Positive-output UTC hours piggyback on normal parsing; existing
 indexes use bounded checkpointable proof migration while preserving primary
 totals. OFF suppresses that extra migration, not ordinary usage parsing.
 The host keeps a separate runtime-only SHA-256 achievement proof revision:
