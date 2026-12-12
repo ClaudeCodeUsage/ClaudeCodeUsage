@@ -13,6 +13,7 @@ var __ccuRefreshIdentityAttributes = [
   'data-persist',
   'data-session-id',
   'data-dashboard-tab',
+  'data-time-range',
   'data-date',
   'data-hour',
   'data-group',
@@ -660,7 +661,13 @@ function ccuApplyDashboardDataPatch(message) {
         __claudeLast30HoursByDay = message.claudeLast30HoursByDay;
       }
     } else {
+      // A full provider refresh must not discard a partially edited date or
+      // an open validation message. Normal active-panel patches leave it intact.
+      var rangeControls = message.provider !== 'compare' && document.getElementById('dashboard-time-range');
       panel.innerHTML = message.html;
+      if (rangeControls) {
+        document.getElementById('dashboard-time-range')?.replaceChildren(...rangeControls.childNodes);
+      }
       __claudeLast30HoursByDay = message.claudeLast30HoursByDay;
     }
     if (message.documentId !== undefined) {

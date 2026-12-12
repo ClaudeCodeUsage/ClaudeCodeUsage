@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, openClaude, openCodex, openOverviewRange, selectTimeRange } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openCompare, openOverviewRange, selectTimeRange } from './support/app.mjs';
 
 const fixture = 'navigation-three-provider';
 const custom = { kind: 'custom', startDate: '2026-07-18', endDate: '2026-07-20' };
@@ -18,6 +18,7 @@ test('provider and domain navigation use separate tablists, with Settings in the
   await openClaude(page, { fixture });
 
   const top = page.locator('.dashboard-top-navigation');
+  await expect(top.locator('[data-time-range]')).toHaveCount(0);
   const providers = top.getByRole('tab');
   await expect(providers).toHaveCount(4);
   expect(await providers.evaluateAll((tabs) => tabs.map((tab) => tab.dataset.providerTarget)))
@@ -39,6 +40,7 @@ test('provider and domain navigation use separate tablists, with Settings in the
   await expect(page.locator('#sessions')).toBeVisible();
 
   await sessions.press('End');
+  await expect(preset(page, 'today')).toBeHidden();
   await expect(achievements).toBeFocused();
   await expect(achievements).toHaveAttribute('aria-selected', 'true');
   await achievements.press('Home');
@@ -67,7 +69,73 @@ test('provider and domain navigation use separate tablists, with Settings in the
   await waitForPanelUpdate(page, 'settings');
   await expect(settings).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#settings')).toBeVisible();
+  await expect(preset(page, 'today')).toBeHidden();
   await expect(domain.getByRole('tab', { selected: true })).toHaveCount(0);
+});
+
+test('time filters sit between domain tabs and data and keep an in-progress edit on refresh', async ({ page }) => {
+  await openClaude(page, { fixture, locale: 'zh-CN', width: 320 });
+  const filters = page.locator('.tabs + #dashboard-time-range');
+  await expect(filters).toBeVisible();
+  const positions = await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    return {
+      tabsBottom: box('.tabs').bottom,
+      rangeTop: box('[data-time-range="today"]').top,
+      customTop: box('[data-time-range="custom"]').top,
+      rangeBottom: box('[data-time-range="custom"]').bottom,
+      panelTop: box('.tab-content.active').top,
+      providersBottom: box('.provider-tabs').bottom,
+      settingsTop: box('#tab-settings').top,
+    };
+  });
+  expect(positions.settingsTop).toBeLessThan(positions.providersBottom);
+  expect(positions.rangeTop).toBeGreaterThanOrEqual(positions.tabsBottom);
+  expect(positions.customTop).toBe(positions.rangeTop);
+  expect(positions.panelTop).toBeGreaterThanOrEqual(positions.rangeBottom);
+
+  await page.locator('#tab-overview').press('Tab');
+  await expect(preset(page, 'today')).toBeFocused();
+  const html = await page.locator('#provider-panel').innerHTML();
+  await preset(page, 'custom').click();
+  await page.locator('#custom-range-start').fill(custom.startDate);
+  const end = page.locator('#custom-range-end');
+  await end.fill(custom.endDate);
+  await page.evaluate(html => dispatchEvent(new MessageEvent('message', { data: {
+    command: 'dashboardDataPatch', provider: 'claude', tab: 'overview', revision: 1, html,
+    documentId: window.__ccuPostedMessages.find(m => m.command === 'localDataClientReady').documentId,
+    claudeLast30HoursByDay: {},
+  } })), html);
+  await page.clock.runFor(300);
+  await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.some(
+    m => m.command === 'dashboardDataPatchAck' && m.revision === 1 && m.ok))).toBe(true);
+  await expect(end).toBeFocused();
+  await expect(end).toHaveValue(custom.endDate);
+  await expect(page.locator('#custom-range-start')).toHaveValue(custom.startDate);
+  await expect(preset(page, 'custom')).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('[data-action="applyTimeRange"]').click();
+  await expect(preset(page, 'custom')).toBeFocused();
+  const applied = page.locator('#applied-custom-range');
+  await expect(applied).toBeVisible();
+  await expect(applied).toHaveText(`${custom.startDate} – ${custom.endDate}`);
+  await page.locator('#tab-settings').click();
+  await expect(filters).toBeHidden();
+  await page.locator('#tab-sessions').click();
+  await expect(applied).toBeVisible();
+  await page.reload();
+  await expect(applied).toBeVisible();
+  await expect(applied).toHaveText(`${custom.startDate} – ${custom.endDate}`);
+
+  await page.locator('#provider-tab-compare').click();
+  expect(await page.evaluate(() => window.__ccuPostedMessages.findLast(m => m.command === 'providerChanged')))
+    .toMatchObject({ provider: 'compare', timeRange: custom });
+  await openCompare(page, { fixture: 'three-provider', locale: 'zh-CN', width: 320 });
+  await expect(page.locator('.dashboard-top-navigation [data-time-range]')).toHaveCount(0);
+  await expect(applied).toBeVisible();
+  await expect(applied).toHaveText(`${custom.startDate} – ${custom.endDate}`);
+  await expect(page.locator('#compare-usage')).toHaveAttribute('data-compare-start-day', custom.startDate);
+  await selectTimeRange(page, '7d');
+  await expect(applied).toBeHidden();
 });
 
 test('global presets apply to the active panel and custom dates persist after reload', async ({ page }) => {
@@ -207,7 +275,7 @@ for (const width of [320, 360]) {
 
     const { violations } = await new AxeBuilder({ page })
       .include('.dashboard-top-navigation')
-      .include('#custom-range-form')
+      .include('#dashboard-time-range')
       .include('.tabs[role="tablist"]')
       .analyze();
     expect(violations.filter(({ impact }) => impact === 'critical' || impact === 'serious')).toEqual([]);

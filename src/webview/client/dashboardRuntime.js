@@ -529,6 +529,8 @@ function ccuUpdateRangeControls() {
   const customTitle = typeof __ccuTimeRange === 'object'
     ? __ccuTimeRange.startDate + ' – ' + __ccuTimeRange.endDate
     : '';
+  const applied = document.getElementById('applied-custom-range');
+  if (applied) applied.textContent = customTitle;
   document.querySelectorAll('[data-time-range]').forEach(function(button) {
     button.setAttribute('aria-pressed', String(button.dataset.timeRange === selected));
     if (button.dataset.timeRange === 'custom') {
@@ -2825,6 +2827,8 @@ function showTab(tabName, restoring, preserveAchievementDetails) {
     tab.setAttribute('aria-selected', String(selected));
     tab.tabIndex = selected || (tabName === 'settings' && tab.id === 'tab-overview') ? 0 : -1;
   });
+  const timeRange = document.getElementById('dashboard-time-range');
+  if (timeRange) timeRange.hidden = tabName === 'settings' || tabName === 'achievements';
   const settings = document.getElementById('tab-settings');
   if (settings) {
     settings.classList.toggle('active', tabName === 'settings');

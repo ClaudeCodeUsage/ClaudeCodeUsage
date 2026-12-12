@@ -233,34 +233,46 @@ export function renderDashboardTabContent(
 }
 
 function renderTopNavigation(host: WebviewHost): string {
+  const { settings } = I18n.t.popup;
+  const settingsActive = host.currentProvider !== 'compare' && host.currentTab === 'settings';
+  return `<div class="dashboard-top-navigation">
+    ${host.renderProviderTabs()}
+    <button type="button" id="tab-settings" class="btn-secondary${settingsActive ? ' active' : ''}" data-dashboard-tab="settings"
+      data-action="showTab" data-action-arg="settings" aria-pressed="${settingsActive}"${host.currentProvider === 'compare' ? '' : ' aria-controls="settings"'}>⚙ ${host.escapeHtml(settings)}</button>
+  </div>`;
+}
+
+function renderTimeRange(host: WebviewHost): string {
   const t = I18n.t.dashboardNavigation;
-  const { today, allTime, settings } = I18n.t.popup;
+  const { today, allTime } = I18n.t.popup;
   const range = host.globalTimeRange ?? 'today';
   const custom = typeof range === 'object' ? range : undefined;
+  const customTitle = custom ? host.escapeHtml(custom.startDate + ' – ' + custom.endDate) : '';
   const selected = custom ? 'custom' : range;
   const presets = [
     ['today', today], ['7d', t.sevenDays], ['30d', t.thirtyDays], ['all', allTime], ['custom', t.custom],
   ];
   const buttons = presets.map(([key, label]) => {
     const customAttrs = key === 'custom'
-      ? ' aria-expanded="false" aria-controls="custom-range-form"' +
-        (custom ? ` title="${host.escapeHtml(custom.startDate + ' – ' + custom.endDate)}"` : '')
+      ? ' aria-expanded="false" aria-controls="custom-range-form" aria-describedby="applied-custom-range"' +
+        (custom ? ` title="${customTitle}"` : '')
       : '';
     return `<button type="button" class="btn-secondary" data-time-range="${key}" aria-pressed="${key === selected}"${customAttrs}>${host.escapeHtml(label)}</button>`;
   }).join('');
-  const settingsActive = host.currentProvider !== 'compare' && host.currentTab === 'settings';
-  return `<div class="dashboard-top-navigation">
-    ${host.renderProviderTabs()}
-    <div class="dashboard-range-presets" role="group" aria-label="${host.escapeHtml(t.timeRange)}">${buttons}</div>
-    <button type="button" id="tab-settings" class="btn-secondary${settingsActive ? ' active' : ''}" data-dashboard-tab="settings"
-      data-action="showTab" data-action-arg="settings" aria-pressed="${settingsActive}"${host.currentProvider === 'compare' ? '' : ' aria-controls="settings"'}>⚙ ${host.escapeHtml(settings)}</button>
-  </div>
-  <form id="custom-range-form" class="dashboard-custom-range" hidden novalidate>
-    <label>${host.escapeHtml(t.startDate)}<input id="custom-range-start" name="startDate" type="date" required value="${custom?.startDate ?? ''}" aria-describedby="custom-range-error"></label>
-    <label>${host.escapeHtml(t.endDate)}<input id="custom-range-end" name="endDate" type="date" required value="${custom?.endDate ?? ''}" aria-describedby="custom-range-error"></label>
-    <button type="submit" class="btn-secondary" data-action="applyTimeRange">${host.escapeHtml(t.apply)}</button>
-    <p id="custom-range-error" role="alert" data-validation-message="${host.escapeHtml(t.invalidRange)}"></p>
-  </form>`;
+  const hidden = host.currentProvider !== 'compare' && (host.currentTab === 'settings' || host.currentTab === 'achievements');
+  return `<div id="dashboard-time-range"${hidden ? ' hidden' : ''}>
+    <div class="dashboard-range-presets" role="group" aria-label="${host.escapeHtml(t.timeRange)}">
+      <span class="dashboard-range-label" aria-hidden="true">${host.escapeHtml(t.timeRange)}</span>
+      ${buttons}
+      <span id="applied-custom-range">${customTitle}</span>
+    </div>
+    <form id="custom-range-form" class="dashboard-custom-range" hidden novalidate>
+      <label>${host.escapeHtml(t.startDate)}<input id="custom-range-start" name="startDate" type="date" required value="${custom?.startDate ?? ''}" aria-describedby="custom-range-error"></label>
+      <label>${host.escapeHtml(t.endDate)}<input id="custom-range-end" name="endDate" type="date" required value="${custom?.endDate ?? ''}" aria-describedby="custom-range-error"></label>
+      <button type="submit" class="btn-secondary" data-action="applyTimeRange">${host.escapeHtml(t.apply)}</button>
+      <p id="custom-range-error" role="alert" data-validation-message="${host.escapeHtml(t.invalidRange)}"></p>
+    </form>
+  </div>`;
 }
 
 function renderDocumentAssets(
@@ -412,6 +424,7 @@ export function getAlternateProviderContent(this: WebviewHost): string {
           <header><h1>${this.escapeHtml(title)}</h1><div class="actions"><button data-action="refresh" id="refreshNowBtn" class="btn-secondary btn-refresh-now" title="${this.escapeHtml(I18n.t.popup.refresh)}">↻ ${this.escapeHtml(I18n.t.popup.refresh)}</button></div></header>
           ${renderTopNavigation(this)}
           ${this.renderRefreshState()}
+          ${renderTimeRange(this)}
           <div id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-${this.currentProvider}">
             ${LIVE_PATCH_PANEL_START}${this.renderCodexCompare()}${LIVE_PATCH_PANEL_END}
           </div>
@@ -479,6 +492,7 @@ export function getMainContent(this: WebviewHost): string {
           ${LIVE_PATCH_PANEL_START}
             <div id="ccu-quota-banner" data-quota-banner-provider="${provider}">${this.renderQuotaBanner(provider)}</div>
             <div class="tabs" role="tablist" aria-label="${this.escapeHtml(title)}">${tabs.map(dashboardTab).join('')}</div>
+            ${renderTimeRange(this)}
             ${tabs.map(([name]) => dashboardPanel(name)).join('')}
             ${dashboardPanel('settings')}
           ${LIVE_PATCH_PANEL_END}
