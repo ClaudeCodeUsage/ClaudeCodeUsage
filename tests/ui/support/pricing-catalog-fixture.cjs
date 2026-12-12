@@ -13,7 +13,7 @@ const CODEX_MODELS = [
   'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4',
   'gpt-5.4-mini', 'gpt-5.3-codex', 'gpt-5.2-codex', 'gpt-5.1-codex',
   'gpt-5.1-codex-max', 'gpt-5.1-codex-mini', 'gpt-5-codex', 'codex-mini-latest',
-  'openai/gpt-6.2-sol', 'unknown-model-fixture',
+  'openai/gpt-6.2-sol', 'unknown-model-fixture', 'gpt-6.3-astra',
 ];
 
 const CLAUDE_MODELS = [

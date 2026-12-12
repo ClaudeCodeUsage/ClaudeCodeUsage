@@ -7,6 +7,9 @@ test('standalone pricing demo shows current, retired, unknown and historically p
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto(`${baseUrl}/?fixture=pricing-catalog&locale=tr&timeZone=Europe%2FIstanbul`);
   let activeTab = page.locator('.tab-content.active');
+  const astra = activeTab.locator('.model-header').filter({ has: page.getByText('gpt-6.3-astra', { exact: true }) });
+  // Four days of 75K fresh input, 316K cached input and 68K output per day.
+  await expect(astra.locator('.model-cost')).toHaveText('$13.79');
   await expect(activeTab.getByText('gpt-6.2-sol', { exact: true })).toBeVisible();
   await expect(activeTab.getByText('codex-mini-latest', { exact: true })).toBeVisible();
   await expect(activeTab.getByText('unknown-model-fixture', { exact: true })).toBeVisible();

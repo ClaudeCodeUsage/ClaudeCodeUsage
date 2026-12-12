@@ -172,7 +172,12 @@ test('Today quota card renders layered 5h burn countdown, scoped caps, Extra Usa
       modelBreakdown: {},
     };
     const html = (provider as unknown as { renderTodayData: (p: 'claude') => string }).renderTodayData('claude');
-    assert.ok(html.includes('data-claude-quota-card'));
+    const totals = html.indexOf('class="summary-grid"');
+    assert.ok(totals !== -1 && html.indexOf('data-claude-quota-card') > totals);
+    const disclosure = html.match(/<details[^>]*data-claude-quota-card[^>]*>/)?.[0];
+    assert.ok(disclosure && disclosure.includes('data-persist="overview:claude:quota"'));
+    assert.doesNotMatch(disclosure, /\sopen\b/);
+    assert.ok(html.includes('claude-quota-burn quota-burn-warn'));
     assert.ok(html.includes('data-refresh-claude-quota'));
     assert.ok(html.includes(q.cardTitle));
     assert.ok(html.includes(q.fiveHourLayer));
@@ -186,6 +191,23 @@ test('Today quota card renders layered 5h burn countdown, scoped caps, Extra Usa
   } finally {
     I18n.setLanguage(prevLang);
   }
+});
+
+test('Claude quota keeps cooldown hints and manual refresh without a snapshot and respects tracking off', () => {
+  const provider = new UsageWebviewProvider({
+    extensionUri: { fsPath: path.resolve(__dirname, '../..') },
+  } as never);
+  assert.equal(provider.renderClaudeQuotaCard(), '');
+  provider.updateQuota(null, null, {
+    source: 'keychain', hasToken: true, lastFetchAt: null,
+    rateLimitedUntil: Date.now() + 60_000, lastError: 'rate-limited',
+  });
+  const html = provider.renderClaudeQuotaCard();
+  assert.match(html, /<\/summary>.*data-refresh-claude-quota.*claude-quota-hint quota-burn-warn.*<\/details>/);
+  (provider as unknown as { settings: { get: (key: string, fallback?: unknown) => unknown } }).settings = {
+    get: (key, fallback) => key === 'usageLimitTracking' ? false : fallback,
+  };
+  assert.equal(provider.renderClaudeQuotaCard(), '');
 });
 
 test('Today quota card uses compact non-alert layout and deduplicates 7d layers when weekly pace is active', () => {

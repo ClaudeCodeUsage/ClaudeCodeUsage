@@ -419,6 +419,12 @@ function priced(
   };
 }
 
+// GPT-6.3 Astra Standard, short context, verified 2026-12-12.
+// The 30-minute write rate applies only to explicit cache writes in proxy
+// logs. Codex records cached reads as a subset of input.
+// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+const GPT_63_ASTRA = priced(8, 40, 0.4, 10);
+
 // GPT-6 Astra Standard, short-context rates. Inputs above 272K receive a
 // request-wide long-context uplift, but the Codex aggregate index cannot prove
 // that per-request threshold, so the existing API-equivalent view deliberately
@@ -457,6 +463,8 @@ const DEEPSEEK_PRO_REFERENCE = priced(1.32, 3.96, 0.044);
 
 const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   // --- OpenAI --- https://developers.openai.com/api/docs/pricing
+  'gpt-6.3-astra': GPT_63_ASTRA,
+  'openai/gpt-6.3-astra': GPT_63_ASTRA,
   'gpt-6.2-astra': GPT_62_ASTRA,
   'openai/gpt-6.2-astra': GPT_62_ASTRA,
   'gpt-6.2-sol': GPT_62_SOL,

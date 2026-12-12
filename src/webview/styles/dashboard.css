@@ -2061,10 +2061,19 @@
         margin-top: 2px;
       }
       .claude-quota-card {
+        margin-top: var(--ccu-space-2);
         margin-bottom: 14px;
       }
+      .claude-quota-card > summary {
+        cursor: pointer;
+        color: var(--vscode-descriptionForeground);
+        font-size: 12px;
+        line-height: 2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
       .claude-quota-compact {
-        padding: 10px 14px;
         margin-bottom: 10px;
       }
       .claude-quota-compact .claude-quota-header {
@@ -2088,13 +2097,12 @@
       }
       .claude-quota-header {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
-        align-items: flex-start;
+        align-items: center;
         gap: 10px;
+        margin-top: var(--ccu-space-2);
         margin-bottom: 10px;
-      }
-      .claude-quota-header h3 {
-        margin: 0 0 2px;
       }
       .claude-quota-meta {
         font-size: 11px;
@@ -2109,7 +2117,7 @@
         border: 1px solid var(--vscode-panel-border);
         border-radius: 6px;
         padding: 8px 10px;
-        background: var(--vscode-editorWidget-background, transparent);
+        background: var(--ccu-surface-raised);
       }
       .claude-quota-layer-title {
         font-size: 11px;

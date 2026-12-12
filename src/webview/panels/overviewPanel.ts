@@ -335,8 +335,9 @@ export function renderTodayData(this: WebviewHost, provider: SettingProvider = '
           ? ' · ' + this.escapeHtml(I18n.t.popup.lastActive) + ': ' +
             this.escapeHtml(this.formatDate(latestActivityDate))
           : '') + '</p>';
-    const todaySummary = this.renderClaudeQuotaCard() + emptyRangeHint +
+    const todaySummary = emptyRangeHint +
       this.renderUsageData(this.todayData, provider) +
+      this.renderClaudeQuotaCard() +
       this.renderTodayInsights(provider);
     const hourlyDisplayRows = completeDisplayRange(
       clockHourKeys().map(formatHourLabel),
@@ -611,18 +612,19 @@ export function renderClaudeQuotaCard(this: WebviewHost): string {
         this.escapeHtml(q.weeklyPaceMergedNote) + '</div>',
     ].filter((x) => x).join('');
 
+    const title = this.escapeHtml(q.cardTitle);
     return (
-      '<section class="usage-summary claude-quota-card' + (isAlert ? '' : ' claude-quota-compact') +
-      '" data-claude-quota-card' + (hasActiveWeeklyPace ? ' data-pace-dedup="true"' : '') + '>' +
+      '<details class="usage-summary claude-quota-card' + (isAlert ? '' : ' claude-quota-compact') +
+      '" data-claude-quota-card data-persist="overview:claude:quota"' + (hasActiveWeeklyPace ? ' data-pace-dedup="true"' : '') + '>' +
+      '<summary title="' + title + '">' + title + '</summary>' +
       '<div class="claude-quota-header">' +
-      '<div><h3>' + this.escapeHtml(q.cardTitle) + '</h3>' +
-      '<div class="claude-quota-meta">' + credMetaHtml + this.escapeHtml(updatedText) + extraInlineMeta + '</div></div>' +
+      '<div class="claude-quota-meta">' + credMetaHtml + this.escapeHtml(updatedText) + extraInlineMeta + '</div>' +
       '<button type="button" class="btn-secondary btn-small" data-refresh-claude-quota data-action="refreshClaudeQuota" title="' +
       this.escapeHtml(q.refreshQuota) + '">↻ ' + this.escapeHtml(q.refreshQuota) + '</button>' +
       '</div>' +
       (layers.length > 0 ? '<div class="claude-quota-layers">' + layers.join('') + '</div>' : '') +
       hintHtml +
-      '</section>'
+      '</details>'
     );
   }
 

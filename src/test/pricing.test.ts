@@ -313,6 +313,7 @@ test('external proxy/gateway models suppress noisy unknown-model warnings and cl
 
 test('exact estimates cover new GPT models and retired Codex models', () => {
   const cases = [
+    ['gpt-6.3-astra', 8, 40, 0.4],
     ['gpt-6.2-astra', 8, 40, 0.4],
     ['gpt-6.2-sol', 2, 10, 0.1],
     ['gpt-6.1-terra', 1, 5, 0.05],
@@ -339,6 +340,30 @@ test('exact estimates cover new GPT models and retired Codex models', () => {
     }
   }
   assert.equal(getExactModelPricing('gpt-6.2-sol-unverified'), null);
+});
+
+test('GPT-6.3 Astra uses Standard short-context rates and respects proxy rules separately', () => {
+  const model = 'gpt-6.3-astra';
+  const qualified = `openai/${model}`;
+  const standard = {
+    input_cost_per_token: 8 / 1_000_000,
+    output_cost_per_token: 40 / 1_000_000,
+    cache_read_input_token_cost: 0.4 / 1_000_000,
+    cache_creation_input_token_cost: 10 / 1_000_000,
+  };
+  for (const id of [model, qualified]) {
+    assert.deepEqual(getModelPricing(id), standard);
+    assert.deepEqual(getStrictModelPricing(id), { pricing: standard, source: 'builtin' });
+  }
+  try {
+    setCustomModelPricing('{"openai/*":"ignore","gpt-6.3-astra":{"input":3,"output":9}}');
+    assert.equal(getModelPricing(model)?.input_cost_per_token, 3 / 1_000_000);
+    assert.equal(getModelPricing(qualified)?.input_cost_per_token, 0);
+    assert.deepEqual(getExactModelPricing(model), standard);
+    assert.deepEqual(getExactModelPricing(qualified), standard);
+  } finally {
+    setCustomModelPricing('');
+  }
 });
 
 test('exact estimates reject inherited, wrong-provider and malformed model labels', () => {
