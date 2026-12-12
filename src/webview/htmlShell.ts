@@ -269,8 +269,11 @@ function renderTimeRange(host: WebviewHost): string {
     <form id="custom-range-form" class="dashboard-custom-range" hidden novalidate>
       <label>${host.escapeHtml(t.startDate)}<input id="custom-range-start" name="startDate" type="date" required value="${custom?.startDate ?? ''}" aria-describedby="custom-range-error"></label>
       <label>${host.escapeHtml(t.endDate)}<input id="custom-range-end" name="endDate" type="date" required value="${custom?.endDate ?? ''}" aria-describedby="custom-range-error"></label>
-      <button type="submit" class="btn-secondary" data-action="applyTimeRange">${host.escapeHtml(t.apply)}</button>
-      <p id="custom-range-error" role="alert" data-validation-message="${host.escapeHtml(t.invalidRange)}"></p>
+      <div class="dashboard-range-actions">
+        <button type="submit" class="btn-primary" data-action="applyTimeRange">${host.escapeHtml(t.apply)}</button>
+        <button type="reset" class="btn-secondary">${host.escapeHtml(t.cancel)}</button>
+      </div>
+      <p id="custom-range-error" role="alert" data-missing-dates="${host.escapeHtml(t.missingDates)}" data-validation-message="${host.escapeHtml(t.invalidRange)}"></p>
     </form>
   </div>`;
 }

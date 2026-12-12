@@ -675,6 +675,11 @@
         align-items: end;
       }
 
+      .dashboard-range-actions {
+        display: flex;
+        gap: var(--ccu-space-1);
+      }
+
       .dashboard-custom-range label {
         display: grid;
         gap: var(--ccu-space-1);

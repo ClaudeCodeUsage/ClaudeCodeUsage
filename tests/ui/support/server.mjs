@@ -193,7 +193,7 @@ const server = createServer(async (request, response) => {
       ? requestedFixture
       : 'default';
     const requestedTimeZone = url.searchParams.get('timeZone') ?? (pricingCatalogDemo ? 'Europe/Istanbul' : 'Asia/Hong_Kong');
-    const timeZone = ['Asia/Hong_Kong', 'Asia/Tokyo', 'Europe/Istanbul', 'Pacific/Honolulu', 'UTC'].includes(requestedTimeZone)
+    const timeZone = ['Asia/Hong_Kong', 'Asia/Tokyo', 'Europe/Istanbul', 'Pacific/Honolulu', 'Pacific/Kiritimati', 'UTC'].includes(requestedTimeZone)
       ? requestedTimeZone
       : 'Asia/Hong_Kong';
     const autoRefresh = url.searchParams.get('autoRefresh') === 'true';

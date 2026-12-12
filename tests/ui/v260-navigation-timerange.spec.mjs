@@ -201,8 +201,12 @@ test('global presets apply to the active panel and custom dates persist after re
   await expect(preset(page, 'custom')).toBeFocused();
   await preset(page, 'custom').press('Enter');
   await expect(form).toBeVisible();
+  await start.clear();
   await apply.click();
   await expect(error).toHaveText(/Enter both dates/);
+  await expect(start).toBeFocused();
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await expect(end).not.toHaveAttribute('aria-invalid', 'true');
   await expect(start).toHaveAttribute('aria-describedby', 'custom-range-error');
   await expect(end).toHaveAttribute('aria-describedby', 'custom-range-error');
   await start.fill('2026-07-21');
@@ -326,4 +330,31 @@ test('secondary buttons have visible borders, top provider tabs omit orphaned bo
   const projectWrap = await page.locator('#workspaces .project-cell .project-name').first()
     .evaluate((el) => getComputedStyle(el).flexWrap);
   expect(projectWrap).toBe('nowrap');
+});
+
+test('custom dates start from the active period in the selected timezone and Cancel discards edits', async ({ page }) => {
+  await openClaude(page, { fixture, locale: 'zh-CN', width: 320, theme: 'dark', timeZone: 'Pacific/Kiritimati' });
+  const start = page.locator('#custom-range-start');
+  const end = page.locator('#custom-range-end');
+  const customButton = preset(page, 'custom');
+  const requests = () => page.evaluate(() => window.__ccuPostedMessages.filter(m => m.command === 'setTimeRange').length);
+  for (const [key, from] of [['today', '2026-07-21'], ['7d', '2026-07-15'], ['30d', '2026-06-22'], ['all', '']]) {
+    await selectTimeRange(page, key);
+    const count = await requests();
+    await customButton.click();
+    await expect(start).toHaveValue(from);
+    await expect(end).toHaveValue('2026-07-21');
+    await start.fill('2026-07-03');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(customButton).toBeFocused();
+    await expect(preset(page, key)).toHaveAttribute('aria-pressed', 'true');
+    await customButton.press('Enter');
+    await expect(start).toHaveValue(from);
+    await end.press('Escape');
+    await expect(customButton).toBeFocused();
+    expect(await requests()).toBe(count);
+  }
+  await page.reload();
+  await expect(preset(page, 'all')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#custom-range-form')).toBeHidden();
 });

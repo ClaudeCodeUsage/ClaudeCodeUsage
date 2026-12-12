@@ -557,10 +557,10 @@ function ccuSetCustomRangeOpen(open) {
   form.hidden = !open;
   document.querySelector('[data-time-range="custom"]')?.setAttribute('aria-expanded', String(open));
   if (open) {
-    if (typeof __ccuTimeRange === 'object') {
-      form.elements.startDate.value = __ccuTimeRange.startDate;
-      form.elements.endDate.value = __ccuTimeRange.endDate;
-    }
+    const bounds = resolveGlobalTimeRange(__ccuTimeRange, __tz || 'UTC');
+    // All Time has no lower bound. Never invent a date for the first log.
+    form.elements.startDate.value = bounds.startDayKey ?? '';
+    form.elements.endDate.value = bounds.endDayKey;
     form.elements.startDate.focus();
   } else {
     ccuSetCustomRangeError(form, false);
@@ -568,9 +568,11 @@ function ccuSetCustomRangeOpen(open) {
 }
 function ccuSetCustomRangeError(form, invalid) {
   const error = form.querySelector('#custom-range-error');
-  error.textContent = invalid ? error.dataset.validationMessage : '';
-  for (const field of [form.elements.startDate, form.elements.endDate]) {
-    if (invalid) field.setAttribute('aria-invalid', 'true');
+  const fields = [form.elements.startDate, form.elements.endDate];
+  const missing = fields.some(field => !field.value);
+  error.textContent = !invalid ? '' : missing ? error.dataset.missingDates : error.dataset.validationMessage;
+  for (const field of fields) {
+    if (invalid && (!missing || !field.value)) field.setAttribute('aria-invalid', 'true');
     else field.removeAttribute('aria-invalid');
   }
 }
@@ -633,13 +635,18 @@ document.addEventListener('input', function(event) {
   const form = event.target.closest?.('#custom-range-form');
   if (form) ccuSetCustomRangeError(form, false);
 });
+document.addEventListener('reset', function(event) {
+  if (event.target.id !== 'custom-range-form') return;
+  event.preventDefault();
+  ccuSetCustomRangeOpen(false);
+  document.querySelector('[data-time-range="custom"]')?.focus();
+});
 document.addEventListener('keydown', function(event) {
   if (event.key !== 'Escape') return;
   const form = event.target.closest?.('#custom-range-form');
   if (!form || form.hidden) return;
   event.preventDefault();
-  ccuSetCustomRangeOpen(false);
-  document.querySelector('[data-time-range="custom"]')?.focus();
+  form.reset();
 });
 
 function restoreActiveTab() {

@@ -441,6 +441,8 @@ export interface Translations {
     startDate: string;
     endDate: string;
     apply: string;
+    cancel: string;
+    missingDates: string;
     invalidRange: string;
     noRangeData: string;
     compareActiveDays: string;
