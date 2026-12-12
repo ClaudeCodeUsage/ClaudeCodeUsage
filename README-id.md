@@ -72,13 +72,12 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 
 ## Yang baru di v2.6
 
-- **Anggaran dan ekspor** — tetapkan anggaran per hari atau per bulan, aktifkan pemberitahuan bila perlu, ekspor penggunaan dalam format CSV atau JSON, dan cadangkan pengaturan dasbor. Tampilan perbandingan memisahkan estimasi biaya tiap penyedia.
+- **Anggaran dan ekspor** — tetapkan anggaran per hari atau per bulan, aktifkan pemberitahuan bila perlu, ekspor penggunaan dalam format CSV atau JSON, dan cadangkan pengaturan dasbor. Tampilan perbandingan memisahkan estimasi biaya tiap penyedia. Estimasi Codex kini mencakup GPT-6.3 Astra.
 - **Indeks dan diagnostik Claude** — pemrosesan di latar belakang menyimpan indeks penggunaan lokal agar dapat dipakai saat aplikasi dibuka lagi. Jika tersedia dalam log, lihat token penalaran, durasi cache, tingkat upaya, dan aktivitas subagen.
-- **Pencapaian dan kuota** — jelajahi pencapaian Antigravity, lintas penyedia, dan cara bekerja dengan Claude. Jika datanya cukup, tambahkan `{5h.eta}` pada format bilah status Claude untuk melihat perkiraan waktu sampai kuota lima jam habis.
-- Estimasi Codex kini mencakup GPT-6.3 Astra. Antigravity menandai proyek sebagai perkiraan jika operasi berkas cocok dengan satu folder terdaftar.
+- **Pencapaian dan kuota** — jelajahi pencapaian Antigravity, lintas penyedia, dan cara bekerja dengan Claude. Jika datanya cukup, tambahkan `{5h.eta}` pada format bilah status Claude untuk melihat perkiraan waktu sampai kuota lima jam habis. Buka perkiraan kuota Claude di bawah ringkasan penggunaan.
 - **Tampilan opsional di VS Code** — aktifkan tindakan cepat saat mengarahkan kursor ke bilah status, ringkasan antarpenyedia, atau panel samping untuk melihat penggunaan, kuota, dan detail sesi.
-- **Rentang tanggal bersama** — Pilih tanggal di atas data. Perbandingan muncul sebelum alat berbagi. Buka perkiraan kuota Claude di bawah ringkasan penggunaan.
-- **Sesi dan pengaturan** — buka sesi terkait dari tanggal, model, proyek, atau branch, lalu baca percakapan Claude di panel geser. Cari pengaturan, lihat pratinjau format bilah status, dan edit harga model di tabel.
+- **Rentang tanggal bersama** — Pilih tanggal di atas data. Perbandingan muncul sebelum alat berbagi.
+- **Sesi dan pengaturan** — buka sesi terkait dari tanggal, model, proyek, atau branch, lalu baca percakapan Claude di panel geser. Cari pengaturan, lihat pratinjau format bilah status, dan edit harga model di tabel. Antigravity menandai proyek sebagai perkiraan jika operasi berkas cocok dengan satu folder terdaftar.
 
 Lihat [catatan perubahan](CHANGELOG.md) dan [data lokal dan privasi](LOCAL-DATA.md).
 

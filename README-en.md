@@ -74,13 +74,12 @@ These five v2.3 captures use the production renderer, synthetic fixtures, and VS
 
 ## What's new in v2.6
 
-- **Budgets and exports** — set daily or monthly budgets, opt into alerts, export usage as CSV or JSON, and back up dashboard preferences. Compare keeps cost estimates separate for each provider.
+- **Budgets and exports** — set daily or monthly budgets, opt into alerts, export usage as CSV or JSON, and back up dashboard preferences. Compare keeps cost estimates separate for each provider. Codex estimates now include GPT-6.3 Astra.
 - **Claude indexing and diagnostics** — a background worker saves a local usage index for reuse on startup. Inspect native thinking counts, cache lifetimes, effort, and subagent activity when your logs provide them.
-- **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available.
-- Codex estimates now include GPT-6.3 Astra. Antigravity marks inferred projects when file operations match a single registered folder.
+- **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available. Expand the Claude quota forecast below the usage summary.
 - **Optional VS Code views** — enable status bar hover actions, a side-by-side provider summary, or the Usage Companion sidebar to check usage, quota, and session details.
-- **One date range across the dashboard** — Choose dates above the data. Compare providers first, then open the sharing tools. Expand the Claude quota forecast below the usage summary.
-- **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, and edit model prices in a table.
+- **One date range across the dashboard** — Choose dates above the data. Compare providers first, then open the sharing tools.
+- **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, and edit model prices in a table. Antigravity marks inferred projects when file operations match a single registered folder.
 
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md).
 

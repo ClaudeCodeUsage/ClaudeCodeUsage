@@ -57,11 +57,10 @@ hazırlanmıştır.
 ## v2.6 yenilikleri
 
 - **Türkçe arayüz** — VS Code dilini izleyin veya Türkçeyi seçin. Yaygın saat dilimleri listesinde İstanbul da var.
-- **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz.
-- **Ortak tarih aralığı** — Tarihleri verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür. Claude kota tahminini kullanım özetinin altında açabilirsiniz.
-- **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun.
-- **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin.
-- Codex tahminlerine GPT-6.3 Astra eklendi. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
+- **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz. Codex tahminlerine GPT-6.3 Astra eklendi.
+- **Ortak tarih aralığı** — Tarihleri verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür.
+- **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
+- **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin. Claude kota tahminini kullanım özetinin altında açabilirsiniz.
 - **İsteğe bağlı görünümler** — durum çubuğundaki hızlı eylemleri veya yan çubuktaki kullanım görünümünü etkinleştirin.
 
 Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
