@@ -1150,6 +1150,8 @@ export const bundle: LocaleBundle = {
     note: '仅统计可确认、同档有输出的任务；排除审批审查器。金额采用固定参考价，不参与此徽章门槛。混合模型与档位无法确认对应时保留未定价，不按比例分摊。',
   },
   dashboardFeedback: {
+    noLocalUsage: '暂无本地用量记录',
+    noLocalUsageHint: '在 Claude Code、Codex 或 Antigravity 中发起对话后刷新。已有记录？请在设置中检查数据目录。',
     refreshFailed: '刷新失败 · 保留上次已验证数据。',
     lastSuccess: '上次成功刷新',
     waiting: '等待重试',

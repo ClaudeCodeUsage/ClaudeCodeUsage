@@ -54,8 +54,9 @@ export function refreshStateText(this: WebviewHost, provider: SettingProvider): 
     if (!state?.failed) return '';
     const copy = I18n.dashboardFeedback;
     const at = state.lastSuccessfulAt;
-    return copy.refreshFailed + (typeof at === 'number' && Number.isFinite(at)
-      ? ' ' + copy.lastSuccess + ': ' + new Date(at).toLocaleString(I18n.getLocale(), { timeZone: resolveTimeZone(I18n.getTimezone()) }) : '');
+    if (typeof at !== 'number' || !Number.isFinite(at)) return I18n.t.statusBar.refreshFailed;
+    return copy.refreshFailed + ' ' + copy.lastSuccess + ': ' +
+      new Date(at).toLocaleString(I18n.getLocale(), { timeZone: resolveTimeZone(I18n.getTimezone()) });
   }
 
 export function renderRefreshState(this: WebviewHost): string {

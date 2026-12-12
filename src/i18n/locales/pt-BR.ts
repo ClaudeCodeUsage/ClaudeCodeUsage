@@ -1150,6 +1150,8 @@ export const bundle: LocaleBundle = {
     note: 'Contam apenas tarefas verificadas com saída nesse esforço; revisores de aprovação são excluídos. Valores usam a referência fixa e não qualificam esta conquista. Atribuições mistas de modelo–esforço ficam sem preço; sem divisão proporcional.',
   },
   dashboardFeedback: {
+    noLocalUsage: 'Ainda não há dados de uso locais',
+    noLocalUsageHint: 'Inicie uma sessão no Claude Code, Codex ou Antigravity e atualize a página. Se já tiver registros, verifique os diretórios de dados nas configurações.',
     refreshFailed: 'Falha ao atualizar · exibindo os últimos dados verificados.',
     lastSuccess: 'Última atualização bem-sucedida',
     waiting: 'Aguardando nova tentativa',

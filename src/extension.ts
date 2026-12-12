@@ -6533,7 +6533,17 @@ export class ClaudeCodeUsageExtension {
         return;
       }
       if (!dataDirectory) {
-        this.handleColdRefreshFailure(updateWebview, request.trigger);
+        // Preserve discovery diagnostics and retry throttling. An optional
+        // Claude home that has never existed is not a dashboard failure.
+        const state = this.providerRefreshStates.claude;
+        if (!config.dataDirectory && !process.env.CLAUDE_CONFIG_DIR?.trim() &&
+            this.cache.manifest === null && !state.failed && state.lastSuccessfulAt === undefined) {
+          this.statusBar.updateUsageData(null, null);
+          this.statusBar.updateContext(null);
+          if (updateWebview) this.tryProviderUiUpdate(() => this.webviewProvider.setLoading(false));
+        } else {
+          this.handleColdRefreshFailure(updateWebview, request.trigger);
+        }
         reportFailure('source-unavailable');
         return;
       }

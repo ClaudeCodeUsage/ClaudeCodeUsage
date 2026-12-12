@@ -332,6 +332,13 @@ export function getLoadingContent(this: WebviewHost): string {
     `;
 }
 
+function renderRecoveryActions(host: WebviewHost): string {
+  return `<div class="actions">
+    <button data-action="refresh">${host.escapeHtml(I18n.t.popup.refresh)}</button>
+    <button class="btn-secondary" data-action="openSettings">${host.escapeHtml(I18n.t.popup.settings)}</button>
+  </div>`;
+}
+
 export function getErrorContent(this: WebviewHost): string {
   const { cspMeta, styleTag, scriptTags } = renderDocumentAssets(this, true);
   return `
@@ -348,7 +355,7 @@ export function getErrorContent(this: WebviewHost): string {
           <div class="error" role="alert">
             <h2>${I18n.t.statusBar.error}</h2>
             <p>${this.escapeHtml(this.error ?? '')}</p>
-            <button data-action="refresh">${I18n.t.popup.refresh}</button>
+            ${renderRecoveryActions(this)}
           </div>
         </div>
         ${scriptTags}
@@ -371,12 +378,9 @@ export function getNoDataContent(this: WebviewHost): string {
       <body>
         <div class="container">
           <div class="no-data" role="status" aria-live="polite">
-            <h2>${I18n.t.statusBar.noData}</h2>
-            <p>${I18n.t.popup.noDataMessage}</p>
-            <div class="actions">
-              <button data-action="refresh">${I18n.t.popup.refresh}</button>
-              <button data-action="openSettings">${I18n.t.popup.settings}</button>
-            </div>
+            <h2>${this.escapeHtml(I18n.dashboardFeedback.noLocalUsage)}</h2>
+            <p>${this.escapeHtml(I18n.dashboardFeedback.noLocalUsageHint)}</p>
+            ${renderRecoveryActions(this)}
           </div>
         </div>
         ${scriptTags}

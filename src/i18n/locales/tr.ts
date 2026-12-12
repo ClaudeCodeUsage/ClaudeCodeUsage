@@ -1144,6 +1144,8 @@ export const bundle: LocaleBundle = {
     note: "Yalnızca aynı düzeyde çıkış üreten doğrulanmış görevler sayılır. Onay inceleyicileri hariçtir. Tutarlar sabit referans fiyatını kullanır ve rozet koşuluna dahil değildir. Model ile düzey arasındaki ilişki belirsizse kullanım fiyatlandırılmaz ve orantısal olarak bölünmez.",
   },
   dashboardFeedback: {
+    noLocalUsage: 'Henüz yerel kullanım kaydı yok',
+    noLocalUsageHint: 'Claude Code, Codex veya Antigravity ile bir oturum başlatıp yenileyin. Zaten kayıtlarınız varsa ayarlarda veri dizinlerini kontrol edin.',
     refreshFailed: "Yenileme başarısız oldu · Son doğrulanan veriler gösteriliyor.",
     lastSuccess: "Son başarılı yenileme",
     waiting: "Yeniden denemek için bekleniyor",

@@ -1597,6 +1597,11 @@
         white-space: nowrap;
       }
 
+      .container > :is(.error, .no-data) > .actions {
+        justify-content: center;
+        margin-top: var(--ccu-space-4);
+      }
+
       .loading, .error, .no-data {
         text-align: center;
         padding: 40px 20px;

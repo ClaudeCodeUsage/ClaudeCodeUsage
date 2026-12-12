@@ -1150,6 +1150,8 @@ export const bundle: LocaleBundle = {
     note: '同じレベルで出力のある確認済みタスクのみを数え、承認レビュアーを除外します。金額は固定参照価格であり、この実績の条件ではありません。モデルとレベルの対応が不明な混合分は未定価のまま、比率で配分しません。',
   },
   dashboardFeedback: {
+    noLocalUsage: 'ローカルの使用記録がありません',
+    noLocalUsageHint: 'Claude Code、Codex、Antigravity のいずれかで会話を始めてから更新してください。すでにログがある場合は、設定でデータディレクトリを確認してください。',
     refreshFailed: '更新失敗 · 最後に検証したデータを表示中。',
     lastSuccess: '前回の成功した更新',
     waiting: '再試行待ち',

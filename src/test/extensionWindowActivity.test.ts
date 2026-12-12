@@ -4975,3 +4975,39 @@ test('a failed P2 migration write preserves every legacy quota source and retry 
   assert.equal(state.has('ccu.usageLimits.retryable-profile'), true);
   assert.equal(state.has('ccu.quota.migratedCodexIndex.v2'), false);
 });
+
+test('no default Claude home leaves first-run and other providers usable, and manual refresh discovers new logs', async (t) => {
+  const { extension, deliveries, statuses, config } = coordinatorHarness(true);
+  const advance = recoveryClock(extension);
+  extension.refreshCodexData = async () => undefined;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccu-first-run-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = process.env.CLAUDE_CONFIG_DIR;
+  delete process.env.CLAUDE_CONFIG_DIR;
+  t.after(() => { if (home !== undefined) process.env.CLAUDE_CONFIG_DIR = home; });
+  let discovered: string | null = null;
+  t.mock.method(ClaudeDataLoader, 'findClaudeDataDirectory', async () => discovered);
+  await extension.refreshData(false, 'startup');
+  assert.deepEqual(extension.providerRefreshStates.claude, { failed: false });
+  assert.equal(statuses.some(value => value.kind === 'claude' && value.error), false);
+  assert.equal(deliveries.some(value => value.kind === 'refresh:claude' && value.value.failed), false);
+  assert.equal(extension.cache.manifest, null);
+
+  const project = path.join(root, 'projects', '-fixture');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'session.jsonl'), JSON.stringify({ type: 'assistant',
+    timestamp: new Date().toISOString(), requestId: 'fixture', message: {
+      id: 'fixture', model: 'claude-opus-5-5', usage: { input_tokens: 100, output_tokens: 1 } } }) + '\n');
+  discovered = root;
+  advance(5_000);
+  await extension.refreshData(true, 'manual');
+  assert.equal(extension.cache.records.length, 1);
+  assert.ok(extension.providerRefreshStates.claude.lastSuccessfulAt);
+  discovered = null;
+  await extension.refreshData(true, 'manual');
+  assert.equal(extension.providerRefreshStates.claude.failed, true, 'lost verified home still reports an error');
+  assert.equal(extension.cache.records.length, 1);
+  config.dataDirectory = '/synthetic/missing';
+  await extension.refreshData(true, 'settings');
+  assert.equal(extension.providerRefreshStates.claude.failed, true, 'explicit missing directory still reports an error');
+});

@@ -183,6 +183,8 @@ export interface AchievementAppearanceCopy {
 }
 
 export interface DashboardFeedbackTranslations {
+  noLocalUsage: string;
+  noLocalUsageHint: string;
   refreshFailed: string;
   lastSuccess: string;
   waiting: string;

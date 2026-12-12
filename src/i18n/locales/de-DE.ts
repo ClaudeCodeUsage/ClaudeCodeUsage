@@ -1150,6 +1150,8 @@ export const bundle: LocaleBundle = {
     note: 'Nur bestätigte Aufgaben mit Ausgabe in derselben Denkstufe zählen; Freigabeprüfer sind ausgeschlossen. Beträge nutzen die feste Referenz und qualifizieren diesen Nachweis nicht. Gemischte Modell–Stufen-Zuordnung bleibt unbepreist; keine anteilige Aufteilung.',
   },
   dashboardFeedback: {
+    noLocalUsage: 'Noch keine lokalen Nutzungsdaten',
+    noLocalUsageHint: 'Starte eine Sitzung mit Claude Code, Codex oder Antigravity und aktualisiere die Ansicht. Falls bereits Protokolle vorliegen, prüfe die Datenverzeichnisse in den Einstellungen.',
     refreshFailed: 'Aktualisierung fehlgeschlagen · letzte geprüfte Daten werden angezeigt.',
     lastSuccess: 'Letzte erfolgreiche Aktualisierung',
     waiting: 'Warten auf erneuten Versuch',

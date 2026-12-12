@@ -1150,6 +1150,8 @@ export const bundle: LocaleBundle = {
     note: 'Only verified tasks with output in the same effort count; approval reviewers are excluded. Amounts use the frozen reference and do not qualify this badge. Mixed model–effort attribution stays unpriced; no proportional split.',
   },
   dashboardFeedback: {
+    noLocalUsage: 'No local usage yet',
+    noLocalUsageHint: 'Start a session in Claude Code, Codex or Antigravity, then refresh. If you already have logs, check the data directories in Settings.',
     refreshFailed: 'Refresh failed · showing last verified data.',
     lastSuccess: 'Last successful refresh',
     waiting: 'Waiting to retry',

@@ -1150,6 +1150,8 @@ export const bundle: LocaleBundle = {
     note: 'Hanya tugas terverifikasi dengan keluaran pada upaya yang sama dihitung; peninjau persetujuan dikecualikan. Nilai memakai harga referensi tetap dan bukan syarat lencana ini. Atribusi model–upaya campuran tetap tanpa harga; tidak dibagi proporsional.',
   },
   dashboardFeedback: {
+    noLocalUsage: 'Belum ada data penggunaan lokal',
+    noLocalUsageHint: 'Mulai sesi di Claude Code, Codex atau Antigravity, lalu muat ulang. Jika sudah ada catatan, periksa direktori data di pengaturan.',
     refreshFailed: 'Pembaruan gagal · menampilkan data terakhir yang terverifikasi.',
     lastSuccess: 'Pembaruan terakhir yang berhasil',
     waiting: 'Menunggu percobaan ulang',

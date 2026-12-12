@@ -810,3 +810,45 @@ test('share card saving uses localized actions and reports a failed open separat
   assert.deepEqual(info.mock.calls[0].arguments, ['SVG 已保存。', '打开文件']);
   assert.deepEqual(errors.mock.calls[0].arguments, ['文件已保存，无法自动打开。']);
 });
+
+test('empty and failed dashboards can open directory settings or retry without provider data', async (t) => {
+  const p = provider();
+  const directories = ['dataDirectory', 'codex.dataDirectory', 'antigravity.dataDirectory'];
+  p.settings = {
+    snapshot: () => SETTINGS.filter(d => directories.includes(d.key)).map(d => ({ ...d, value: '' })),
+    get: (_k: string, fallback: unknown) => fallback,
+  };
+  const commands: string[] = [];
+  t.mock.method(vscode.commands, 'executeCommand', async (command: string) => {
+    commands.push(command);
+    if (command === 'claudeCodeUsage.openSettings') p.show('settings');
+  });
+  for (const error of [undefined, I18n.t.statusBar.refreshFailed]) {
+    p.currentTab = 'overview';
+    p.updateData(null, null, null, null, [], [], [], error);
+    const body = p.panel.webview.html.split('<body>')[1].split('<script')[0];
+    assert.match(body, /data-action="refresh"/);
+    assert.match(body, /data-action="openSettings"/);
+    if (error) assert.ok(body.includes(error));
+    else {
+      assert.match(body, /Claude Code.*Codex.*Antigravity/);
+      assert.ok(!body.includes(I18n.t.popup.noDataMessage));
+    }
+    await handler({ command: 'refresh' });
+    await handler({ command: 'openSettings' });
+    assert.deepEqual(commands.splice(0), ['claudeCodeUsage.refresh', 'claudeCodeUsage.openSettings']);
+    assert.equal(p.currentTab, 'settings');
+    for (const key of directories) assert.ok(p.panel.webview.html.includes('data-setting-key="' + key + '"'), key);
+  }
+});
+
+test('first refresh failure never claims to preserve data until a source has a successful refresh', () => {
+  const p = provider();
+  for (const source of ['claude', 'codex', 'antigravity']) {
+    p.updateRefreshState(source, { failed: true });
+    assert.equal(p.refreshStateText(source), I18n.t.statusBar.refreshFailed);
+    p.updateRefreshState(source, { failed: true, lastSuccessfulAt: 1_000 });
+    assert.ok(p.refreshStateText(source).includes(I18n.dashboardFeedback.lastSuccess));
+    assert.ok(p.refreshStateText(source).includes(I18n.dashboardFeedback.refreshFailed));
+  }
+});

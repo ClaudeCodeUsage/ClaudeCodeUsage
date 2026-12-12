@@ -1150,6 +1150,8 @@ export const bundle: LocaleBundle = {
     note: '같은 단계에서 출력이 있는 확인된 작업만 집계하며 승인 검토자는 제외합니다. 금액은 고정 참조 가격이며 이 배지의 조건이 아닙니다. 모델과 단계의 대응이 불명확한 혼합 사용은 미확인으로 유지하고 비례 배분하지 않습니다.',
   },
   dashboardFeedback: {
+    noLocalUsage: '로컬 사용 기록이 없습니다',
+    noLocalUsageHint: 'Claude Code, Codex 또는 Antigravity에서 대화를 시작한 후 새로 고침하세요. 이미 기록이 있다면 설정에서 데이터 디렉터리를 확인하세요.',
     refreshFailed: '새로 고침 실패 · 마지막 검증 데이터를 표시합니다.',
     lastSuccess: '마지막 성공한 새로 고침',
     waiting: '재시도 대기 중',
