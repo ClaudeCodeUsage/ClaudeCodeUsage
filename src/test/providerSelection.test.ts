@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import { defaultDashboardProvider } from '../codexView';
 import { CODEX_COPY_EN } from '../codexView';
 import { I18n } from '../i18n';
+import { dayKeyInZone } from '../dateKeys';
 import { buildScopedCodexInsights } from '../providers/codex/codexInsights';
 import { buildCodexUsageView } from '../providers/codex/codexUsage';
 import { buildProjectUsageMatrixSnapshot } from '../projectUsageMatrix';
@@ -14,10 +15,27 @@ import { ContentAnalysis, ProjectGroup, SessionUsage, SupportedLanguage, UsageDa
 import { CODEX_WEBVIEW_NOW, codexWebviewFixture } from './codexWebviewFixtures';
 
 function webviewSourceFixture(): string {
-  return readFileSync(
-    path.resolve(__dirname, '..', '..', 'src', 'webview.ts'),
-    'utf8',
-  );
+  const root = path.resolve(__dirname, '..', '..');
+  const files = [
+    path.join(root, 'src', 'webview.ts'),
+    path.join(root, 'src', 'webview', 'types.ts'),
+    path.join(root, 'src', 'webview', 'routing.ts'),
+    path.join(root, 'src', 'webview', 'htmlShell.ts'),
+    path.join(root, 'src', 'i18n', 'locales', 'en.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'charts.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'antigravityPanels.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'settingsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'achievementsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'overviewPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'sessionsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'workspacesPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'insightsPanel.ts'),
+    path.join(root, 'src', 'webview', 'panels', 'comparePanel.ts'),
+    path.join(root, 'src', 'webview', 'client', 'dashboardRuntime.js'),
+    path.join(root, 'src', 'webview', 'client', 'delegation.ts'),
+    path.join(root, 'scripts', 'build.mjs'),
+  ];
+  return files.map((file) => readFileSync(file, 'utf8')).join('\n');
 }
 
 function renderedClasses(html: string): Set<string> {
@@ -141,16 +159,55 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     provider.codexView = codexView;
     provider.codexInsights = buildScopedCodexInsights(codexView);
 
-    provider.currentProvider = 'claude';
-    const claudeClasses = renderedClasses(provider.getMainContent());
+    const collectTabClasses = (
+      targetProvider: 'claude' | 'codex',
+      tabs: readonly string[],
+    ): Set<string> => {
+      const classes = new Set<string>();
+      provider.currentProvider = targetProvider;
+      for (const tab of tabs) {
+        provider.currentTab = tab;
+        // The fixture contains the retained 30-day content categories.
+        if (tab === 'content') provider.selectTimeRange('30d');
+        for (const cls of renderedClasses(provider.getMainContent())) {
+          classes.add(cls);
+        }
+      }
+      return classes;
+    };
+    const claudeClasses = collectTabClasses('claude', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'content',
+      'achievements',
+      'branches',
+      'workflows',
+      'settings',
+    ]);
+    const codexClasses = collectTabClasses('codex', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'content',
+      'achievements',
+      'settings',
+    ]);
     provider.currentProvider = 'codex';
+    provider.currentTab = 'today';
     const codexHtml = provider.getMainContent();
-    const codexClasses = renderedClasses(codexHtml);
+    provider.currentTab = 'all';
+    const codexAllHtml = provider.getMainContent();
+    provider.currentTab = 'today';
     // The weekly allowance disclosure is shared by both providers, but this
     // compact Claude fixture has no quota observations and therefore does not
     // render that optional surface. Keep the parity gate strict for every
     // unconditional class while acknowledging this data-dependent shared one.
-    const conditionalShared = new Set(['weekly-value-details']);
+    const conditionalShared = new Set(['weekly-value-details', 'weekly-value-chart']);
     const codexOnly = [...codexClasses]
       .filter((className) => !claudeClasses.has(className) && !conditionalShared.has(className))
       .sort();
@@ -160,10 +217,10 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     assert.ok(drilldownDay, 'fixture exposes one materialized hourly day');
     const drilldownMonth = drilldownDay.slice(0, 7);
     assert.match(
-      codexHtml,
+      codexAllHtml,
       new RegExp('class="chart-bar cost-bar cost-stacked clickable"[^>]+data-cost[^>]+title="' + drilldownMonth),
     );
-    assert.match(codexHtml, new RegExp('aria-controls="monthly-detail-' + drilldownMonth + '"'));
+    assert.match(codexAllHtml, new RegExp('aria-controls="monthly-detail-' + drilldownMonth + '"'));
     const monthRows = codexView.allTimeDaily
       .filter((row) => row.day.startsWith(drilldownMonth + '-'))
       .sort((left, right) => left.day.localeCompare(right.day));
@@ -171,7 +228,7 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     assert.match(monthHtml, /data-codex-alltime-daily/);
     assert.match(monthHtml, new RegExp('id="codex-alltime-hourly-detail-' + drilldownDay + '"'));
     assert.match(monthHtml, /data-codex-materialized-hours="true"/);
-    assert.match(monthHtml, new RegExp('onclick="toggleCodexHourlyDetail\\(\\\'' + drilldownDay + '\\\', this\\)"'));
+    assert.match(monthHtml, new RegExp('data-action="toggleCodexHourlyDetail" data-action-arg="' + drilldownDay + '"'));
     const equivalentCostIndex = codexHtml.indexOf('API-equivalent cost');
     const processedIndex = codexHtml.indexOf('Processed');
     assert.ok(equivalentCostIndex >= 0, 'Codex summary shows API-equivalent cost');
@@ -371,7 +428,7 @@ test('a ready dashboard receives a live data fragment and reloads only when deli
     assert.equal(messages.length, 1, 'same-turn data updates coalesce into one patch');
     assert.equal(messages[0].command, 'dashboardDataPatch');
     assert.equal(messages[0].provider, 'claude');
-    assert.equal(messages[0].tab, 'today');
+    assert.equal(messages[0].tab, 'overview');
     assert.equal(typeof messages[0].html, 'string');
     assert.doesNotMatch(String(messages[0].html), /<script(?:\s|>)/i);
     assert.deepEqual(messages[0].claudeLast30HoursByDay, {});
@@ -407,7 +464,10 @@ test('an unchanged Compare refresh does not assign a new Webview document', () =
     const usage = claudeUsageFixture();
     const documentAssignments: string[] = [];
     provider.currentProvider = 'compare';
-    provider.currentTab = 'today';
+    provider.currentTab = 'overview';
+    const day = dayKeyInZone(new Date(now), I18n.getTimezone());
+    const daily = [{ date: day, data: usage }];
+    provider.dailyDataForRolling30Days = daily;
     provider.todayData = usage;
     provider.rolling30DayData = usage;
     provider.allTimeData = usage;
@@ -429,7 +489,7 @@ test('an unchanged Compare refresh does not assign a new Webview document', () =
     );
 
     now += 60_000;
-    provider.updateData(null, usage, usage, usage);
+    provider.updateData(null, usage, usage, usage, daily);
     assert.equal(
       documentAssignments.length,
       1,
@@ -442,10 +502,8 @@ test('an unchanged Compare refresh does not assign a new Webview document', () =
     );
 
     now += 60_000;
-    provider.updateData(null, usage, usage, {
-      ...usage,
-      totalInputTokens: usage.totalInputTokens + 1,
-    });
+    const updated = { ...usage, totalInputTokens: usage.totalInputTokens + 1 };
+    provider.updateData(null, updated, updated, updated, [{ date: day, data: updated }]);
     assert.equal(documentAssignments.length, 2, 'changed Compare data still assigns a fresh document');
     assert.equal(
       provider.compareSnapshotUpdatedAt,
@@ -459,10 +517,7 @@ test('an unchanged Compare refresh does not assign a new Webview document', () =
 });
 
 test('webview provider changes are allowlisted and kept outside time tabs', () => {
-  const source = readFileSync(
-    path.resolve(__dirname, '..', '..', 'src', 'webview.ts'),
-    'utf8',
-  );
+  const source = webviewSourceFixture();
 
   assert.match(source, /case 'providerChanged'/);
   assert.match(source, /requested === 'claude'/);
@@ -485,10 +540,10 @@ test('Codex settings and charts use the shared dashboard renderers', () => {
 
   assert.match(settings, /key:\s*'codex\.optimization\.enabled'[\s\S]*?default:\s*true/);
   assert.match(webview, /this\.renderSettingsPanel\(provider\)/);
-  assert.match(webview, /private renderTodayData\(provider: SettingProvider/);
-  assert.match(webview, /private renderSessionData\(provider: SettingProvider/);
-  assert.match(webview, /private renderProjectData\(provider: SettingProvider/);
-  assert.match(webview, /private renderCompositionChart\([\s\S]*provider: SettingProvider/);
+  assert.match(webview, /^  (?:private )?renderTodayData\(provider: SettingProvider/m);
+  assert.match(webview, /^  (?:private )?renderSessionData\(provider: SettingProvider/m);
+  assert.match(webview, /^  (?:private )?renderProjectData\(provider: SettingProvider/m);
+  assert.match(webview, /^  (?:private )?renderCompositionChart\([\s\S]*provider: SettingProvider/m);
   assert.match(
     webview,
     /snap\.filter\(\(setting\)\s*=>\s*setting\.visible\s*!==\s*false\s*&&\s*settingAppliesToProvider\(setting, provider\),?\s*\)/,
@@ -498,7 +553,7 @@ test('Codex settings and charts use the shared dashboard renderers', () => {
     /export function settingAppliesToProvider[\s\S]*?def\.providers\?\.includes\(provider\)/,
   );
   assert.match(webview, /createCodexLocalizedFormatters\(I18n\.getLocale\(\), I18n\.getTimezone\(\)\)/);
-  assert.match(webview, /getProviderNavClientScript\(\)/);
+  assert.match(webview, /getProviderNavClientScript/);
   assert.doesNotMatch(webview, /getCodexClientScript|getCodexViewStyles|renderCodexView/);
   assert.doesNotMatch(webview, /ccu\.codex/);
   assert.match(extension, /codexOptimizationEnabled:/);
@@ -529,13 +584,15 @@ test('provider-aware document shell renders Claude and Codex through one dashboa
 
   assert.match(source, /if \(this\.currentProvider === 'compare'\)/);
   assert.match(source, /const provider: SettingProvider = this\.currentProvider/);
-  assert.match(source, /const title = provider === 'codex' \? codexCopy\.title : I18n\.t\.popup\.title/);
+  assert.match(source, /const providerCopy = provider === 'claude' \? undefined : I18n\.t\.providers\[provider\]/);
+  assert.match(source, /const title = providerCopy\?\.title \?\? popup\.title/);
   assert.doesNotMatch(source, /codex-document|codex-page|codex-view/);
 
   assert.match(source, /<nav class="provider-tabs" role="tablist" aria-label="\$\{this\.escapeHtml\(I18n\.t\.popup\.settingsGroupProviders\)\}">/);
   assert.match(source, /id="provider-tab-\$\{provider\}"[^\n]+role="tab"[^\n]+data-provider-target="\$\{provider\}"[^\n]+aria-controls="provider-panel"[^\n]+aria-selected="\$\{selected\}"[^\n]+tabindex="\$\{selected \? '0' : '-1'\}"/);
   assert.match(source, /id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-\$\{this\.currentProvider\}"/);
-  assert.match(source, /this\.renderProviderTabs\(\)[\s\S]*id="provider-panel"/);
+  assert.match(source, /host\.renderProviderTabs\(\)/);
+  assert.match(source, /renderTopNavigation\(this\)[\s\S]*id="provider-panel"/);
   assert.doesNotMatch(source, /class="provider-tab[^\n]+onclick="showProvider/);
 });
 
@@ -543,10 +600,11 @@ test('Claude dashboard shell markers and provider switching behavior remain inta
   const source = webviewSourceFixture();
 
   assert.match(source, /id="refreshNowBtn" class="btn-secondary btn-refresh-now"/);
-  assert.match(source, /onclick="showTab\('content'\)" class="btn-secondary">✨/);
-  assert.match(source, /onclick="showTab\('settings'\)" class="btn-secondary">⚙/);
+  assert.match(source, /tabs\.push\(\['insights', copy\.insights\]\)/);
+  assert.match(source, /id="tab-settings"[^\n]+data-dashboard-tab="settings"\s+data-action="showTab" data-action-arg="settings"[^\n]+aria-pressed="\$\{settingsActive\}"/);
   const switching = source.match(/function showProvider\(provider, tab\) \{[\s\S]*?\n\}/)?.[0] ?? '';
-  assert.match(switching, /vscode\.postMessage\(\{ command: 'providerChanged', provider: provider, tab: tab \|\| '' \}\);/);
+  assert.match(switching, /vscode\.postMessage\(\{ command: 'providerChanged', provider: provider,/);
+  assert.match(switching, /tab: tab \|\| \(current === 'all' \? 'overview' : current\), timeRange: __ccuTimeRange, workspaceTab: __ccuWorkspaceTab/);
   assert.equal((switching.match(/vscode\.postMessage/g) ?? []).length, 1);
   assert.doesNotMatch(switching, /refresh\(|export|fetch\(|setInterval\(/);
   assert.match(source, /renderProviderTabs\(\)[\s\S]*renderQuotaBanner\(provider\)/);

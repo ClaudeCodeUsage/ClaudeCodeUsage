@@ -106,7 +106,7 @@ async function antigravityFixtureSnapshot(rootDir: string): Promise<AntigravityP
   return result.snapshot;
 }
 
-test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and renders all 6 tabs cleanly', async () => {
+test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and renders domain tabs and standalone settings cleanly', async () => {
   const originalLoad = (Module as any)._load;
   const originalNow = Date.now;
   const originalLang = I18n.getCurrentLanguage();
@@ -139,6 +139,7 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
       endTime: now,
       data: usage,
       peakContextTokens: 2_200,
+      compactCount: 1, // Exercise the shared session filter group through Claude signals.
     };
     const project: ProjectGroup = {
       groupName: 'ClaudeCodeUsage',
@@ -185,15 +186,48 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
     provider.updateProviderData(null, {} as any, { claude: true, codex: false });
     provider.updateAntigravityData(agView, { antigravity: true, antigravityData: true }, snapshot);
 
-    provider.currentProvider = 'claude';
-    const claudeHtml = provider.getMainContent();
-    const claudeClasses = renderedClasses(claudeHtml);
+    const collectAllTabClasses = (
+      targetProvider: 'claude' | 'antigravity',
+      tabs: readonly string[],
+    ): Set<string> => {
+      const classes = new Set<string>();
+      provider.currentProvider = targetProvider;
+      for (const tab of tabs) {
+        provider.currentTab = tab;
+        for (const cls of renderedClasses(provider.getMainContent())) {
+          classes.add(cls);
+        }
+      }
+      return classes;
+    };
+
+    const claudeClasses = collectAllTabClasses('claude', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'content',
+      'achievements',
+      'branches',
+      'workflows',
+      'settings',
+    ]);
+    const agClasses = collectAllTabClasses('antigravity', [
+      'today',
+      'month',
+      'all',
+      'sessions',
+      'projects',
+      'achievements',
+      'settings',
+    ]);
 
     provider.currentProvider = 'antigravity';
+    provider.currentTab = 'today';
     const agHtml = provider.getMainContent();
-    const agClasses = renderedClasses(agHtml);
 
-    const conditionalShared = new Set(['weekly-value-details']);
+    const conditionalShared = new Set(['weekly-value-details', 'weekly-value-chart']);
     const antigravityOnly = [...agClasses]
       .filter((className) => !claudeClasses.has(className) && !conditionalShared.has(className))
       .sort();
@@ -201,27 +235,84 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
 
     assert.match(agHtml, /id="provider-tab-antigravity"[^>]*>Antigravity \(Beta\)</);
     assert.match(agHtml, /Antigravity Usage \(Beta\)/);
-    assert.match(agHtml, /id="tab-today"/);
-    assert.match(agHtml, /id="tab-month"/);
-    assert.match(agHtml, /id="tab-all"/);
+    assert.match(agHtml, /id="tab-overview"/);
+    assert.match(agHtml, /data-time-range="30d"/);
+    assert.match(agHtml, /data-time-range="all"/);
     assert.match(agHtml, /id="tab-sessions"/);
-    assert.match(agHtml, /id="tab-projects"/);
+    assert.match(agHtml, /id="tab-workspaces"/);
     assert.match(agHtml, /id="tab-settings"/);
     assert.doesNotMatch(agHtml, /id="tab-branches"/);
     assert.doesNotMatch(agHtml, /id="tab-workflows"/);
-    assert.doesNotMatch(agHtml, /id="tab-content"/);
-    assert.doesNotMatch(agHtml, /id="tab-achievements"/);
+    assert.doesNotMatch(agHtml, /id="tab-insights"/);
+    assert.match(agHtml, /id="tab-achievements"/);
 
     // Unpriced models show Unpriced hint + zero-IPC Last 30 Days hourly drilldown
     assert.match(agHtml, /Unpriced/);
-    assert.match(agHtml, /data-codex-hourly-toggle/);
-    assert.match(agHtml, /id="codex-hourly-detail-2026-11-29"/);
+    provider.currentTab = 'month';
+    const agMonthHtml = provider.getMainContent();
+    assert.match(agMonthHtml, /data-codex-hourly-toggle/);
+    assert.match(agMonthHtml, /id="codex-hourly-detail-2026-11-29"/);
     // Sessions role filter buttons
-    assert.match(agHtml, /data-role="root"/);
-    assert.match(agHtml, /data-role="subagent"/);
-    // Projects Unattributed row
-    assert.match(agHtml, /Unattributed/);
-    assert.match(agHtml, /Antigravity transcripts do not record workspace paths/);
+    provider.currentTab = 'sessions';
+    const agSessionsHtml = provider.getMainContent();
+    assert.match(agSessionsHtml, /data-role="root"/);
+    assert.match(agSessionsHtml, /data-role="subagent"/);
+    assert.doesNotMatch(agSessionsHtml, /<option value="checkpoint">/);
+    assert.doesNotMatch(agSessionsHtml, /<td>[^<]*checkpoint[^<]*<\/td>/);
+    // Overview KPI uses .model-details subvalue and omits Turns 0 on model cards
+    provider.currentTab = 'overview';
+    const agOverviewHtml = provider.getMainContent();
+    assert.match(agOverviewHtml, /<div class="summary-item"><div class="label">Sessions<\/div><div class="value">\d+<\/div><div class="model-details">/);
+    assert.doesNotMatch(agOverviewHtml, /<span class="model-stat-label">Turns<\/span><strong>0<\/strong>/);
+    // Projects Unattributed row + enriched Model Breakdown table
+    provider.currentTab = 'projects';
+    const agProjectsHtml = provider.getMainContent();
+    assert.match(agProjectsHtml, /Unattributed/);
+    assert.match(agProjectsHtml, /multiple registered folders/);
+    assert.match(agProjectsHtml, /gemini-2\.5-pro/);
+    assert.match(agProjectsHtml, /class="project-name-text"/);
+
+    // Codex sessions omit raw "unknown" effort string in table cells
+    provider.currentProvider = 'codex';
+    provider.codexView = {
+      snapshotDay: '2026-11-29',
+      timeZone: 'UTC',
+      allTime: { indexedSubtotal: false, total: { processed: 100, fresh: 50, cachedInput: 50, input: 100, output: 10, reasoning: 0 }, models: [], efforts: [], rootTasks: 1, childThreads: 0, approvalReviewerThreads: 0, cacheShare: 0.5, durationMs: 60000, structural: { patchCalls: 0, toolCalls: 0, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 0 } },
+      today: { total: { processed: 100, fresh: 50, cachedInput: 50, input: 100, output: 10, reasoning: 0 }, models: [], efforts: [], rootTasks: 1, childThreads: 0, approvalReviewerThreads: 0, cacheShare: 0.5, durationMs: 60000, structural: { patchCalls: 0, toolCalls: 0, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 0 }, hourly: [] },
+      last7Days: { total: { processed: 100, fresh: 50, cachedInput: 50, input: 100, output: 10, reasoning: 0 }, models: [], efforts: [], rootTasks: 1, childThreads: 0, approvalReviewerThreads: 0, cacheShare: 0.5, durationMs: 60000, structural: { patchCalls: 0, toolCalls: 0, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 0 } },
+      last30Days: { total: { processed: 100, fresh: 50, cachedInput: 50, input: 100, output: 10, reasoning: 0 }, models: [], efforts: [], rootTasks: 1, childThreads: 0, approvalReviewerThreads: 0, cacheShare: 0.5, durationMs: 60000, structural: { patchCalls: 0, toolCalls: 0, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 0 } },
+      daily: [],
+      last30DaysDaily: [],
+      monthly: [],
+      recentThreads: [],
+      limits: [],
+      limit: null,
+      periodCoverage: { asOfDay: '2026-11-29', allTime: { complete: true }, last30Days: { complete: true }, last7Days: { complete: true }, today: { complete: true } },
+      coverage: { indexedFiles: 1, totalFiles: 1, indexedBytes: 100, totalBytes: 100, complete: true },
+      get readUsageRange() { return undefined; },
+    };
+    provider.getCodexRange = () => ({
+      sessions: [{
+        sessionKey: 'codex-1',
+        viewKey: 'v1',
+        title: 'Unknown effort check',
+        role: 'root',
+        projectName: 'Repo',
+        projectViewKey: 'repo-1',
+        models: ['gpt-5.6-sol'],
+        efforts: ['unknown'],
+        observedAt: fixedNow,
+        durationMs: 60_000,
+        dayMembership: ['2026-11-29'],
+        structural: { patchCalls: 0, toolCalls: 0, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 0 },
+        apiEquivalent: { equivalentUsd: 0.01, freshInputUsd: 0.005, cachedInputUsd: 0.002, outputUsd: 0.003, pricedTokens: 100, totalTokens: 100, pricingCoverage: 1 },
+        total: { processed: 100, fresh: 50, cachedInput: 50, input: 100, output: 10, reasoning: 0 },
+      }],
+    });
+    const codexSessionsHtml = provider.renderSessionData('codex');
+    assert.match(codexSessionsHtml, /<td data-session-effort title="—">—<\/td>/);
+    assert.doesNotMatch(codexSessionsHtml, /<td data-session-effort[^>]*>unknown<\/td>/);
+    provider.currentProvider = 'antigravity';
 
     // Month -> Day host drilldown HTML for All Time
     const monthHtml = provider.renderAntigravityMonthDailyDetail(

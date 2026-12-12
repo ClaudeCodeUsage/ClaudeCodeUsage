@@ -1,4 +1,4 @@
-import { test, expect, openAntigravity, openCompare } from './support/app.mjs';
+import { test, expect, openAntigravity, openCompare, openOverviewRange } from './support/app.mjs';
 
 test('provider tabs include Antigravity (Beta) and support 4-tab keyboard navigation', async ({ page }) => {
   await openAntigravity(page, { fixture: 'antigravity-quota' });
@@ -19,33 +19,46 @@ test('provider tabs include Antigravity (Beta) and support 4-tab keyboard naviga
   await expect(page.locator('#provider-tab-compare')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('Antigravity navigates all 6 allowed tabs and omits unsupported Claude/Codex tabs', async ({ page }) => {
+test('Antigravity exposes its four domain tabs, the global ranges, and standalone Settings', async ({ page }) => {
   await openAntigravity(page);
 
-  for (const tab of ['month', 'all', 'sessions', 'projects', 'settings', 'today']) {
+  for (const range of ['today', '7d', '30d', 'all']) await openOverviewRange(page, range);
+  await expect(page.locator('.tabs[role="tablist"]').getByRole('tab')).toHaveCount(4);
+  for (const tab of ['sessions', 'workspaces', 'achievements']) {
     await page.locator(`#tab-${tab}`).click();
     await expect(page.locator(`#${tab}`)).toHaveClass(/active/);
     await expect(page.locator(`#tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
   }
+  await expect(page.locator('#tab-insights')).toHaveCount(0);
+  await page.locator('#tab-workspaces').click();
+  await expect(page.locator('[data-workspace-tab="branches"], [data-workspace-tab="workflows"]')).toHaveCount(0);
+  await page.locator('#tab-settings').click();
+  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#settings')).toBeVisible();
+});
 
-  for (const hiddenTab of ['branches', 'workflows', 'content', 'achievements']) {
-    await expect(page.locator(`#tab-${hiddenTab}`)).toHaveCount(0);
-  }
+test('three-provider gallery shows all Antigravity and tri-provider cards', async ({ page }) => {
+  await openAntigravity(page, { fixture: 'three-provider' });
+  await page.locator('#tab-achievements').click();
+  await expect(page.locator('#achievements')).toBeVisible();
+  await expect(page.locator('.achievement-card')).toHaveCount(68);
+  await expect(page.locator('[data-achievement-series="tri-provider-days"]')).toBeVisible();
+  await expect(page.locator('[data-achievement-series="antigravity-api-total"]')).toBeVisible();
 });
 
 test('Last 30 Days Day->Hour expands zero-IPC and All Time Month->Day loads via host round-trip', async ({ page }) => {
   await openAntigravity(page);
 
   // Zero-IPC Day -> Hour in Last 30 Days
-  await page.locator('#tab-month').click();
-  const hourlyToggle = page.locator('#month [data-codex-hourly-toggle][data-date="2026-07-20"]');
+  await openOverviewRange(page, '30d');
+  const hourlyToggle = page.locator('#overview [data-codex-hourly-toggle][data-date="2026-07-20"]');
   await hourlyToggle.click();
   await expect(hourlyToggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#codex-hourly-detail-2026-07-20')).toBeVisible();
 
   // All Time Month -> Day host round-trip
-  await page.locator('#tab-all').click();
-  const monthBtn = page.locator('#all .daily-row[data-date="2026-07"] .detail-button');
+  await openOverviewRange(page, 'all');
+  const monthBtn = page.locator('#overview .daily-row[data-date="2026-07"] .detail-button');
   await monthBtn.click();
 
   const messages = await page.evaluate(() => window.__ccuPostedMessages);
@@ -71,7 +84,7 @@ test('Last 30 Days Day->Hour expands zero-IPC and All Time Month->Day loads via 
 
 test('Sessions filters by role and model, Projects shows Unattributed, and Settings shows inline customModelPricing errors', async ({ page }) => {
   await openAntigravity(page);
-
+  await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
   const rows = page.locator('#sessions tr.sort-row');
   await expect(rows).toHaveCount(2);
@@ -89,9 +102,9 @@ test('Sessions filters by role and model, Projects shows Unattributed, and Setti
   await expect(rows.filter({ hasText: 'ag-root-1' })).toBeVisible();
   await expect(rows.filter({ hasText: 'ag-sub-2' })).toBeHidden();
 
-  await page.locator('#tab-projects').click();
-  await expect(page.locator('#projects')).toContainText('Unattributed');
-  await expect(page.locator('#projects')).toContainText('Antigravity transcripts do not record workspace paths');
+  await page.locator('#tab-workspaces').click();
+  await expect(page.locator('#workspaces')).toContainText('Unattributed');
+  await expect(page.locator('#workspaces')).toContainText('multiple registered folders');
 
   await page.locator('#tab-settings').click();
   const pricingInput = page.locator('#set_customModelPricing');
@@ -124,4 +137,39 @@ test('Share & compare includes Antigravity (Beta) and 3-provider option when thr
   await expect(page.locator('#provider-panel')).toContainText('Antigravity (Beta)');
   await expect(page.locator('#combinedHeatmapProvider option[value="all"]')).toHaveCount(1);
   await expect(page.locator('#combinedHeatmapProvider option[value="antigravity"]')).toHaveCount(1);
+});
+
+test('inferred project opens only matching Antigravity sessions and survives a reload', async ({ page }) => {
+  await openAntigravity(page, { fixture: 'antigravity-projects', locale: 'zh-CN' });
+  await openOverviewRange(page, 'all');
+  await page.locator('#tab-workspaces').click();
+  const project = page.locator('#workspaces .project-name').filter({ hasText: 'Atlas & Co' });
+  await expect(project).toContainText('推定');
+  await expect(page.locator('#workspaces')).toContainText('未归属项目');
+  await project.locator('[data-session-drilldown="project"]').click();
+  const active = page.locator('#sessions [data-session-row]:visible');
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText('ag-root-1');
+  await expect(active).toContainText('Atlas & Co');
+  await expect(page.locator('#sessions')).not.toContainText('private-key');
+  await page.clock.runFor(300);
+  await page.reload();
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText('Atlas & Co');
+
+  // When matching is disabled the next panel has no inferred projects.
+  const url = new URL(page.url());
+  url.pathname = '/__harness_panel__';
+  url.searchParams.set('fixture', 'antigravity');
+  url.searchParams.set('tab', 'sessions');
+  url.searchParams.set('timeRange', 'all');
+  const response = await page.request.get(url.href);
+  expect(response.ok()).toBe(true);
+  await page.evaluate(panel => dispatchEvent(new MessageEvent('message', { data: {
+    ...panel, command: 'dashboardDataPatch', mode: 'active-panel', revision: 10,
+    documentId: window.__ccuPostedMessages.find(m => m.command === 'localDataClientReady').documentId,
+  } })), await response.json());
+  await page.clock.runFor(300);
+  await expect(active).toHaveCount(2);
+  await expect(page.locator('[data-session-remove-filter="project"]')).toHaveCount(0);
 });

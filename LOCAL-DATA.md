@@ -5,9 +5,8 @@ only bounded derived state needed for fast refresh and reset-aware estimates,
 and never treats API-equivalent cost as a bill.
 
 This page is the current inventory and versioned data-contract supplement for
-version 2.5.0, combining achievements and compressed-log
-compatibility. The
-historical v2.3.1 field-level baseline is in
+version 2.6.0. It covers persisted usage indexes, dashboard state, sharing,
+quota history, and achievements. The historical v2.3.1 field-level baseline is in
 [`docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md).
 The later compression, sharing, quota-pace and achievement sections here govern their added
 runtime/persistent fields and exact clearing rules, including the canonical v2
@@ -18,7 +17,7 @@ credential, account-separation or explicit-network-consent restrictions.
 
 | Data class | Source | What is retained by the extension | Retention and clearing | Remote interaction |
 |---|---|---|---|---|
-| Claude usage records | Claude Code's local `projects/**/*.jsonl` | Runtime usage records and an in-memory per-file index; bounded prompt samples only when content analysis is enabled | Released on window reload/exit. Data controls never touch source logs; the separately opt-in Session Actions feature may move one exactly confirmed log to the OS trash (recoverable) | None unless the user separately previews and sends an advice request |
+| Claude usage records | Claude Code's local `projects/**/*.jsonl` | Runtime usage records plus a bounded disk-persisted P1c incremental index (`claude-index-v1-<hmac>.json` keyed by anonymous HMAC file IDs under `ccu.claude.machineSalt`: byte offsets, numeric tokens including exact thinking/effort/5m-vs-1h cache splits, `cost-state` durations/line deltas, compaction counts, skill/agent tags — zero raw paths, titles, or prompt bodies persisted); bounded prompt samples in memory only when content analysis is enabled | Until rebuild (`rebuild-claude-index`), explicit clear, schema replacement, or host removal; runtime prompt samples release on reload/exit. Data controls never touch source logs | None unless the user separately previews and sends an advice request |
 | Codex usage records | `.jsonl` and `.jsonl.zst` regular files recursively under `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions` | A schema-3 incremental index of pseudonymous file keys, decoded offsets, numeric usage, dates, model/effort, sanitized structural aggregates, and optional compressed-source fingerprints/EOF marker | Until rebuild, explicit clear, schema replacement, or host removal | None |
 | Codex titles | Exactly `$CODEX_HOME/session_index.jsonl` | `id → thread_name` is streamed for runtime display; titles are not written to the index | Runtime only | None |
 | Quota observations | Claude's official quota response or structured Codex rate-limit events | Provider, machine-local anonymous account epoch, observed/reset time, period, used/remaining fraction, anonymous window identity, source, confidence, and quality flags; separately, an account-neutral list of at most 16 Claude scope names (the model or surface a scoped cap applies to), used only to name a cap shown from another window's observation after it matches the stored window identity | At most 180 days and 512 observations per provider/account/period after boundary-preserving compaction; clear separately or with all derived data. Any clear covering Claude also removes the scope-name list | Claude quota lookup contacts Anthropic when enabled; an expired Claude token is refreshed with Anthropic and written back to its credential source. Codex quota evidence is local |
@@ -29,6 +28,70 @@ credential, account-separation or explicit-network-consent restrictions.
 | Advice evidence | Derived local aggregates and explicit feedback | Coarse observations, recommendations, ratings, snoozes, comparable-task metrics, coverage, and versions | Bounded local ledger; clear independently | Nothing by default; only the exact previewed request is sent after a separate action |
 | Local achievements (2.5.0) | Verified numeric usage and deliberate allowlisted local actions | A ≤64 KiB award envelope with public IDs, sequence/reason/unread state and optional first-record day/zone; safe setting-key/feature enums (never values), hour-streak maximum and qualified four-week peak | Default on; off stops new grants and extra proof work. Clear all removes exact achievement state and retains only an empty clear fence | None; sharing requires explicit local preview/export, not GitHub authentication |
 | Advice API key | User-provided secret | Secret value in VS Code SecretStorage only | Until the key or all derived data is cleared | Used only as the authorization credential for the explicitly configured endpoint |
+
+## Usage reports, budgets and settings backups (2.6.0)
+
+CSV and JSON reports use indexed data for the selected provider and dates. Session and
+project exports can include rows beyond the dashboard display limits. Session numbers
+are local to each file. Titles, raw session IDs, prompts and replies are omitted.
+Review project basenames, model identifiers, activity times, usage and estimates before
+sharing. Codex daily reports record `threads` and leave the message count blank.
+In Compare, `partial` marks incomplete index coverage. It does not certify pricing
+coverage. Costs and per-session averages stay provider-specific. Unavailable totals
+use empty CSV cells or JSON `null`.
+
+Daily and monthly budgets use available estimates from enabled providers in the
+configured time zone, independent of dashboard date filters. Quota and budget
+notifications default off. Fired thresholds live in this extension host's memory.
+Budgets do not limit actual usage.
+
+Settings backups can include budgets. They exclude free text such as custom model
+prices and status bar templates, credentials, personal context, paths and permissions
+for quota lookups and session actions. Imports validate the JSON file (up to 64 KiB),
+skip ineligible preferences and require confirmation before writing.
+Failed writes trigger a rollback attempt.
+Check settings if storage remains unavailable. Reports and backups go to the location
+you select. The extension does not upload them or remove them when clearing local data.
+
+## Claude index, dashboard restore, and session drawer (2.6.0)
+
+Claude stores a rebuildable schema-1 checkpoint in VS Code extension global
+storage as `claude-index-v1-<hmac>.json`. The filename binds the resolved source
+directory to a machine-local salt. Within the checkpoint, per-file HMAC keys
+identify source contributions. The serializer retains filesystem fingerprints,
+byte offsets, numeric usage and timing, structural analysis, and selected
+sanitized labels such as model and branch names. Prompt markers retain offsets,
+timestamps, and optional branch labels. Raw file paths, working directories,
+conversation titles, and prompt and response bodies stay out of this file.
+Archived logs older than 35 days omit analysis UUID arrays when their events
+are outside the active analysis window. Live appends update in memory and
+checkpoint at most once per 30 seconds, with a final flush on host shutdown.
+The Worker checks the checkpoint against the live source manifest and analysis
+configuration before reuse. Rebuild and Clear All operate on extension-owned
+derived data and leave the provider logs in place.
+
+The host's in-memory `uiStateMirror` accepts the current provider and tab,
+a validated global date range, the Workspaces subview, constrained session
+filter and sort values, selected chart metrics, bounded scroll positions,
+and known disclosure identifiers. Session drill-down restores a civil date
+and opaque keys for model, project, and branch. The mirror does not accept
+raw project paths, display labels, keyword searches, or conversation text.
+VS Code Webview state also stores the validated drill-down selections for
+restoration. The host releases its mirror when the dashboard is disposed.
+
+Opening a Claude session drawer reads up to 16 MiB from the tail of the
+selected local conversation on demand. The host returns bounded turns to the active dashboard document and
+request. Transcript text, search text, and matches are held in memory. Closing
+the drawer clears the displayed turns and search, and no transcript body is
+written to Webview state or extension storage. Codex and Antigravity drawers
+show local usage and structural telemetry.
+
+Windows coordinate automatic refreshes through local index and quota leases.
+A peer can adopt a recent verified index checkpoint from the same source or
+an eligible quota observation from the matched account and window. Index
+checkpoint writes use atomic replacement. Manual refresh and recalibration
+retain their authoritative source checks. This coordination is per local
+storage and source or account scope and adds no remote synchronization.
 
 ## Compressed Codex sources (2.5.0)
 
@@ -76,23 +139,23 @@ See [architecture](ARCHITECTURE.md) for the implementation boundary.
 
 ## What is never cached
 
-Long-term and weekly monetary ranks add only public catalog IDs to the existing envelope: at most 178
+Long-term and weekly monetary ranks add only public catalog IDs to the existing envelope: at most 254
 current records within the unchanged 64 KiB total cap, including auxiliary evidence
 and retained old-rule records. No usage/cost value or source identity is stored per rank.
 Old 144-record v2 envelopes and pins retain provenance;
 new IDs cannot be accepted in v1 or inferred from an old rank. Downgrade readers
 may fail closed without overwriting unknown current records.
 
-The two weekly API-equivalent series each have five levels: Bronze $100, Silver
-$500, Gold $2,500, Platinum $10,000 and Legendary $25,000. Only the last two ranks
-per provider are new; old IDs, thresholds and saved provenance are unchanged.
-The catalog now has 24 monetary conditions within 178 rules and 50 themes. Weekly
-evidence in the released baseline used a completed Monday-start week; the unreleased
+The three weekly API-equivalent series each have five levels: Bronze $100, Silver
+$500, Gold $2,500, Platinum $10,000 and Legendary $25,000. Current catalog totals are
+36 monetary conditions within 254 rules and 68 display themes (covering Claude, Codex, Antigravity,
+combined cross-provider activity, and extension exploration). Weekly
+evidence in the released baseline used a completed Monday-start week; the
 rule-version-3 migration below uses closed rolling seven-day windows in the configured
 timezone with the same frozen reference-price basis. No live weekly receipt, extra
-usage history or storage schema is introduced. The four new IDs are rejected by
+usage history or storage schema is introduced. New IDs are rejected by
 legacy-envelope parsing; a pre-expansion reader fails closed without rewriting
-or clearing either envelope. The reported maximum-envelope fixture is 37,374 bytes
+or clearing either envelope. The reported maximum-envelope fixture is 51,915 bytes
 against the unchanged 65,536-byte cap; this is synthetic validation, not native acceptance.
 
 The compact achievement overview adds no stored fields or source reads. A bounded
@@ -493,7 +556,7 @@ replacement, reset, disable or panel close releases the retained artifact.
 The extension-owned ledger contains only the following validated fields:
 
 - `globalStorage/achievements-v2.json`: the canonical award envelope, at most
-  64 KiB and one current record for each of 178 public rule IDs. Fields are schema/catalog/rule
+  64 KiB and one current record for each of 254 public rule IDs. Fields are schema/catalog/rule
   version, monotonic clear generation/record sequence, four reason enums
   (`existing`, `history`, `usage`, `activity`), unread boolean, optional first-record
   calendar day and timezone, at most six ordered public series pins, automatic/manual
@@ -672,7 +735,7 @@ and accept a local preview before export; no automatic export, sign-in or upload
 
 ## Clear and migration behavior
 
-Separate Command Palette actions rebuild the Codex derived index, clear quota
+Separate Command Palette actions rebuild the Claude or Codex derived index, clear quota
 history, clear advice data, reset UI or sharing preferences, and remove the BYOK
 secret. “Clear all extension-derived data” first lists its targets. These
 maintenance actions stay out of the dashboard Settings tab so it remains
@@ -837,6 +900,7 @@ there is no forced rescan, new file, timer, or change to numeric token accountin
 ## Antigravity (Beta) Provider Supplement
 
 - **Source logs (`R3`)**: Strictly read-only local `transcript.jsonl` files under `~/.gemini/antigravity/brain/<id>/.system_generated/logs/` or `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/` (or user-configured `claudeCodeUsage.antigravity.dataDirectory`). Never modified or deleted.
+- **Project inference** (`antigravity.inferProjects`, on by default, machine-local) uses only the default log locations. Reads the local `folderUri` or `gitFolder.folderUri` resources of `~/.gemini/config/projects/<id>.json` (up to 256 entries, 4 MiB total and 512 folders). For a valid planner step, only the structured `Path` argument of `read_file`, `write_file` or `edit_file` is compared with those folders. It never opens the referenced files. One unique matching directory across the session yields a folder name marked as inferred. No match or conflicting matches leave it unattributed. Folder names are visible in the dashboard and user-requested project and session reports. The derived index stores only machine-keyed digests for the folder and catalog revision, or a conflict marker. Turning matching off hides the labels and drops these fields on the next index refresh. The setting stays out of portable backups.
 - **Derived incremental index (`P1b`)**: Stored atomically in `globalStorageUri/antigravity-index-v1-<hmac>.json` with HMAC-pseudonymized `fileKey` and `sessionKey`, numeric token totals, UTC hour buckets, and quality flags. Raw prompts, response bodies, thinking text, tool arguments, conversation titles, and absolute filesystem paths are never persisted. Cleared via `claudeCodeUsage.rebuildAntigravityIndex` or `claudeCodeUsage.clearAllDerivedData`.
 - **Opt-in quota tracking (`antigravity.quota.enabled`, default `false`)**: When explicitly enabled, invokes the documented `agy -p /usage --output-format json` command without a shell to read remaining fraction windows (`5h`, `weekly`). Raw stdout/stderr and account details are never logged or persisted; sanitized numeric observations stored in `quota-observations-v2.json` (`source: "antigravity-cli-usage"`) are cleared by `clearQuotaHistory` / `clearAllDerivedData`.
 - **Custom model pricing (`customModelPricing`, default `""`)**: Optional user-edited JSON map stored in extension `globalState` (`ccu.setting.customModelPricing`) to price unverified or custom models locally without network calls. Cleared by `clearAllDerivedData` or setting reset.

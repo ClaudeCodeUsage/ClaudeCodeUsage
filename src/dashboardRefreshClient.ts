@@ -6,11 +6,14 @@
 export function getDashboardRefreshClientScript(): string {
   return `
 var __ccuLastDashboardPatchRevision = 0;
+var __ccuLastHydrationPatchRevision = 0;
+var __ccuLastDocumentPatchRevision = 0;
 var __ccuRefreshIdentityAttributes = [
   'aria-controls',
   'data-persist',
   'data-session-id',
   'data-dashboard-tab',
+  'data-time-range',
   'data-date',
   'data-hour',
   'data-group',
@@ -158,8 +161,7 @@ function ccuRefreshScrollerBaseKey(element, panel) {
   if (!element || !element.matches) { return ''; }
   var scope = ccuRefreshScope(element, panel);
   var allowedScopeIds = [
-    'today', 'month', 'all', 'sessions', 'projects', 'content',
-    'branches', 'workflows', 'settings'
+    'overview', 'sessions', 'workspaces', 'insights', 'achievements', 'settings'
   ];
   var scopeId = scope !== panel && allowedScopeIds.indexOf(scope.id) !== -1
     ? scope.id
@@ -388,6 +390,7 @@ function ccuCaptureTransientControl(element, panel) {
   if (typeof element.selectionStart === 'number' && typeof element.selectionEnd === 'number') {
     state.selectionStart = element.selectionStart;
     state.selectionEnd = element.selectionEnd;
+    state.selectionDirection = element.selectionDirection;
   }
   return state;
 }
@@ -438,7 +441,7 @@ function ccuRestoreTransientControls(context, panel) {
       typeof saved.selectionEnd === 'number' &&
       typeof control.setSelectionRange === 'function'
     ) {
-      try { control.setSelectionRange(saved.selectionStart, saved.selectionEnd); } catch (e) {}
+      try { control.setSelectionRange(saved.selectionStart, saved.selectionEnd, saved.selectionDirection); } catch (e) {}
     }
   });
 }
@@ -451,7 +454,12 @@ function ccuResolveRefreshFocus(descriptor, panel) {
       (target.matches && target.matches(':disabled'))) { return null; }
   return target;
 }
-function ccuRestoreRefreshPosition(context, panel) {
+function ccuRestoreRefreshPosition(context, panel, isHydration) {
+  if (isHydration) {
+    if (typeof restoreScrollPosition === 'function') restoreScrollPosition();
+    else __ccuUiReady = true;
+    return;
+  }
   requestAnimationFrame(function() {
     requestAnimationFrame(function() {
       var anchor = context.anchor
@@ -485,18 +493,27 @@ function ccuRestoreRefreshPosition(context, panel) {
   });
 }
 
-function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds) {
+function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds, isHydration) {
   if (ccuProviderName() !== 'compare') {
-    try { localStorage.setItem('ccu.activeTab', tab); } catch (e) {}
+    if (!isHydration) {
+      try { localStorage.setItem('ccu.activeTab', tab); } catch (e) {}
+      if (typeof ccuReadUiState === 'function' && typeof ccuWriteUiState === 'function' && ccuReadUiState().activeTab !== tab) {
+        ccuWriteUiState('activeTab', tab);
+      }
+    }
     showTab(tab, true);
   }
   restoreSessionFilter();
+  if (typeof syncClaudeQuotaPaceDedup === 'function') {
+    syncClaudeQuotaPaceDedup();
+  }
   restorePersistedDetails();
   restoreAchievementFilter();
   restoreClaudeDrilldownDetails();
   restoreCodexHourlyDetails();
   restoreSessionDetails();
   restoreTableSorts(panel);
+  if (typeof ccuRestoreSessionSort === 'function') ccuRestoreSessionSort();
   restoreChartMetrics(panel);
   initializeChartDrilldowns(panel);
   initializeHourlyOverviewSelections(panel);
@@ -506,6 +523,9 @@ function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds)
   restoreShareCardDraft();
   restoreProjectMatrixState(panel);
   ccuRestoreTransientControls(context, panel);
+  if (typeof settingsUx !== 'undefined') settingsUx.restore();
+  if (typeof ccuRestorePortabilityStatus === 'function') ccuRestorePortabilityStatus();
+  if (typeof ccuInitializeHeatmapDrilldowns === 'function') ccuInitializeHeatmapDrilldowns();
   scSyncPreviewStatus();
   // Display hydration is not a deliberate preview or export action. Reapply
   // saved choices against the newly earned badges and recalculate capacity.
@@ -516,23 +536,80 @@ function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds)
   ccuRestoreAdvicePreviews(context.advicePreviews, adviceSnapshotIds);
   formatOptSettings();
   requestLocalDataInventoryForVisibleSettings();
-  ccuRestoreRefreshPosition(context, panel);
+  var handledPostHydration = typeof ccuApplyPostHydrationActions === 'function'
+    ? ccuApplyPostHydrationActions(tab)
+    : false;
+  if (handledPostHydration) __ccuUiReady = true;
+  else ccuRestoreRefreshPosition(context, panel, isHydration);
 }
 
 function ccuApplyDashboardDataPatch(message) {
   var revision = message && message.revision;
   if (!Number.isSafeInteger(revision) || revision <= 0) { return false; }
-  if (revision <= __ccuLastDashboardPatchRevision) {
+  var isActivePanel = message.mode === 'active-panel';
+  var isHydration = isActivePanel && message.hydration === true;
+  // The host uses one sequence for both lanes. The browser fixture uses
+  // separate sequences to inject synthetic live and hydration messages.
+  if (message.documentId !== undefined) {
+    if (message.documentId !== __ccuDocumentId) { return false; }
+    if (revision <= __ccuLastDocumentPatchRevision) {
+      vscode.postMessage({ command: 'dashboardDataPatchAck', revision: revision, ok: true });
+      return true;
+    }
+  } else if (isHydration) {
+    if (revision <= __ccuLastHydrationPatchRevision) {
+      vscode.postMessage({ command: 'dashboardDataPatchAck', revision: revision, ok: true });
+      return true;
+    }
+  } else if (revision <= __ccuLastDashboardPatchRevision) {
     vscode.postMessage({ command: 'dashboardDataPatchAck', revision: revision, ok: true });
     return true;
   }
   var panel = document.getElementById('provider-panel');
+  if (message.mode === 'compare-range') {
+    var oldUsage = panel && panel.querySelector('#compare-usage');
+    var replacement = document.createElement('template');
+    if (oldUsage && message.provider === 'compare' && ccuProviderName() === 'compare' &&
+        message.tab === 'all' && typeof message.html === 'string' &&
+        message.html.length <= 32 * 1024 * 1024 && !/<script(?:\\s|>)/i.test(message.html)) {
+      replacement.innerHTML = message.html.trim();
+    }
+    var nextUsage = replacement.content.firstElementChild;
+    var ok = !!(nextUsage && nextUsage.id === 'compare-usage' && replacement.content.childElementCount === 1);
+    if (ok) {
+      oldUsage.replaceWith(nextUsage);
+      if (message.documentId !== undefined) __ccuLastDocumentPatchRevision = revision;
+      else __ccuLastDashboardPatchRevision = revision;
+    }
+    vscode.postMessage({ command: 'dashboardDataPatchAck', revision: revision, ok: ok });
+    return ok;
+  }
+  var allowedTabs = ['overview', 'sessions', 'workspaces', 'insights', 'achievements', 'settings'];
+  var incomingTab = message.tab ?? message.activeTab;
+  var route = message.provider === 'compare' || allowedTabs.indexOf(incomingTab) !== -1
+    ? undefined
+    : resolveDashboardRoute(incomingTab);
+  var patchTab = route && !route.subTab ? route.tab : incomingTab;
+  var targetPanel = isActivePanel && typeof patchTab === 'string' &&
+    (message.panelId === incomingTab || message.panelId === patchTab)
+    ? document.getElementById(patchTab)
+    : null;
+  var bannerValid = !isActivePanel ||
+    message.quotaBannerHtml === undefined ||
+    (typeof message.quotaBannerHtml === 'string' &&
+      message.quotaBannerHtml.length <= 1024 * 1024 &&
+      !/<script(?:\\s|>)/i.test(message.quotaBannerHtml));
   var valid = panel &&
-    (message.provider === 'claude' || message.provider === 'codex' || message.provider === 'compare') &&
+    (message.provider === 'claude' ||
+      message.provider === 'codex' ||
+      message.provider === 'antigravity' ||
+      message.provider === 'compare') &&
     message.provider === ccuProviderName() &&
-    (message.provider === 'compare' ? message.tab === 'all' :
-      ['today', 'month', 'all', 'sessions', 'projects', 'content', 'branches', 'workflows', 'achievements', 'settings']
-        .indexOf(message.tab) !== -1) &&
+    (message.provider === 'compare'
+      ? (!isActivePanel && patchTab === 'all')
+      : allowedTabs.indexOf(patchTab) !== -1) &&
+    (!isActivePanel || (targetPanel && panel.contains(targetPanel))) &&
+    bannerValid &&
     typeof message.html === 'string' &&
     message.html.length <= 32 * 1024 * 1024 &&
     !/<script(?:\\s|>)/i.test(message.html) &&
@@ -543,17 +620,74 @@ function ccuApplyDashboardDataPatch(message) {
     return false;
   }
   try {
-    var context = ccuCaptureRefreshContext(panel);
+    var selectedPanel = isActivePanel && panel.querySelector('.tab-content.active');
+    var isEmptyHydration = isHydration && selectedPanel === targetPanel && !targetPanel.innerHTML;
+    var context = isEmptyHydration
+      ? { controls: [], advicePreviews: [], localScrollPositions: [], scrollY: window.scrollY }
+      : ccuCaptureRefreshContext(panel);
     if (__ccuScrollSaveTimer) {
       clearTimeout(__ccuScrollSaveTimer);
       __ccuScrollSaveTimer = 0;
     }
     __ccuScrollDirty = false;
     __ccuUiReady = false;
-    panel.innerHTML = message.html;
-    __claudeLast30HoursByDay = message.claudeLast30HoursByDay;
-    __ccuLastDashboardPatchRevision = revision;
-    ccuRestoreDashboardUiAfterPatch(context, panel, message.tab, message.adviceSnapshotIds);
+    var timeRange = message.activeTimeRange === undefined
+      ? route?.timeRange
+      : normalizeGlobalTimeRange(message.activeTimeRange) ?? route?.timeRange;
+    if (timeRange) ccuApplyTimeRange(timeRange);
+    if (isActivePanel) {
+      targetPanel.innerHTML = message.html;
+      targetPanel.setAttribute('data-panel-hydrated', 'true');
+      if (typeof message.quotaBannerHtml === 'string') {
+        var bannerHost = document.getElementById('ccu-quota-banner');
+        if (bannerHost && panel.contains(bannerHost) && bannerHost.innerHTML !== message.quotaBannerHtml) {
+          bannerHost.innerHTML = message.quotaBannerHtml;
+        }
+      }
+      if (message.invalidateOtherTabs === true) {
+        panel.querySelectorAll('.tab-content').forEach(function(other) {
+          if (other !== targetPanel) {
+            other.setAttribute('data-panel-hydrated', 'false');
+            // Keep a late refresh from destroying the newly selected view
+            // and its focused control before the follow-up patch arrives.
+            if (other !== selectedPanel) other.innerHTML = '';
+          }
+        });
+      }
+      if (
+        patchTab === 'overview' ||
+        Object.keys(message.claudeLast30HoursByDay).length > 0
+      ) {
+        __claudeLast30HoursByDay = message.claudeLast30HoursByDay;
+      }
+    } else {
+      // A full provider refresh must not discard a partially edited date or
+      // an open validation message. Normal active-panel patches leave it intact.
+      var rangeControls = message.provider !== 'compare' && document.getElementById('dashboard-time-range');
+      panel.innerHTML = message.html;
+      if (rangeControls) {
+        document.getElementById('dashboard-time-range')?.replaceChildren(...rangeControls.childNodes);
+      }
+      __claudeLast30HoursByDay = message.claudeLast30HoursByDay;
+    }
+    if (message.documentId !== undefined) {
+      __ccuLastDocumentPatchRevision = revision;
+    } else if (isHydration) {
+      __ccuLastHydrationPatchRevision = revision;
+    } else {
+      __ccuLastDashboardPatchRevision = revision;
+    }
+    var selectedTab = selectedPanel ? selectedPanel.id : patchTab;
+    if (timeRange) ccuSaveNavigationState(selectedTab);
+    ccuRestoreDashboardUiAfterPatch(context, panel, selectedTab, message.adviceSnapshotIds, isEmptyHydration);
+    // A slow refresh may invalidate the tab selected after its request.
+    // Keep the user's selection and request the missing content.
+    if (selectedPanel && selectedPanel.getAttribute('data-panel-hydrated') === 'false') {
+      vscode.postMessage({ command: 'hydrateTabPanel', tab: selectedTab, documentId: __ccuDocumentId });
+    }
+    if (typeof ccuSetRefreshButtonBusy === 'function') {
+      ccuSetRefreshButtonBusy(false);
+    }
     vscode.postMessage({ command: 'dashboardDataPatchAck', revision: revision, ok: true });
     return true;
   } catch (e) {
@@ -588,6 +722,11 @@ window.addEventListener('scroll', function() {
   if (__ccuScrollPatchPending) { ccuScheduleScrollPatchQuiet(); }
 }, { passive: true });
 function ccuQueueDashboardDataPatch(message) {
+  if (message && message.documentId !== undefined && message.documentId !== __ccuDocumentId) { return; }
+  if (message && message.mode === 'active-panel' && message.hydration === true) {
+    ccuApplyDashboardDataPatch(message);
+    return;
+  }
   if (!__ccuScrollPatchPending && performance.now() - __ccuLastScrollEventAt >= 120) {
     ccuApplyDashboardDataPatch(message);
     return;

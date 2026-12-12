@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises';
+import { AntigravityProjectCatalog, mergeProjectKey, projectKeyForFileCall } from './antigravityProjectMatch';
 import { ProviderThreadRole } from '../providerTypes';
 import {
   AntigravityFileParseResult,
@@ -16,6 +17,7 @@ function incrementFlag(flags: Record<string, number>, flag: AntigravityQualityFl
 }
 
 export interface AntigravityParseOptions {
+  projectCatalog?: AntigravityProjectCatalog;
   initialState?: {
     sawUserInput?: boolean;
     sawSystemHeader?: boolean;
@@ -33,6 +35,7 @@ export function parseAntigravityBytes(
   options: AntigravityParseOptions = {},
 ): AntigravityFileParseResult {
   const steps = new Map<number, AntigravityParsedStep>();
+  const projectSteps = options.projectCatalog ? new Map<number, string | null | undefined>() : undefined;
   const qualityFlags: Record<string, number> = Object.create(null);
   let sawUserInput = Boolean(options.initialState?.sawUserInput);
   let sawSystemHeader = Boolean(options.initialState?.sawSystemHeader);
@@ -114,15 +117,26 @@ export function parseAntigravityBytes(
     if (rowType !== 'PLANNER_RESPONSE' && rowType !== 'CHECKPOINT' && !hasAnyTokenField) {
       continue;
     }
-    if (!hasAnyTokenField) {
-      continue;
-    }
-
     const rawStepIndex = row.step_index;
     const stepIndex =
       typeof rawStepIndex === 'number' && Number.isSafeInteger(rawStepIndex) && rawStepIndex >= 0
         ? rawStepIndex
         : -1;
+    // Keep file evidence independent of token and timestamp validity. A later
+    // revision of the same planner step replaces only that step's evidence.
+    if (stepIndex >= 0 && projectSteps && options.projectCatalog && rowType === 'PLANNER_RESPONSE') {
+      let projectKey: string | null | undefined;
+      if (Array.isArray(row.tool_calls)) {
+        for (const call of row.tool_calls) {
+          if (!call || typeof call !== 'object') continue;
+          projectKey = mergeProjectKey(projectKey, projectKeyForFileCall(options.projectCatalog, call));
+          if (projectKey === null) break;
+        }
+      }
+      projectSteps.set(stepIndex, projectKey);
+      maxStepIndex = Math.max(maxStepIndex, stepIndex);
+    }
+    if (!hasAnyTokenField) continue;
     if (stepIndex < 0) {
       incrementFlag(qualityFlags, 'invalid-token-count');
       continue;
@@ -168,7 +182,7 @@ export function parseAntigravityBytes(
     let subagentInvocations = 0;
     if (Array.isArray(row.tool_calls)) {
       for (const tc of row.tool_calls) {
-        if (tc && typeof tc === 'object' && (tc as { name?: unknown }).name === 'invoke_subagent') {
+        if (tc && typeof tc === 'object' && tc.name === 'invoke_subagent') {
           subagentInvocations += 1;
         }
       }
@@ -212,6 +226,7 @@ export function parseAntigravityBytes(
     sawUserInput,
     sawSystemHeader,
     steps,
+    ...(projectSteps ? { projectSteps } : {}),
     maxStepIndex,
     hadDuplicateStepIndex,
     byteOffset: processedOffset,

@@ -24,12 +24,12 @@ const knownAwardIds = new Set<string>(ACHIEVEMENT_DEFINITIONS.map(rule => rule.i
 
 /** Current recognized family capacity, not usage proof or selected-tab preference. */
 export function modelRainbowNextEligibility(
-  target: number, providers: { claude?: boolean; codex?: boolean },
+  target: number, providers: { claude?: boolean; codex?: boolean; antigravity?: boolean },
 ): boolean | undefined {
   const formal = ACHIEVEMENT_DEFINITIONS.some(rule =>
     (rule.id === 'model-rainbow' || rule.id.startsWith('model-rainbow-')) && rule.target === target);
   if (!formal || typeof providers.claude !== 'boolean' || typeof providers.codex !== 'boolean') return;
-  const capacity = (providers.claude ? 4 : 0) + (providers.codex ? 3 : 0);
+  const capacity = (providers.claude ? 4 : 0) + (providers.codex ? 3 : 0) + (providers.antigravity ? 3 : 0);
   return target <= capacity;
 }
 
@@ -77,17 +77,19 @@ export function projectAchievementRecords(records: readonly AchievementRecord[],
 
 /** Similar counters share one showcase slot, not one award identity. */
 export function achievementOverviewTopic(key: string): string {
-  if (key==='cumulative-volume' || /^(claude|codex)-api-total$/.test(key)) return 'resource-volume';
-  if (/^(claude|codex)-api-week$/.test(key)) return 'weeks';
-  if (/^(claude|codex)-api-(session|task)$/.test(key)) return 'resource-volume';
-  if (/^(astra|sol|luna|sonnet|opus|haiku|fable)-days$/.test(key)) return 'activity';
-  if (/^(astra|sol|luna|sonnet|opus|haiku|fable)-(regular|main|cannon|worker|volume|sessions)$/.test(key) || key === 'fable-relay') return 'models';
+  if (key==='cumulative-volume' || /^(claude|codex|antigravity)-api-total$/.test(key)) return 'resource-volume';
+  if (/^(claude|codex|antigravity)-api-week$/.test(key)) return 'weeks';
+  if (/^(claude|codex|antigravity)-api-(session|task)$/.test(key)) return 'resource-volume';
+  if (/^(astra|sol|luna|sonnet|opus|haiku|fable)-days$/.test(key) || /^antigravity-gemini-(pro|neon|flash)-days$/.test(key)) return 'activity';
+  if (/^(astra|sol|luna|sonnet|opus|haiku|fable)-(regular|main|cannon|worker|volume|sessions)$/.test(key) || key === 'fable-relay' ||
+      /^antigravity-gemini-(pro|neon|flash)$/.test(key) || key === 'antigravity-sessions') return 'models';
   if (key.startsWith('weekly-')) return 'weeks';
-  if (/^(active-|streak-machine|dual-provider-)/.test(key)) return 'activity';
+  if (/^(active-|streak-machine|dual-provider-|tri-provider-)/.test(key)) return 'activity';
   if (/^(settings-|safe-feature-|local-)/.test(key)) return 'plugin';
-  if (/^(agent-|root-portfolio)/.test(key)) return 'agents';
-  if (/^(same-root-|model-relay-|model-rainbow|three-family-)/.test(key)) return 'model-breadth';
-  if (/^(claude-output|codex-output|codex-cache|claude-cache|cache-wizard)/.test(key)) return 'token-shape';
+  if (/^(agent-|root-portfolio|antigravity-subagents|claude-subagent-orchestrator)/.test(key)) return 'agents';
+  if (/^(same-root-|model-relay-|model-rainbow|three-family-|claude-effort-spectrum)/.test(key)) return 'model-breadth';
+  if (/^(claude-output|codex-output|antigravity-output|codex-cache|antigravity-cache|claude-cache|cache-wizard)/.test(key)) return 'token-shape';
+  if (key === 'claude-skill-craft') return 'skills';
   return key;
 }
 

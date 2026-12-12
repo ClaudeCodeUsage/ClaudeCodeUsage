@@ -178,11 +178,11 @@ test('a gallery settings shortcut focuses the existing opt-out without changing 
   await openCodex(page);
   await page.locator('#tab-achievements').click();
   await page.getByRole('button', { name: 'Achievement settings', exact: true }).click();
-  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#set_enableAchievements')).toBeFocused();
   await expect(page.locator('#set_enableAchievements')).toBeChecked();
   await page.reload();
-  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#tab-settings')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#set_enableAchievements').locator('..')).toBeVisible();
   await page.locator('#set_enableAchievements').focus();
   await page.locator('#set_enableAchievements').press('Space');
@@ -263,11 +263,11 @@ for (const [provider, open] of [['claude', openClaude], ['codex', openCodex]]) {
   test(`sharing returns to the ${provider} gallery with keyboard focus`, async ({ page }) => {
     await open(page, { fixture: 'combined-heatmap' });
     await page.locator('#tab-achievements').click();
-    await page.locator('#achievements button[onclick="openAchievementShare()"] ').click();
+    await page.locator('#achievements button[data-action="openAchievementShare"]').click();
     await openCompare(page, { fixture: 'combined-heatmap', commandTemplate: 'achievements' });
     await page.locator('#achievementShareBack').click();
     await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.filter(message => message.command === 'providerChanged').at(-1)))
-      .toEqual({ command: 'providerChanged', provider, tab: 'achievements' });
+      .toEqual({ command: 'providerChanged', provider, tab: 'achievements', timeRange: 'today', workspaceTab: 'projects' });
     await open(page, { fixture: 'combined-heatmap' });
     await expect(page.locator('#tab-achievements')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#achievementFilter')).toBeFocused();
@@ -332,7 +332,7 @@ test('share selection explains its empty state and waits for the matching previe
   await expect(page.locator('#achievementShareExportBtn')).toBeDisabled();
   await page.locator('#achievementShareBack').click();
   await expect.poll(() => page.evaluate(() => window.__ccuPostedMessages.filter(message => message.command === 'providerChanged').at(-1)))
-    .toEqual({ command: 'providerChanged', provider: 'codex', tab: 'achievements' });
+    .toEqual({ command: 'providerChanged', provider: 'codex', tab: 'achievements', timeRange: 'today', workspaceTab: 'projects' });
   // The harness records provider requests; the extension host is tested separately.
   await openCodex(page, { fixture: 'combined-heatmap' });
   await expect(page.locator('#tab-achievements')).toHaveAttribute('aria-selected', 'true');

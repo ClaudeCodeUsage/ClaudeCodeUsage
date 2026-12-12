@@ -1,0 +1,7 @@
+{
+  "ccu.companion.title": "用量摘要",
+  "ccu.command.switchStatusBarProvider": "切换状态栏服务商",
+  "ccu.command.refreshAllQuotas": "刷新所有配额",
+  "ccu.command.openDashboardSettings": "打开仪表板设置",
+  "ccu.command.exportUsageData": "导出用量数据（CSV / JSON）"
+}

@@ -1401,7 +1401,7 @@ test('Codex production rendering is owned by the provider-aware webview function
     'renderContentData',
     'renderCompositionChart',
   ]) {
-    assert.match(webview, new RegExp(`private ${renderer}\\([\\s\\S]*?provider: SettingProvider`));
+    assert.match(webview, new RegExp(`^  (?:private )?${renderer}\\([\\s\\S]*?provider: SettingProvider`, 'm'));
   }
   assert.match(webview, /renderSettingsPanel\(provider: SettingProvider\)/);
   assert.doesNotMatch(webview, /renderCodexView|getCodexViewStyles|getCodexClientScript/);
@@ -1424,6 +1424,7 @@ test('Codex schema 3 persistence uses semantic AST gates across the complete DTO
     misleadingCopyViolations([
       project.files.find((file) => file.fileName === 'src/codexView.ts')!,
       project.files.find((file) => file.fileName === 'src/i18n.ts')!,
+      ...project.files.filter((file) => file.fileName.startsWith('src/i18n/locales/')),
     ]),
     [],
   );
@@ -1502,7 +1503,7 @@ test('git and VSIX ignores exclude private and development-only material', () =>
   }
 
   const vscodeIgnore = activePatterns('.vscodeignore');
-  for (const pattern of ['.github/**', 'src/**', 'out/test/**', 'AGENTS.md', 'AGENTS.zh-CN.md', 'CLAUDE.md', 'CLAUDE.local.md', 'CONTRIBUTING.md', 'docs/**', '.claude/**', '.agents/**', '.codex/**', '.worktrees/**', '.env', '**/.env', '**/.env.*', '**/secrets.json', '**/*.pem', '**/*.key', '**/*.p12', '**/*.pfx']) {
+  for (const pattern of ['.github/**', 'src/**', 'out/test/**', 'AGENTS.md', 'AGENTS.zh-CN.md', 'CLAUDE.md', 'CLAUDE.local.md', 'CONTRIBUTING.md', 'ARCHITECTURE.md', 'ARCHITECTURE-zh-CN.md', 'LOCAL-DATA.md', 'LOCAL-DATA.zh-CN.md', 'docs/**', '.claude/**', '.agents/**', '.codex/**', '.worktrees/**', '.env', '**/.env', '**/.env.*', '**/secrets.json', '**/*.pem', '**/*.key', '**/*.p12', '**/*.pfx']) {
     assert.ok(vscodeIgnore.has(pattern), `.vscodeignore missing ${pattern}`);
   }
 });
@@ -1601,7 +1602,11 @@ test('all ten README files explain current Codex support without a Beta label', 
 });
 
 test('all provider tabs and settings present Codex without a Beta badge', () => {
-  const i18n = repoFile('src/i18n.ts');
+  const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
+  const i18n = [
+    repoFile('src/i18n.ts'),
+    ...locales.map((locale) => repoFile(`src/i18n/locales/${locale}.ts`)),
+  ].join('\n');
   const settings = repoFile('src/settings.ts');
 
   assert.equal((i18n.match(/codexBeta: 'Codex'/g) ?? []).length, 9);
@@ -1920,7 +1925,7 @@ test('release announcements are exact-version and user-disableable', () => {
 });
 test('Codex settings default to today processed tokens and preserve provider-aware controls', () => {
   const settings = repoFile('src/settings.ts');
-  const webview = repoFile('src/webview.ts');
+  const webview = repoFile('src/webview.ts') + '\n' + repoFile('src/webview/panels/settingsPanel.ts');
   const packageJson = repoFile('package.json');
 
   assert.match(settings, /key:\s*'codex\.enabled'[\s\S]*?default:\s*true/);

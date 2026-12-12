@@ -14,11 +14,14 @@ import {
   AntigravityProviderSnapshot,
 } from './antigravityUsage';
 import { safeAntigravityIndexErrorCode } from './antigravityWorkerProtocol';
+import { readAntigravityProjects, resolveAntigravityProjects } from './antigravityProjects';
+import type { AntigravityProjectCatalog } from './antigravityProjectMatch';
 import { ProviderLimitSnapshot } from '../providerTypes';
 
 export interface AntigravityProviderOptions {
   enabled: boolean;
   dataDirectory?: string;
+  inferProjects?: boolean;
   indexPath: string;
   salt: string;
   quotaEnabled?: boolean;
@@ -29,6 +32,7 @@ export interface AntigravityIndexClientLike {
   refresh(
     input: {
       roots: string[];
+      projectCatalog?: AntigravityProjectCatalog;
       indexPath: string;
       salt: string;
       profile?: 'background' | 'foreground';
@@ -56,6 +60,24 @@ export type AntigravityQuotaFetcher = (options: {
   errorCode?: string;
 }>;
 
+export type AntigravitySharedQuotaResult = {
+  limits: ProviderLimitSnapshot[];
+  primary: ProviderLimitSnapshot | null;
+  errorCode?: string;
+};
+
+export interface AntigravityQuotaSharingHooks {
+  adoptSharedQuota?: () => Promise<AntigravitySharedQuotaResult | null>;
+  coordinateQuotaFetch?: (
+    runLeader: () => Promise<AntigravitySharedQuotaResult | null>,
+  ) => Promise<{
+    role: 'leader' | 'follower';
+    adopted: boolean;
+    result: AntigravitySharedQuotaResult | null;
+  }>;
+  onQuotaFetched?: (limits: ProviderLimitSnapshot[]) => Promise<void>;
+}
+
 export class AntigravityProvider {
   private lastSnapshot: AntigravityProviderSnapshot | null = null;
   private lastLimits: ProviderLimitSnapshot[] = [];
@@ -67,6 +89,10 @@ export class AntigravityProvider {
     private readonly indexClient: AntigravityIndexClientLike = new AntigravityIndexClient(),
     private quotaFetcher?: AntigravityQuotaFetcher,
   ) {}
+
+  get indexPath(): string {
+    return this.options.indexPath;
+  }
 
   setQuotaFetcher(fetcher: AntigravityQuotaFetcher | undefined): void {
     this.quotaFetcher = fetcher;
@@ -81,13 +107,20 @@ export class AntigravityProvider {
     return isAntigravityAvailable(this.options.dataDirectory);
   }
 
+  private projectCatalog() {
+    if (this.options.inferProjects === false || this.options.dataDirectory?.trim()) return undefined;
+    return readAntigravityProjects(this.options.salt);
+  }
+
   async loadPersistedSnapshot(): Promise<AntigravityProviderSnapshot | null> {
     if (!this.options.enabled) return null;
     const loaded = await loadAntigravityIndex(this.options.indexPath);
     if (!loaded || loaded.salt !== this.options.salt) return null;
+    const catalog = await this.projectCatalog();
     const snapshot: AntigravityProviderSnapshot = {
       provider: 'antigravity',
       index: loaded,
+      projectLabels: resolveAntigravityProjects(loaded, catalog),
       limits: this.lastLimits,
       limit: this.lastPrimaryLimit,
       ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),
@@ -96,11 +129,102 @@ export class AntigravityProvider {
     return snapshot;
   }
 
+  private async resolveQuota(options: {
+    profile?: 'background' | 'foreground';
+    quotaEnabled?: boolean;
+    quotaCliPath?: string;
+    quotaSharing?: AntigravityQuotaSharingHooks;
+  }): Promise<void> {
+    const quotaEnabled = options.quotaEnabled ?? this.options.quotaEnabled ?? false;
+    if (!quotaEnabled) {
+      this.lastLimits = [];
+      this.lastPrimaryLimit = null;
+      this.lastQuotaErrorCode = undefined;
+      return;
+    }
+    if (!this.quotaFetcher) {
+      return;
+    }
+    const manual = options.profile === 'foreground';
+    const sharing = options.quotaSharing;
+
+    const applyResult = (quotaResult: AntigravitySharedQuotaResult | null): void => {
+      if (!quotaResult) return;
+      if (quotaResult.limits.length > 0) {
+        this.lastLimits = quotaResult.limits;
+        this.lastPrimaryLimit = quotaResult.primary;
+        this.lastQuotaErrorCode = undefined;
+      } else if (quotaResult.errorCode) {
+        this.lastQuotaErrorCode = quotaResult.errorCode;
+      }
+    };
+
+    const runCliAndPersist = async (): Promise<AntigravitySharedQuotaResult> => {
+      const quotaResult = await this.quotaFetcher!({
+        manual,
+        cliPath: options.quotaCliPath ?? this.options.quotaCliPath,
+      });
+      if (quotaResult.limits.length > 0 && sharing?.onQuotaFetched) {
+        await sharing.onQuotaFetched(quotaResult.limits).catch(() => undefined);
+      }
+      return quotaResult;
+    };
+
+    try {
+      if (!manual && sharing?.adoptSharedQuota) {
+        const adopted = await sharing.adoptSharedQuota().catch(() => null);
+        if (adopted && adopted.limits.length > 0) {
+          applyResult(adopted);
+          return;
+        }
+      }
+      if (sharing?.coordinateQuotaFetch) {
+        const coordinated = await sharing.coordinateQuotaFetch(runCliAndPersist);
+        applyResult(coordinated.result);
+        return;
+      }
+      const fetched = await runCliAndPersist();
+      applyResult(fetched);
+    } catch {
+      this.lastQuotaErrorCode = 'quota-fetch-failed';
+    }
+  }
+
+  /**
+   * Adopt a freshly persisted Antigravity index produced by a peer window
+   * without spawning an indexing Worker, while still resolving shared quota.
+   */
+  async adoptPersistedSnapshot(options: {
+    profile?: 'background' | 'foreground';
+    quotaEnabled?: boolean;
+    quotaCliPath?: string;
+    quotaSharing?: AntigravityQuotaSharingHooks;
+  } = {}): Promise<AntigravityProviderResult | null> {
+    if (!this.options.enabled) return null;
+    const loaded = await loadAntigravityIndex(this.options.indexPath);
+    if (!loaded || loaded.salt !== this.options.salt || !loaded.coverage.complete) return null;
+    const catalog = await this.projectCatalog();
+    if (Object.values(loaded.files).some(file => file.projectCatalogRevision !== catalog?.revision)) return null;
+    await this.resolveQuota(options);
+    const snapshot: AntigravityProviderSnapshot = {
+      provider: 'antigravity',
+      index: loaded,
+      projectLabels: resolveAntigravityProjects(loaded, catalog),
+      limits: this.lastLimits,
+      limit: this.lastPrimaryLimit,
+      ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),
+    };
+    this.lastSnapshot = snapshot;
+    const outcome = loaded.coverage.totalFiles === 0 ? 'unavailable' : 'success';
+    return { outcome, snapshot };
+  }
+
   async refresh(options: {
     profile?: 'background' | 'foreground';
     onProgress?: (progress: AntigravityIndexProgress) => void;
     quotaEnabled?: boolean;
     quotaCliPath?: string;
+    quotaSharing?: AntigravityQuotaSharingHooks;
   } = {}): Promise<AntigravityProviderResult> {
     if (!this.options.enabled) {
       const empty: AntigravityProviderSnapshot = {
@@ -116,9 +240,11 @@ export class AntigravityProvider {
     let lastProgress: AntigravityIndexProgress | undefined;
 
     try {
+      const catalog = await this.projectCatalog();
       const result = await this.indexClient.refresh(
         {
           roots,
+          ...(catalog ? { projectCatalog: catalog } : {}),
           indexPath: this.options.indexPath,
           salt: this.options.salt,
           profile: options.profile ?? 'background',
@@ -129,32 +255,12 @@ export class AntigravityProvider {
         },
       );
 
-      const quotaEnabled = options.quotaEnabled ?? this.options.quotaEnabled ?? false;
-      if (quotaEnabled && this.quotaFetcher) {
-        try {
-          const quotaResult = await this.quotaFetcher({
-            manual: options.profile === 'foreground',
-            cliPath: options.quotaCliPath ?? this.options.quotaCliPath,
-          });
-          if (quotaResult.limits.length > 0) {
-            this.lastLimits = quotaResult.limits;
-            this.lastPrimaryLimit = quotaResult.primary;
-            this.lastQuotaErrorCode = undefined;
-          } else if (quotaResult.errorCode) {
-            this.lastQuotaErrorCode = quotaResult.errorCode;
-          }
-        } catch {
-          this.lastQuotaErrorCode = 'quota-fetch-failed';
-        }
-      } else if (!quotaEnabled) {
-        this.lastLimits = [];
-        this.lastPrimaryLimit = null;
-        this.lastQuotaErrorCode = undefined;
-      }
+      await this.resolveQuota(options);
 
       const snapshot: AntigravityProviderSnapshot = {
         provider: 'antigravity',
         index: result.index,
+        projectLabels: resolveAntigravityProjects(result.index, catalog),
         limits: this.lastLimits,
         limit: this.lastPrimaryLimit,
         ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),
@@ -171,6 +277,7 @@ export class AntigravityProvider {
       return {
         outcome,
         snapshot,
+        indexChanged: result.indexChanged,
         ...(lastProgress ? { progress: lastProgress } : {}),
       };
     } catch (error) {

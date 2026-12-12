@@ -20,7 +20,7 @@ async function gallery(run: (provider: any) => void): Promise<void> {
     const { UsageWebviewProvider } = require('../webview');
     const provider = new UsageWebviewProvider({ extensionPath: '/synthetic' }) as any;
     provider.panel = { webview: { asWebviewUri: (uri: any) => ({ toString: () => '/synthetic/' + uri.fsPath.split('/').at(-1) }) } };
-    provider.providerAvailability = { claude: true, codex: true, codexData: true };
+    provider.providerAvailability = { claude: true, codex: true, codexData: true, antigravity: true, antigravityData: true };
     provider.achievementResults = () => ACHIEVEMENT_DEFINITIONS.map(entry => ({ ...entry, progress: 0, unlocked: false }));
     run(provider);
   } finally { I18n.setLanguage(locale as Parameters<typeof I18n.setLanguage>[0]); (Module as any)._load = load; }
@@ -89,11 +89,14 @@ test('gallery separates series and levels and excludes disabled providers from b
     assert.ok(html.includes(`0 / ${catalogLevelCount} levels`));
     provider.providerAvailability.claude = false;
     const filtered = provider.renderAchievementData();
-    const ids = ACHIEVEMENT_DEFINITIONS.filter(entry => entry.group !== 'claude' && !entry.id.startsWith('dual-provider-'));
+    const ids = ACHIEVEMENT_DEFINITIONS.filter(entry => entry.group !== 'claude' && !entry.id.startsWith('tri-provider-'));
     const series = new Set(ids.map(entry => achievementGalleryKey(entry.id)));
     assert.ok(filtered.includes(`0 / ${series.size} series`));
     assert.ok(filtered.includes(`0 / ${ids.length} levels`));
-    assert.doesNotMatch(filtered, /data-achievement-id="dual-provider-/);
+    assert.doesNotMatch(filtered, /data-achievement-id="tri-provider-/);
+    assert.match(filtered, /data-achievement-id="dual-provider-/);
+    provider.providerAvailability.codex = false;
+    assert.doesNotMatch(provider.renderAchievementData(), /data-achievement-id="dual-provider-/);
   });
 });
 
@@ -302,7 +305,7 @@ test('one compact next target precedes detailed rules for every level', async ()
     const html = provider.renderAchievementData();
     assert.match(html, /class="achievement-next-target"/);
     assert.equal([...html.matchAll(/data-achievement-level="/g)].length, catalogLevelCount);
-    assert.match(html, /onclick="openAchievementSettings\(\)"/);
+    assert.match(html, /data-action="openAchievementSettings"/);
   });
 });
 

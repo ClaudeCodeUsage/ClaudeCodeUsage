@@ -1,4 +1,5 @@
 import type { ClaudeUsageRecord } from './types';
+import type { AntigravityIndexV1 } from './providers/antigravity/antigravityIndex';
 
 const HOUR_MS = 3_600_000;
 
@@ -36,6 +37,30 @@ export function collectClaudeOutputHours(
     if (Number.isSafeInteger(output) && output > 0 && Number.isFinite(timestamp) &&
         timestamp > 0 && timestamp <= nowMs) {
       hours.add(Math.floor(timestamp / HOUR_MS));
+    }
+  }
+  return [...hours].sort((a, b) => a - b);
+}
+
+/** Collect closed UTC output-positive hour IDs from Antigravity's hourly index buckets. */
+export function collectAntigravityOutputHours(
+  index: AntigravityIndexV1 | undefined | null,
+  coverageComplete: boolean,
+  nowMs = Date.now(),
+): number[] {
+  if (!coverageComplete || !index || !index.files) return [];
+  const hours = new Set<number>();
+  for (const file of Object.values(index.files)) {
+    if (!file || !file.utcHours) continue;
+    for (const [hourKey, bucket] of Object.entries(file.utcHours)) {
+      const output = bucket?.tokens?.outputTotal;
+      if (!Number.isSafeInteger(output) || output <= 0) continue;
+      const timestamp = Date.parse(`${hourKey}:00:00.000Z`);
+      if (!Number.isFinite(timestamp) || timestamp <= 0) continue;
+      const utcHour = Math.floor(timestamp / HOUR_MS);
+      if ((utcHour + 1) * HOUR_MS <= nowMs) {
+        hours.add(utcHour);
+      }
     }
   }
   return [...hours].sort((a, b) => a - b);

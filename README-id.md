@@ -70,7 +70,21 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 - **Harga multi-vendor** — Opus 4.x / Sonnet 4.x / Haiku 4.5 diverifikasi terhadap harga publik Anthropic; tarif referensi untuk OpenAI / Gemini / DeepSeek / Kimi / GLM / Qwen dengan fallback berbasis family model. `Refresh Token Pricing` menarik data LiteLLM langsung.
 - **Personalisasi** — bahasa, zona waktu, angka desimal, angka ringkas, pengelompokan proyek, toggle penyegaran otomatis dashboard.
 
+## Yang baru di v2.6
+
+- **Anggaran dan ekspor** — tetapkan anggaran per hari atau per bulan, aktifkan pemberitahuan bila perlu, ekspor penggunaan dalam format CSV atau JSON, dan cadangkan pengaturan dasbor. Tampilan perbandingan memisahkan estimasi biaya tiap penyedia. Estimasi Codex kini mencakup GPT-6.3 Astra.
+- **Indeks dan diagnostik Claude** — pemrosesan di latar belakang menyimpan indeks penggunaan lokal agar dapat dipakai saat aplikasi dibuka lagi. Jika tersedia dalam log, lihat token penalaran, durasi cache, tingkat upaya, dan aktivitas subagen.
+- **Pencapaian dan kuota** — jelajahi pencapaian Antigravity, lintas penyedia, dan cara bekerja dengan Claude. Jika datanya cukup, tambahkan `{5h.eta}` pada format bilah status Claude untuk melihat perkiraan waktu sampai kuota lima jam habis. Buka perkiraan kuota Claude di bawah ringkasan penggunaan.
+- **Tampilan opsional di VS Code** — aktifkan tindakan cepat saat mengarahkan kursor ke bilah status, ringkasan antarpenyedia, atau panel samping untuk melihat penggunaan, kuota, dan detail sesi.
+- **Rentang tanggal bersama** — Pilih tanggal di atas data. Perbandingan muncul sebelum alat berbagi.
+- **Sesi dan pengaturan** — buka sesi terkait dari tanggal, model, proyek, atau branch, lalu baca percakapan Claude di panel geser. Cari pengaturan, lihat pratinjau format bilah status, dan edit harga model di tabel. Antigravity menandai proyek sebagai perkiraan jika operasi berkas cocok dengan satu folder terdaftar.
+
+Lihat [catatan perubahan](CHANGELOG.md) dan [data lokal dan privasi](LOCAL-DATA.md).
+
 ## Yang baru di v2.5
+
+<details>
+<summary>v2.5 · pencapaian lokal, laju kuota, dan riwayat terkompresi</summary>
 
 - **Pencapaian lokal** — lihat lencana, progres, dan target berikutnya. Aktif secara default;
   nonaktifkan Local achievements di pengaturan (`enableAchievements`). Tanggal berasal dari
@@ -86,6 +100,8 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 
 Lihat [catatan perubahan](CHANGELOG.md) dan [data lokal dan privasi](LOCAL-DATA.md)
 untuk batas cakupan tanggal, ekspor, penyimpanan, dan kuota.
+
+</details>
 
 ## Antigravity (Beta)
 

@@ -4,29 +4,29 @@ import { readFileSync } from 'node:fs';
 
 const root = new URL('../../', import.meta.url);
 const editions = {
-  'README.md': "What's new in 2.5",
-  'README-en.md': "What's new in v2.5",
-  'README-de-DE.md': 'Neu in v2.5',
-  'README-zh-CN.md': '2.5 新功能',
-  'README-zh-TW.md': 'v2.5 新功能',
-  'README-ja.md': 'v2.5 の新機能',
-  'README-ko.md': 'v2.5 새로운 기능',
-  'README-pt-BR.md': 'Novidades da v2.5',
-  'README-tr.md': 'v2.5 yenilikleri',
-  'README-id.md': 'Yang baru di v2.5',
+  'README.md': "What's new in 2.6",
+  'README-en.md': "What's new in v2.6",
+  'README-de-DE.md': 'Neu in v2.6',
+  'README-zh-CN.md': '2.6 新功能',
+  'README-zh-TW.md': 'v2.6 新功能',
+  'README-ja.md': 'v2.6 の新機能',
+  'README-ko.md': 'v2.6 새로운 기능',
+  'README-pt-BR.md': 'Novidades da v2.6',
+  'README-id.md': 'Yang baru di v2.6',
+  'README-tr.md': 'v2.6 yenilikleri',
 };
 
 for (const [file, heading] of Object.entries(editions)) {
-  test(`${file}: one concise minor-version 2.5 feature summary`, () => {
+  test(`${file}: one concise minor-version 2.6 feature summary`, () => {
     const doc = readFileSync(new URL(file, root), 'utf8');
-    const releases = [...doc.matchAll(/^## .*2\.5\b.*$/gm)];
-    assert.equal(releases.length, 1, 'use one v2.5 section, without separate feature appendices');
+    const releases = [...doc.matchAll(/^#{2,6} .*2\.6\b.*$/gm)];
+    assert.equal(releases.length, 1, 'use one v2.6 section, without separate feature appendices');
     assert.equal(releases[0][0], `## ${heading}`, 'follow the localized minor-version format');
     const start = releases[0].index;
     const end = doc.indexOf('\n## ', start + releases[0][0].length);
     const section = doc.slice(start, end < 0 ? doc.length : end).trim();
-    assert.doesNotMatch(doc.slice(0, start), /(?:^|[^\d])v?2\.5(?:\.0)?(?!\d)/,
-      'do not duplicate the v2.5 introduction before the release summary');
+    assert.doesNotMatch(doc.slice(0, start), /(?:^|[^\d])v?2\.6(?:\.\d+)?(?!\d)/,
+      'do not duplicate the v2.6 introduction before the release summary');
     assert.ok([...section].length <= 2600, 'keep the summary within 2,600 characters across locales');
     assert.ok(section.split('\n').length <= 26, 'keep the section short, including hidden content');
     const bullets = section.match(/^- .*(?:\n {2,}[^\n]+)*/gm) ?? [];
@@ -41,17 +41,26 @@ for (const [file, heading] of Object.entries(editions)) {
   });
 }
 
-for (const file of Object.keys(editions).filter(file => !['README-de-DE.md', 'README-pt-BR.md'].includes(file))) {
-  test(`${file}: v2.4 is a collapsed historical release`, () => {
-    const doc = readFileSync(new URL(file, root), 'utf8');
-    const heading = doc.match(/^## .*2\.4\b.*$/m);
-    assert.ok(heading, 'preserve the existing v2.4 release section');
-    const end = doc.indexOf('\n## ', heading.index + heading[0].length);
-    const section = doc.slice(heading.index, end < 0 ? doc.length : end);
-    assert.match(section, /^<details>$/m, 'collapse the older release like other historical entries');
-    assert.doesNotMatch(section, /<details\s+open\b/);
-    const summary = section.match(/<summary>(.*?)<\/summary>/)?.[1] ?? '';
-    assert.match(summary, /2\.4\b/, 'identify the historical version in the summary');
-    assert.doesNotMatch(summary, /Current release|当前版本|目前版本|最新リリース|최신 릴리스|rilis terbaru/i);
-  });
+const currentReleaseLabel =
+  /Current release|当前版本|目前版本|當前版本|最新リリース|최신 릴리스|rilis terbaru|aktuelle (?:Version|Veröffentlichung)|versão atual/i;
+
+for (const file of Object.keys(editions)) {
+  for (const minor of ['5', '4']) {
+    if (minor === '4' && ['README-de-DE.md', 'README-pt-BR.md'].includes(file)) continue;
+    test(`${file}: v2.${minor} is a collapsed historical release`, () => {
+      const doc = readFileSync(new URL(file, root), 'utf8');
+      const version = new RegExp(`2\\.${minor}\\b`);
+      const headings = [...doc.matchAll(/^## .+$/gm)].filter(([heading]) => version.test(heading));
+      assert.equal(headings.length, 1, 'preserve the existing release section');
+      const heading = headings[0];
+      const end = doc.indexOf('\n## ', heading.index + heading[0].length);
+      const section = doc.slice(heading.index, end < 0 ? doc.length : end).trimEnd();
+      assert.match(section, /^## [^\n]+\n\n<details>\n<summary>[^\n]+<\/summary>\n/, 'wrap the historical release in a closed disclosure');
+      assert.match(section, /\n<\/details>$/);
+      assert.doesNotMatch(section, /<details[^>]*\bopen\b/);
+      const summary = section.match(/<summary>(.*?)<\/summary>/)?.[1] ?? '';
+      assert.match(summary, version, 'identify the historical version in the summary');
+      assert.doesNotMatch(section, currentReleaseLabel);
+    });
+  }
 }

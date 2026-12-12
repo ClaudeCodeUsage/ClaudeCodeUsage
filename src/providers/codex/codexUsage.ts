@@ -105,6 +105,9 @@ export interface CodexThreadUsageView {
   periodMembership: Array<'recent' | '7d' | '30d' | 'all'>;
   /** Exact indexed local days from the provider period data. */
   dayMembership: string[];
+  /** Dashboard-only per-model telemetry, lazily computed from retained buckets. */
+  modelUsage?: Array<{ key: string; totals: CodexMetricTotals }>;
+  apiEquivalent?: EquivalentCostBreakdown;
   total: CodexMetricTotals;
   durationMs: number;
   structural: CodexStructuralSummary;
@@ -182,9 +185,28 @@ export interface CodexBehaviorScopesView {
   allTime: CodexBehaviorView;
 }
 
+export interface CodexUsageRange {
+  scope: CodexUsageScopeView;
+  daily: CodexDailyUsageView[];
+  hourly: CodexHourlyUsageView[];
+  projects: CodexProjectUsageView[];
+  sessions: CodexThreadUsageView[];
+  partial: boolean;
+}
+
+type CodexRangeReader = (
+  acceptsDay: (day: string) => boolean,
+  asSingleDay: string | null,
+  section: 'overview' | 'sessions' | 'workspaces' | 'insights',
+  sessionExport?: 'all' | 'range',
+) => CodexUsageRange;
+
 export interface CodexUsageView {
   /** Host-only lazy bounded diagnostic projection. Never serialize this source. */
   diagnosticDays?: () => readonly import('../../usageDiagnostics').DiagnosticDay[];
+  diagnosticDaysEnding?: (day: string) => readonly import('../../usageDiagnostics').DiagnosticDay[];
+  /** Nonenumerable host reader over the accepted in-memory file aggregates. */
+  readUsageRange?: CodexRangeReader;
   /** Cached display data cannot prove new awards before source verification. */
   currentManifestVerified?: boolean;
   /** Calendar day in the configured provider timezone. */
@@ -403,6 +425,7 @@ function fallbackPeriodSlice(total: ProviderTokenCounts): CodexDailySlice {
 function periodSlicesForFile(
   file: CodexFileAggregate,
   timeZone: string,
+  configuredZoneOnly = false,
 ): Array<[string, CodexDailySlice]> {
   if (
     file.period?.timeZone === timeZone &&
@@ -412,6 +435,7 @@ function periodSlicesForFile(
   ) {
     return Object.entries(file.period.days);
   }
+  if (configuredZoneOnly && timeZone !== 'UTC') return [];
   return Object.entries(file.byDay)
     .filter(([day]) => /^\d{4}-\d{2}-\d{2}$/.test(day))
     .map(([day, total]) => [day, fallbackPeriodSlice(total)]);
@@ -487,12 +511,14 @@ function scope(
 
 function scopeFromPeriodDays(
   files: CodexFileAggregate[],
-  keys: string[],
+  keys: string[] | ((day: string) => boolean),
   coverage: CodexRangeCoverage,
   timeZone: string,
   indexIncomplete = false,
+  configuredZoneOnly = false,
 ): CodexUsageScopeView {
-  const selectedKeys = new Set(keys);
+  const selectedKeys = typeof keys === 'function' ? null : new Set(keys);
+  const acceptsDay = typeof keys === 'function' ? keys : (day: string) => selectedKeys!.has(day);
   const totalTokens = zeroTokens();
   const childTokens = zeroTokens();
   const approvalTokens = zeroTokens();
@@ -507,8 +533,8 @@ function scopeFromPeriodDays(
   let approvalReviewerThreads = 0;
 
   for (const file of files) {
-    const slices = periodSlicesForFile(file, timeZone)
-      .filter(([day]) => selectedKeys.has(day))
+    const slices = periodSlicesForFile(file, timeZone, configuredZoneOnly)
+      .filter(([day]) => acceptsDay(day))
       .map(([, slice]) => slice);
     if (slices.length === 0) {
       continue;
@@ -658,6 +684,7 @@ export function projectCodexDiagnosticDays(
 function dailyRows(
   files: CodexFileAggregate[],
   timeZone: string,
+  acceptsDay?: (day: string) => boolean,
 ): CodexDailyUsageView[] {
   const days = new Map<
     string,
@@ -670,7 +697,8 @@ function dailyRows(
     }
   >();
   for (const file of files) {
-    for (const [day, slice] of periodSlicesForFile(file, timeZone)) {
+    for (const [day, slice] of periodSlicesForFile(file, timeZone, Boolean(acceptsDay))) {
+      if (acceptsDay && !acceptsDay(day)) continue;
       const row = days.get(day) ?? {
         tokens: zeroTokens(),
         models: new Map<string, ProviderTokenCounts>(),
@@ -821,7 +849,7 @@ function rollingDailyRows(
   });
 }
 
-function behaviorView(scopeView: CodexUsageScopeView): CodexBehaviorView {
+export function behaviorView(scopeView: CodexUsageScopeView): CodexBehaviorView {
   const highEffortFresh = scopeView.efforts
     .filter((row) => HIGH_EFFORTS.has(row.key.toLowerCase()))
     .reduce((total, row) => total + row.totals.fresh, 0);
@@ -902,6 +930,7 @@ function recentThreadRows(
   files: CodexFileAggregate[],
   periodContext: CodexThreadPeriodContext,
   maxRows = MAX_RECENT_THREAD_ROWS,
+  periodRows?: ReadonlyMap<CodexFileAggregate, readonly [string, CodexDailySlice][]>,
 ): CodexThreadUsageView[] {
   const sourceBySessionKey = new Map(
     files.map((file) => [sessionIdentityKey(file), file]),
@@ -947,18 +976,37 @@ function recentThreadRows(
       parentStatus: ancestors.length > 0 ? 'available' : 'none',
     };
   };
-  return [...files]
+  const lastActiveAt = (file: CodexFileAggregate): number =>
+    periodRows?.get(file)?.reduce((last, [, slice]) => Math.max(last, slice.lastObservedAt ?? 0), 0)
+      || observedAt(file);
+  return (periodRows ? [...periodRows.keys()] : [...files])
     .sort(
       (left, right) =>
-        observedAt(right) - observedAt(left) ||
+        lastActiveAt(right) - lastActiveAt(left) ||
         sessionIdentityKey(left).localeCompare(sessionIdentityKey(right)),
     )
     .slice(0, maxRows)
     .map((file) => {
       const resolved = lineage(file);
+      const period = periodRows?.get(file);
+      const scopedTokens = period ? zeroTokens() : file.total;
+      const scopedStructure = period ? zeroStructural() : { ...file.structural };
+      const scopedModels = period ? new Map<string, ProviderTokenCounts>() : null;
+      const scopedEfforts = period ? new Map<string, ProviderTokenCounts>() : null;
+      let earliest = Number.POSITIVE_INFINITY;
+      let latest = 0;
+      for (const [, slice] of period ?? []) {
+        addTokens(scopedTokens, slice.total);
+        addStructural(scopedStructure, slice.structural);
+        addBuckets(scopedModels!, slice.byModel, slice.total);
+        addBuckets(scopedEfforts!, slice.byEffort, slice.total);
+        earliest = Math.min(earliest, slice.firstObservedAt ?? Number.POSITIVE_INFINITY);
+        latest = Math.max(latest, slice.lastObservedAt ?? 0);
+      }
       const sessionKey = sessionIdentityKey(file);
       const projectKey = projectIdentityKey(file);
-      return {
+      const modelTotals = () => scopedModels ?? new Map(Object.entries(file.byModel));
+      const view: CodexThreadUsageView = {
         viewKey: stableCodexViewKey(sessionKey),
         ...(resolved.parent
           ? { parentViewKey: stableCodexViewKey(sessionIdentityKey(resolved.parent)) }
@@ -975,20 +1023,25 @@ function recentThreadRows(
           ? titles.get(sessionIdentityKey(resolved.parent))
           : undefined,
         agentNickname: file.session.agentNickname,
-        observedAt: observedAt(file),
+        observedAt: lastActiveAt(file),
         role: file.session.role,
         projectViewKey: stableCodexViewKey(projectKey),
         projectKey,
         projectName: file.session.projectName,
         projectDirectoryName: file.session.projectDirectoryName,
-        models: sortedBucketKeys(file.byModel),
-        efforts: sortedBucketKeys(file.byEffort),
+        models: sortedBucketKeys(scopedModels ? Object.fromEntries(scopedModels) : file.byModel),
+        efforts: sortedBucketKeys(scopedEfforts ? Object.fromEntries(scopedEfforts) : file.byEffort),
         periodMembership: periodMembership(file, periodContext),
-        dayMembership: dayMembership(file, periodContext),
-        total: metrics(file.total),
-        durationMs: sessionDuration(file),
-        structural: { ...file.structural },
+        dayMembership: period ? period.map(([day]) => day).sort() : dayMembership(file, periodContext),
+        total: metrics(scopedTokens),
+        durationMs: period ? Math.max(0, latest - earliest) : sessionDuration(file),
+        structural: scopedStructure,
       };
+      Object.defineProperties(view, {
+        modelUsage: { get: () => bucketRows(modelTotals()) },
+        apiEquivalent: { get: () => apiEquivalentForBuckets(modelTotals(), view.total.processed) },
+      });
+      return view;
     });
 }
 
@@ -1112,8 +1165,16 @@ function codexDiagnosticReader(snapshot:CodexProviderSnapshot, coverage:CodexPer
 /** Preserve the established comparable display DTO. A retained equal view must
  * still receive new source evidence, including changes invisible to its charts. */
 export function adoptCodexDiagnosticSource(target:CodexUsageView,source:CodexUsageView):void {
-  if(target===source||target.diagnosticDays===source.diagnosticDays)return;
-  Object.defineProperty(target,'diagnosticDays',{value:source.diagnosticDays,enumerable:false,configurable:true});
+  if (target === source) return;
+  if (target.diagnosticDays !== source.diagnosticDays) {
+    Object.defineProperty(target, 'diagnosticDays', { value: source.diagnosticDays, enumerable: false, configurable: true });
+  }
+  if (target.diagnosticDaysEnding !== source.diagnosticDaysEnding) {
+    Object.defineProperty(target, 'diagnosticDaysEnding', { value: source.diagnosticDaysEnding, enumerable: false, configurable: true });
+  }
+  if (target.readUsageRange !== source.readUsageRange) {
+    Object.defineProperty(target, 'readUsageRange', { value: source.readUsageRange, enumerable: false, configurable: true });
+  }
 }
 
 export function buildCodexUsageView(
@@ -1353,6 +1414,59 @@ export function buildCodexUsageView(
     limit: currentLimit(snapshot.limit, now),
     weeklyValueInputs: snapshot.weeklyValueInputs,
   };
+  const readUsageRange: CodexRangeReader = (acceptsDay, asSingleDay, section, sessionExport) => {
+    if (sessionExport === 'all') {
+      // Use complete file totals even when legacy data lacks civil-day slices.
+      // Rebuild on demand instead of retaining uncapped thread rows across refreshes.
+      const sessions = view.recentThreads.length === snapshot.files.length ? view.recentThreads
+        : recentThreadRows(snapshot.files, periodContext, Number.POSITIVE_INFINITY);
+      return { scope: view.allTime, daily: allTimeDaily, hourly: [], projects: [], sessions,
+        partial: Boolean(view.allTime.indexedSubtotal) };
+    }
+    const timeZone = periodCoverage.timeZone;
+    const coverage = periodCoverage.allTime;
+    const partial = aggregateIndexIncomplete || !exactMatrixPeriods;
+    const scope = scopeFromPeriodDays(snapshot.files, acceptsDay, coverage, timeZone, partial, true);
+    const daily = exactMatrixPeriods ? allTimeDaily.filter(({ day }) => acceptsDay(day))
+      : dailyRows(snapshot.files, timeZone, acceptsDay);
+    let sessions: CodexThreadUsageView[] = [];
+    let selectedProjects: CodexProjectUsageView[] = [];
+
+    if (section === 'sessions') {
+      const periodRows = new Map(snapshot.files.flatMap((file) => {
+        const rows = periodSlicesForFile(file, timeZone, true).filter(([day]) => acceptsDay(day));
+        return rows.length ? [[file, rows] as const] : [];
+      }));
+      sessions = recentThreadRows(snapshot.files, periodContext,
+        sessionExport === 'range' ? Number.POSITIVE_INFINITY : MAX_RECENT_THREAD_ROWS, periodRows);
+    }
+    if (section === 'workspaces') {
+      selectedProjects = view.projects.flatMap((project) => {
+        const files = projects.get(project.projectKey as PseudonymousIdentityKey) ?? [];
+        const projectScope = scopeFromPeriodDays(files, acceptsDay, coverage, timeZone, partial, true);
+        if (projectScope.threads === 0) return [];
+        const lastActiveAt = files.reduce((last, file) => {
+          for (const [day, slice] of periodSlicesForFile(file, timeZone, true)) {
+            if (acceptsDay(day)) last = Math.max(last, slice.lastObservedAt ?? 0);
+          }
+          return last;
+        }, 0);
+        return [{ ...project, scope: projectScope, threadCount: projectScope.threads,
+          lastActiveAt: lastActiveAt || project.lastActiveAt }];
+      });
+    }
+    const hourly = asSingleDay ? asSingleDay === periodCoverage.asOfDay ? view.todayHourly
+      : last30DaysHourlyByDay[asSingleDay] ?? [] : [];
+    return { scope, daily, hourly, projects: selectedProjects, sessions, partial };
+  };
+  Object.defineProperty(view, 'readUsageRange', { value: readUsageRange, enumerable: false, configurable: true });
   Object.defineProperty(view,'diagnosticDays',{value:codexDiagnosticReader(snapshot,periodCoverage),enumerable:false,configurable:true});
+  Object.defineProperty(view, 'diagnosticDaysEnding', {
+    value: (day: string) => snapshot.currentManifestVerified === true
+      ? projectCodexDiagnosticDays(snapshot.files, periodCoverage.timeZone, day, snapshot.coverage.complete &&
+          snapshot.coverage.identity.complete && periodCoverage.allTime.complete)
+      : [],
+    enumerable: false, configurable: true,
+  });
   return view;
 }

@@ -164,6 +164,10 @@ test('inode detects an atomic replacement with unchanged size and mtime', async 
   const replacementBody = '{"timestamp":"2026-01-02T00:00:00.000Z"}\n';
   assert.equal(Buffer.byteLength(original), Buffer.byteLength(replacementBody));
   await writeFile(file, original);
+  // Date loses sub-millisecond precision. Start with a representable instant so
+  // restoring mtime below exercises inode detection even on high-resolution filesystems.
+  const timestamp = new Date('2026-01-01T00:00:00.000Z');
+  await utimes(file, timestamp, timestamp);
   const beforeManifest = await scanUsageManifest([root]);
   const before = await stat(file);
 

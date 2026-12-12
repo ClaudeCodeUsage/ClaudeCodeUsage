@@ -1,4 +1,4 @@
-import { test, expect, openClaude } from './support/app.mjs';
+import { test, expect, openClaude, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 async function confirmAchievementPatch(page, fixture) {
   const url = new URL(page.url());
@@ -19,7 +19,8 @@ async function confirmAchievementPatch(page, fixture) {
 }
 
 async function rememberShareAndDocument(page) {
-  return page.evaluate(() => {
+  await openOverviewRange(page, 'all');
+  const remembered = await page.evaluate(() => {
     // Seed a deliberate, nonempty choice so preservation cannot pass vacuously.
     const choices = Array.from(document.querySelectorAll('.achievement-share-choice'));
     if (!choices.length) throw new Error('Production fixture must contain earned share choices');
@@ -32,9 +33,26 @@ async function rememberShareAndDocument(page) {
       selected: Array.from(document.querySelectorAll('.achievement-share-choice:checked')).map(el => el.value),
     };
   });
+  await page.locator('#tab-achievements').click();
+  await page.locator('#achievementShowcaseEditor > summary').click();
+  await page.evaluate(() => { window.__ccuPostedMessages = []; });
+  return remembered;
 }
 
 async function expectShareAndDocumentUnchanged(page, before) {
+  const onAchievements = await page.evaluate(() => ({
+    sameDocument: window.__galleryDocument === document.documentElement,
+    share: localStorage.getItem('ccu.sharing.achievementBadges'),
+    messages: window.__ccuPostedMessages,
+  }));
+  expect(onAchievements.sameDocument).toBe(true);
+  expect(onAchievements.share).toBe(before.share);
+  expect(onAchievements.messages.map(m => m.command)).toEqual(['dashboardDataPatchAck']);
+
+  // Switching to All Time hydrates the sharing workspace and reapplies saved
+  // choices without requesting a deliberate preview/export or full reload.
+  await page.evaluate(() => { window.__ccuPostedMessages = []; });
+  await openOverviewRange(page, 'all');
   const after = await page.evaluate(() => ({
     sameDocument: window.__galleryDocument === document.documentElement,
     share: localStorage.getItem('ccu.sharing.achievementBadges'),
@@ -43,10 +61,12 @@ async function expectShareAndDocumentUnchanged(page, before) {
   }));
   const {messages,...state} = after;
   expect(state).toEqual({...before,sameDocument:true});
-  // Existing Claude patch hydration reapplies saved choices to the real share
-  // presentation. It must not request a deliberate preview/export or host work.
-  expect(messages.map(m => m.command)).toEqual(['restoreAchievementShare','dashboardDataPatchAck']);
-  expect(messages[0].ids).toEqual(before.selected);
+  const restore = messages.filter(m => m.command === 'restoreAchievementShare');
+  expect(restore).toHaveLength(1);
+  expect(restore[0].ids).toEqual(before.selected);
+  for (const forbidden of ['previewAchievementShare', 'exportAchievementShare', 'refresh', 'updateSetting']) {
+    expect(messages.map(m => m.command)).not.toContain(forbidden);
+  }
 }
 
 test('gallery size changes emblem and card geometry, keeps text and survives reload without host work', async ({page}) => {
@@ -114,9 +134,8 @@ test.describe('money v2 artwork narrow captures', () => {
 });
 
 async function expectThemeFidelity(page, theme) {
-  const tokens = await page.evaluate(() => {
-    const css = Array.from(document.querySelectorAll('head style:not(#test-vscode-theme)'))
-      .map(el => el.textContent).join('\n');
+  const productionCss = await readProductionCss(page);
+  const tokens = await page.evaluate((css) => {
     const harness = document.querySelector('#test-vscode-theme').textContent;
     const defined = new Map(Array.from(harness.matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g), m => [m[1],m[2].trim()]));
     const referenced = Array.from(new Set(Array.from(css.matchAll(/var\(\s*(--vscode-[\w-]+)/g), m => m[1])));
@@ -133,7 +152,7 @@ async function expectThemeFidelity(page, theme) {
       background: getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim(),
       bodyClass: document.body.className,
     };
-  });
+  }, productionCss);
   expect(tokens.referenced).toBeGreaterThan(0);
   expect(tokens.missingRequired).toEqual([]);
   expect(tokens.background).toBe({light:'#ffffff',dark:'#1e1e1e',highContrast:'#000000'}[theme]);
@@ -270,8 +289,6 @@ test('six explicit pins stay manual; keyboard reorder includes the complete save
 
 test('confirmed reorder recovers focus on the same pin down button when its up button becomes disabled', async ({page}) => {
   await openClaude(page,{fixture:'achievement-six-pins',claudeOnly:true,width:360});
-  await page.locator('#tab-achievements').click();
-  await page.locator('#achievementShowcaseEditor > summary').click();
   const before = await rememberShareAndDocument(page);
   const keys = await page.locator('#achievementSelectedPins > li').evaluateAll(rows => rows.map(row => row.dataset.pinKey));
   const up = page.locator(`#achievement-move-up-${keys[1]}`);
@@ -290,8 +307,6 @@ test('confirmed reorder recovers focus on the same pin down button when its up b
 
 test('confirmed final pin removal recovers focus on the stable editor summary', async ({page}) => {
   await openClaude(page,{fixture:'achievement-last-pin',claudeOnly:true,width:320});
-  await page.locator('#tab-achievements').click();
-  await page.locator('#achievementShowcaseEditor > summary').click();
   const before = await rememberShareAndDocument(page);
   const unpin = page.locator('#achievement-edit-unpin-local-share-export');
   await unpin.focus(); await unpin.press('Enter');

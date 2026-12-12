@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './support/app.mjs';
+import { test, expect, readProductionCss, openOverviewRange } from './support/app.mjs';
 
 // fakeHost only: synthetic quota responses and production HTML. No extension
 // activation, normal credentials/cache/logs, quota fetch or host filesystem test.
@@ -7,7 +7,7 @@ const base = `http://127.0.0.1:${process.env.CCU_UI_TEST_PORT ?? 4173}`;
 const pace = page => page.locator('#weeklyQuotaPace');
 const setting = page => page.locator('#set_showWeeklyQuotaPace');
 const posted = page => page.evaluate(() => window.__ccuPostedMessages);
-const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 // Independent copy expectations, rather than importing the same translations
 // that generate the HTML and allowing a missing locale to pass tautologically.
 const copy = {
@@ -19,6 +19,7 @@ const copy = {
   ko: ['주간 할당량 사용 속도', '사용량', '기준 진행률', '초기화 시 예상 ≈', '예측을 사용할 수 없음', '계정 전체 사용량에는 다른 기기와 구성원이 포함됩니다.'],
   'pt-BR': ['Ritmo da cota semanal', 'Usado', 'Progresso de referência', 'Estimativa na redefinição ≈', 'Previsão indisponível', 'O uso da conta inclui outros dispositivos e membros.'],
   id: ['Laju kuota mingguan', 'Terpakai', 'Progres acuan', 'Perkiraan saat reset ≈', 'Perkiraan tidak tersedia', 'Pemakaian akun mencakup perangkat dan anggota lain.'],
+  tr: ['Haftalık kota temposu', 'Kullanılan', 'Referans ilerleme', 'Sıfırlamada tahmini ≈', 'Tahmin yok', 'Hesap genelindeki kullanıma diğer cihazlar ve üyeler de dahildir.'],
 };
 
 async function open(page, options = {}) {
@@ -55,6 +56,7 @@ test.afterEach(async ({ page }) => {
 // execute the replacement document or change the browser's current identity.
 async function fakeHost(page, changes = {}) {
   const url = new URL(page.url());
+  url.searchParams.set('tab', 'today');
   for (const [key, value] of Object.entries(changes)) url.searchParams.set(key, String(value));
   const response = await page.context().request.get(url.href);
   expect(response.status()).toBe(200);
@@ -95,8 +97,8 @@ async function deliver(page, message) {
 }
 
 async function expectThemeFidelity(page, theme) {
-  const evidence = await page.evaluate(() => {
-    const css = [...document.querySelectorAll('head style:not(#test-vscode-theme)')].map(el => el.textContent).join('\n');
+  const productionCss = await readProductionCss(page);
+  const evidence = await page.evaluate((css) => {
     const themeCss = document.querySelector('#test-vscode-theme').textContent;
     const defined = new Map([...themeCss.matchAll(/(--vscode-[\w-]+)\s*:\s*([^;{}]*);/g)].map(m => [m[1], m[2].trim()]));
     const references = [...new Set([...css.matchAll(/var\(\s*(--vscode-[\w-]+)/g)].map(m => m[1]))];
@@ -110,7 +112,7 @@ async function expectThemeFidelity(page, theme) {
         !(nullable.has(name) && defined.get(name) === 'initial'))),
       background: getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim(),
       bodyClass: document.body.className };
-  });
+  }, productionCss);
   expect(evidence.count).toBeGreaterThan(0);
   expect(evidence.missing).toEqual([]);
   expect(evidence.background).toBe({ light: '#ffffff', dark: '#1e1e1e', highContrast: '#000000' }[theme]);
@@ -174,7 +176,7 @@ for (const state of ['stale', 'reset', 'null']) {
     expect(await page.evaluate(() => ({ sameDocument: window.__paceDocument === document.documentElement,
       x: scrollX, y: scrollY, focus: document.activeElement.id }))).toEqual({ ...before, sameDocument: true });
     expect(network.get(page).requests).toEqual([]);
-    await page.locator('#tab-today').click();
+    await openOverviewRange(page, 'today');
     await expect(pace(page)).toContainText('Forecast unavailable');
   });
 }

@@ -20,7 +20,7 @@ async function show(page) {
 }
 
 test('new award animates only its emblem once, without focus theft or extra messages', async ({ page }, testInfo) => {
-  await openCodex(page);
+  await openCodex(page, { nativeResources: true });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await allowProductionMotion(page);
   const html = await (await page.context().request.get(page.url())).text();
@@ -43,7 +43,7 @@ test('new award animates only its emblem once, without focus theft or extra mess
   await page.evaluate(html => {
     const panel = new DOMParser().parseFromString(html, 'text/html').getElementById('provider-panel');
     window.dispatchEvent(new MessageEvent('message', { data: {
-      command: 'dashboardDataPatch', provider: 'codex', tab: 'today', revision: 1,
+      command: 'dashboardDataPatch', provider: 'codex', tab: 'overview', revision: 1,
       html: panel.innerHTML, claudeLast30HoursByDay: {}, adviceSnapshotIds: {},
     } }));
   }, html);
@@ -63,7 +63,7 @@ test('new award animates only its emblem once, without focus theft or extra mess
 
 for (const mode of ['reduced', 'high-contrast', 'high-contrast-light']) {
   test(`${mode} keeps new award feedback entirely static`, async ({ page }) => {
-    await openCodex(page);
+    await openCodex(page, { nativeResources: true });
     await page.emulateMedia({ reducedMotion: mode === 'reduced' ? 'reduce' : 'no-preference' });
     if (mode !== 'reduced') await page.evaluate(mode => { document.body.className = `vscode-${mode}`; }, mode);
     await allowProductionMotion(page); await show(page);

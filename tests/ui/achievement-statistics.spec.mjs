@@ -1,4 +1,4 @@
-import { test, expect, openCodex, openClaude } from './support/app.mjs';
+import { test, expect, openCodex, openClaude, openOverviewRange } from './support/app.mjs';
 
 // Each provider/theme journey gets the same bounded test deadline. Keeping four
 // independent page/reload journeys in one case exhausted it on CJK-font CI runs.
@@ -18,7 +18,8 @@ for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'
       const share = await page.evaluate(() => localStorage.getItem('ccu.sharing.achievementBadges'));
       await page.evaluate(() => { window.__ccuPostedMessages = []; });
       await button.press('Enter');
-      await expect(page.locator('#tab-all')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#tab-overview')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('[data-time-range="all"]')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('#achievement-statistics-target')).toBeFocused();
       await page.clock.runFor(250);
       await page.reload();
@@ -33,7 +34,7 @@ for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'
       for (const command of ['refresh', 'previewAchievementShare', 'exportAchievementShare', 'achievementNoticeAck', 'updateSetting'])
         expect(commands).not.toContain(command);
       await page.reload(); await expect(card.locator('details')).toHaveAttribute('open');
-      await button.click(); await page.locator('#tab-today').click(); await page.locator('#tab-all').click();
+      await button.click(); await openOverviewRange(page, 'today'); await openOverviewRange(page, 'all');
       await expect(page.locator('#achievement-statistics-back')).toBeHidden();
     });
   }
@@ -62,12 +63,13 @@ test('statistics patch keeps target focus, saved disclosure and return without r
   await page.locator('#tab-achievements').click();
   await page.locator('[data-achievement-key="sol-regular"] summary').click();
   await page.locator('#achievement-statistics-sol-regular').click();
+  await expect(page.locator('#achievement-statistics-target')).toBeFocused();
   const response = await page.context().request.get(page.url()); expect(response.ok()).toBe(true);
   await page.evaluate(html => {
     window.__ccuPostedMessages = [];
     const next = new DOMParser().parseFromString(html, 'text/html').getElementById('provider-panel');
     window.dispatchEvent(new MessageEvent('message', { data: { command: 'dashboardDataPatch', provider: 'codex',
-      tab: 'all', revision: 1, html: next.innerHTML, claudeLast30HoursByDay: {}, adviceSnapshotIds: {} } }));
+      tab: 'overview', revision: 1, html: next.innerHTML, claudeLast30HoursByDay: {}, adviceSnapshotIds: {} } }));
   }, await response.text());
   await page.clock.runFor(250);
   await expect(page.locator('#achievement-statistics-target')).toBeFocused();
@@ -87,9 +89,10 @@ test('switching badge destinations retires the old target identity and revoked l
   await page.locator('[data-achievement-key="codex-output"] summary').click();
   await page.locator('#achievement-statistics-codex-output').click();
   await expect(page.locator('#achievement-statistics-target')).toHaveCount(1);
-  await expect(page.locator('#all .summary-grid')).toHaveAttribute('id', 'achievement-statistics-target');
+  await expect(page.locator('#overview .summary-grid')).toHaveAttribute('id', 'achievement-statistics-target');
   await page.locator('#achievement-statistics-back').click();
   await page.locator('#achievement-statistics-sol-regular').click();
+  await expect(page.locator('#achievement-statistics-target')).toBeFocused();
   const changed = new URL(page.url()); changed.searchParams.set('fixture', 'unknown-models');
   const response = await page.context().request.get(changed.href); expect(response.ok()).toBe(true);
   expect(await response.text()).not.toContain('id="achievement-statistics-sol-regular"');
@@ -97,11 +100,11 @@ test('switching badge destinations retires the old target identity and revoked l
     const next = new DOMParser().parseFromString(html, 'text/html').getElementById('provider-panel');
     window.__ccuPostedMessages = [];
     window.dispatchEvent(new MessageEvent('message', { data: { command: 'dashboardDataPatch', provider: 'codex',
-      tab: 'all', revision: 1, html: next.innerHTML, claudeLast30HoursByDay: {}, adviceSnapshotIds: {} } }));
+      tab: 'overview', revision: 1, html: next.innerHTML, claudeLast30HoursByDay: {}, adviceSnapshotIds: {} } }));
   }, await response.text());
   await page.clock.runFor(250);
   await expect(page.locator('#achievement-statistics-back')).toBeHidden();
-  await expect(page.locator('#tab-all')).toBeFocused();
+  await expect(page.locator('#tab-overview')).toBeFocused();
   expect(await page.evaluate(() => window.__ccuPostedMessages.map(row => row.command))).toEqual(['dashboardDataPatchAck']);
 });
 
@@ -115,13 +118,15 @@ test('Codex current statistics keeps badge disclosure and keyboard return across
   await link.focus();
   await page.evaluate(() => { window.__ccuPostedMessages = []; });
   await link.press('Enter');
-  await expect(page.locator('#tab-all')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#all .model-breakdown h3').first()).toBeFocused();
+  await expect(page.locator('#tab-overview')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-time-range="all"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#overview .model-breakdown h3').first()).toBeFocused();
   await expect(page.locator('#achievement-statistics-back')).toBeVisible();
   for (const command of ['refresh', 'previewAchievementShare', 'exportAchievementShare', 'achievementNoticeAck', 'updateSetting'])
     expect(await page.evaluate(() => window.__ccuPostedMessages.map(row => row.command))).not.toContain(command);
   await page.reload();
-  await expect(page.locator('#tab-all')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#tab-overview')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-time-range="all"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#achievement-statistics-back')).toBeVisible();
   await page.locator('#achievement-statistics-back').focus();
   await page.locator('#achievement-statistics-back').press('Enter');

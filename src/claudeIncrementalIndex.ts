@@ -14,13 +14,18 @@ import {
   analysisWindowCutoffMs,
   analyzeLine,
   ClaudeDataLoader,
-  compactUsageRecord,
-  tagClaudeSessionEvidence,
+  ClaudeSessionTelemetrySummary,
   ClaudeSessionUsage,
+  compactUsageRecord,
   finalizeAnalysis,
   mergeAnalysisAcc,
+  mergeSessionCostStates,
   newAnalysisAcc,
+  parseClaudeCompactBoundary,
+  parseClaudeCostState,
   recordTimestampBounds,
+  registerClaudeRecordTelemetry,
+  tagClaudeSessionEvidence,
   validateUsageRecord,
 } from './dataLoader';
 import {
@@ -30,7 +35,7 @@ import {
   resolveTimeZone,
   rollingDayKeys,
 } from './dateKeys';
-import { I18n } from './i18n';
+import { getTimezone } from './timeZoneState';
 import { claudeAchievementFamily, claudeSessionAchievementEvidence, ClaudeSessionAchievementEvidence } from './achievements';
 import { detachedPromptPrefix, isRetryDuplicatePrompt } from './promptDedup';
 import { ownRecordValue, setRecordValue } from './ownRecord';
@@ -53,6 +58,8 @@ import {
 } from './refreshDiagnostics';
 import {
   BranchUsage,
+  ClaudeCompactEvent,
+  ClaudeSessionCostState,
   ClaudeUsageRecord,
   ContentAnalysis,
   ContextWindowInfo,
@@ -141,7 +148,7 @@ interface OrderedText {
   endOffset: number;
 }
 
-interface IndexedRecord {
+export interface IndexedRecord {
   localKey: string;
   fileId: string;
   endOffset: number;
@@ -150,7 +157,7 @@ interface IndexedRecord {
   record: ClaudeUsageRecord;
 }
 
-interface ClaudeUsageFileContribution {
+export interface ClaudeUsageFileContribution {
   fileId: string;
   path: string;
   fingerprint: UsageFileFingerprint;
@@ -164,6 +171,9 @@ interface ClaudeUsageFileContribution {
   aiTitle?: OrderedText;
   customTitle?: OrderedText;
   agentTask?: string;
+  costState?: ClaudeSessionCostState;
+  compacts?: ClaudeCompactEvent[];
+  pendingAfterCompact?: boolean;
   analysis: AnalysisAcc | null;
   analysisAllUuids: Set<string>;
   /** Complete timestamp envelope for lines that can affect analysis or UUID
@@ -519,7 +529,7 @@ function createConfiguredTimeKeyers(timeZone: string, now = Date.now()): Configu
 }
 
 export function createClaudeUsageIndex(): ClaudeUsageIndex {
-  const timeZone = resolveTimeZone(I18n.getTimezone());
+  const timeZone = resolveTimeZone(getTimezone());
   return {
     timeZone,
     files: new Map(),
@@ -553,7 +563,7 @@ export function createClaudeUsageIndex(): ClaudeUsageIndex {
   };
 }
 
-function stableFileId(entry: UsageFileFingerprint): string {
+export function stableFileId(entry: UsageFileFingerprint): string {
   return (entry.dev ?? 0) > 0 && (entry.ino ?? 0) > 0
     ? `inode:${entry.dev}:${entry.ino}`
     : `path:${entry.path}`;
@@ -726,6 +736,8 @@ function cloneFile(prior: ClaudeUsageFileContribution, entry: UsageFileFingerpri
     recentPrompts: new Map(prior.recentPrompts),
     usage: new Map(prior.usage),
     prompts: new Map(prior.prompts),
+    ...(prior.costState ? { costState: { ...prior.costState } } : {}),
+    ...(prior.compacts ? { compacts: prior.compacts.map((c) => ({ ...c })) } : {}),
     analysis: prior.analysis ? cloneAnalysisAcc(prior.analysis) : null,
     analysisAllUuids: new Set(prior.analysisAllUuids),
   };
@@ -1526,8 +1538,8 @@ async function parsePlan(
       linesParsed += 1;
       try {
         const parsed = JSON.parse(line) as Record<string, unknown>;
-        const analysisRelevant = analyzeContent && (typeof parsed.uuid === 'string' ||
-          (parsed.message !== null && typeof parsed.message === 'object'));
+        const analysisRelevant = typeof parsed.uuid === 'string' ||
+          (parsed.message !== null && typeof parsed.message === 'object');
         const analysisTimestampMs = typeof parsed.timestamp === 'string'
             ? Date.parse(parsed.timestamp)
             : NaN;
@@ -1578,6 +1590,16 @@ async function parsePlan(
           base.aiTitle = { text: parsed.summary, endOffset };
         }
 
+        const costState = parseClaudeCostState(parsed);
+        if (costState) {
+          base.costState = costState;
+        }
+        const compactEvent = parseClaudeCompactBoundary(parsed);
+        if (compactEvent) {
+          (base.compacts ??= []).push(compactEvent);
+          base.pendingAfterCompact = true;
+        }
+
         const message = parsed.message && typeof parsed.message === 'object'
           ? parsed.message as { role?: unknown; content?: unknown }
           : undefined;
@@ -1626,6 +1648,10 @@ async function parsePlan(
 
         if (!validateUsageRecord(parsed)) return;
         const record = compactUsageRecord(parsed as unknown as ClaudeUsageRecord);
+        if (base.pendingAfterCompact) {
+          record._afterCompact = true;
+          base.pendingAfterCompact = false;
+        }
         record._sessionId = sessionInfo.sessionId;
         tagClaudeSessionEvidence(record, plan.entry.path);
         record._projectDirEncoded = sessionInfo.projectPath;
@@ -1724,6 +1750,13 @@ function cloneUsageData(value: UsageData): UsageData {
         ...(model.referenceUsage ? { referenceUsage: { ...model.referenceUsage } } : {}),
       }]),
     ),
+    ...(value.cacheWriteSplit ? { cacheWriteSplit: { ...value.cacheWriteSplit } } : {}),
+    ...(value.effortBreakdown ? {
+      effortBreakdown: Object.fromEntries(
+        Object.entries(value.effortBreakdown).map(([key, eff]) => [key, { ...eff }]),
+      ),
+    } : {}),
+    ...(value.advisorInvocations ? { advisorInvocations: { ...value.advisorInvocations } } : {}),
   };
 }
 
@@ -1751,6 +1784,82 @@ function addUsageData(target: UsageData, source: UsageData, sign: 1 | -1): void 
   target.costBreakdown.output += sign * source.costBreakdown.output;
   target.costBreakdown.cacheWrite += sign * source.costBreakdown.cacheWrite;
   target.costBreakdown.cacheRead += sign * source.costBreakdown.cacheRead;
+
+  if (source.exactThinkingRecords) {
+    const nextCount = (target.exactThinkingRecords ?? 0) + sign * source.exactThinkingRecords;
+    if (nextCount > 0) {
+      target.exactThinkingRecords = nextCount;
+      target.totalThinkingTokens = Math.max(0, (target.totalThinkingTokens ?? 0) + sign * (source.totalThinkingTokens ?? 0));
+      target.thinkingCost = Math.max(0, (target.thinkingCost ?? 0) + sign * (source.thinkingCost ?? 0));
+    } else {
+      delete target.exactThinkingRecords;
+      delete target.totalThinkingTokens;
+      delete target.thinkingCost;
+    }
+  }
+  if (source.cacheWriteSplit) {
+    const cur = target.cacheWriteSplit ?? { tokens5m: 0, tokens1h: 0, cost5m: 0, cost1h: 0 };
+    const tokens5m = cur.tokens5m + sign * source.cacheWriteSplit.tokens5m;
+    const tokens1h = cur.tokens1h + sign * source.cacheWriteSplit.tokens1h;
+    const cost5m = Math.max(0, cur.cost5m + sign * source.cacheWriteSplit.cost5m);
+    const cost1h = Math.max(0, cur.cost1h + sign * source.cacheWriteSplit.cost1h);
+    if (tokens5m > 0 || tokens1h > 0) {
+      target.cacheWriteSplit = { tokens5m, tokens1h, cost5m, cost1h };
+    } else {
+      delete target.cacheWriteSplit;
+    }
+  }
+  if (source.effortBreakdown) {
+    const effMap = target.effortBreakdown ?? (target.effortBreakdown = {});
+    for (const [tier, part] of Object.entries(source.effortBreakdown)) {
+      const current = effMap[tier] ?? {
+        inputTokens: 0,
+        outputTokens: 0,
+        thinkingTokens: 0,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 0,
+        cost: 0,
+        count: 0,
+      };
+      current.inputTokens += sign * part.inputTokens;
+      current.outputTokens += sign * part.outputTokens;
+      current.thinkingTokens += sign * part.thinkingTokens;
+      current.cacheCreationTokens += sign * part.cacheCreationTokens;
+      current.cacheReadTokens += sign * part.cacheReadTokens;
+      current.cost = Math.max(0, current.cost + sign * part.cost);
+      current.count += sign * part.count;
+      if (current.count <= 0 && current.inputTokens <= 0 && current.outputTokens <= 0) {
+        delete effMap[tier];
+      } else {
+        effMap[tier] = current;
+      }
+    }
+    if (Object.keys(effMap).length === 0) {
+      delete target.effortBreakdown;
+    }
+  }
+  if (source.advisorInvocations) {
+    const advMap = target.advisorInvocations ?? (target.advisorInvocations = {});
+    for (const [advisor, count] of Object.entries(source.advisorInvocations)) {
+      const nextCount = (advMap[advisor] ?? 0) + sign * count;
+      if (nextCount > 0) advMap[advisor] = nextCount;
+      else delete advMap[advisor];
+    }
+    if (Object.keys(advMap).length === 0) {
+      delete target.advisorInvocations;
+    }
+  }
+  if (source.fastModeTurns) {
+    const nextFast = (target.fastModeTurns ?? 0) + sign * source.fastModeTurns;
+    if (nextFast > 0) target.fastModeTurns = nextFast;
+    else delete target.fastModeTurns;
+  }
+  if (source.regionalGeoTurns) {
+    const nextGeo = (target.regionalGeoTurns ?? 0) + sign * source.regionalGeoTurns;
+    if (nextGeo > 0) target.regionalGeoTurns = nextGeo;
+    else delete target.regionalGeoTurns;
+  }
+
   for (const [model, part] of Object.entries(source.modelBreakdown)) {
     const current = target.modelBreakdown[model] ?? {
       inputTokens: 0,
@@ -1778,6 +1887,13 @@ function addUsageData(target: UsageData, source: UsageData, sign: 1 | -1): void 
       target.modelBreakdown[model] = current;
     }
   }
+}
+
+/** Fold materialized calendar buckets without mutating index-owned state. */
+export function sumClaudeUsageData(buckets: Iterable<UsageData>): UsageData {
+  const result = emptyUsageData();
+  for (const bucket of buckets) addUsageData(result, bucket, 1);
+  return result;
 }
 
 function usageIsZero(value: UsageData): boolean {
@@ -1965,15 +2081,22 @@ function rebuildConfiguredTimeAggregates(index: ClaudeUsageIndex): void {
   index.aggregates.byProjectDay = new Map();
   index.visibleKeysByLocalDay = new Map();
   index.copyOnWrite.visibleLocalDays = new Set();
+  const daysBySession = new Map<string, Set<string>>();
   for (const [visibleKey, record] of index.visibleRecords) {
     const contribution = ClaudeDataLoader.calculateUsageData([record]);
     applyConfiguredTimeAggregate(index, record, contribution, 1);
-    addMembership(
-      index.visibleKeysByLocalDay,
-      dayKeyInZone(new Date(record.timestamp), index.timeZone),
-      visibleKey,
-      index.copyOnWrite.visibleLocalDays,
-    );
+    const day = dayKeyInZone(new Date(record.timestamp), index.timeZone);
+    addMembership(index.visibleKeysByLocalDay, day, visibleKey, index.copyOnWrite.visibleLocalDays);
+    if (day) {
+      const sessionId = record._sessionId || 'unknown';
+      const dates = daysBySession.get(sessionId) ?? new Set<string>();
+      dates.add(day);
+      daysBySession.set(sessionId, dates);
+    }
+  }
+  for (const [sessionId, row] of index.sessionRows) {
+    const dates = daysBySession.get(sessionId);
+    index.sessionRows.set(sessionId, { ...row, dayMembership: dates ? [...dates].sort() : undefined });
   }
 }
 
@@ -2234,12 +2357,65 @@ function contextTokens(record: ClaudeUsageRecord): number {
     (usage.cache_creation_input_tokens || 0);
 }
 
-function recomputeDerivedRows(index: ClaudeUsageIndex): void {
+function sessionTelemetryFromFiles(
+  index: ClaudeUsageIndex,
+  sessionId: string,
+): ClaudeSessionTelemetrySummary {
+  const costStates: ClaudeSessionCostState[] = [];
+  let compactCount = 0;
+  let compactDroppedTokens = 0;
+  for (const file of index.files.values()) {
+    if (ClaudeDataLoader.parseSessionInfo(file.path).sessionId !== sessionId) continue;
+    if (file.costState) costStates.push(file.costState);
+    if (file.compacts && file.compacts.length > 0) {
+      compactCount += file.compacts.length;
+      for (const c of file.compacts) compactDroppedTokens += c.droppedTokens ?? 0;
+    }
+  }
+  const costState = mergeSessionCostStates(costStates);
+  return {
+    ...(costState ? { costState } : {}),
+    ...(compactCount > 0 ? { compactCount, compactDroppedTokens } : {}),
+  };
+}
+
+export function collectClaudeIndexTelemetry(
+  index: ClaudeUsageIndex,
+): Map<string, ClaudeSessionTelemetrySummary> {
+  const telemetry = new Map<string, ClaudeSessionTelemetrySummary>();
+  for (const [sessionId, row] of index.sessionRows) {
+    if (row.costState || row.compactCount) {
+      telemetry.set(sessionId, {
+        ...(row.costState ? { costState: row.costState } : {}),
+        ...(row.compactCount ? {
+          compactCount: row.compactCount,
+          compactDroppedTokens: row.compactDroppedTokens ?? 0,
+        } : {}),
+      });
+    }
+  }
+  return telemetry;
+}
+
+export function recomputeDerivedRows(index: ClaudeUsageIndex): void {
   for (const sessionId of index.dirtyGroups.sessions) {
     const records = recordsForKeys(index, index.visibleKeysBySession.get(sessionId));
-    const row = ClaudeDataLoader.getSessionBreakdown(records, 1)[0];
-    if (row) index.sessionRows.set(sessionId, row);
-    else index.sessionRows.delete(sessionId);
+    const row = ClaudeDataLoader.getSessionBreakdown(records, 1, index.timeZone)[0];
+    if (row) {
+      const telemetry = sessionTelemetryFromFiles(index, sessionId);
+      if (telemetry.costState) row.costState = telemetry.costState;
+      else delete row.costState;
+      if (telemetry.compactCount) {
+        row.compactCount = telemetry.compactCount;
+        row.compactDroppedTokens = telemetry.compactDroppedTokens ?? 0;
+      } else {
+        delete row.compactCount;
+        delete row.compactDroppedTokens;
+      }
+      index.sessionRows.set(sessionId, row);
+    } else {
+      index.sessionRows.delete(sessionId);
+    }
     const costliest = ClaudeDataLoader.getCostliestMessages(records, 10);
     if (costliest.length > 0) index.costliestBySession.set(sessionId, costliest);
     else index.costliestBySession.delete(sessionId);
@@ -2273,6 +2449,11 @@ function recomputeDerivedRows(index: ClaudeUsageIndex): void {
     const timestamps = recordTimestampBounds(records);
     const first = records[0];
     const sessions = new Set(records.map((record) => record._sessionId || 'unknown'));
+    const projectCostState = mergeSessionCostStates(
+      [...sessions]
+        .map((sid) => index.sessionRows.get(sid)?.costState)
+        .filter((s): s is ClaudeSessionCostState => Boolean(s)),
+    );
     index.projectSessionIds.set(projectKey, sessions);
     index.projectRows.set(projectKey, {
       projectName: first._projectName || 'unknown',
@@ -2281,6 +2462,7 @@ function recomputeDerivedRows(index: ClaudeUsageIndex): void {
       firstSeen: new Date(timestamps.first),
       lastSeen: new Date(timestamps.last),
       data: ClaudeDataLoader.calculateUsageData(records),
+      ...(projectCostState ? { costState: projectCostState } : {}),
     });
   }
 
@@ -2368,6 +2550,11 @@ function buildProjectGroups(
   return [...groups.values()]
     .map((group): ProjectGroup => {
       const pathSegments = group.displayPath.split(/[\\/]/).filter(Boolean);
+      const groupCostState = mergeSessionCostStates(
+        [...group.sessions]
+          .map((sid) => index.sessionRows.get(sid)?.costState)
+          .filter((s): s is ClaudeSessionCostState => Boolean(s)),
+      );
       return {
         groupName: pathSegments[pathSegments.length - 1] || group.displayPath,
         groupPath: group.displayPath,
@@ -2377,6 +2564,7 @@ function buildProjectGroups(
         firstSeen: group.firstSeen,
         lastSeen: group.lastSeen,
         data: group.data,
+        ...(groupCostState ? { costState: groupCostState } : {}),
         children: group.children.sort((left, right) => right.lastSeen.getTime() - left.lastSeen.getTime()),
       };
     })
@@ -2645,6 +2833,68 @@ export function claudeUsageDashboardSnapshot(
   };
 }
 
+export function hydrateClaudeUsageIndex(
+  files: readonly ClaudeUsageFileContribution[],
+  options: {
+    timeZone: string;
+    analyzeContent: boolean;
+    windowDays: number;
+    analysisCutoffMs: number;
+    manifestEntries: ReadonlyMap<string, UsageFileFingerprint>;
+  },
+): ClaudeUsageIndex {
+  const configuredTimeZone = resolveTimeZone(options.timeZone);
+  const index = createClaudeUsageIndex();
+  index.timeZone = configuredTimeZone;
+  index.timeKeyers = createConfiguredTimeKeyers(configuredTimeZone);
+  index.analyzeContent = options.analyzeContent;
+  index.windowDays = options.windowDays;
+  index.analysisCutoffMs = options.analyzeContent ? options.analysisCutoffMs : 0;
+  index.manifest = {
+    entries: new Map(options.manifestEntries),
+    scannedAtMs: Date.now(),
+    scanDurationMs: 0,
+  };
+
+  const affectedMessages = new Set<string>();
+  const affectedDirect = new Set<string>();
+  const affectedSessions = new Set<string>();
+  for (const file of files) {
+    index.files.set(file.fileId, file);
+    const sessionId = ClaudeDataLoader.parseSessionInfo(file.path).sessionId;
+    affectedSessions.add(sessionId);
+    for (const value of file.usage.values()) {
+      const messageId = candidateMessageId(value);
+      if (messageId) affectedMessages.add(messageId);
+      else affectedDirect.add(directIdentity(value)!);
+      addCandidate(index, value);
+    }
+    for (const value of file.prompts.values()) {
+      setVisible(index, `prompt:${value.localKey}`, value.record);
+    }
+  }
+  for (const messageId of affectedMessages) recomputeMessage(index, messageId);
+  for (const identity of affectedDirect) recomputeDirectIdentity(index, identity);
+  for (const sessionId of affectedSessions) {
+    refreshSessionTitle(index, sessionId);
+    index.dirtyGroups.sessions.add(sessionId);
+    for (const key of index.visibleKeysBySession.get(sessionId) ?? []) {
+      const record = index.visibleRecords.get(key);
+      if (record) index.dirtyGroups.projects.add(membershipKeys(index, record).project);
+    }
+  }
+  recomputeDerivedRows(index);
+  pruneHourlyBuckets(index);
+  pruneProjectDayBuckets(index);
+  if (options.analyzeContent) {
+    const asOfDay = dayKeyInZone(new Date(), configuredTimeZone);
+    const runtime = buildAnalysisRuntimeState(index, asOfDay, options.analysisCutoffMs);
+    analysisRuntimeByIndex.set(index, runtime);
+    index.contentAnalysis = finalizeMaterializedAnalysis(runtime);
+  }
+  return index;
+}
+
 export async function updateClaudeUsageIndex(
   previous: ClaudeUsageIndex,
   root: string,
@@ -2654,7 +2904,7 @@ export async function updateClaudeUsageIndex(
   const achievementUsageWindow = options.achievementUsageWindow ? {
     after: options.achievementUsageWindow.after, through: options.achievementUsageWindow.through,
   } : undefined;
-  const configuredTimeZone = resolveTimeZone(I18n.getTimezone());
+  const configuredTimeZone = resolveTimeZone(getTimezone());
   const timeKeyers = createConfiguredTimeKeyers(configuredTimeZone);
   const timeZoneChanged = previous.timeZone !== configuredTimeZone;
   const analyzeContent = options.analyzeContent !== false;
@@ -3219,6 +3469,10 @@ export async function updateClaudeUsageIndex(
   for (const sessionId of affectedSessions) {
     refreshSessionTitle(next, sessionId);
     next.dirtyGroups.sessions.add(sessionId);
+    for (const key of next.visibleKeysBySession.get(sessionId) ?? []) {
+      const record = next.visibleRecords.get(key);
+      if (record) next.dirtyGroups.projects.add(membershipKeys(next, record).project);
+    }
   }
   recomputeDerivedRows(next);
   options.onStage?.('content-analysis', { aggregateMutations });
@@ -3353,9 +3607,12 @@ export async function updateClaudeUsageIndex(
     `lines=${linesParsed}, aggregate-mutations=${aggregateMutations}`,
   );
   if (aggregateMutations===0 && !timeZoneChanged) inheritClaudeAchievementMoneyProjection(previous,next);
+  const returnedRecords = recordsOf(next);
+  const returnedTelemetry = collectClaudeIndexTelemetry(next);
+  registerClaudeRecordTelemetry(returnedRecords, returnedTelemetry);
   return {
     index: next,
-    records: recordsOf(next),
+    records: returnedRecords,
     contentAnalysis: next.contentAnalysis,
     ...(achievementUsageDelta ? { achievementUsageDelta } : {}),
     diagnostics: {

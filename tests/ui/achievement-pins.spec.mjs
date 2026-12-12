@@ -3,9 +3,10 @@ import { test, expect, openCodex, openClaude } from './support/app.mjs';
 const unpinLabels = {
   en: 'Unpin badge', 'de-DE': 'Abzeichen lösen', 'zh-TW': '取消固定', 'zh-CN': '取消固定',
   ja: '固定を解除', ko: '고정 해제', 'pt-BR': 'Desafixar medalha', id: 'Lepas sematan',
+  tr: 'Rozetin sabitlemesini kaldır',
 };
 
-for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id']) {
+for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr']) {
   test(`${locale} hidden pins can be removed with disabled Codex and no implicit side effects`, async ({ page }, testInfo) => {
     for (const theme of ['light', 'dark']) {
       await openClaude(page, { fixture: 'achievement-hidden-pins', claudeOnly: true, locale, theme, width: 320, height: 360 });
@@ -167,7 +168,7 @@ test('a host-confirmed pin patch keeps focus, disclosure, anchor and share state
   ]);
 });
 
-for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id']) {
+for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr']) {
   test(`${locale} pin actions and errors fit narrow themes with no raw host error`, async ({ page }, testInfo) => {
     for (const theme of ['light', 'dark']) {
       await openCodex(page, { fixture: 'achievement-pins', locale, theme, width: 320 });

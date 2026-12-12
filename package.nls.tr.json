@@ -1,0 +1,7 @@
+{
+  "ccu.companion.title": "Kullanım özeti",
+  "ccu.command.switchStatusBarProvider": "Durum çubuğundaki sağlayıcıyı değiştir",
+  "ccu.command.refreshAllQuotas": "Tüm kotaları yenile",
+  "ccu.command.openDashboardSettings": "Panel ayarlarını aç",
+  "ccu.command.exportUsageData": "Kullanım verilerini dışa aktar (CSV / JSON)"
+}

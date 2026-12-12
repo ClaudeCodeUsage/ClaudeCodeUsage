@@ -6,14 +6,31 @@ import { createHash, randomBytes } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { renderHeatmapSvg } from './heatmapSvg';
 import * as vscode from 'vscode';
-import { ClaudeDataLoader } from './dataLoader';
+import { ClaudeDataLoader, registerClaudeRecordTelemetry } from './dataLoader';
 import {
   ClaudeUsageIndex,
   claudeUsageDashboardSnapshot,
+  collectClaudeIndexTelemetry,
   createClaudeUsageIndex,
   updateClaudeUsageIndex,
 } from './claudeIncrementalIndex';
+import { ClaudeIndexClient, ClaudeWorkerError } from './claudeIndexClient';
+import {
+  claudeIndexCanonicalName,
+  adoptClaudeIndex,
+  claudeIndexStoragePath,
+  restoreClaudeIndexFromDisk,
+  saveClaudeIndexAtomic,
+  serializeClaudeIndexV1,
+} from './claudeIndexStorage';
+import {
+  isAuthoritativeRefreshTrigger,
+  MultiWindowCoordinator,
+  readFileFingerprint,
+} from './multiWindowCoordinator';
 import { StatusBarManager } from './statusBar';
+import { CompanionViewProvider, type CompanionSnapshot, type CompanionProviderId, type CompanionProviderSnapshot } from './companionView';
+import { enabledNativeProviders, nativeUsageSummaries } from './nativeUsageSummary';
 import { UsageWebviewProvider } from './webview';
 import { AchievementCalibrationSingleFlight, AchievementCalibrationResult, AchievementCalibrationCommitResult, shouldFetchQuotaForRefresh } from './achievementCalibration';
 import { codexAchievementHistoryEvidence } from './achievementHistoryDates';
@@ -37,7 +54,7 @@ import {
   setPricingBackend,
 } from './pricing';
 import type { UsageProvider } from './providers/providerTypes';
-import { AntigravityProvider } from './providers/antigravity/antigravityProvider';
+import { AntigravityProvider, type AntigravityQuotaSharingHooks } from './providers/antigravity/antigravityProvider';
 import { AntigravityQuotaFetcherService } from './providers/antigravity/antigravityQuota';
 import { AntigravityIndexProgress } from './providers/antigravity/antigravityIndex';
 import {
@@ -50,7 +67,13 @@ import {
   AntigravityUsageView,
   buildAntigravityUsageView,
 } from './providers/antigravity/antigravityUsage';
-import { ClaudeApiClient } from './claudeApiClient';
+import { ClaudeApiClient, type ClaudeCredentialStatus } from './claudeApiClient';
+import {
+  appendClaudeFiveHourSample,
+  computeClaudeFiveHourBurn,
+  type ClaudeFiveHourBurnEstimate,
+  type ClaudeFiveHourSample,
+} from './claudeQuotaBurn';
 import {
   buildOptimizerSystemPrompt,
 } from './advisor';
@@ -63,7 +86,11 @@ import {
   SettingsLocalDataClearError,
   SettingsStore,
 } from './settings';
-import { normalizeQuotaWindows } from './quotaWindows';
+import { evaluatePendingAlerts, summarizeBudgetSpend, type BudgetQuotaWindowInput } from './budgetAlerts';
+import { liveQuotaWindows, normalizeQuotaWindows } from './quotaWindows';
+import { codexQuotaWindowLabel, visibleCodexQuotaWindows } from './codexStatus';
+import { visibleAntigravityQuotaWindows } from './antigravityStatus';
+import type { UsageExportDataset, UsageExportFormat } from './usageExport';
 import { ClaudeQuotaPaceSource, projectCodexQuotaPaceSource } from './quotaPaceSource';
 import type { QuotaPaceAdapterSnapshot } from './quotaPaceAdapters';
 import {codexAchievementEffortStatistics} from './achievementEffortStatistics';
@@ -78,6 +105,7 @@ import {
   codexQuotaCapturesFromWeeklyObservations,
   createEmptyQuotaObservationStore,
   fingerprintForStableIdentity,
+  latestAntigravityQuotaLimits,
   latestClaudeQuotaUsage,
   loadQuotaObservationStore,
   mergeQuotaCaptures,
@@ -127,7 +155,11 @@ import {
   createEmptyCodexIndex,
   saveCodexIndexAtomic,
 } from './providers/codex/codexIndex';
-import { acquireCodexIndexLease } from './providers/codex/codexIndexLease';
+import {
+  acquireCodexIndexLease,
+  CodexIndexLeaseBusyError,
+  CodexIndexLeaseCancelledError,
+} from './providers/codex/codexIndexLease';
 import { weeklyQuotaObservationsFromCodexHistory } from './providers/codex/codexQuotaHistory';
 import { resolveCodexHome, scanCodexManifest } from './providers/codex/codexManifest';
 import { codexIndexStoragePath, codexIndexCanonicalName, readOwnedLegacyCodexIndex } from './providers/codex/codexIndexStorage';
@@ -239,7 +271,7 @@ interface WatcherRecoveryState {
   lastFailureAt: number;
 }
 
-type WatcherProvider = 'claude' | 'codex' | 'credentials';
+type WatcherProvider = 'claude' | 'codex' | 'antigravity' | 'credentials';
 type WatcherStopCondition = Extract<
   ResourceStopCondition,
   | 'settled'
@@ -344,6 +376,13 @@ export async function initializeQuotaObservationRuntime(
     salt,
   );
   let store = await repository.load();
+  if (store.observations.length > 0) {
+    try {
+      store = await repository.compactIfNeeded();
+    } catch {
+      // Compaction is opportunistic; never block startup if lease is busy.
+    }
+  }
   const migrationCaptures: QuotaCapture[] = [];
   const removableLegacyKeys: string[] = [];
   let codexLegacyMigrationReady = context.globalState.get<boolean>(
@@ -468,6 +507,10 @@ const WHATS_NEW: ReleaseAnnouncementCatalog<LocalizedReleaseAnnouncement> = {
     version: '2.5.2',
     body: () => I18n.t.releaseAnnouncement.v252,
   },
+  '2.6.0': {
+    version: '2.6.0',
+    body: () => I18n.t.releaseAnnouncement.v260,
+  },
 };
 
 const EMPTY_CODEX_ACHIEVEMENT_SIGNALS: CodexAchievementSignals = Object.freeze({
@@ -492,6 +535,7 @@ export class ClaudeCodeUsageExtension {
   private static readonly CODEX_FIRST_BACKFILL_BLUR_DEADLINE_MS = 10_000;
   private statusBar: StatusBarManager;
   private webviewProvider: UsageWebviewProvider;
+  private readonly companionView: CompanionViewProvider;
   private apiClient: ClaudeApiClient;
   private settings: SettingsStore;
   private refreshTimer: NodeJS.Timeout | undefined;
@@ -575,11 +619,14 @@ export class ClaudeCodeUsageExtension {
   private quotaColdRetryTimer: NodeJS.Timeout | undefined;
   private quotaColdRetryTimerLease: ResourceLease | undefined;
   private claudeProfileGeneration: number = 0;
+  private claudeFiveHourSamples: ClaudeFiveHourSample[] = [];
   private quotaObservationGeneration: number = 0;
   private clearingQuotaHistory: boolean = false;
   private claudeWeeklyQuotaHistory: WeeklyQuotaObservation[] = [];
   private readonly quotaObservationRepository: QuotaObservationRepository;
-  private quotaObservationStore: QuotaObservationStoreV2;
+  private quotaObservationStore!: QuotaObservationStoreV2;
+  private quotaObservationVersion = 0;
+  private quotaObservationRevisionCache = '0:0';
   private readonly quotaFingerprintSalt: string;
   private activeClaudeQuotaFingerprint: string | undefined;
   private readonly claudeQuotaPaceSource = new ClaudeQuotaPaceSource();
@@ -601,6 +648,21 @@ export class ClaudeCodeUsageExtension {
   /** In-memory source ownership only; never written as a raw path. */
   private codexSnapshotHome?: string;
   private codexSkipPersistedHydration = false;
+  private claudeSalt?: string;
+  private claudeIndexClient?: ClaudeIndexClient;
+  private multiWindowCoordinator?: MultiWindowCoordinator;
+  private claudeIndexSaveChain: Promise<void> = Promise.resolve();
+  private claudeIndexLastSaveAt?: number;
+  private pendingClaudeIndexSave?: {
+    path: string;
+    salt: string;
+    index: ClaudeUsageIndex;
+    fingerprint: string | undefined;
+    current: () => boolean;
+  };
+  private claudeIndexSaveTimer?: NodeJS.Timeout;
+  private claudeIndexFlush?: Promise<void>;
+  private claudeForceNextReload = false;
   private claudeDashboardHydrated = false;
   private claudeRenderSnapshot?: ReturnType<typeof claudeUsageDashboardSnapshot>;
   private claudeUsageSource?: string;
@@ -621,8 +683,11 @@ export class ClaudeCodeUsageExtension {
   private antigravityProgress: AntigravityIndexProgress | null = null;
   private antigravityRefreshSuspensionDepth = 0;
   private antigravityWatchers: fs.FSWatcher[] = [];
+  private readonly antigravityWatcherLeases = new Map<fs.FSWatcher, ResourceLease>();
+  private antigravityWatcherRecovery = createWatcherRecoveryState();
   private antigravityWatcherGeneration = 0;
-  private antigravityWatchDebounce: NodeJS.Timeout | undefined;
+  private readonly antigravityWatchDebounce = this.createOwnedRefreshDebounce('antigravity');
+  private antigravityWatchedRootsKey: string | null = null;
   private readonly activeAntigravityRefreshes = new Set<Promise<void>>();
   private antigravityRefreshInFlight: Promise<void> | null = null;
   private activePricingRevision?: number;
@@ -649,6 +714,7 @@ export class ClaudeCodeUsageExtension {
   private codexBackgroundStateWrite: Promise<void> = Promise.resolve();
   private initializationWrites: Promise<void> = Promise.resolve();
   private initializationWriteFailure: unknown = null;
+  private readonly firedBudgetQuotaAlerts = new Set<string>();
   private pendingReleaseAnnouncementVersion?: string;
   private localDataActionWrite: Promise<void> = Promise.resolve();
   private pendingClientResetReplay: Promise<void> = Promise.resolve();
@@ -727,8 +793,9 @@ export class ClaudeCodeUsageExtension {
         path.join(context.globalStorageUri.fsPath, QUOTA_OBSERVATION_FILE),
         this.quotaFingerprintSalt,
       );
-    this.quotaObservationStore = quotaRuntime?.store ??
-      createEmptyQuotaObservationStore();
+    this.setQuotaObservationStore(
+      quotaRuntime?.store ?? createEmptyQuotaObservationStore(),
+    );
     this.apiClient = new ClaudeApiClient(
       this.outputChannel,
       this.settings.get<string>('dataDirectory'),
@@ -755,6 +822,16 @@ export class ClaudeCodeUsageExtension {
       );
     }
     this.antigravityProvider = this.createAntigravityProvider(this.getConfiguration());
+    const existingClaudeSalt = context.globalState.get<string>('ccu.claude.machineSalt');
+    this.claudeSalt = existingClaudeSalt ?? randomBytes(32).toString('hex');
+    if (!existingClaudeSalt) {
+      this.queueInitializationWrite(() =>
+        context.globalState.update('ccu.claude.machineSalt', this.claudeSalt),
+      );
+    }
+    if (context.globalStorageUri?.fsPath) {
+      this.claudeIndexClient = new ClaudeIndexClient();
+    }
     // Migrate any pre-2.1 settings.json values for the keys that have moved out
     // of the VS Code Settings UI into the dashboard-managed store. Runs once.
     this.queueInitializationWrite(() => this.settings.migrateOnce());
@@ -849,6 +926,19 @@ export class ClaudeCodeUsageExtension {
     this.webviewProvider.onLocalDataClientReady = () => {
       void this.replayPendingClientReset();
     };
+
+    this.companionView = new CompanionViewProvider(context.extensionUri, () => this.getCompanionSnapshot(), {
+      switchProvider: (provider) => this.switchStatusBarProvider(provider),
+      openDashboard: () => this.webviewProvider.show(),
+      openSettings: () => this.webviewProvider.show('settings'),
+      refresh: () => this.refreshData(true, 'manual'),
+      refreshQuotas: () => this.refreshAllQuotas(),
+    });
+    if (typeof vscode.window.registerWebviewViewProvider === 'function') {
+      this.context.subscriptions.push(
+        vscode.window.registerWebviewViewProvider(CompanionViewProvider.viewType, this.companionView),
+      );
+    }
 
     this.setupCommands();
     this.loadConfiguration();
@@ -992,10 +1082,19 @@ export class ClaudeCodeUsageExtension {
         this.webviewProvider.show();
       }),
       vscode.commands.registerCommand('claudeCodeUsage.openSettings', () => {
-        vscode.commands.executeCommand('workbench.action.openSettings', 'claudeCodeUsage');
+        this.webviewProvider.show('settings');
       }),
       vscode.commands.registerCommand('claudeCodeUsage.refreshPricing', () => {
         this.refreshPricing();
+      }),
+      vscode.commands.registerCommand('claudeCodeUsage.switchStatusBarProvider', (provider?: unknown) =>
+        this.switchStatusBarProvider(provider)),
+      vscode.commands.registerCommand('claudeCodeUsage.refreshAllQuotas', () =>
+        this.refreshAllQuotas()),
+      vscode.commands.registerCommand('claudeCodeUsage.openDashboardSettings', () =>
+        this.webviewProvider.show('settings')),
+      vscode.commands.registerCommand('claudeCodeUsage.refreshQuota', () => {
+        void this.refreshClaudeQuotaManually();
       }),
       vscode.commands.registerCommand('claudeCodeUsage.getAdvice', () => {
         this.getAdvice();
@@ -1012,12 +1111,18 @@ export class ClaudeCodeUsageExtension {
       vscode.commands.registerCommand('claudeCodeUsage.exportShareCard', () => {
         this.webviewProvider.showSharingWorkspace('claudeShareCard');
       }),
+      vscode.commands.registerCommand('claudeCodeUsage.exportUsageData', () => {
+        void this.exportUsageDataCommand();
+      }),
       vscode.commands.registerCommand('claudeCodeUsage.previewWhatsNew', () => {
         this.previewWhatsNew();
       }),
       vscode.commands.registerCommand('claudeCodeUsage.manageLocalData', () => {
         this.webviewProvider.show('settings');
         queueMicrotask(() => this.webviewProvider.requestLocalDataInventoryRefresh());
+      }),
+      vscode.commands.registerCommand('claudeCodeUsage.rebuildClaudeIndex', () => {
+        void this.runLocalDataActionInteractive('rebuild-claude-index');
       }),
       vscode.commands.registerCommand('claudeCodeUsage.rebuildCodexIndex', () => {
         void this.runLocalDataActionInteractive('rebuild-codex-index');
@@ -1049,6 +1154,33 @@ export class ClaudeCodeUsageExtension {
     ];
 
     commands.forEach(command => this.context.subscriptions.push(command));
+  }
+
+  private async switchStatusBarProvider(requested?: unknown): Promise<void> {
+    if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
+    const config = this.getConfiguration();
+    const providers = enabledNativeProviders(config);
+    const selected = requested === undefined
+      ? providers[(providers.indexOf(this.currentStatusBarProvider(config)) + 1) % providers.length]
+      : providers.find((provider) => provider === requested);
+    if (!selected || selected === config.statusBarProvider) return;
+
+    await this.settings.set('statusBarProvider', selected);
+    this.onSettingsChangedFromPanel('statusBarProvider');
+  }
+
+  private async refreshAllQuotas(): Promise<void> {
+    if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
+    const config = this.getConfiguration();
+    const refreshes: Promise<void>[] = [];
+    if (config.usageLimitTracking) refreshes.push(this.refreshClaudeQuotaManually());
+    // Codex quota is last observed in local logs. The ordinary local refresh is
+    // its synchronization path and needs no credential or remote request.
+    if (config.codexEnabled) refreshes.push(this.refreshCodexData('manual'));
+    if (config.antigravityEnabled !== false && config.antigravityQuotaEnabled === true) {
+      refreshes.push(this.refreshAntigravityData('manual'));
+    }
+    await Promise.all(refreshes);
   }
 
   /** One owner holds progress and quiet mode across duplicate command invocations. */
@@ -1164,7 +1296,7 @@ export class ClaudeCodeUsageExtension {
 
   private async derivedFileFamilyNames(
     filePath: string,
-    family: 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
+    family: 'claude-index' | 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
   ): Promise<string[]> {
     const directory = path.dirname(filePath);
     const canonical = path.basename(filePath);
@@ -1181,6 +1313,9 @@ export class ClaudeCodeUsageExtension {
           achievementRecordAuxiliaryName(name);
       }
       if (name === canonical) return true;
+      if (family === 'claude-index') {
+        return claudeIndexCanonicalName(name) !== null;
+      }
       if (family === 'codex-index') {
         return codexIndexCanonicalName(name) === canonical;
       }
@@ -1196,7 +1331,7 @@ export class ClaudeCodeUsageExtension {
 
   private async localFileFamilyInventory(
     filePath: string,
-    family: 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
+    family: 'claude-index' | 'codex-index' | 'antigravity-index' | 'quota-observations' | 'achievement-records',
   ): Promise<{
     approximateBytes: number | null;
     itemCount: number;
@@ -1208,7 +1343,9 @@ export class ClaudeCodeUsageExtension {
         ? (await fs.promises.readdir(path.dirname(filePath))).filter(name => codexIndexCanonicalName(name) !== null)
         : family === 'antigravity-index'
           ? (await fs.promises.readdir(path.dirname(filePath))).filter(name => antigravityIndexCanonicalName(name) !== null)
-          : await this.derivedFileFamilyNames(filePath, family);
+          : family === 'claude-index'
+            ? (await fs.promises.readdir(path.dirname(filePath))).filter(name => claudeIndexCanonicalName(name) !== null)
+            : await this.derivedFileFamilyNames(filePath, family);
       const stats = await Promise.all(names.map((name) =>
         fs.promises.lstat(path.join(path.dirname(filePath), name)),
       ));
@@ -1235,7 +1372,7 @@ export class ClaudeCodeUsageExtension {
 
   private async removeDerivedFileFamily(
     filePath: string,
-    family: 'codex-index' | 'antigravity-index' | 'quota-observations',
+    family: 'claude-index' | 'codex-index' | 'antigravity-index' | 'quota-observations',
   ): Promise<void> {
     const directory = path.dirname(filePath);
     const names = await this.derivedFileFamilyNames(filePath, family);
@@ -1267,6 +1404,18 @@ export class ClaudeCodeUsageExtension {
     try {
       const names = await fs.promises.readdir(directory);
       return [...new Set(names.map(codexIndexCanonicalName).filter((name): name is string => name !== null))]
+        .sort().map(name => path.join(directory, name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  private async claudeDerivedIndexPaths(): Promise<string[]> {
+    const directory = this.context.globalStorageUri.fsPath;
+    try {
+      const names = await fs.promises.readdir(directory);
+      return [...new Set(names.map(claudeIndexCanonicalName).filter((name): name is string => name !== null))]
         .sort().map(name => path.join(directory, name));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
@@ -1385,9 +1534,14 @@ export class ClaudeCodeUsageExtension {
   }
 
   private quotaObservationRevision(): string {
-    return createHash('sha256')
-      .update(JSON.stringify(this.quotaObservationStore.observations))
-      .digest('hex');
+    return this.quotaObservationRevisionCache;
+  }
+
+  private setQuotaObservationStore(store: QuotaObservationStoreV2): void {
+    if (this.quotaObservationStore === store) return;
+    this.quotaObservationStore = store;
+    this.quotaObservationVersion += 1;
+    this.quotaObservationRevisionCache = `${this.quotaObservationVersion}:${store.observations.length}`;
   }
 
   private async buildLocalDataInventory(
@@ -1398,11 +1552,13 @@ export class ClaudeCodeUsageExtension {
       zh ? chinese : english;
     const indexPath = path.join(this.context.globalStorageUri.fsPath, 'codex-index-v1.json');
     const agIndexTarget = path.join(this.context.globalStorageUri.fsPath, 'antigravity-index-v1.json');
+    const clIndexTarget = path.join(this.context.globalStorageUri.fsPath, 'claude-index-v1.json');
     const quotaPath = path.join(this.context.globalStorageUri.fsPath, QUOTA_OBSERVATION_FILE);
     const achievementPath = path.join(this.context.globalStorageUri.fsPath, ACHIEVEMENT_RECORD_FILE);
-    const [indexFile, agIndexFile, quotaFile, achievementFile, achievementRecords] = await Promise.all([
+    const [indexFile, agIndexFile, clIndexFile, quotaFile, achievementFile, achievementRecords] = await Promise.all([
       this.localFileFamilyInventory(indexPath, 'codex-index'),
       this.localFileFamilyInventory(agIndexTarget, 'antigravity-index'),
+      this.localFileFamilyInventory(clIndexTarget, 'claude-index'),
       this.localFileFamilyInventory(quotaPath, 'quota-observations'),
       this.localFileFamilyInventory(achievementPath, 'achievement-records'),
       loadAchievementRecords(achievementPath).then(async current => {
@@ -1441,6 +1597,7 @@ export class ClaudeCodeUsageExtension {
     );
     const saltKeys = stateKeys.filter((key) =>
       key === QUOTA_FINGERPRINT_SALT_KEY ||
+      key === 'ccu.claude.machineSalt' ||
       key === 'ccu.codex.machineSalt' ||
       key === 'ccu.antigravity.machineSalt',
     );
@@ -1511,6 +1668,15 @@ export class ClaudeCodeUsageExtension {
         ...agIndexFile,
         networkInteraction: local('None', '无'),
         clearability: local('Clear and rebuild from R3', '清除后从 R3 重建'),
+      },
+      {
+        id: 'P1c',
+        category: local('P1c · Claude incremental index', 'P1c · Claude 增量索引'),
+        locationClass: local('Extension global storage / claude index', '插件全局存储 / Claude 索引'),
+        schema: 'internal schema 1',
+        ...clIndexFile,
+        networkInteraction: local('None', '无'),
+        clearability: local('Clear and rebuild from R1', '清除后从 R1 重建'),
       },
       {
         id: 'P2',
@@ -1970,6 +2136,9 @@ export class ClaudeCodeUsageExtension {
   ): Promise<LocalDataActionResult> {
     const zh = I18n.getLocale() === 'zh-CN';
     switch (action) {
+      case 'rebuild-claude-index':
+        await this.clearClaudeDerivedIndex(true);
+        return { ok: true, message: zh ? 'Claude 派生索引已安全重建。' : 'The Claude derived index was safely rebuilt.' };
       case 'rebuild-codex-index':
         await this.clearCodexDerivedIndex(true);
         return { ok: true, message: zh ? 'Codex 派生索引已安全重建。' : 'The Codex derived index was safely rebuilt.' };
@@ -1982,7 +2151,7 @@ export class ClaudeCodeUsageExtension {
           this.stopQuotaColdRetry('settings-change');
           await this.cancelQuotaNetworks('cancelled');
           this.assertScopedQuotaMigrationIsResolved(quotaScope ?? {});
-          this.quotaObservationStore = await this.quotaObservationRepository.clear(quotaScope ?? {});
+          this.setQuotaObservationStore(await this.quotaObservationRepository.clear(quotaScope ?? {}));
           await this.clearLegacyQuotaMigrationInputs(quotaScope ?? {});
           this.refreshQuotaObservationViews();
           return { ok: true, message: zh ? '所选额度观测历史已清除；官方额度未受影响。' : 'The selected quota observations were cleared; provider quotas were not changed.' };
@@ -2021,11 +2190,93 @@ export class ClaudeCodeUsageExtension {
     }
   }
 
+  private clearPendingClaudeIndexSave(): void {
+    clearTimeout(this.claudeIndexSaveTimer);
+    this.claudeIndexSaveTimer = undefined;
+    this.pendingClaudeIndexSave = undefined;
+  }
+
+  private writeClaudeIndex(indexPath: string, index: ClaudeUsageIndex, salt: string, current: () => boolean): Promise<boolean> {
+    const save = (this.claudeIndexSaveChain ?? Promise.resolve()).then(async () => {
+      if (!current()) return false;
+      await saveClaudeIndexAtomic(indexPath, serializeClaudeIndexV1(index, salt));
+      if (current()) this.claudeIndexLastSaveAt = Date.now();
+      return true;
+    }).catch(() => false);
+    this.claudeIndexSaveChain = save.then(() => undefined);
+    return save;
+  }
+
+  private scheduleClaudeIndexSave(minDelay = 0): void {
+    if (this.disposed || this.claudeIndexSaveTimer || this.claudeIndexFlush) return;
+    const due = (this.claudeIndexLastSaveAt ?? 0) + 30_000;
+    this.claudeIndexSaveTimer = setTimeout(() => {
+      this.claudeIndexSaveTimer = undefined;
+      void this.flushClaudeIndexSave();
+    }, Math.max(minDelay, due - Date.now()));
+    this.claudeIndexSaveTimer.unref();
+  }
+
+  private async flushClaudeIndexSave(): Promise<void> {
+    clearTimeout(this.claudeIndexSaveTimer);
+    this.claudeIndexSaveTimer = undefined;
+    while (this.claudeIndexFlush) await this.claudeIndexFlush;
+    const pending = this.pendingClaudeIndexSave;
+    if (!pending || !pending.current()) return;
+    const current = () => this.pendingClaudeIndexSave === pending && pending.current();
+    const flush = this.getMultiWindowCoordinator().coordinateIndexRefresh({
+      indexPath: pending.path,
+      authoritative: true,
+      shouldCancel: () => !current(),
+      tryAdopt: async () => null,
+      runLeader: async () => {
+        const disk = await readFileFingerprint(pending.path);
+        // A peer that has published since this snapshot was accepted owns the
+        // fresher disk state. Do not overwrite it with this delayed write.
+        const superseded = disk?.fingerprint !== pending.fingerprint;
+        const savedToDisk = !superseded &&
+          await this.writeClaudeIndex(pending.path, pending.index, pending.salt, current);
+        if (current() && (superseded || savedToDisk)) this.clearPendingClaudeIndexSave();
+        return { result: undefined, verified: savedToDisk, savedToDisk };
+      },
+    }).then(() => undefined).catch(() => undefined);
+    this.claudeIndexFlush = flush;
+    await flush;
+    this.claudeIndexFlush = undefined;
+    if (this.pendingClaudeIndexSave) {
+      this.scheduleClaudeIndexSave(this.pendingClaudeIndexSave === pending ? 30_000 : 0);
+    }
+  }
+
+  private async clearClaudeDerivedIndex(rebuild: boolean): Promise<void> {
+    this.claudeIndexGeneration = (this.claudeIndexGeneration ?? 0) + 1;
+    this.clearPendingClaudeIndexSave();
+    this.claudeIndexClient?.cancel();
+    if (this.claudeIndexClient) {
+      await this.claudeIndexClient.whenIdle();
+    }
+    await this.claudeIndexSaveChain?.catch(() => undefined);
+    if (this.context?.globalStorageUri?.fsPath) {
+      for (const indexPath of await this.claudeDerivedIndexPaths()) {
+        await this.removeDerivedFileFamily(indexPath, 'claude-index');
+      }
+      await this.removeDerivedFileFamily(
+        path.join(this.context.globalStorageUri.fsPath, 'claude-index-v1.json'),
+        'claude-index',
+      );
+    }
+    this.claudeForceNextReload = true;
+    this.clearClaudeUsageSource();
+    if (rebuild && !this.disposed && this.windowActivity.focused) {
+      await this.refreshData(true, 'manual');
+    }
+  }
+
   private async clearAntigravityDerivedIndex(rebuild: boolean): Promise<void> {
     const generation = ++this.configurationGeneration;
     this.antigravityRefreshSuspensionDepth = (this.antigravityRefreshSuspensionDepth ?? 0) + 1;
     try {
-      this.stopAntigravityWatching();
+      this.stopAntigravityWatching('settings-change');
       const retiring = this.antigravityProvider;
       if (retiring) {
         retiring.cancel();
@@ -2121,6 +2372,7 @@ export class ClaudeCodeUsageExtension {
     // immutable. Fail closed after any clear-all attempt until a reload creates
     // fresh runtime objects from the now-empty stores.
     this.localDataClearedRequiresReload = true;
+    this.clearPendingClaudeIndexSave();
     try {
       await this.drainInitializationWritesForClear();
       this.stopQuotaColdRetry('settings-change');
@@ -2135,9 +2387,23 @@ export class ClaudeCodeUsageExtension {
       await this.webviewProvider.clearAchievementGrants({ holdUntilReload: true });
       await this.clearCodexDerivedIndex(false);
       await this.clearAntigravityDerivedIndex(false);
+      if (this.claudeIndexClient) {
+        this.claudeIndexClient.cancel();
+        await this.claudeIndexClient.whenIdle();
+        await this.claudeIndexClient.dispose();
+        this.claudeIndexClient = undefined;
+      }
+      await this.claudeIndexSaveChain?.catch(() => undefined);
       for (const indexPath of await this.codexDerivedIndexPaths()) {
         await this.removeDerivedFileFamilyWithLease(indexPath, 'codex-index');
       }
+      for (const indexPath of await this.claudeDerivedIndexPaths()) {
+        await this.removeDerivedFileFamily(indexPath, 'claude-index');
+      }
+      await this.removeDerivedFileFamily(
+        path.join(this.context.globalStorageUri.fsPath, 'claude-index-v1.json'),
+        'claude-index',
+      );
       for (const indexPath of await this.antigravityDerivedIndexPaths()) {
         await this.removeDerivedFileFamily(indexPath, 'antigravity-index');
       }
@@ -2147,7 +2413,7 @@ export class ClaudeCodeUsageExtension {
           'antigravity-index',
         );
       }
-      this.quotaObservationStore = await this.quotaObservationRepository.clear({});
+      this.setQuotaObservationStore(await this.quotaObservationRepository.clear({}));
       await this.webviewProvider.clearAdviceLocalData();
       this.webviewProvider.clearSharingRuntimeState();
       const keys = this.extensionGlobalStateKeys().filter((key) =>
@@ -2159,7 +2425,7 @@ export class ClaudeCodeUsageExtension {
         await this.context.globalState.update(key, undefined);
       }
       await this.verifyClearAllPostcondition();
-      this.quotaObservationStore = createEmptyQuotaObservationStore();
+      this.setQuotaObservationStore(createEmptyQuotaObservationStore());
       this.claudeWeeklyQuotaHistory = [];
       this.cache.usageLimits = null;
       this.cache.usageLimitsLastUpdate = new Date(0);
@@ -2194,6 +2460,9 @@ export class ClaudeCodeUsageExtension {
     }
     if ((await this.codexDerivedIndexPaths()).length > 0) {
       throw new Error('local-data-clear:codex-index-postcondition-failed');
+    }
+    if ((await this.claudeDerivedIndexPaths()).length > 0) {
+      throw new Error('local-data-clear:claude-index-postcondition-failed');
     }
     const quotaPath = path.join(
       this.context.globalStorageUri.fsPath,
@@ -2248,6 +2517,50 @@ export class ClaudeCodeUsageExtension {
       const message = error instanceof Error ? error.message : String(error);
       vscode.window.showErrorMessage(`${I18n.t.popup.pricingUpdateFailed}: ${message}`);
     }
+  }
+
+  private recordFiveHourBurnSample(usage: ClaudeApiUsageResponse | null, observedAt: number): void {
+    const win = normalizeQuotaWindows(usage).find((w) => w.kind === 'session');
+    if (!win || !win.resetsAt) return;
+    const resetAt = Date.parse(win.resetsAt);
+    if (!Number.isFinite(resetAt) || resetAt <= observedAt) return;
+    this.claudeFiveHourSamples ??= [];
+    this.claudeFiveHourSamples = appendClaudeFiveHourSample(this.claudeFiveHourSamples, {
+      observedAt,
+      usedPercent: win.utilization,
+      resetAt,
+    });
+  }
+
+  private getClaudeFiveHourBurn(): ClaudeFiveHourBurnEstimate | null {
+    const win = normalizeQuotaWindows(this.cache.usageLimits ?? null).find((w) => w.kind === 'session');
+    return computeClaudeFiveHourBurn({
+      current: win,
+      history: this.claudeFiveHourSamples ?? [],
+      now: Date.now(),
+    });
+  }
+
+  private getClaudeCredentialStatus(): ClaudeCredentialStatus | null {
+    return typeof this.apiClient?.getCredentialStatus === 'function'
+      ? this.apiClient.getCredentialStatus()
+      : null;
+  }
+
+  private async refreshClaudeQuotaManually(): Promise<void> {
+    if (this.disposed || this.localDataClearedRequiresReload) return;
+    const config = this.getConfiguration();
+    const limits = await this.maybeFetchUsageLimits(config, { force: true });
+    if (this.disposed || this.localDataClearedRequiresReload) return;
+    const pace = this.getClaudeQuotaPaceSnapshot();
+    const burn = this.getClaudeFiveHourBurn();
+    const credStatus = this.getClaudeCredentialStatus();
+    this.statusBar.setClaudeQuotaMeta?.(burn, credStatus);
+    this.statusBar.updateQuota(limits, pace);
+    this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
+    this.webviewProvider.updateQuota(limits);
+    this.webviewProvider.updateQuotaPace?.(pace, this.cache.usageLimits ?? null);
+    this.syncNativeUsageViews(this.getConfiguration(), true);
   }
 
   /** Export the token heatmap as a GitHub-profile-ready SVG (a "contribution
@@ -2581,6 +2894,9 @@ export class ClaudeCodeUsageExtension {
     this.activePricingRevision = getPricingRevision();
     this.applyFormattingConfiguration(config);
     this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
+    this.applyStatusBarHoverOptions(config);
+    this.syncCompanionSetting(config);
+    this.syncNativeUsageViews(config);
 
     // Listen for configuration changes
     vscode.workspace.onDidChangeConfiguration(e => {
@@ -2627,6 +2943,7 @@ export class ClaudeCodeUsageExtension {
       codexOptimizationEnabled: s.get<boolean>('codex.optimization.enabled'),
       antigravityEnabled: s.get<boolean>('antigravity.enabled'),
       antigravityDataDirectory: s.get<string>('antigravity.dataDirectory'),
+      antigravityInferProjects: s.get<boolean>('antigravity.inferProjects'),
       antigravityFileWatchSeconds:
         Number(s.get<string>('antigravity.fileWatchSeconds') ?? '30') || 0,
       antigravityStatusMetric: s.get<'cost' | 'processed' | 'fresh' | 'output'>(
@@ -2658,6 +2975,12 @@ export class ClaudeCodeUsageExtension {
       quotaFiveHourOnly: s.get<boolean>('quotaFiveHourOnly'),
       resetCountdownFormat: s.get<'decimal' | 'units' | 'clock'>('resetCountdownFormat'),
       statusBarQuotaFormat: s.get<string>('statusBarQuotaFormat'),
+      statusBarHoverQuickActions: s.get<boolean>('statusBarHoverQuickActions') === true,
+      statusBarHoverMultiProvider: s.get<boolean>('statusBarHoverMultiProvider') === true,
+      enableSidebarCompanion: s.get<boolean>('enableSidebarCompanion') === true,
+      dailyBudgetUsd: Math.max(0, Number(s.get<number>('dailyBudgetUsd') ?? 0) || 0),
+      monthlyBudgetUsd: Math.max(0, Number(s.get<number>('monthlyBudgetUsd') ?? 0) || 0),
+      budgetAlertNotifications: s.get<boolean>('budgetAlertNotifications') === true,
       usageLimitTracking: s.get<boolean>('usageLimitTracking'),
       // Local refresh, presentation and calibration never look up credentials.
       // Only explicit advice/optimizer preparation or sending opts in.
@@ -2701,6 +3024,7 @@ export class ClaudeCodeUsageExtension {
       {
         enabled: config.antigravityEnabled !== false,
         dataDirectory: config.antigravityDataDirectory ?? '',
+        inferProjects: config.antigravityInferProjects !== false,
         indexPath: this.antigravityIndexPath(config),
         salt: this.antigravitySalt,
         quotaEnabled: config.antigravityQuotaEnabled === true,
@@ -2850,10 +3174,221 @@ export class ClaudeCodeUsageExtension {
     };
   }
 
+  private currentStatusBarProvider(config: ExtensionConfig): CompanionProviderId {
+    if (config.statusBarProvider !== 'auto') return config.statusBarProvider;
+    if (this.cache.records.length > 0) return 'claude';
+    if (this.codexHasData) return 'codex';
+    if (this.antigravityHasData) return 'antigravity';
+    return 'claude';
+  }
+
+  private applyStatusBarHoverOptions(config: ExtensionConfig): void {
+    this.statusBar.setHoverOptions?.({
+      quickActions: config.statusBarHoverQuickActions === true,
+      multiProvider: config.statusBarHoverMultiProvider === true,
+    });
+  }
+
+  private syncCompanionSetting(config: ExtensionConfig): void {
+    const enabled = config.enableSidebarCompanion === true;
+    this.companionView?.setEnabled(enabled);
+    void vscode.commands.executeCommand('setContext', 'claudeCodeUsage.companionEnabled', enabled);
+  }
+
+  private getNativeUsageSummaries(config: ExtensionConfig) {
+    return nativeUsageSummaries(config, {
+      claude: this.claudeRenderSnapshot,
+      claudeQuota: this.cache.usageLimits ?? null,
+      claudeFiveHourBurn: () => this.getClaudeFiveHourBurn(),
+      codex: this.codexView,
+      antigravity: this.antigravityView,
+    });
+  }
+
+  private getCompanionSnapshot(): CompanionSnapshot {
+    const config = this.getConfiguration();
+    const providers = this.getNativeUsageSummaries(config);
+    const selected = this.currentStatusBarProvider(config);
+    return {
+      providers,
+      activeProvider: providers.some(({ id }) => id === selected) ? selected : 'claude',
+    };
+  }
+
+  private syncNativeUsageViews(config: ExtensionConfig, deliverDashboard = config.dashboardAutoRefresh !== false): void {
+    if (config.statusBarHoverQuickActions || config.statusBarHoverMultiProvider) {
+      const names = achievementCopyFor(I18n.getLocale()).groups;
+      const providers: CompanionProviderSnapshot[] = config.statusBarHoverMultiProvider
+        ? this.getNativeUsageSummaries(config)
+        : enabledNativeProviders(config).map((id) => ({ id }));
+      this.statusBar.setMultiProviderSummary?.(providers.map((provider) => {
+        const common = { provider: provider.id, name: names[provider.id] };
+        const windows = provider.quotaWindows ?? [];
+        return {
+          ...common,
+          todayCost: provider.costLabel && provider.todayCost ? `≈${provider.todayCost}` : provider.todayCost,
+          coreTokens: provider.coreTokens,
+          remainingQuota: windows.length
+            ? windows.map(({ label, utilization }) =>
+                `${label} ${Math.round(100 - Math.max(0, Math.min(100, utilization)))}%`).join(' · ')
+            : undefined,
+          eta: windows.find(({ eta }) => eta)?.eta,
+        };
+      }));
+    }
+    if (config.enableSidebarCompanion === true) this.companionView?.update();
+    const budgetsEnabled = config.dailyBudgetUsd > 0 || config.monthlyBudgetUsd > 0;
+    const notify = config.budgetAlertNotifications === true && !this.disposed && this.windowActivity.focused;
+    if (!notify && !(budgetsEnabled && deliverDashboard)) return;
+
+    const summary = summarizeBudgetSpend(config.timezone, budgetsEnabled ? {
+      claude: this.claudeRenderSnapshot?.dailyForAllTime,
+      claudeTimeZone: this.cache.claudeIndex?.timeZone,
+      codex: config.codexEnabled ? this.codexView : null,
+      antigravity: config.antigravityEnabled !== false ? this.antigravityView : null,
+    } : {});
+    if (budgetsEnabled && deliverDashboard) {
+      this.webviewProvider.setBudgetSummary?.({
+        dailySpentUsd: summary.dailySpentUsd,
+        monthlySpentUsd: summary.monthlySpentUsd,
+        dailyPricing: summary.dailyPricing,
+        monthlyPricing: summary.monthlyPricing,
+        includesEstimatedEquivalent: summary.includesEstimatedEquivalent,
+      });
+    }
+    if (notify) this.maybeNotifyBudgetAndQuotaAlerts(config, summary);
+  }
+
+  private maybeNotifyBudgetAndQuotaAlerts(
+    config: ExtensionConfig,
+    summary: { dailySpentUsd: number; monthlySpentUsd: number; dayKey: string; monthKey: string },
+  ): void {
+    const now = Date.now();
+    const { popup, providers, dashboardNavigation: nav } = I18n.t;
+    const quotaWindows: BudgetQuotaWindowInput[] = [];
+    if (config.usageLimitTracking) {
+      for (const w of liveQuotaWindows(normalizeQuotaWindows(this.cache.usageLimits), now)) {
+        if (w.kind !== 'session' && w.kind !== 'weekly_all') continue;
+        const resetsAt = Date.parse(w.resetsAt);
+        if (!Number.isFinite(resetsAt)) continue;
+        quotaWindows.push({
+          provider: 'claude',
+          windowKey: w.kind === 'session' ? '5h' : 'wk',
+          windowLabel: w.kind === 'session' ? popup.quota5h : popup.quotaWeekly,
+          usedPercent: w.utilization,
+          resetsAt,
+        });
+      }
+      if (config.codexEnabled && this.codexView?.limit) {
+        for (const w of visibleCodexQuotaWindows(this.codexView.limit, now)) {
+          quotaWindows.push({
+            provider: 'codex',
+            windowKey: String(w.windowMinutes ?? w.label ?? 'quota'),
+            windowLabel: w.windowMinutes === 300
+              ? popup.quota5h
+              : w.windowMinutes === 10_080
+                ? popup.quotaWeekly
+                : codexQuotaWindowLabel(w.windowMinutes, w.label),
+            usedPercent: w.usedPercent,
+            resetsAt: w.resetsAt,
+          });
+        }
+      }
+    }
+    if (config.antigravityEnabled !== false && config.antigravityQuotaEnabled === true && this.antigravityView?.limits) {
+      for (const limit of this.antigravityView.limits) {
+        for (const w of visibleAntigravityQuotaWindows(limit.windows)) {
+          quotaWindows.push({
+            provider: 'antigravity',
+            windowKey: `${limit.limitName ?? 'pool'}:${w.windowMinutes ?? w.label ?? 'quota'}`,
+            windowLabel: limit.limitName ? `${limit.limitName} (${w.label ?? ''})`.trim() : (w.label ?? popup.quotaLimit),
+            usedPercent: w.usedPercent,
+            resetsAt: w.resetsAt,
+          });
+        }
+      }
+    }
+
+    const alerts = evaluatePendingAlerts(
+      {
+        dailyBudgetUsd: config.dailyBudgetUsd,
+        monthlyBudgetUsd: config.monthlyBudgetUsd,
+        notificationsEnabled: true,
+        dailySpentUsd: summary.dailySpentUsd,
+        monthlySpentUsd: summary.monthlySpentUsd,
+        dayKey: summary.dayKey,
+        monthKey: summary.monthKey,
+        now,
+        resetFormat: config.resetCountdownFormat,
+        quotaWindows,
+        claudeFiveHourBurn: this.getClaudeFiveHourBurn(),
+      },
+      this.firedBudgetQuotaAlerts,
+    );
+    const providerTitle = {
+      claude: providers.claude,
+      codex: providers.codexBeta,
+      antigravity: providers.antigravityBeta,
+    } as const;
+    for (const alert of alerts) {
+      let text = '';
+      if (alert.kind === 'daily-budget' && alert.spentUsd !== undefined && alert.limitUsd !== undefined) {
+        text = nav.alertDailyBudget
+          .replace('{percent}', String(alert.percent ?? 0))
+          .replace('{spent}', I18n.formatCurrency(alert.spentUsd))
+          .replace('{limit}', I18n.formatCurrency(alert.limitUsd));
+      } else if (alert.kind === 'monthly-budget' && alert.spentUsd !== undefined && alert.limitUsd !== undefined) {
+        text = nav.alertMonthlyBudget
+          .replace('{percent}', String(alert.percent ?? 0))
+          .replace('{spent}', I18n.formatCurrency(alert.spentUsd))
+          .replace('{limit}', I18n.formatCurrency(alert.limitUsd));
+      } else if (alert.kind === 'quota-window' && alert.provider) {
+        text = nav.alertQuotaHigh
+          .replace('{provider}', providerTitle[alert.provider])
+          .replace('{window}', alert.windowLabel ?? '')
+          .replace('{percent}', String(alert.percent ?? 0));
+      } else if (alert.kind === 'quota-eta' && alert.provider && alert.etaText) {
+        text = nav.alertQuotaEta
+          .replace('{provider}', providerTitle[alert.provider])
+          .replace('{window}', alert.windowLabel ?? '5h')
+          .replace('{eta}', alert.etaText);
+      }
+      if (!text) continue;
+      const openBtn = nav.alertOpenDashboard;
+      void vscode.window.showWarningMessage(text, openBtn).then((pick) => {
+        if (pick === openBtn) {
+          this.webviewProvider.show();
+        }
+      });
+    }
+  }
+
+  private async exportUsageDataCommand(): Promise<void> {
+    const { popup, dashboardNavigation: nav, providers } = I18n.t;
+    const datasetPick = await vscode.window.showQuickPick<
+      vscode.QuickPickItem & { value: UsageExportDataset }
+    >([
+      { label: popup.dailyBreakdown, value: 'daily' },
+      { label: popup.sessions, value: 'sessions' },
+      { label: popup.projects, value: 'projects' },
+      { label: providers.compare, value: 'compare' },
+    ]);
+    if (!datasetPick) return;
+    const formatPick = await vscode.window.showQuickPick<
+      vscode.QuickPickItem & { value: UsageExportFormat }
+    >([
+      { label: nav.exportCsv, value: 'csv' },
+      { label: nav.exportJson, value: 'json' },
+    ]);
+    if (!formatPick) return;
+    await this.webviewProvider.exportUsageDataInteractive(datasetPick.value, formatPick.value);
+  }
+
   private syncProviderUi(trigger: RefreshTrigger = 'settings'): void {
     const config = this.getConfiguration();
     if (config.showWeeklyQuotaPace === true && config.usageLimitTracking) {
       const pace = this.getClaudeQuotaPaceSnapshot();
+      this.statusBar.setClaudeQuotaMeta?.(this.getClaudeFiveHourBurn(), null);
       this.statusBar.updateQuota(this.cache.usageLimits ?? null, pace);
       this.webviewProvider.updateQuotaPace?.(pace, this.cache.usageLimits ?? null);
     }
@@ -2863,16 +3398,7 @@ export class ClaudeCodeUsageExtension {
     this.tryProviderUiUpdate(() => this.webviewProvider.updateAdviceEffectivenessData(
       this.buildAdviceEffectivenessProviderStates(config),
     ));
-    const selected =
-      config.statusBarProvider === 'auto'
-        ? claudeHasData
-          ? 'claude'
-          : this.codexHasData
-            ? 'codex'
-            : this.antigravityHasData
-              ? 'antigravity'
-              : 'claude'
-        : config.statusBarProvider;
+    const selected = this.currentStatusBarProvider(config);
     if (selected === 'codex') {
       if (this.codexView) {
         this.statusBar.updateCodex(
@@ -2904,7 +3430,9 @@ export class ClaudeCodeUsageExtension {
 
     const initialHydration = trigger === 'startup' && !this.codexDashboardHydrated &&
       Boolean(this.codexView);
-    if (!this.shouldDeliverDashboard(trigger) && !initialHydration) return;
+    const deliverDashboard = initialHydration || this.shouldDeliverDashboard(trigger);
+    this.syncNativeUsageViews(config, deliverDashboard);
+    if (!deliverDashboard) return;
     this.webviewProvider.updateProviderData(this.codexView, this.codexInsights, {
       claude: claudeHasData,
       codex: this.codexAvailable,
@@ -2924,6 +3452,7 @@ export class ClaudeCodeUsageExtension {
           antigravityProgress: AntigravityIndexProgress | null;
         },
         snapshot: AntigravityProviderSnapshot | null,
+        evidenceTrusted?: boolean,
       ) => void;
     }).updateAntigravityData?.(
       this.antigravityView,
@@ -2934,6 +3463,7 @@ export class ClaudeCodeUsageExtension {
         antigravityProgress: this.antigravityProgress,
       },
       this.antigravitySnapshot,
+      !this.providerRefreshStates.antigravity.failed,
     );
     if (trigger === 'settings' || trigger === 'pricing') {
       this.publishRefreshState('claude', trigger);
@@ -3244,7 +3774,7 @@ export class ClaudeCodeUsageExtension {
   }
 
   private createOwnedRefreshDebounce(
-    scope: 'claude' | 'codex',
+    scope: 'claude' | 'codex' | 'antigravity',
   ): QuietDebounce {
     return new QuietDebounce(
       (callback, ms) => {
@@ -3315,9 +3845,14 @@ export class ClaudeCodeUsageExtension {
       }
       void this.maybeFetchUsageLimits(this.getConfiguration()).then((retry) => {
         if (retry) {
+          const burn = this.getClaudeFiveHourBurn();
+          const credStatus = this.getClaudeCredentialStatus();
+          this.statusBar.setClaudeQuotaMeta?.(burn, credStatus);
           this.statusBar.updateQuota(retry, this.getClaudeQuotaPaceSnapshot());
+          this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
           this.webviewProvider.updateQuota(retry);
           this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(), this.cache.usageLimits ?? null);
+          this.syncNativeUsageViews(this.getConfiguration());
         }
       });
     }, 8_000);
@@ -3492,6 +4027,13 @@ export class ClaudeCodeUsageExtension {
     // Retains compatibility with narrow provider doubles while production
     // always uses the awaitable Codex provider lifecycle.
     provider.cancel();
+  }
+
+  private getMultiWindowCoordinator(): MultiWindowCoordinator {
+    if (!this.multiWindowCoordinator) {
+      this.multiWindowCoordinator = new MultiWindowCoordinator();
+    }
+    return this.multiWindowCoordinator;
   }
 
   private async runCodexRefresh(
@@ -3699,12 +4241,52 @@ export class ClaudeCodeUsageExtension {
         }
         if (!ownsCurrentSource()) return;
         workerStoppedSafely = false;
-        const result = await provider.refresh(
-          workerMode,
-          (progress) => { if (ownsCurrentSource()) this.onCodexIndexProgress(progress, trigger); },
-          historicalAttempt,
-          achievementObservation?.window,
-        );
+        const canCoordinateCodex =
+          Boolean(provider.indexPath) &&
+          typeof provider.adoptPersistedSnapshot === 'function' &&
+          !this.codexSkipPersistedHydration &&
+          !calibration;
+        const runCodexLeader = async () => {
+          const leaderResult = await provider.refresh(
+            workerMode,
+            (progress) => { if (ownsCurrentSource()) this.onCodexIndexProgress(progress, trigger); },
+            historicalAttempt,
+            achievementObservation?.window,
+          );
+          const verified =
+            (leaderResult.outcome === 'success' || leaderResult.outcome === 'partial') &&
+            (leaderResult.diagnostic?.failedFiles ?? 0) === 0;
+          return {
+            result: leaderResult,
+            verified,
+            savedToDisk: (leaderResult.diagnostic?.bodyReads ?? 0) > 0,
+          };
+        };
+        let result: Awaited<ReturnType<CodexProvider['refresh']>>;
+        if (canCoordinateCodex) {
+          try {
+            const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh({
+              indexPath: provider.indexPath,
+              authoritative: isAuthoritativeRefreshTrigger(trigger) || Boolean(calibration),
+              shouldCancel: () => !ownsCurrentSource(),
+              tryAdopt: async () => {
+                if (!ownsCurrentSource()) return null;
+                return provider.adoptPersistedSnapshot();
+              },
+              runLeader: runCodexLeader,
+            });
+            result = coordinated.result;
+          } catch (error) {
+            if (error instanceof CodexIndexLeaseCancelledError ||
+                (error instanceof CodexIndexLeaseBusyError && !isAuthoritativeRefreshTrigger(trigger))) {
+              workerStoppedSafely = true;
+              return;
+            }
+            throw error;
+          }
+        } else {
+          result = (await runCodexLeader()).result;
+        }
         workerStoppedSafely = true;
         producerResultCommitted = (result.outcome === 'success' || result.outcome === 'partial') &&
           (result.diagnostic?.failedFiles ?? 0) === 0;
@@ -4055,6 +4637,7 @@ export class ClaudeCodeUsageExtension {
     'showScopedWeekly', 'quotaFiveHourOnly', 'showResetInStatusBar', 'resetCountdownFormat',
     'statusBarQuotaFormat', 'statusBarProvider', 'codex.statusMetric', 'codex.statusBarUsageFormat',
     'antigravity.statusMetric', 'showWeeklyQuotaPace',
+    'statusBarHoverQuickActions', 'statusBarHoverMultiProvider',
   ]);
 
   // Presentation-only dashboard toggles must not restart watchers, recreate
@@ -4066,6 +4649,9 @@ export class ClaudeCodeUsageExtension {
     'showUsageThroughput', 'showUsageChange',
     'enableAchievements',
     'showAchievementNotices',
+    'dailyBudgetUsd',
+    'monthlyBudgetUsd',
+    'budgetAlertNotifications',
   ]);
 
   // These values only reformat already-materialized USD estimates. They must
@@ -4077,6 +4663,10 @@ export class ClaudeCodeUsageExtension {
   /** Dashboard Settings change — status-bar-only toggles apply in place, others reload. */
   private onSettingsChangedFromPanel(key?: string): void {
     if (this.disposed) return;
+    if (key === 'enableSidebarCompanion') {
+      this.syncCompanionSetting(this.getConfiguration());
+      return;
+    }
     if (key === 'customModelPricing') {
       const config = this.getConfiguration();
       setCustomModelPricing(config.customModelPricing ?? '');
@@ -4119,6 +4709,8 @@ export class ClaudeCodeUsageExtension {
     if (key && ClaudeCodeUsageExtension.STATUS_BAR_ONLY_SETTINGS.has(key)) {
       const config = this.getConfiguration();
       this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
+      this.applyStatusBarHoverOptions(config);
+      this.statusBar.setClaudeQuotaMeta?.(this.getClaudeFiveHourBurn(), null);
       this.statusBar.updateQuota(this.cache.usageLimits ?? null, this.getClaudeQuotaPaceSnapshot());
       if (key === 'showWeeklyQuotaPace') this.webviewProvider.updateQuotaPace?.(
         this.getClaudeQuotaPaceSnapshot(),this.cache.usageLimits ?? null);
@@ -4202,6 +4794,8 @@ export class ClaudeCodeUsageExtension {
     }
     this.applyFormattingConfiguration(config);
     this.statusBar.setVisibility(config.showCost, config.showContext, config.usageLimitTracking, config.statusBarMetric, config.showScopedWeekly, config.quotaFiveHourOnly, config.showResetInStatusBar, config.resetCountdownFormat, config.statusBarQuotaFormat, config.showWeeklyQuotaPace, config.codexStatusBarUsageFormat);
+    this.applyStatusBarHoverOptions(config);
+    this.syncCompanionSetting(config);
     this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(),this.cache.usageLimits ?? null);
 
     // Restart auto-refresh with new interval
@@ -4210,7 +4804,7 @@ export class ClaudeCodeUsageExtension {
     // Apply watcher-delay changes immediately, then refresh and re-attach.
     this.stopFileWatching();
     this.stopCodexWatching();
-    this.stopAntigravityWatching();
+    this.stopAntigravityWatching('settings-change');
     this.stopCredentialsWatching();
     this.selectClaudeProfile(config.dataDirectory);
     const retiringCodexProvider = this.codexProvider;
@@ -4219,6 +4813,13 @@ export class ClaudeCodeUsageExtension {
       retiringAntigravityProvider.cancel();
       void retiringAntigravityProvider.dispose();
       this.antigravityProvider = this.createAntigravityProvider(config);
+      if (this.antigravitySnapshot?.projectLabels &&
+          (config.antigravityInferProjects === false || config.antigravityDataDirectory?.trim())) {
+        this.antigravitySnapshot = { ...this.antigravitySnapshot, projectLabels: undefined };
+        this.antigravityView = buildAntigravityUsageView(this.antigravitySnapshot, {
+          timeZone: resolveTimeZone(config.timezone),
+        });
+      }
     }
     if (this.codexView) {
       // A replacement provider has not verified the published display data.
@@ -4226,13 +4827,17 @@ export class ClaudeCodeUsageExtension {
       this.codexAchievementRevision = undefined;
       this.codexAchievementMoneyRevision = undefined;
       this.codexAchievementSignals = {...this.codexAchievementSignals,effortStatistics:undefined};
+      const displayed = this.codexView;
       this.codexView = {
-        ...this.codexView,
+        ...displayed,
         currentManifestVerified: false,
         ...(this.codexView.outputHourProof ? {
           outputHourProof: { ...this.codexView.outputHourProof, complete: false, hours: [] },
         } : {}),
       };
+      // The snapshot is still visible until its replacement arrives. Its range
+      // reader is non-enumerable and is independent of revoked award evidence.
+      adoptCodexDiagnosticSource(this.codexView, displayed);
       this.syncProviderUiSafely('settings');
     }
     this.codexWorkerCancellationRequested = true;
@@ -4270,6 +4875,8 @@ export class ClaudeCodeUsageExtension {
    */
   private invalidateClaudeUsagePricingCache(): void {
     this.claudeIndexGeneration = (this.claudeIndexGeneration ?? 0) + 1;
+    this.clearPendingClaudeIndexSave();
+    this.claudeIndexLastSaveAt = undefined;
     this.claudeRenderSnapshot = undefined;
     if (!this.cache) return;
     this.cache.claudeIndex = createClaudeUsageIndex();
@@ -4300,8 +4907,10 @@ export class ClaudeCodeUsageExtension {
     delete this.deliveredRefreshStates.claude;
     this.cache.usageLimits = null;
     this.claudeWeeklyQuotaHistory = [];
+    this.claudeFiveHourSamples = [];
     this.statusBar.updateUsageData(null, null);
     this.statusBar.updateContext(null);
+    this.statusBar.setClaudeQuotaMeta?.(null, null);
     this.statusBar.updateQuota(null);
     this.tryProviderUiUpdate(() => this.webviewProvider.clearClaudeSource());
     this.tryProviderUiUpdate(() => this.webviewProvider.updateRefreshState?.('claude', { failed: false }));
@@ -4329,7 +4938,10 @@ export class ClaudeCodeUsageExtension {
     this.cache.usageLimitsBackoffUntil = new Date(0);
     this.cache.usageLimitsFailStreak = 0;
     this.quotaColdRetryDone = false;
+    this.claudeFiveHourSamples = [];
+    this.statusBar.setClaudeQuotaMeta?.(null, null);
     this.statusBar.updateQuota(null);
+    this.webviewProvider.setClaudeQuotaMeta?.(null, null);
     this.webviewProvider.updateQuota(null);
     this.claudeWeeklyQuotaHistory = [];
     this.activeClaudeQuotaFingerprint = fingerprintForStableIdentity(
@@ -4355,6 +4967,10 @@ export class ClaudeCodeUsageExtension {
     if (provider === 'codex') {
       this.codexWatcherRecovery ??= createWatcherRecoveryState();
       return this.codexWatcherRecovery;
+    }
+    if (provider === 'antigravity') {
+      this.antigravityWatcherRecovery ??= createWatcherRecoveryState();
+      return this.antigravityWatcherRecovery;
     }
     this.credentialsWatcherRecovery ??= createWatcherRecoveryState();
     return this.credentialsWatcherRecovery;
@@ -4394,7 +5010,11 @@ export class ClaudeCodeUsageExtension {
       this.disposed ||
       this.localDataClearedRequiresReload ||
       !this.windowActivity.focused ||
-      (provider === 'credentials' && !this.getConfiguration().usageLimitTracking)
+      (provider === 'credentials' && !this.getConfiguration().usageLimitTracking) ||
+      (provider === 'antigravity' && (
+        this.getConfiguration().antigravityEnabled === false ||
+        !((this.getConfiguration().antigravityFileWatchSeconds ?? 30) > 0)
+      ))
     ) return;
     const state = this.watcherRecoveryState(provider);
     if (state.timer) return;
@@ -4417,7 +5037,9 @@ export class ClaudeCodeUsageExtension {
       ? 'Claude'
       : provider === 'codex'
         ? 'Codex'
-        : 'Claude credentials';
+        : provider === 'antigravity'
+          ? 'Antigravity'
+          : 'Claude credentials';
     this.outputChannel.appendLine(
       `${label} file watcher stopped (${code}); retrying in ${delayMs / 1000}s; polling remains active.`,
     );
@@ -4428,7 +5050,9 @@ export class ClaudeCodeUsageExtension {
         ? 'refresh'
         : provider === 'codex'
           ? 'codex-index'
-          : 'quota',
+          : provider === 'antigravity'
+            ? 'antigravity-index'
+            : 'quota',
       scope: provider === 'credentials' ? 'claude' : provider,
       creator: 'refresh-coordinator',
       stopConditions: [
@@ -4454,12 +5078,18 @@ export class ClaudeCodeUsageExtension {
         this.disposed ||
         this.localDataClearedRequiresReload ||
         !this.windowActivity.focused ||
-        (provider === 'credentials' && !this.getConfiguration().usageLimitTracking)
+        (provider === 'credentials' && !this.getConfiguration().usageLimitTracking) ||
+        (provider === 'antigravity' && (
+          this.getConfiguration().antigravityEnabled === false ||
+          !((this.getConfiguration().antigravityFileWatchSeconds ?? 30) > 0)
+        ))
       ) return;
       if (provider === 'claude') {
         void this.startFileWatching(true);
       } else if (provider === 'codex') {
         this.startCodexWatching(true);
+      } else if (provider === 'antigravity') {
+        this.startAntigravityWatching(true);
       } else {
         this.startCredentialsWatching(true);
       }
@@ -4778,20 +5408,104 @@ export class ClaudeCodeUsageExtension {
       this.antigravityProgress = null;
       this.syncProviderUiSafely(trigger);
       try {
-        const result = await provider.refresh({
-          profile: trigger === 'manual' || trigger === 'settings' || trigger === 'pricing'
+        const profile: 'background' | 'foreground' =
+          trigger === 'manual' || trigger === 'settings' || trigger === 'pricing'
             ? 'foreground'
-            : 'background',
+            : 'background';
+        const authoritative =
+          isAuthoritativeRefreshTrigger(trigger) || trigger === 'settings' || trigger === 'pricing';
+        const stillCurrent = (): boolean =>
+          !this.disposed &&
+          generation === this.configurationGeneration &&
+          provider === this.antigravityProvider;
+        const quotaGeneration = this.quotaObservationGeneration ?? 0;
+        const quotaCurrent = (): boolean => stillCurrent() && !this.clearingQuotaHistory &&
+          !this.localDataClearedRequiresReload &&
+          quotaGeneration === (this.quotaObservationGeneration ?? 0);
+        const quotaRepository = this.quotaObservationRepository;
+        const quotaSalt = this.quotaFingerprintSalt;
+        const antigravityQuotaFreshnessMs = 5 * 60_000;
+        const adoptSharedAntigravityQuota = async () => {
+          if (
+            config.antigravityQuotaEnabled !== true ||
+            !quotaRepository ||
+            !quotaSalt ||
+            !quotaCurrent()
+          ) {
+            return null;
+          }
+          try {
+            const store = await quotaRepository.loadIfChanged();
+            if (!quotaCurrent()) return null;
+            const shared = latestAntigravityQuotaLimits(store, quotaSalt);
+            if (!shared || shared.limits.length === 0) return null;
+            const nowMs = Date.now();
+            if (nowMs - shared.observedAt >= antigravityQuotaFreshnessMs || shared.observedAt > nowMs + 5_000) {
+              return null;
+            }
+            const expired = shared.limits.some((limit) =>
+              limit.windows.some((win) => typeof win.resetsAt === 'number' && win.resetsAt <= nowMs),
+            );
+            if (expired) return null;
+            this.setQuotaObservationStore(store);
+            return { limits: shared.limits, primary: shared.primary };
+          } catch {
+            return null;
+          }
+        };
+        const quotaSharing: AntigravityQuotaSharingHooks | undefined =
+          config.antigravityQuotaEnabled === true &&
+          quotaRepository?.storagePath &&
+          quotaSalt
+            ? {
+                adoptSharedQuota: adoptSharedAntigravityQuota,
+                onQuotaFetched: (limits) => this.recordAntigravityQuotaObservations(limits, quotaCurrent),
+                coordinateQuotaFetch: (runLeader) =>
+                  this.getMultiWindowCoordinator().coordinateQuotaFetch({
+                    leaseTargetPath: `${quotaRepository.storagePath}.agy.coord`,
+                    authoritative,
+                    shouldCancel: () => !quotaCurrent(),
+                    tryAdoptShared: adoptSharedAntigravityQuota,
+                    runLeader,
+                  }),
+              }
+            : undefined;
+        const refreshOptions = {
+          profile,
           quotaEnabled: config.antigravityQuotaEnabled === true,
           quotaCliPath: config.antigravityQuotaCliPath ?? '',
-          onProgress: (progress) => {
-            if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
+          quotaSharing,
+          onProgress: (progress: AntigravityIndexProgress) => {
+            if (!stillCurrent()) {
               return;
             }
             this.antigravityProgress = progress;
           },
-        });
-        if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
+        };
+        let result: Awaited<ReturnType<AntigravityProvider['refresh']>>;
+        if (provider.indexPath && typeof provider.adoptPersistedSnapshot === 'function') {
+          const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh({
+            indexPath: provider.indexPath,
+            authoritative,
+            shouldCancel: () => !stillCurrent(),
+            tryAdopt: async () => {
+              if (!stillCurrent()) return null;
+              return provider.adoptPersistedSnapshot(refreshOptions);
+            },
+            runLeader: async () => {
+              const leaderResult = await provider.refresh(refreshOptions);
+              return {
+                result: leaderResult,
+                verified: leaderResult.snapshot.index.coverage.complete && leaderResult.outcome !== 'error',
+                savedToDisk: leaderResult.indexChanged,
+              };
+            },
+          });
+          result = coordinated.result;
+        } else {
+          result = await provider.refresh(refreshOptions);
+        }
+        if (!stillCurrent()) {
           return;
         }
         this.antigravityRefreshing = false;
@@ -4805,16 +5519,19 @@ export class ClaudeCodeUsageExtension {
           });
           this.antigravityHasData = result.snapshot.index.coverage.totalFiles > 0;
           this.antigravityAvailable = this.antigravityHasData || available;
-          if (config.antigravityQuotaEnabled === true && result.snapshot.limits.length > 0) {
-            await this.recordAntigravityQuotaObservations(
-              result.snapshot.limits,
-              () => !this.disposed && generation === this.configurationGeneration && provider === this.antigravityProvider,
-            );
-          }
           this.refreshQuotaObservationViews();
           this.recordRefreshState('antigravity', false, trigger);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof CodexIndexLeaseCancelledError ||
+            (error instanceof CodexIndexLeaseBusyError && trigger !== 'manual')) {
+          if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
+            return;
+          }
+          this.antigravityRefreshing = false;
+          this.antigravityProgress = null;
+          return;
+        }
         if (this.disposed || generation !== this.configurationGeneration || provider !== this.antigravityProvider) {
           return;
         }
@@ -4836,61 +5553,119 @@ export class ClaudeCodeUsageExtension {
     }
   }
 
-  private startAntigravityWatching(): void {
-    if (this.disposed || this.localDataClearedRequiresReload || !this.windowActivity.focused || !this.antigravityProvider) {
+  private startAntigravityWatching(recoveryAttempt = false): void {
+    if (this.disposed || this.localDataClearedRequiresReload) return;
+    if (!recoveryAttempt) {
+      this.resetWatcherRecovery('antigravity', 'cancelled');
+    }
+    if (!this.windowActivity.focused) {
+      this.stopAntigravityWatching('window-blur');
+      return;
+    }
+    if (!this.antigravityProvider) {
       return;
     }
     const config = this.getConfiguration();
     const watchSeconds = config.antigravityFileWatchSeconds ?? 30;
     if (config.antigravityEnabled === false || !(watchSeconds > 0)) {
-      this.stopAntigravityWatching();
+      this.stopAntigravityWatching('feature-disabled');
       return;
     }
-    this.stopAntigravityWatching();
-    const generation = this.antigravityWatcherGeneration;
     const roots = resolveAntigravityRoots(config.antigravityDataDirectory);
+    const rootsKey = roots.join('\0');
+    if (
+      !recoveryAttempt &&
+      this.antigravityWatchedRootsKey === rootsKey &&
+      (this.antigravityWatchers?.length ?? 0) > 0
+    ) {
+      return;
+    }
+    this.closeAntigravityWatchers('settings-change');
+    const activeGeneration = this.antigravityWatcherGeneration;
+    let watchFailure: unknown;
     for (const root of roots) {
       if (!fs.existsSync(root)) continue;
       try {
         const watcher = fs.watch(root, { recursive: true }, (_event, filename) => {
-          if (this.disposed || generation !== this.antigravityWatcherGeneration) return;
+          if (this.disposed || activeGeneration !== this.antigravityWatcherGeneration) return;
+          this.markWatcherHealthy('antigravity');
           if (filename && !String(filename).endsWith('transcript.jsonl')) return;
           const delaySeconds = this.getConfiguration().antigravityFileWatchSeconds ?? 30;
           if (!(delaySeconds > 0)) {
-            this.stopAntigravityWatching();
+            this.stopAntigravityWatching('feature-disabled');
             return;
           }
-          if (this.antigravityWatchDebounce) clearTimeout(this.antigravityWatchDebounce);
-          this.antigravityWatchDebounce = setTimeout(() => {
-            this.antigravityWatchDebounce = undefined;
+          this.antigravityWatchDebounce?.push(delaySeconds * 1000, () => {
             void this.refreshAntigravityData('watch');
-          }, delaySeconds * 1000);
-          this.antigravityWatchDebounce.unref?.();
+          });
         });
-        watcher.on('error', () => {
-          // Non-fatal: polling continues to refresh on schedule.
+        (this.antigravityWatchers ??= []).push(watcher);
+        watcher.on('error', (error) => {
+          if (
+            activeGeneration !== this.antigravityWatcherGeneration ||
+            !this.antigravityWatchers?.includes(watcher)
+          ) return;
+          this.closeAntigravityWatchers('cancelled');
+          this.scheduleWatcherRecovery('antigravity', error);
         });
-        this.antigravityWatchers.push(watcher);
-      } catch {
-        // Ignore unwatcheable optional roots.
+        this.antigravityWatcherLeases?.set(watcher, this.resourceOwnership.register({
+          kind: 'watcher',
+          capability: 'antigravity-index',
+          scope: 'antigravity',
+          creator: 'extension',
+          stopConditions: [
+            'window-blur',
+            'feature-disabled',
+            'extension-dispose',
+            'settings-change',
+            'cancelled',
+          ],
+          boundedException: 'none',
+        }));
+      } catch (error) {
+        watchFailure ??= error;
       }
+    }
+    this.antigravityWatchedRootsKey =
+      (this.antigravityWatchers?.length ?? 0) > 0 ? rootsKey : null;
+    if (watchFailure) {
+      this.scheduleWatcherRecovery('antigravity', watchFailure);
     }
   }
 
-  private stopAntigravityWatching(): void {
+  private closeAntigravityWatchers(
+    condition: Extract<
+      ResourceStopCondition,
+      'cancelled' | 'window-blur' | 'feature-disabled' | 'extension-dispose' | 'settings-change'
+    > = 'settings-change',
+  ): void {
     this.antigravityWatcherGeneration = (this.antigravityWatcherGeneration ?? 0) + 1;
-    if (this.antigravityWatchDebounce) {
-      clearTimeout(this.antigravityWatchDebounce);
-      this.antigravityWatchDebounce = undefined;
-    }
+    this.antigravityWatchDebounce?.clear();
     for (const watcher of this.antigravityWatchers ?? []) {
-      try {
-        watcher.close();
-      } catch {
-        // Ignore already-closed watcher.
-      }
+      const close = (): void => {
+        try {
+          watcher.close();
+        } catch {
+          // Ignore already-closed watcher.
+        }
+      };
+      const lease = this.antigravityWatcherLeases?.get(watcher);
+      if (lease?.active) this.trackResourceStop(lease.stop(condition, close));
+      else close();
     }
     this.antigravityWatchers = [];
+    this.antigravityWatcherLeases?.clear();
+    this.antigravityWatchedRootsKey = null;
+  }
+
+  private stopAntigravityWatching(
+    condition: Extract<
+      ResourceStopCondition,
+      'cancelled' | 'window-blur' | 'feature-disabled' | 'extension-dispose' | 'settings-change'
+    > = 'settings-change',
+  ): void {
+    this.resetWatcherRecovery('antigravity', condition);
+    this.closeAntigravityWatchers(condition);
   }
 
   private stopCodexWatching(
@@ -5029,7 +5804,10 @@ export class ClaudeCodeUsageExtension {
     this.cache.usageLimitsBackoffUntil = new Date(0);
     this.claudeProfileGeneration += 1;
     this.activeClaudeQuotaFingerprint = undefined;
+    this.claudeFiveHourSamples = [];
+    this.statusBar.setClaudeQuotaMeta?.(null, null);
     this.statusBar.updateQuota(this.cache.usageLimits ?? null, null);
+    this.webviewProvider.setClaudeQuotaMeta?.(null, null);
     this.webviewProvider.updateQuotaPace?.(null);
     this.claudeWeeklyQuotaHistory = [];
     this.webviewProvider.updateWeeklyQuotaHistory([]);
@@ -5100,7 +5878,7 @@ export class ClaudeCodeUsageExtension {
     void this.cancelQuotaNetworks('window-blur');
     this.stopFileWatching('window-blur');
     this.stopCodexWatching('window-blur');
-    this.stopAntigravityWatching();
+    this.stopAntigravityWatching('window-blur');
     this.stopCredentialsWatching('window-blur');
     if (this.codexRefreshing && this.codexFirstBackfillActive) {
       this.scheduleFirstBackfillBlurDeadline();
@@ -5293,7 +6071,7 @@ export class ClaudeCodeUsageExtension {
     if (additions.length === 0) return;
     const store = await this.quotaObservationRepository.append(additions, { shouldPersist });
     if (!shouldPersist()) return;
-    this.quotaObservationStore = store;
+    this.setQuotaObservationStore(store);
   }
 
   private async recordClaudeQuotaObservation(
@@ -5318,7 +6096,7 @@ export class ClaudeCodeUsageExtension {
       shouldPersist, scopeLabels: claudeQuotaScopeLabels(usage),
     });
     if (!shouldPersist()) return;
-    this.quotaObservationStore = store;
+    this.setQuotaObservationStore(store);
     this.activeClaudeQuotaFingerprint = fingerprintForStableIdentity(
       this.quotaFingerprintSalt,
       'claude',
@@ -5341,7 +6119,7 @@ export class ClaudeCodeUsageExtension {
     }
     const store = await this.quotaObservationRepository.append(additions, { shouldPersist });
     if (!shouldPersist()) return;
-    this.quotaObservationStore = store;
+    this.setQuotaObservationStore(store);
     this.refreshQuotaObservationViews();
     if (!this.disposed) this.syncProviderUiSafely('poll');
   }
@@ -5360,7 +6138,10 @@ export class ClaudeCodeUsageExtension {
         ? fingerprintForStableIdentity(this.quotaFingerprintSalt, 'claude', signal) ?? null : null});
   }
 
-  private async maybeFetchUsageLimits(config: ExtensionConfig): Promise<ClaudeApiUsageResponse | null> {
+  private async maybeFetchUsageLimits(
+    config: ExtensionConfig,
+    options?: { force?: boolean },
+  ): Promise<ClaudeApiUsageResponse | null> {
     if (
       this.disposed ||
       this.localDataClearedRequiresReload ||
@@ -5369,6 +6150,7 @@ export class ClaudeCodeUsageExtension {
       return null;
     }
     const now = Date.now();
+    const force = options?.force === true;
     const age = Date.now() - this.cache.usageLimitsLastUpdate.getTime();
     // Activity-aware cache: 20 s while Claude Code is actively writing (so the
     // quota keeps pace during high-consumption ultracode runs), 120 s when
@@ -5379,10 +6161,8 @@ export class ClaudeCodeUsageExtension {
     // refresh cadence: 60 s while active, 120 s idle. Local cost still updates
     // every ~8 s via the fs watcher — only the quota number is throttled.
     const ttl = this.isActive() ? 60000 : 120000;
-    // Bypass the cache when a cached window has already reset — otherwise the
-    // status bar would show the rolled-forward 0% estimate for up to a full
-    // TTL before the real new-window value arrives.
-    if (this.cache.usageLimits && age < ttl && !this.hasExpiredWindow(this.cache.usageLimits)) {
+    // Bypass the cache when forced (e.g. macOS Keychain account switch) or when a cached window has already reset.
+    if (!force && this.cache.usageLimits && age < ttl && !this.hasExpiredWindow(this.cache.usageLimits)) {
       return this.cache.usageLimits;
     }
     const profileGeneration = this.claudeProfileGeneration;
@@ -5417,37 +6197,23 @@ export class ClaudeCodeUsageExtension {
       lease: quotaNetworkLease,
       settled,
     });
-    let shared: ClaudeApiUsageResponse | null = null;
-    let fetched: ClaudeApiUsageResponse | null = null;
-    try {
-      // Another window of this profile may already hold a fresher success for
-      // the same account. The lookup shares this request's ownership, so a
-      // blur, settings change or disposal cancels both.
-      shared = await this.adoptSharedQuota(ttl, controller.signal);
-      // While backing off after a 429, keep the cached value without refetching.
-      if (!shared && current() &&
-          now >= this.cache.usageLimitsBackoffUntil.getTime()) {
-        fetched = await apiClient.fetchUsageLimits(controller.signal);
+    const settleQuotaNetworkLease = async (): Promise<void> => {
+      if (this.activeQuotaNetworks.has(controller)) {
+        this.activeQuotaNetworks.delete(controller);
+        markSettled();
       }
-    } finally {
-      this.activeQuotaNetworks.delete(controller);
-      markSettled();
       if (quotaNetworkLease.active) {
         await quotaNetworkLease.stop(
           controller.signal.aborted ? 'cancelled' : 'settled',
           () => undefined,
         );
       }
-    }
-    if (shared) {
-      return current() ? shared : this.cache.usageLimits;
-    }
-    if (!current() || now < this.cache.usageLimitsBackoffUntil.getTime()) {
-      return this.cache.usageLimits;
-    }
-    if (fetched) {
+    };
+    const commitFetchedQuota = async (
+      usage: ClaudeApiUsageResponse,
+    ): Promise<ClaudeApiUsageResponse | null> => {
       const observedAt = Date.now();
-      this.cache.usageLimits = fetched;
+      this.cache.usageLimits = usage;
       this.cache.usageLimitsShared = false;
       this.cache.usageLimitsLastUpdate = new Date(observedAt);
       this.cache.usageLimitsFailStreak = 0;
@@ -5455,8 +6221,73 @@ export class ClaudeCodeUsageExtension {
       // expired-window bypass so a just-rolled window can't trigger an immediate
       // refetch.
       this.cache.usageLimitsBackoffUntil = new Date(Date.now() + 30000);
-      await this.recordClaudeQuotaObservation(fetched, observedAt, current);
-      return current() ? fetched : this.cache.usageLimits;
+      this.recordFiveHourBurnSample(usage, observedAt);
+      await this.recordClaudeQuotaObservation(usage, observedAt, current);
+      return current() ? usage : this.cache.usageLimits;
+    };
+    let shared: ClaudeApiUsageResponse | null = null;
+    let fetched: ClaudeApiUsageResponse | null = null;
+    let leaderCommitted = false;
+    let leaderCommittedResult: ClaudeApiUsageResponse | null = null;
+    let deferredToPeer = false;
+    const quotaStoragePath = this.quotaObservationRepository?.storagePath;
+    try {
+      // Another window of this profile may already hold a fresher success for
+      // the same account. The lookup shares this request's ownership, so a
+      // blur, settings change or disposal cancels both.
+      const inspectedFingerprint = !force && quotaStoragePath
+        ? (await readFileFingerprint(quotaStoragePath))?.fingerprint
+        : undefined;
+      shared = force ? null : await this.adoptSharedQuota(ttl, controller.signal);
+      // While backing off after a 429, keep the cached value without refetching.
+      if (!shared && current() &&
+          now >= this.cache.usageLimitsBackoffUntil.getTime()) {
+        if (typeof quotaStoragePath === 'string' && quotaStoragePath.length > 0) {
+          const coordinated = await this.getMultiWindowCoordinator().coordinateQuotaFetch({
+            leaseTargetPath: `${quotaStoragePath}.coord`,
+            authoritative: force,
+            shouldCancel: () => !current(),
+            tryAdoptShared: async () => {
+              const fingerprint = (await readFileFingerprint(quotaStoragePath))?.fingerprint;
+              return fingerprint === inspectedFingerprint ? null : this.adoptSharedQuota(ttl, controller.signal);
+            },
+            runLeader: async () => {
+              let leaderUsage: ClaudeApiUsageResponse | null = null;
+              try {
+                leaderUsage = await apiClient.fetchUsageLimits(controller.signal);
+              } finally {
+                // Settle network ownership before persisting to disk so a
+                // concurrent Clear All awaiting network cancellation never deadlocks.
+                await settleQuotaNetworkLease();
+              }
+              fetched = leaderUsage;
+              if (leaderUsage && current()) {
+                leaderCommittedResult = await commitFetchedQuota(leaderUsage);
+                leaderCommitted = true;
+              }
+              return leaderUsage;
+            },
+          });
+          shared = coordinated.adopted ? coordinated.result : null;
+          deferredToPeer = coordinated.role === 'follower';
+        } else {
+          fetched = await apiClient.fetchUsageLimits(controller.signal);
+        }
+      }
+    } finally {
+      await settleQuotaNetworkLease();
+    }
+    if (shared) {
+      return current() ? shared : this.cache.usageLimits;
+    }
+    if (leaderCommitted) {
+      return leaderCommittedResult;
+    }
+    if (deferredToPeer || !current() || now < this.cache.usageLimitsBackoffUntil.getTime()) {
+      return this.cache.usageLimits;
+    }
+    if (fetched) {
+      return commitFetchedQuota(fetched);
     }
     // Failed (usually a 429 or invalid/expired credentials). Exponentially back
     // off to one hour; a credentials-file change or another window's fresh
@@ -5502,7 +6333,7 @@ export class ClaudeCodeUsageExtension {
         [...claudeQuotaScopeLabels(this.cache.usageLimits), ...sharedLabels],
       );
       if (!shared || !fresh(shared.observedAt) || this.hasExpiredWindow(shared.usage)) return null;
-      this.quotaObservationStore = store;
+      this.setQuotaObservationStore(store);
       this.activeClaudeQuotaFingerprint = fingerprint;
       this.cache.usageLimits = shared.usage;
       this.cache.usageLimitsShared = true;
@@ -5650,11 +6481,12 @@ export class ClaudeCodeUsageExtension {
       const achievementGeneration = this.achievementCalibrationGeneration ?? 0;
       const source = this.claudeUsageSource;
       let indexGeneration = this.claudeIndexGeneration ?? 0;
-      const indexSourceCurrent = () => !this.disposed && !this.clearingAllLocalData &&
+      const indexPersistenceCurrent = () => !this.clearingAllLocalData &&
         !this.localDataClearedRequiresReload && indexGeneration === (this.claudeIndexGeneration ?? 0) &&
         source === this.claudeUsageSourceKey(this.getConfiguration().dataDirectory) &&
         (!request.calibration || (achievementGeneration === (this.achievementCalibrationGeneration ?? 0) &&
           this.getConfiguration().enableAchievements !== false));
+      const indexSourceCurrent = () => !this.disposed && indexPersistenceCurrent();
       indexCurrent = () => indexSourceCurrent() && (!request.calibration || request.calibration.current());
       current = () => indexCurrent() && generation === this.configurationGeneration;
       const snapshotNow = new Date(Date.now());
@@ -5665,16 +6497,21 @@ export class ClaudeCodeUsageExtension {
       // request delay the local usage refresh.
       if (shouldFetchQuotaForRefresh(request)) void this.maybeFetchUsageLimits(config).then((limits) => {
         if (!current()) return;
+        const burn = this.getClaudeFiveHourBurn();
+        const credStatus = this.getClaudeCredentialStatus();
+        this.statusBar.setClaudeQuotaMeta?.(burn, credStatus);
         this.statusBar.updateQuota(limits, this.getClaudeQuotaPaceSnapshot());
+        this.webviewProvider.setClaudeQuotaMeta?.(burn, credStatus);
         this.webviewProvider.updateQuota(limits);
         this.webviewProvider.updateQuotaPace?.(this.getClaudeQuotaPaceSnapshot(), this.cache.usageLimits ?? null);
+        this.syncNativeUsageViews(this.getConfiguration());
         if (!limits && !this.cache.usageLimits && !this.quotaColdRetryDone) {
           this.quotaColdRetryDone = true;
           this.scheduleQuotaColdRetry();
         }
       }).catch(() => undefined);
 
-      const timeZone = resolveTimeZone('');
+      const timeZone = resolveTimeZone(config.timezone);
       const revisionForIndex = () => `${indexGeneration}:${config.enableContentAnalysis ? 1 : 0}:` +
         `${config.enableContentAnalysis ? config.advicePromptWindowDays : 0}:${timeZone}`;
       recoveryRevision = revisionForIndex();
@@ -5750,6 +6587,10 @@ export class ClaudeCodeUsageExtension {
       };
 
       if (!needFullRefresh) {
+        if (this.pendingClaudeIndexSave && isAuthoritativeRefreshTrigger(request.trigger)) {
+          await this.flushClaudeIndexSave();
+          if (!current()) return;
+        }
         failureStage = 'materialize';
         const materialized = this.materializeClaudeDashboard(this.cache.claudeIndex, config, snapshotNow);
         this.statusBar.updateContext(materialized.context);
@@ -5841,24 +6682,188 @@ export class ClaudeCodeUsageExtension {
         ? createClaudeUsageIndex()
         : this.cache.claudeIndex;
       failureStage = 'planning';
-      const loaded = await updateClaudeUsageIndex(baseIndex, dataDirectory, {
-        analyzeContent: config.enableContentAnalysis,
-        windowDays: config.advicePromptWindowDays,
-        manifest,
-        beforeBodyReads: async () => {
+      const storageDir = this.context?.globalStorageUri?.fsPath;
+      const claudeSalt = this.claudeSalt;
+      const workerIndexPath = storageDir && claudeSalt
+        ? claudeIndexStoragePath(storageDir, dataDirectory, claudeSalt)
+        : undefined;
+      const client = this.claudeIndexClient;
+      const canUseWorker = Boolean(client) &&
+        (this.cache.manifest === null || baseIndex.files.size === 0 || this.claudeForceNextReload) &&
+        !request.calibration;
+      const forceReload = Boolean(request.forceReload || this.claudeForceNextReload);
+      const loadInProcess = (): Promise<ClaudeUsageIndexUpdateResult> =>
+        updateClaudeUsageIndex(baseIndex, dataDirectory, {
+          analyzeContent: config.enableContentAnalysis,
+          windowDays: config.advicePromptWindowDays,
+          manifest,
+          beforeBodyReads: async () => {
+            if (!indexCurrent()) throw new Error('achievement-calibration:source-retired');
+          },
+          // Explicit rebuilds remain quiet even if their underlying index happens
+          // to reuse an append plan. Only an ordinary accepted observation proves live origin.
+          achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
+          onStage: (stage, counters) => {
+            failureStage = stage;
+            if (counters) Object.assign(observed, counters);
+          },
+          log: (line) => this.outputChannel.appendLine(
+            `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] ${line}`
+          ),
+        });
+
+      const runWorker = async (indexPath: string, salt: string) => {
+        const workerLease = this.resourceOwnership.register({
+          kind: 'worker',
+          capability: 'claude-index',
+          scope: 'claude',
+          creator: 'claude-index-client',
+          stopConditions: [
+            'settled',
+            'cancelled',
+            'window-blur',
+            'feature-disabled',
+            'extension-dispose',
+            'settings-change',
+            'profile-change',
+          ],
+          boundedException: 'none',
+        });
+        try {
+          failureStage = 'read-parse';
+          const workerResult = await client!.refreshUnderLease({
+            dataDirectory,
+            indexPath,
+            salt,
+            analyzeContent: config.enableContentAnalysis,
+            windowDays: config.advicePromptWindowDays,
+            timeZone,
+            pricingBackend: config.pricingBackend,
+            customModelPricing: config.customModelPricing,
+            forceReload,
+            manifestEntries: [...manifest.entries.entries()],
+            achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
+          });
           if (!indexCurrent()) throw new Error('achievement-calibration:source-retired');
-        },
-        // Explicit rebuilds remain quiet even if their underlying index happens
-        // to reuse an append plan. Only an ordinary accepted observation proves live origin.
-        achievementUsageWindow: request.forceReload ? undefined : achievementObservation?.window,
-        onStage: (stage, counters) => {
-          failureStage = stage;
-          if (counters) Object.assign(observed, counters);
-        },
-        log: (line) => this.outputChannel.appendLine(
-          `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] ${line}`
-        ),
-      });
+          const hydrated = await restoreClaudeIndexFromDisk(
+            workerResult.persistedIndex,
+            manifest,
+            salt,
+            { probeMetadata: false, runtimeHints: workerResult.runtimeHints },
+          );
+          const hydratedRecords = [...hydrated.index.visibleRecords.values()];
+          registerClaudeRecordTelemetry(
+            hydratedRecords,
+            collectClaudeIndexTelemetry(hydrated.index),
+          );
+          const result: ClaudeUsageIndexUpdateResult = {
+            index: hydrated.index,
+            records: hydratedRecords,
+            contentAnalysis: hydrated.index.contentAnalysis,
+            diagnostics: workerResult.diagnostics,
+            ...(workerResult.achievementUsageDelta
+              ? { achievementUsageDelta: workerResult.achievementUsageDelta }
+              : {}),
+          };
+          this.outputChannel.appendLine(
+            `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] claude worker: disk=${workerResult.matchedFromDisk}/${manifest.entries.size}, bodies=${workerResult.diagnostics.bodyReads}, saved=${workerResult.savedToDisk}`,
+          );
+          return {
+            result,
+            verified: workerResult.diagnostics.filesFailed === 0,
+            savedToDisk: workerResult.savedToDisk,
+          };
+        } finally {
+          if (workerLease.active) {
+            await workerLease.stop('settled', () => undefined);
+          }
+        }
+      };
+
+      let loaded: ClaudeUsageIndexUpdateResult;
+      let deferredSave: typeof this.pendingClaudeIndexSave;
+      try {
+        if (workerIndexPath && claudeSalt && !request.calibration) {
+          this.claudeForceNextReload = false;
+          const authoritative = forceReload || isAuthoritativeRefreshTrigger(request.trigger);
+          const live = request.trigger === 'poll' || request.trigger === 'watch';
+          let dirty = false;
+          const coordinated = await this.getMultiWindowCoordinator().coordinateIndexRefresh<ClaudeUsageIndexUpdateResult>({
+            indexPath: workerIndexPath,
+            authoritative,
+            shouldCancel: () => !indexCurrent(),
+            tryAdopt: async () => {
+              if (!indexCurrent()) return null;
+              const adopted = await adoptClaudeIndex({
+                indexPath: workerIndexPath, salt: claudeSalt, timeZone, dataDirectory,
+                analyzeContent: config.enableContentAnalysis, windowDays: config.advicePromptWindowDays,
+              }, manifest);
+              if (!adopted || !indexCurrent()) return null;
+              const records = [...adopted.index.visibleRecords.values()];
+              registerClaudeRecordTelemetry(records, collectClaudeIndexTelemetry(adopted.index));
+              this.outputChannel.appendLine(
+                `[${new Date().toLocaleTimeString(undefined, { hour12: false })}] claude worker: adopted shared disk index (${adopted.matchedFiles}/${manifest.entries.size})`,
+              );
+              return {
+                index: adopted.index, records, contentAnalysis: adopted.index.contentAnalysis,
+                diagnostics: adopted.diagnostics,
+              };
+            },
+            runLeader: async () => {
+              if (canUseWorker) {
+                try {
+                  const worker = await runWorker(workerIndexPath, claudeSalt);
+                  if (worker.verified && indexCurrent()) {
+                    this.clearPendingClaudeIndexSave();
+                    this.claudeIndexLastSaveAt = Date.now();
+                  }
+                  return worker;
+                } catch (error) {
+                  if (error instanceof ClaudeWorkerError &&
+                    (error.code === 'cancelled' || error.code === 'disposed')) throw error;
+                  // Missing or failed worker uses the same elected leader.
+                }
+              }
+              const result = await loadInProcess();
+              const verified = result.diagnostics.filesFailed === 0 && indexCurrent() &&
+                !this.clearingAllLocalData && !this.localDataClearedRequiresReload;
+              const structural = result.diagnostics.changed.delete > 0 || result.diagnostics.changed.move > 0;
+              const firstSave = this.claudeIndexLastSaveAt === undefined;
+              dirty = verified && (firstSave || forceReload || structural || result.diagnostics.bodyReads > 0 ||
+                this.pendingClaudeIndexSave?.path === workerIndexPath);
+              const savedToDisk = dirty && (firstSave || authoritative || structural || !live) &&
+                await this.writeClaudeIndex(workerIndexPath, result.index, claudeSalt, indexCurrent);
+              if (savedToDisk && indexCurrent()) {
+                dirty = false;
+                this.clearPendingClaudeIndexSave();
+              }
+              return { result, verified: verified && savedToDisk, savedToDisk };
+            },
+          });
+          loaded = coordinated.result;
+          if (coordinated.adopted && indexCurrent()) {
+            this.clearPendingClaudeIndexSave();
+            this.claudeIndexLastSaveAt ??= Date.now();
+          }
+          if (dirty) {
+            deferredSave = {
+              path: workerIndexPath, salt: claudeSalt, index: loaded.index,
+              fingerprint: coordinated.fingerprint?.fingerprint, current: indexPersistenceCurrent,
+            };
+          }
+        } else {
+          loaded = await loadInProcess();
+        }
+      } catch (error) {
+        if (
+          (error instanceof ClaudeWorkerError && (error.code === 'cancelled' || error.code === 'disposed')) ||
+          error instanceof CodexIndexLeaseCancelledError ||
+          (error instanceof CodexIndexLeaseBusyError && !isAuthoritativeRefreshTrigger(request.trigger))
+        ) {
+          return;
+        }
+        throw error;
+      }
       Object.assign(observed, loaded.diagnostics);
       // The completed in-memory producer result is not another scan. Preserve
       // its verified native delta under source authority even after UI Cancel.
@@ -5873,6 +6878,10 @@ export class ClaudeCodeUsageExtension {
           this.cache.manifest = nextManifest;
           this.cache.dataDirectory = dataDirectory;
           this.cache.lastUpdate = new Date(snapshotNow.getTime());
+          if (deferredSave) {
+            this.pendingClaudeIndexSave = deferredSave;
+            this.scheduleClaudeIndexSave();
+          }
         }
       );
       if (!current()) {
@@ -6010,7 +7019,9 @@ export class ClaudeCodeUsageExtension {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposed = true;
+    this.companionView?.dispose();
     this.claudeRenderSnapshot = undefined;
+    this.claudeFiveHourSamples = [];
     this.configurationGeneration += 1;
     this.disposal = (async () => {
       const failures: unknown[] = [];
@@ -6028,7 +7039,7 @@ export class ClaudeCodeUsageExtension {
       this.stopFirstBackfillBlurDeadline('extension-dispose');
       this.stopFileWatching('extension-dispose');
       this.stopCodexWatching('extension-dispose');
-      this.stopAntigravityWatching();
+      this.stopAntigravityWatching('extension-dispose');
       this.stopCredentialsWatching('extension-dispose');
       await capture(Promise.all([
         this.cancelAdviceNetworks('extension-dispose'),
@@ -6037,11 +7048,15 @@ export class ClaudeCodeUsageExtension {
       this.codexWorkerCancellationRequested = true;
       this.codexProvider.cancel();
       this.antigravityProvider?.cancel();
+      this.claudeIndexClient?.cancel();
       const providerStopped = await capture(Promise.all([
         this.waitForCodexProviderRetirements(),
         this.codexProvider.dispose(),
         this.antigravityProvider ? this.antigravityProvider.dispose() : Promise.resolve(),
+        this.claudeIndexClient ? this.claudeIndexClient.dispose() : Promise.resolve(),
       ]));
+      await capture(this.flushClaudeIndexSave());
+      await capture(this.claudeIndexSaveChain ?? Promise.resolve());
       while (this.activeCodexRefreshes.size > 0) {
         await Promise.allSettled([...this.activeCodexRefreshes]);
       }

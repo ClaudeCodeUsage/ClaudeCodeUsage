@@ -758,12 +758,14 @@ test('portable settings round-trip selected preferences and omit local text and 
   const destination = new SettingsStore(fakeContext());
   await destination.set('advice.apiKey', 'existing-secret');
   await destination.set('advice.userContext', 'existing-context');
+  await destination.set('advice.apiFormat', 'anthropic');
   await destination.importPreferences(json);
   assert.equal(destination.get('language'), 'tr');
   assert.equal(destination.get('timezone'), 'Europe/Istanbul');
   assert.equal(destination.get('showAchievementNotices'), false);
   assert.equal(destination.get('advice.apiKey'), 'existing-secret');
   assert.equal(destination.get('advice.userContext'), 'existing-context');
+  assert.equal(destination.get('advice.apiFormat'), 'anthropic');
 
   await destination.importPreferences('{"schemaVersion":1,"preferences":{"showAchievementNotices":true}}');
   assert.equal(destination.get('timezone'), 'Europe/Istanbul');
@@ -801,4 +803,17 @@ test('settings import restores earlier preferences if a later write fails', asyn
     '{"schemaVersion":1,"preferences":{"timezone":"Europe/Istanbul","showAchievementNotices":false}}',
   ));
   assert.equal(context._state.has('ccu.setting.timezone'), false);
+});
+
+test('preferences changed during confirmation cannot be overwritten by the import', async () => {
+  activeConfiguration = fakeConfiguration();
+  const context = fakeContext();
+  const store = new SettingsStore(context);
+  const json = '{"schemaVersion":1,"preferences":{"language":"tr","dailyBudgetUsd":10,"monthlyBudgetUsd":100}}';
+  await assert.rejects(store.importPreferences(json, async () => {
+    await store.set('monthlyBudgetUsd', 20);
+    return true;
+  }));
+  assert.deepEqual([...context._state], [['ccu.setting.monthlyBudgetUsd', 20]]);
+  assert.equal(activeConfiguration.updates.length, 0);
 });

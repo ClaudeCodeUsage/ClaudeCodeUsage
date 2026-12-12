@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildContributionGrid, renderHeatmapSvg, CLAUDE_ORANGE_SCALE } from '../heatmapSvg';
+import { approximateSvgTextWidth } from '../svgEscape';
 import { DayUsage } from '../heatmap';
 import { renderCombinedHeatmapSvg } from '../combinedHeatmapSvg';
 
@@ -11,7 +12,11 @@ const day = (tokens: number): DayUsage => ({ tokens, cost: tokens / 1000, sessio
 
 test('legacy default SVG stays byte-identical when no cell style hook is supplied', () => {
   const svg = renderHeatmapSvg({ '2026-06-20': { tokens: 1000, cost: 9, sessions: 1 } }, { endDateISO: '2026-06-30' });
-  assert.equal(createHash('sha256').update(svg).digest('hex'), '45529f9b46b0ef6bd9b805ed813c0672561c231eb9fdfc77d1e1b2b83a4492dd');
+  assert.equal(createHash('sha256').update(svg).digest('hex'), '58a3232ee084fd44e29474cf3e37c9dbb48c3b05e64e6ecd52cc514cb70dd9ca');
+  assert.equal(
+    svg,
+    renderHeatmapSvg({ '2026-06-20': { tokens: 1000, cost: 9, sessions: 1 } }, { endDateISO: '2026-06-30', cellStyle: undefined }),
+  );
 });
 
 test('optional cell styles are bounded colors and known stroke enums', () => {
@@ -63,17 +68,16 @@ function assertNormalSvgLabelContrast(svg: string): void {
 }
 
 test('the in-dashboard heatmap anchors its end date in the configured timezone', () => {
-  const webviewSource = fs.readFileSync(
-    path.join(__dirname, '..', '..', 'src', 'webview.ts'),
+  const compareSource = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'src', 'webview', 'panels', 'comparePanel.ts'),
     'utf8',
   );
-  const start = webviewSource.indexOf('private renderClaudeHeatmapPresentation');
-  const end = webviewSource.indexOf('private buildShareCardSvgFor', start);
-  assert.ok(start >= 0 && end > start, 'the Claude heatmap presentation must remain discoverable');
-  const panel = webviewSource.slice(start, end);
+  const start = compareSource.indexOf('export function renderClaudeHeatmapPresentation');
+  assert.ok(start >= 0, 'the Claude heatmap presentation must remain discoverable');
+  const panel = compareSource.slice(start);
   assert.match(
     panel,
-    /renderHeatmapSvg\(daily,\s*\{\s*endDateISO:\s*dayKeyInZone\(new Date\(\),\s*I18n\.getTimezone\(\)\),\s*locale:\s*I18n\.getLocale\(\),?\s*\}\)/,
+    /renderHeatmapSvg\(daily,\s*\{\s*endDateISO:\s*dayKeyInZone\(new Date\(\),\s*I18n\.getTimezone\(\)\),\s*locale:\s*I18n\.getLocale\(\),(?:\s*interactiveDates:\s*true,)?\s*\}\)/,
   );
 });
 
@@ -295,7 +299,7 @@ test('maximum ASCII and CJK titles are visually contained in the SVG viewBox', (
       title,
     });
     const width = Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]);
-    const renderedTitle = /<text x="38" y="16"[^>]*>(.*?)<\/text>/.exec(svg)?.[1] ?? '';
+    const renderedTitle = /<text x="38" y="\d+"[^>]*>(.*?)<\/text>/.exec(svg)?.[1] ?? '';
     assert.equal(width, 720);
     assert.ok(renderedTitle.endsWith('…'), `expected a contained title: ${renderedTitle}`);
     assert.ok(renderedTitle.length < title.length);
@@ -322,4 +326,42 @@ test('Claude heatmap labels and tooltips use all nine UI locales', () => {
     });
     for (const marker of markers) assert.match(svg, new RegExp(marker));
   }
+});
+
+test('month labels never overlap and weekday labels have left padding across end dates', () => {
+  for (const endDateISO of ['2026-12-02', '2026-06-30']) {
+    for (const locale of ['zh-CN', 'en']) {
+      const svg = renderHeatmapSvg({ '2026-06-20': day(1000) }, { endDateISO, locale });
+      const monthMatches = [...svg.matchAll(/<text x="(\d+)" y="\d+" font-size="12"[^>]*>([^<]+)<\/text>/g)]
+        .map((match) => ({ x: Number(match[1]), text: match[2] }));
+      assert.ok(monthMatches.length >= 11);
+      for (let i = 1; i < monthMatches.length; i++) {
+        const prev = monthMatches[i - 1];
+        const curr = monthMatches[i];
+        assert.ok(
+          prev.x + approximateSvgTextWidth(prev.text, 12) <= curr.x,
+          `${locale} ${endDateISO}: "${prev.text}" @ ${prev.x} overlaps "${curr.text}" @ ${curr.x}`,
+        );
+      }
+      const weekdayXs = [...svg.matchAll(/<text x="(\d+)" y="\d+" font-size="11"[^>]*>([^<]+)<\/text>/g)]
+        .slice(0, 3)
+        .map((match) => Number(match[1]));
+      assert.deepEqual(weekdayXs, [6, 6, 6]);
+    }
+  }
+});
+
+test('accented SVG adds top breathing room below accent bar and never lets trailing month label overflow card width', () => {
+  const svg = renderHeatmapSvg({}, {
+    endDateISO: '2026-12-02',
+    locale: 'zh-CN',
+    accentColor: '#4f2f87',
+  });
+  const width = Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]);
+  assert.match(svg, /<text[^>]*x="38" y="24"/);
+  const monthMatches = [...svg.matchAll(/<text x="(\d+)" y="\d+" font-size="12"[^>]*>([^<]+)<\/text>/g)]
+    .map((match) => ({ x: Number(match[1]), text: match[2] }));
+  assert.ok(monthMatches.length > 0);
+  const last = monthMatches[monthMatches.length - 1];
+  assert.ok(last.x + approximateSvgTextWidth(last.text, 12) <= width - 6);
 });

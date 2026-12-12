@@ -3,17 +3,47 @@ const ROOT_METADATA_ENTRIES = new Set([
   'extension.vsixmanifest',
 ]);
 
+const LOCALE_ENTRIES = [
+  'en',
+  'de-DE',
+  'zh-TW',
+  'zh-CN',
+  'ja',
+  'ko',
+  'pt-BR',
+  'id',
+  'tr',
+].map((locale) => `extension/out/i18n/locales/${locale}.js`);
+
+const WORKER_ENTRIES = [
+  'extension/out/claudeIndexWorker.js',
+  'extension/out/providers/codex/codexIndexWorker.js',
+  'extension/out/providers/codex/codexFilePassWorker.js',
+  'extension/out/providers/antigravity/antigravityIndexWorker.js',
+];
+
+const WEBVIEW_ASSET_ENTRIES = [
+  'extension/out/webview-assets/dashboard.css',
+  'extension/out/webview-assets/dashboard.js',
+  'extension/out/webview-assets/companion.css',
+  'extension/out/webview-assets/companion.js',
+];
+
 const REQUIRED_ENTRIES = [
   ...ROOT_METADATA_ENTRIES,
   'extension/package.json',
+  'extension/assets/sidebar-icon.svg',
   'extension/out/extension.js',
-  'extension/out/webview.js',
-  'extension/out/codexView.js',
+  ...WORKER_ENTRIES,
+  ...LOCALE_ENTRIES,
+  ...WEBVIEW_ASSET_ENTRIES,
 ];
 
 const FORBIDDEN_ENTRY_PATTERNS = [
-  /^extension\/(?:src|tests|docs|\.github|\.codex|\.claude|\.agents|\.superpowers)(?:\/|$)/i,
+  /^extension\/(?:src|tests|docs|scripts|\.github|\.codex|\.claude|\.agents|\.superpowers)(?:\/|$)/i,
   /^extension\/out\/test(?:\/|$)/i,
+  /^extension\/tsconfig[^/]*\.json$/i,
+  /^extension\/(?:ARCHITECTURE(?:-zh-CN)?|LOCAL-DATA(?:\.zh-CN)?)\.md$/i,
   /^extension\/AGENTS(?:\.zh-CN)?\.md$/i,
   /^extension\/node_modules(?:\/|$)/i,
   /^extension\/issue87-.*\.cjs$/i,
@@ -27,10 +57,10 @@ const FORBIDDEN_ENTRY_PATTERNS = [
 ];
 
 const REQUIRED_BUNDLE_MARKERS = [
-  { label: "provider === 'codex'", present: (bundle) => bundle.includes("provider === 'codex'") },
-  { label: 'renderTodayData(provider)', present: (bundle) => bundle.includes('renderTodayData(provider)') },
-  { label: 'renderSessionData(provider)', present: (bundle) => bundle.includes('renderSessionData(provider)') },
-  { label: 'renderSettingsPanel(provider)', present: (bundle) => bundle.includes('renderSettingsPanel(provider)') },
+  { label: "provider === 'codex'", present: (bundle) => /provider\s*===\s*['"]codex['"]/.test(bundle) },
+  { label: 'renderTodayData(provider)', present: (bundle) => /renderTodayData\(\s*provider\s*\)/.test(bundle) },
+  { label: 'renderSessionData(provider)', present: (bundle) => /renderSessionData\(\s*provider\s*\)/.test(bundle) },
+  { label: 'renderSettingsPanel(provider)', present: (bundle) => /renderSettingsPanel\(\s*provider\s*\)/.test(bundle) },
   { label: 'data-provider-target', present: (bundle) => bundle.includes('data-provider-target') },
 ];
 
@@ -70,21 +100,21 @@ export function assertSafeVsixEntries(entries) {
     throw new Error('VSIX entries must be an array');
   }
 
-  const seen = new Set();
+  const caseFoldedPaths = new Set();
   for (const entry of entries) {
     assertCanonicalEntry(entry);
     const collisionKey = entry.toLowerCase();
-    if (seen.has(collisionKey)) {
+    if (caseFoldedPaths.has(collisionKey)) {
       throw new Error(`duplicate VSIX entry: ${entry}`);
     }
-    seen.add(collisionKey);
+    caseFoldedPaths.add(collisionKey);
     if (FORBIDDEN_ENTRY_PATTERNS.some((pattern) => pattern.test(entry))) {
       throw new Error(`forbidden VSIX entry: ${entry}`);
     }
   }
 
   for (const required of REQUIRED_ENTRIES) {
-    if (!seen.has(required.toLowerCase())) {
+    if (!entries.includes(required)) {
       throw new Error(`missing required VSIX entry: ${required}`);
     }
   }

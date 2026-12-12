@@ -3,35 +3,92 @@ import { createRequire } from 'node:module';
 import { lstatSync, readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-const { renderHarness, achievementResourceFiles } = require('./render-harness.cjs');
+const {
+  renderHarness,
+  renderHarnessPanel,
+  achievementResourceFiles,
+  webviewAssetFiles,
+} = require('./render-harness.cjs');
 // Read only the packaged catalog at startup; requests select cached bytes by
 // exact route, never a path, URL parameter, directory listing or user source.
 const achievementResources = new Map([...achievementResourceFiles].map(([route, filename]) => {
   if (!lstatSync(filename).isFile()) throw new Error('Expected a regular packaged achievement icon');
   return [route, readFileSync(filename)];
 }));
+const webviewAssets = new Map([...webviewAssetFiles].map(([route, filename]) => {
+  if (!lstatSync(filename).isFile()) throw new Error('Expected a regular built webview asset');
+  const contentType = route.endsWith('.css')
+    ? 'text/css; charset=utf-8'
+    : 'application/javascript; charset=utf-8';
+  return [route, { body: readFileSync(filename), contentType }];
+}));
+const { normalizeGlobalTimeRange } = require('../../../out/timeRangeProjection.js');
 const locales = new Set(['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr']);
 const uiTestPort = Number(process.env.CCU_UI_TEST_PORT ?? 4173);
 const pricingCatalogDemo = process.env.CCU_UI_TEST_DEMO === 'pricing-catalog';
 
 // In a standalone browser, supply the subset of the VS Code host used by the demo.
-const pricingCatalogHost = `<script>
+const demoScript = '/__pricing_catalog_host__.js';
+const pricingCatalogHost = `
 window.acquireVsCodeApi ??= () => ({
   getState: () => JSON.parse(sessionStorage.getItem('ccu-pricing-demo') || 'null'),
   setState: (state) => sessionStorage.setItem('ccu-pricing-demo', JSON.stringify(state)),
   postMessage: (message) => {
-    if (message.command === 'providerChanged' &&
-        ['claude', 'codex', 'antigravity', 'compare'].includes(message.provider)) {
+    const providerChange = message.command === 'providerChanged' &&
+      ['claude', 'codex', 'antigravity', 'compare'].includes(message.provider);
+    if (providerChange || (message.command === 'tabChanged' && message.needsHydration) ||
+        ['hydrateTabPanel', 'setTimeRange', 'setWorkspaceTab'].includes(message.command)) {
       const url = new URL(location.href);
-      url.searchParams.set('provider', message.provider);
       url.searchParams.set('fixture', 'pricing-catalog');
-      location.assign(url);
+      if (providerChange) url.searchParams.set('provider', message.provider);
+      if (message.tab) url.searchParams.set('tab', message.tab);
+      if (message.timeRange) url.searchParams.set('timeRange', JSON.stringify(message.timeRange));
+      if (message.workspaceTab) url.searchParams.set('workspaceTab', message.workspaceTab);
+      if (url.href !== location.href) location.assign(url);
     } else if (message.command === 'refresh') {
       location.reload();
     }
   },
 });
-</script>`;
+`;
+webviewAssets.set(demoScript, { body: Buffer.from(pricingCatalogHost), contentType: 'application/javascript; charset=utf-8' });
+
+const allowedTabs = new Set([
+  'overview',
+  'workspaces',
+  'insights',
+  'today',
+  'month',
+  'all',
+  'sessions',
+  'projects',
+  'content',
+  'branches',
+  'workflows',
+  'achievements',
+  'settings',
+]);
+
+function readHarnessCookie(cookieHeader, name) {
+  const match = typeof cookieHeader === 'string'
+    ? cookieHeader.split(';').map((part) => part.trim()).find((part) => part.startsWith(name + '='))
+    : undefined;
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match.slice(name.length + 1));
+  } catch {
+    return '';
+  }
+}
+
+function readTimeRange(value) {
+  if (!value) return null;
+  try {
+    return normalizeGlobalTimeRange(JSON.parse(value));
+  } catch {
+    return normalizeGlobalTimeRange(value);
+  }
+}
 
 const server = createServer(async (request, response) => {
   try {
@@ -41,7 +98,17 @@ const server = createServer(async (request, response) => {
       response.end('ok');
       return;
     }
-    if (url.pathname !== '/') {
+    if (url.pathname !== '/' && url.pathname !== '/__harness_panel__') {
+      const asset = webviewAssets.get(url.pathname);
+      if (asset) {
+        response.writeHead(200, {
+          'content-type': asset.contentType,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        response.end(asset.body);
+        return;
+      }
       const image = achievementResources.get(url.pathname);
       if (image) {
         response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store',
@@ -66,8 +133,7 @@ const server = createServer(async (request, response) => {
     const theme = ['dark', 'highContrast'].includes(requestedTheme) ? requestedTheme : 'light';
     const requestedFixture = url.searchParams.get('fixture') ?? (pricingCatalogDemo ? 'pricing-catalog' : 'default');
     const fixture = [
-      'pricing-catalog',
-      'antigravity', 'antigravity-quota', 'three-provider',
+      'pricing-catalog', 'antigravity', 'antigravity-projects', 'antigravity-quota', 'three-provider', 'navigation-three-provider',
       'usage-diagnostics-on', 'usage-diagnostics-off', 'usage-diagnostics-updated',
       'default',
       'complete-index',
@@ -86,6 +152,7 @@ const server = createServer(async (request, response) => {
       'advice-optimizer',
       'combined-heatmap',
       'session-timezone-boundaries',
+      'phase5-drilldown',
       'local-currency',
       'achievement-token-stages',
       'achievement-share-resources',
@@ -160,7 +227,15 @@ const server = createServer(async (request, response) => {
     const requestedPaceState = url.searchParams.get('quotaPaceState') ?? 'fresh';
     const quotaPaceState = ['fresh', 'stale', 'reset', 'null', 'raw-mismatch'].includes(requestedPaceState)
       ? requestedPaceState : 'fresh';
-    const html = await renderHarness({
+    const requestedTab = url.searchParams.get('tab') ?? '';
+    const cookieTab = readHarnessCookie(request.headers.cookie, 'ccu_harness_tab');
+    const tab = allowedTabs.has(requestedTab) ? requestedTab : allowedTabs.has(cookieTab) ? cookieTab : '';
+    const timeRange = readTimeRange(url.searchParams.get('timeRange')) ??
+      readTimeRange(readHarnessCookie(request.headers.cookie, 'ccu_harness_time_range'));
+    const workspace = url.searchParams.get('workspaceTab') ||
+      readHarnessCookie(request.headers.cookie, 'ccu_harness_workspace_tab');
+    const workspaceTab = ['projects', 'branches', 'workflows'].includes(workspace) ? workspace : undefined;
+    const harnessOptions = {
       provider,
       locale,
       theme,
@@ -182,13 +257,35 @@ const server = createServer(async (request, response) => {
       quotaPace,
       quotaPaceState,
       nativeResources: url.searchParams.get('nativeResources') === 'true',
-    });
+      tab,
+      timeRange,
+      workspaceTab,
+    };
+    if (url.pathname === '/__harness_panel__') {
+      const payload = allowedTabs.has(requestedTab) && await renderHarnessPanel({
+        ...harnessOptions,
+        codexMonth: '',
+        antigravityMonth: '',
+      });
+      if (!payload) {
+        response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end('panel not found');
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      response.end(JSON.stringify(payload));
+      return;
+    }
+    const html = await renderHarness(harnessOptions);
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
     });
     response.end(fixture === 'pricing-catalog'
-      ? html.replace('</head>', () => pricingCatalogHost + '</head>')
+      ? html.replace('</head>', `<script src="${demoScript}"></script></head>`)
       : html);
   } catch {
     response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });

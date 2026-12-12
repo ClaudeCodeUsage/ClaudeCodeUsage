@@ -7,6 +7,7 @@
 .superpowers/**
 .github/**
 src/**
+scripts/**
 out/test/**
 tests/**
 playwright.config.mjs
@@ -17,6 +18,10 @@ AGENTS.zh-CN.md
 CLAUDE.md
 CLAUDE.local.md
 CONTRIBUTING.md
+ARCHITECTURE.md
+ARCHITECTURE-zh-CN.md
+LOCAL-DATA.md
+LOCAL-DATA.zh-CN.md
 probe-*.mjs
 issue87-*.cjs
 out/claudeIncrementalPrototype.js
@@ -46,6 +51,7 @@ node_modules/**
 .DS_Store
 .env
 tsconfig.json
+tsconfig.client.json
 tslint.json
 **/*.ts.map
 **/*.js.map

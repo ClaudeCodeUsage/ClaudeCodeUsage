@@ -1,6 +1,7 @@
 import {isValidCodexUsageFormat} from './codexStatus';
 import {parseCustomModelPricing} from './pricing';
 import * as vscode from 'vscode';
+import { parsePortableSettingsImport, serializePortableSettings } from './settingsPortability';
 import {
   CODEX_LIVE_REFRESH_SECONDS,
   LIVE_REFRESH_SECONDS,
@@ -27,8 +28,7 @@ import {
 // The catalog below drives BOTH the read/write plumbing and the dashboard
 // panel rendering, so adding a setting is a one-line change here.
 //
-// Setting labels/help are intentionally English (technical identifiers); the
-// panel chrome — group headers, buttons, notes — is localised via i18n.
+// The English catalog labels/help are fallbacks for the settings-panel copy in i18n.
 
 export type SettingType = 'boolean' | 'number' | 'enum' | 'string';
 export type SettingStorage = 'config' | 'state' | 'secret';
@@ -57,6 +57,8 @@ export interface SettingDef {
   // Compatibility-only settings remain readable/resettable but are omitted
   // from the dashboard so a superseding control can be the single UI switch.
   visible?: boolean;
+  // An opt-in boolean is enabled only by an explicit true.
+  optIn?: true;
   // Dashboard visibility. Omitted settings are Claude-only; explicitly list
   // both providers for truly shared controls.
   providers?: SettingProvider[];
@@ -377,6 +379,16 @@ export const SETTINGS: SettingDef[] = [
     providers: ['claude', 'codex', 'antigravity'],
   },
   {
+    key: 'antigravity.inferProjects',
+    type: 'boolean',
+    default: true,
+    storage: 'state',
+    group: 'providers',
+    label: 'Infer Antigravity projects',
+    help: 'Match file operations to registered local folders for the default log directories. Reports include inferred folder names.',
+    providers: ['antigravity'],
+  },
+  {
     key: 'antigravity.fileWatchSeconds',
     type: 'enum',
     default: '30',
@@ -442,11 +454,11 @@ export const SETTINGS: SettingDef[] = [
   {
     key: 'showEfficiency',
     type: 'boolean',
-    default: false,
+    default: true,
     storage: 'state',
     group: 'features',
     label: 'Show efficiency insights',
-    help: 'Off by default (not everyone wants these). Adds cost/message, tokens/message and realised cache savings to Today / month / all-time and the projects table. (The "top 10 costliest messages" panel has its own toggle below.)',
+    help: 'On by default. Adds cost/message, tokens/message and realised cache savings to Today / month / all-time and the projects table. (The "top 10 costliest messages" prompt view has its own toggle below.)',
   },
   {
     key: 'enableShareCard',
@@ -466,7 +478,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'features',
     label: 'Show local achievements',
     help: 'On by default. Recognize evidence-backed local usage milestones and show the Achievements tab. Turning it off hides the tab and stops new grants without deleting existing badges.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'showAchievementNotices',
@@ -476,7 +488,7 @@ export const SETTINGS: SettingDef[] = [
     group: 'features',
     label: 'Show achievement notices',
     help: 'Show brief in-panel unlock notices. Turning them off keeps achievements and unread records.',
-    providers: ['claude', 'codex'],
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'showCostliestMessages',
@@ -500,11 +512,11 @@ export const SETTINGS: SettingDef[] = [
   {
     key: 'showInsights',
     type: 'boolean',
-    default: false,
+    default: true,
     storage: 'state',
     group: 'features',
     label: 'Show experimental insights',
-    help: 'Off by default. Adds an "Experimental insights" section to the Content tab — our own estimates from your local logs (e.g. a cache-churn bill: $ spent re-writing cache after model switches / idle gaps). These are computed heuristics, not standardized metrics, so they stay opt-in and are labelled as estimates.',
+    help: 'On by default. Adds an "Experimental insights" section to the Content tab — local estimates from your logs (cache-churn bill, cache warmth by model, big one-shots, active hours, skill ROI, and numeric top-spend breakdown). These are computed heuristics, not standardized metrics, and stay labelled as estimates.',
   },
   {
     key: 'enableSessionActions',
@@ -514,6 +526,54 @@ export const SETTINGS: SettingDef[] = [
     group: 'features',
     label: 'Enable session resume & delete actions',
     help: 'Off by default. When on, the Sessions tab shows Resume and Delete buttons. Both ACT on your Claude Code — resume reopens a conversation (and reloads it into context), delete moves its log file to the OS trash — which is at odds with this extension being read-only, so they stay opt-in together.',
+  },
+  {
+    key: 'enableSidebarCompanion',
+    type: 'boolean',
+    default: false,
+    optIn: true,
+    storage: 'state',
+    group: 'features',
+    label: 'Show sidebar companion',
+    help: 'Show a compact usage and quota view in the VS Code sidebar.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'dailyBudgetUsd',
+    type: 'number',
+    default: 0,
+    min: 0,
+    max: 100000,
+    step: 1,
+    storage: 'state',
+    group: 'features',
+    label: 'Daily spending budget (USD)',
+    help: 'Show a daily budget progress bar in Overview when greater than 0. Set to 0 to hide.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'monthlyBudgetUsd',
+    type: 'number',
+    default: 0,
+    min: 0,
+    max: 1000000,
+    step: 5,
+    storage: 'state',
+    group: 'features',
+    label: 'Monthly spending budget (USD)',
+    help: 'Show a monthly budget progress bar in Overview when greater than 0. Set to 0 to hide.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'budgetAlertNotifications',
+    type: 'boolean',
+    default: false,
+    optIn: true,
+    storage: 'state',
+    group: 'features',
+    label: 'Notify on budget and quota thresholds',
+    help: 'Off by default. Show a VS Code notification once per cycle when daily/monthly budgets reach 80%/100%, live quotas reach 80%/95%, or 5h quota is projected to cap before reset.',
+    providers: ['claude', 'codex', 'antigravity'],
   },
   {
     key: 'showConversationViewer',
@@ -559,6 +619,28 @@ export const SETTINGS: SettingDef[] = [
     help: 'Auto prefers Claude, then Codex, then Antigravity.',
     enumValues: ['auto', 'claude', 'codex', 'antigravity'],
     enumLabels: ['Auto', 'Claude', 'Codex', 'Antigravity'],
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'statusBarHoverQuickActions',
+    type: 'boolean',
+    default: false,
+    optIn: true,
+    storage: 'state',
+    group: 'statusBar',
+    label: 'Status bar hover actions',
+    help: 'Refresh usage or quotas, switch providers, or open dashboard settings from the hover.',
+    providers: ['claude', 'codex', 'antigravity'],
+  },
+  {
+    key: 'statusBarHoverMultiProvider',
+    type: 'boolean',
+    default: false,
+    optIn: true,
+    storage: 'state',
+    group: 'statusBar',
+    label: 'All providers in status bar hover',
+    help: 'Compare today’s cost, tokens, and remaining quota for enabled providers.',
     providers: ['claude', 'codex', 'antigravity'],
   },
   {
@@ -705,7 +787,7 @@ export const SETTINGS: SettingDef[] = [
     storage: 'state',
     group: 'statusBar',
     label: 'Quota: status bar format',
-    help: 'Empty keeps the built-in layout (5h 6% · wk 1%). Otherwise: {5h.pct}, {wk.pct} (or {7d.pct}) and {model:Fable.pct}, each also taking .reset and .label — e.g. "{5h.pct} | {7d.pct} · {model:Fable.pct}". A window your plan does not report renders empty. .reset can name its own style: {5h.reset:units}, :decimal, :clock or :at (wall clock).',
+    help: 'Empty keeps the built-in layout (5h 6% · wk 1%). Otherwise: {5h.pct}, {wk.pct} (or {7d.pct}) and {model:Fable.pct}, each also taking .reset and .label, plus {5h_eta} (or {5h.eta}) for projected 5h hit-cap countdown — e.g. "{5h.pct} · cap {5h_eta} | {7d.pct}". A window your plan does not report (or idle ETA) renders empty. .reset/.eta can name a style: :units, :decimal, :clock or :at (wall clock).',
     maxLength: 120,
   },
   {
@@ -906,28 +988,6 @@ export const KNOWN_CONFIGURATION_SETTING_KEYS: readonly string[] = [
     ...RETIRED_SETTING_KEYS,
   ]),
 ];
-
-export const SETTINGS_BACKUP_MAX_BYTES = 64 * 1024;
-type PreferenceValue = boolean | number | string;
-
-function isPortableSetting(def: SettingDef): boolean {
-  return def.visible !== false && !def.secret && def.storage !== 'secret' && def.type !== 'string';
-}
-
-function isPreferenceValue(def: SettingDef, value: unknown): value is PreferenceValue {
-  switch (def.type) {
-    case 'boolean': return typeof value === 'boolean';
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value) &&
-        value >= (def.min ?? -Infinity) && value <= (def.max ?? Infinity);
-    case 'enum': return typeof value === 'string' && def.enumValues?.includes(value) === true;
-    default: return false;
-  }
-}
-
-function isJsonRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 const BY_KEY: Map<string, SettingDef> = new Map(SETTINGS.map((d) => [d.key, d]));
 
@@ -1136,10 +1196,8 @@ export class SettingsStore {
     const compatibleFormat = def.key === 'advice.apiFormat'
       ? this.context.globalState.get<unknown>(ADVICE_FORMAT_MIGRATION_KEY) : undefined;
     const defaultValue = isAdviceFormat(compatibleFormat) ? compatibleFormat : def.default;
-    const value = this.context.globalState.get<T>(
-      STATE_PREFIX + def.key,
-      defaultValue as unknown as T,
-    );
+    const value = this.context.globalState.get<unknown>(STATE_PREFIX + def.key, defaultValue);
+    if (def.optIn) return (value === true) as T;
     if (def.key === 'codex.statusBarUsageFormat') return (isValidCodexUsageFormat(value) ? value.trim() : '') as T;
     return (def.key === 'displayCurrency'
       ? normalizeDisplayCurrencyCode(value)
@@ -1147,62 +1205,45 @@ export class SettingsStore {
   }
 
   exportPreferences(): string {
-    const preferences: Record<string, PreferenceValue> = {};
-    for (const def of SETTINGS.filter(isPortableSetting)) {
-      const current = this.get(def.key);
-      if (isPreferenceValue(def, current)) preferences[def.key] = current;
-    }
-    return JSON.stringify({ schemaVersion: 1, preferences }, null, 2) + '\n';
+    return serializePortableSettings(this.snapshot());
   }
 
-  validatePreferencesBackup(json: string): Array<[SettingDef, PreferenceValue]> {
-    if (Buffer.byteLength(json) > SETTINGS_BACKUP_MAX_BYTES) throw new Error('Settings backup exceeds size limit');
-    const backup: unknown = JSON.parse(json);
-    if (!isJsonRecord(backup) || backup.schemaVersion !== 1 ||
-        Object.keys(backup).length !== 2 || !isJsonRecord(backup.preferences)) {
-      throw new Error('Unsupported settings backup');
-    }
-    return Object.entries(backup.preferences).map(([key, value]) => {
-      const def = BY_KEY.get(key);
-      if (!def || !isPortableSetting(def) || !isPreferenceValue(def, value)) {
-        throw new Error('Invalid portable setting');
-      }
-      return [def, value];
-    });
-  }
-
-  async importPreferences(json: string): Promise<void> {
-    const entries = this.validatePreferencesBackup(json);
-    const cfg = this.cfg();
-    const rollback: Array<() => PromiseLike<void>> = [];
+  /** Validate once, confirm only counts, then write the exact changes that were reviewed. */
+  async importPreferences(
+    json: string,
+    confirm?: (changes: number, excluded: number) => Promise<boolean>,
+  ): Promise<number> {
+    const plan = parsePortableSettingsImport(json, this.snapshot());
+    if (!plan.ok) throw new Error(plan.errorCode);
+    const { changes, excludedKeys } = plan;
+    if (confirm && !await confirm(changes.length, excludedKeys.length)) return 0;
+    const undo: Array<() => Thenable<void>> = [];
     try {
-      for (const [def, value] of entries) {
+      // Apply VS Code configuration last so its change listener observes the new state.
+      const stateFirst = (key: string) => Number(BY_KEY.get(key)?.storage === 'config');
+      for (const { key, from, to } of changes.sort((a, b) => stateFirst(a.key) - stateFirst(b.key))) {
+        const def = BY_KEY.get(key);
+        if (!def || this.get(key) !== from) throw new Error('stale-import');
         if (def.storage === 'config') {
-          const previous = cfg.inspect<PreferenceValue>(def.key)?.globalValue;
-          if (previous === value) continue;
-          const write = (setting: PreferenceValue | undefined) =>
-            cfg.update(def.key, setting, vscode.ConfigurationTarget.Global);
-          await write(value);
-          rollback.push(() => write(previous));
+          const cfg = this.cfg();
+          const before = cfg.inspect(key)?.globalValue;
+          await this.set(key, to);
+          undo.push(() => cfg.update(key, before, vscode.ConfigurationTarget.Global));
         } else {
-          const key = STATE_PREFIX + def.key;
-          const previous = this.context.globalState.get<PreferenceValue>(key);
-          if (previous === value) continue;
-          await this.context.globalState.update(key, value);
-          rollback.push(() => this.context.globalState.update(key, previous));
+          const state = this.context.globalState;
+          const before = state.get(STATE_PREFIX + key);
+          await this.set(key, to);
+          undo.push(() => state.update(STATE_PREFIX + key, before));
         }
       }
+      return changes.length;
     } catch (error) {
       // Restore the original persisted scopes, including absence of an override.
-      const failures: unknown[] = [];
-      for (const restore of rollback.reverse()) {
-        try {
-          await restore();
-        } catch (failure) {
-          failures.push(failure);
-        }
+      let failed = false;
+      for (const restore of undo.reverse()) {
+        try { await restore(); } catch { failed = true; }
       }
-      if (failures.length) throw new Error('Could not restore all preferences');
+      if (failed) throw new Error('Could not restore all preferences');
       throw error;
     }
   }
@@ -1394,7 +1435,7 @@ export class SettingsStore {
   /** Clamp/validate a value against the def so the panel can't store garbage. */
   private coerce(def: SettingDef, value: boolean | number | string): boolean | number | string {
     if (def.type === 'boolean') {
-      return !!value;
+      return def.optIn ? value === true : !!value;
     }
     if (def.type === 'number') {
       let n = typeof value === 'number'

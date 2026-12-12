@@ -1,4 +1,4 @@
-import { test, expect, openCodex, openCompare } from './support/app.mjs';
+import { test, expect, openCodex, openCompare, openOverviewRange } from './support/app.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -7,17 +7,25 @@ const { renderAchievementShareSvg } = require('../../out/achievementShare.js');
 const { ACHIEVEMENT_DEFINITIONS, ACHIEVEMENT_SERIES } = require('../../out/achievements.js');
 const { ACHIEVEMENT_GALLERY } = require('../../out/achievementGallery.js');
 
+const TWO_PROVIDER_DEFINITIONS = ACHIEVEMENT_DEFINITIONS.filter(
+  (rule) => rule.group !== 'antigravity' && !rule.id.startsWith('tri-provider-'),
+);
+const TWO_PROVIDER_IDS = new Set(TWO_PROVIDER_DEFINITIONS.map((rule) => rule.id));
+const TWO_PROVIDER_GALLERY = ACHIEVEMENT_GALLERY.filter(
+  (entry) => TWO_PROVIDER_IDS.has(entry.levelIds[0]),
+);
+
 // Detail/legacy milestone artwork is secondary to each card's summary artwork.
 const PRIMARY_GALLERY_ARTWORK = 'summary > .achievement-emblem > [data-icon-context="gallery"] > img[data-achievement-icon]';
 
 async function expectGalleryArtwork(page) {
   const cards = page.locator('.achievement-card');
-  await expect(cards).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(cards).toHaveCount(TWO_PROVIDER_GALLERY.length);
   const icons = cards.locator(PRIMARY_GALLERY_ARTWORK);
-  await expect(icons).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(icons).toHaveCount(TWO_PROVIDER_GALLERY.length);
   expect(await cards.evaluateAll((cards, selector) =>
     cards.map(card => card.querySelectorAll(selector).length), PRIMARY_GALLERY_ARTWORK))
-    .toEqual(ACHIEVEMENT_GALLERY.map(() => 1));
+    .toEqual(TWO_PROVIDER_GALLERY.map(() => 1));
   return icons;
 }
 
@@ -78,12 +86,12 @@ test('achievements are on by default and remain selected after reload', async ({
   await page.locator('#tab-achievements').click();
   await expect(page.locator('#achievements')).toBeVisible();
   // Tiered series occupy one card, including the five-level cumulative ladder.
-  await expect(page.locator('.achievement-card')).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(page.locator('.achievement-card')).toHaveCount(TWO_PROVIDER_GALLERY.length);
   await expectGalleryArtwork(page);
-  await expect(page.locator('.achievement-count')).toContainText(`/ ${ACHIEVEMENT_DEFINITIONS.length}`);
+  await expect(page.locator('.achievement-count')).toContainText(`/ ${TWO_PROVIDER_DEFINITIONS.length}`);
   expect(await page.locator('.achievement-card').evaluateAll(cards =>
     cards.map(card => card.getAttribute('data-achievement-series') ?? card.getAttribute('data-achievement-id')).sort()))
-    .toEqual(ACHIEVEMENT_GALLERY.map(entry => entry.key).sort());
+    .toEqual(TWO_PROVIDER_GALLERY.map(entry => entry.key).sort());
   await expect(page.locator('[data-achievement-id="astra-regular"]')).toContainText('Astra regular');
   await expect(page.locator('[data-achievement-series="effort-breadth"]')).toContainText('Effort explorer');
   await page.locator('#achievements').screenshot({ path: testInfo.outputPath('achievements-dark.png') });
@@ -191,7 +199,7 @@ test('Codex-only users can reach the achievement presentation without Claude dat
   await openCodex(page, { codexOnly: true });
   await page.locator('#tab-achievements').click();
   await page.getByRole('button', { name: 'Achievement card' }).click();
-  await expect(page.locator('#all')).toBeVisible();
+  await expect(page.locator('#overview')).toBeVisible();
   await expect(page.locator('#sharingTemplate')).toHaveValue('achievements');
   const before = await page.evaluate(() => ({
     request: window.__ccuPostedMessages.findLast(message => message.command === 'sharingTemplateChanged'),
@@ -214,7 +222,8 @@ test('Codex-only users can reach the achievement presentation without Claude dat
       if (this.currentProvider !== 'codex' || this.providerAvailability.claude)
         throw new Error('fakeHost response must remain Codex-only');
       this.sharingTemplate = before.request.template;
-      this.currentTab = 'all';
+      this.currentTab = 'overview';
+      this.globalTimeRange = 'all';
       return render.call(this);
     };
     html = await renderHarness({ provider: 'codex', codexOnly: true });
@@ -234,7 +243,7 @@ test('Codex-only users can reach the achievement presentation without Claude dat
   expect(after.documentId).toMatch(/^[0-9a-f]{48}$/);
   expect(after.documentId).not.toBe(before.documentId);
   await expect(page.locator('#provider-tab-codex')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#all')).toBeVisible();
+  await expect(page.locator('#overview')).toBeVisible();
   await expect(page.locator('#sharingTemplate')).toHaveValue(before.request.template);
   await expect(page.locator('.achievement-share-presentation')).toBeVisible();
   await expect(page.locator('option[value="claudeShareCard"]')).toHaveAttribute('disabled', '');
@@ -266,7 +275,7 @@ test('share choices visibly enforce the nine-badge card capacity', async ({ page
 test('turning sharing off keeps achievements but removes the share action', async ({ page }) => {
   await openCodex(page, { shareStudio: false });
   await page.locator('#tab-achievements').click();
-  await expect(page.locator('.achievement-card')).toHaveCount(ACHIEVEMENT_GALLERY.length);
+  await expect(page.locator('.achievement-card')).toHaveCount(TWO_PROVIDER_GALLERY.length);
   await expect(page.getByRole('button', { name: 'Achievement card' })).toHaveCount(0);
 });
 
@@ -331,15 +340,28 @@ test('unlock notice is literal text, has no animation, and dismisses after six s
 });
 
 test('unlock notice reuses a bundled gallery icon even when its PNG exceeds the old data URL cap', async ({ page }) => {
-  await openCodex(page);
+  await openCodex(page, { nativeResources: true });
   await expect(page.locator('#tab-achievements')).not.toHaveAttribute('aria-selected', 'true');
   const artwork = 'codex-astra-regular.png';
   const galleryIcon = page.locator('.achievement-card').locator(`${PRIMARY_GALLERY_ARTWORK}[data-achievement-artwork="${artwork}"]`);
-  await expect(galleryIcon).toHaveCount(1);
+  await expect(galleryIcon).toHaveCount(0);
   await page.evaluate((iconFile) => window.dispatchEvent(new MessageEvent('message', {
     data: { command: 'achievementUnlockNotice', text: 'Astra unlocked', iconFile },
   })), artwork);
   const noticeIcon = page.locator('#ccuAchievementUnlockNotice img');
+  await expect(noticeIcon).toBeVisible();
+  await expect(noticeIcon).toHaveAttribute('src', `/__achievement_icons__/${artwork}`);
+
+  // Once Achievements has been hydrated (even in inline data-URL mode) and the user returns to Today,
+  // the unlock notice reuses the exact bundled gallery icon src without re-inlining.
+  await openCodex(page);
+  await page.locator('#tab-achievements').click();
+  await expect(galleryIcon).toHaveCount(1);
+  await openOverviewRange(page, 'today');
+  await expect(page.locator('#tab-achievements')).not.toHaveAttribute('aria-selected', 'true');
+  await page.evaluate((iconFile) => window.dispatchEvent(new MessageEvent('message', {
+    data: { command: 'achievementUnlockNotice', text: 'Astra unlocked', iconFile },
+  })), artwork);
   await expect(noticeIcon).toBeVisible();
   await expect(noticeIcon).toHaveAttribute('src', await galleryIcon.getAttribute('src'));
 });

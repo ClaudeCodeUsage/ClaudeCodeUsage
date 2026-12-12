@@ -1,4 +1,4 @@
-import { test, expect, openClaude, openCodex } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openOverviewRange } from './support/app.mjs';
 
 const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'));
 const hourLabels = hours.map((hour) => `${hour}:00`);
@@ -8,7 +8,7 @@ const rolling30End = '2026-07-20';
 test('Claude presents exact Today and rolling-30 ranges without dead zero-day drilldowns', async ({ page }) => {
   await openClaude(page);
 
-  const today = page.locator('#today [data-hourly-overview]');
+  const today = page.locator('#overview [data-hourly-overview]');
   await expect(today.locator('.hc-col[data-hour]')).toHaveCount(24);
   await expect(today.locator('.daily-table tbody tr[data-hour]')).toHaveCount(24);
   expect(await today.locator('.hc-col[data-hour]').evaluateAll((columns) =>
@@ -21,8 +21,8 @@ test('Claude presents exact Today and rolling-30 ranges without dead zero-day dr
     .not.toHaveText('$0.00');
   await expect(today.locator('.hc-col[data-hour="18:00"] .hc-barval')).not.toBeEmpty();
 
-  await page.locator('#tab-month').click();
-  const month = page.locator('#month [data-claude-last30-daily]');
+  await openOverviewRange(page, '30d');
+  const month = page.locator('#overview [data-claude-last30-daily]');
   await expect(month.locator('#dailyChart .hc-col[data-date]')).toHaveCount(30);
   await expect(month.locator(':scope > .daily-table-container > .daily-table > tbody > tr.daily-row'))
     .toHaveCount(30);
@@ -45,7 +45,7 @@ test('Claude presents exact Today and rolling-30 ranges without dead zero-day dr
 test('Codex presents 24 complete Today hours and distinguishes zero usage from unpriced usage', async ({ page }) => {
   await openCodex(page);
 
-  const today = page.locator('#today [data-codex-today-hourly]');
+  const today = page.locator('#overview [data-codex-today-hourly]');
   await expect(today.locator('.hc-col[data-hour]')).toHaveCount(24);
   await expect(today.locator('.daily-table tbody tr[data-hour]')).toHaveCount(24);
   expect(await today.locator('.hc-col[data-hour]').evaluateAll((columns) =>
@@ -61,8 +61,8 @@ test('Codex presents 24 complete Today hours and distinguishes zero usage from u
   await expect(today.locator('.hc-col[data-hour="00"] .hc-barval')).toBeEmpty();
   await expect(today.locator('.daily-table tbody tr[data-hour="00"]')).toContainText('0');
 
-  await page.locator('#tab-month').click();
-  const month = page.locator('#month [data-codex-last30-daily]');
+  await openOverviewRange(page, '30d');
+  const month = page.locator('#overview [data-codex-last30-daily]');
   await expect(month.locator(':scope > .chart-content .hc-col[data-date]')).toHaveCount(30);
   await expect(month.locator(':scope > .daily-table-container > .daily-table > tbody > tr.daily-row'))
     .toHaveCount(30);

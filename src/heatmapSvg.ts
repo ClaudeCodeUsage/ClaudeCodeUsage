@@ -43,6 +43,8 @@ export interface HeatmapSvgOptions {
   minWidth?: number; // optional card width floor for short date ranges
   ariaLabel?: string;
   locale?: string;
+  /** Include civil date keys for delegated dashboard preview actions. */
+  interactiveDates?: boolean;
   tooltip?: (dateISO: string, usage: DayUsage, value: number, metric: HeatMetric) => string;
   /** Optional missing/partial-data styling; absent preserves legacy SVG bytes. */
   cellStyle?: (dateISO: string) => { fill?: string; stroke?: string; dashed?: boolean } | undefined;
@@ -271,7 +273,11 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
   const gap = 3;
   const step = cell + gap;
   const padL = 38; // weekday labels
-  const titleH = opts.subtitle ? 43 : 24;
+  const accentColor = opts.accentColor
+    ? safeSvgColor(opts.accentColor, '')
+    : undefined;
+  const accentTopOffset = accentColor ? 8 : 0;
+  const titleH = (opts.subtitle ? 43 : 24) + accentTopOffset;
   const monthH = 18;
   const padT = titleH + monthH;
   const gridW = grid.columns * step;
@@ -286,19 +292,16 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
   const primaryText = safeSvgColor(opts.primaryText, '#24292f');
   const secondaryText = safeSvgColor(opts.secondaryText, '#57606a');
   const borderColor = safeSvgColor(opts.borderColor, 'transparent');
-  const accentColor = opts.accentColor
-    ? safeSvgColor(opts.accentColor, '')
-    : undefined;
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="${opts.promotionText ? 'group' : 'img'}" aria-label="${escapeSvgAttribute(opts.ariaLabel ?? summary)}">`
   );
   parts.push(`<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="12" fill="${background}" stroke="${borderColor}"/>`);
   if (accentColor) {
-    parts.push(`<rect x="0" y="0" width="${width}" height="4" rx="2" fill="${accentColor}"/>`);
+    parts.push(`<rect x="0" y="0" width="${width}" height="3" rx="2" fill="${accentColor}"/>`);
   }
-  parts.push(`<text${opts.promotionText ? ' data-heatmap-title="true"' : ''} x="${padL}" y="16" font-size="15" font-weight="600" fill="${primaryText}">${esc(renderedSummary)}</text>`);
+  parts.push(`<text${opts.promotionText ? ' data-heatmap-title="true"' : ''} x="${padL}" y="${16 + accentTopOffset}" font-size="15" font-weight="600" fill="${primaryText}">${esc(renderedSummary)}</text>`);
   if (opts.subtitle) {
-    parts.push(`<text x="${padL}" y="34" font-size="11" fill="${secondaryText}">${esc(opts.subtitle)}</text>`);
+    parts.push(`<text x="${padL}" y="${34 + accentTopOffset}" font-size="11" fill="${secondaryText}">${esc(opts.subtitle)}</text>`);
   }
 
   // Cells with GitHub-style tooltips: "1.2M tokens on June 18th".
@@ -322,12 +325,14 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
       ? ''
       : ` stroke="${safeSvgColor(style.stroke, 'transparent')}"`;
     const dash = style?.dashed === true ? ' stroke-dasharray="2 2"' : '';
+    const dayAttribute = opts.interactiveDates ? ` data-heatmap-day="${c.dateISO}"` : '';
     parts.push(
-      `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2" ry="2" fill="${fill}"${stroke}${dash}><title>${esc(tip)}</title></rect>`
+      `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2" ry="2" fill="${fill}"${stroke}${dash}${dayAttribute}><title>${esc(tip)}</title></rect>`
     );
   }
 
-  // Month labels above the first column that starts a new month.
+  // Month labels above the first column that starts a new month, skipping overlapping neighbors.
+  const monthLabels: Array<{ x: number; label: string; width: number }> = [];
   let lastMonth = -1;
   for (let col = 0; col < grid.columns; col++) {
     const first = grid.cells.find((c) => c.col === col);
@@ -341,8 +346,28 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
         month: 'short',
         timeZone: 'UTC',
       }).format(new Date(Date.UTC(2026, m, 1)));
-      parts.push(`<text x="${padL + col * step}" y="${titleH + 13}" font-size="12" fill="${secondaryText}">${esc(monthLabel)}</text>`);
+      monthLabels.push({
+        x: padL + col * step,
+        label: monthLabel,
+        width: approximateSvgTextWidth(monthLabel, 12),
+      });
     }
+  }
+  let minNextX = -Infinity;
+  for (let i = 0; i < monthLabels.length; i++) {
+    const cur = monthLabels[i];
+    const next = monthLabels[i + 1];
+    if (i === 0 && next && cur.x + cur.width + 6 > next.x) {
+      continue;
+    }
+    if (cur.x < minNextX) {
+      continue;
+    }
+    if (cur.x + cur.width > width - 6) {
+      continue;
+    }
+    parts.push(`<text x="${cur.x}" y="${titleH + 13}" font-size="12" fill="${secondaryText}">${esc(cur.label)}</text>`);
+    minNextX = cur.x + cur.width + 6;
   }
 
   // Weekday labels (Mon / Wed / Fri).
@@ -351,7 +376,7 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
       weekday: 'short',
       timeZone: 'UTC',
     }).format(new Date(Date.UTC(2026, 0, 4 + weekday)));
-    parts.push(`<text x="0" y="${padT + row * step + cell - 1}" font-size="11" fill="${secondaryText}">${label}</text>`);
+    parts.push(`<text x="6" y="${padT + row * step + cell - 1}" font-size="11" fill="${secondaryText}">${label}</text>`);
   }
 
   const footY = padT + gridH + (opts.footerNote ? 36 : 18);

@@ -29,7 +29,10 @@ const originalLoad = (Module as any)._load;
 const { ClaudeCodeUsageExtension } = require('../extension') as typeof import('../extension');
 (Module as any)._load = originalLoad;
 
-function harness(state = new Map<string, unknown>([['ccu.lastSeenVersion', '2.4.1']])) {
+function harness(
+  state = new Map<string, unknown>([['ccu.lastSeenVersion', '2.4.1']]),
+  version = '2.5.0',
+) {
   I18n.setLanguage('en', 'en');
   notices.length = 0;
   errors.length = 0;
@@ -42,7 +45,7 @@ function harness(state = new Map<string, unknown>([['ccu.lastSeenVersion', '2.4.
   extension.initializationWrites = Promise.resolve();
   extension.initializationWriteFailure = null;
   extension.context = {
-    extension: { packageJSON: { version: '2.5.0' } },
+    extension: { packageJSON: { version } },
     globalState: { get: (key: string) => state.get(key), update: async (key: string, value: unknown) => state.set(key, value) },
   };
   extension.settings = {
@@ -74,6 +77,26 @@ test('2.5.0 upgrade reminds once without forcing a panel and survives reload', a
   reloaded.extension.maybeAnnounceWhatsNew();
   await settle(reloaded.extension);
   assert.equal(notices.length, 0);
+});
+
+test('2.6.0 upgrade and release preview show the current locale announcement', async () => {
+  const { extension, state, opened } = harness(new Map([['ccu.lastSeenVersion', '2.5.2']]), '2.6.0');
+  I18n.setLanguage('ja', 'ja');
+  try {
+    extension.maybeAnnounceWhatsNew();
+    await settle(extension);
+    const expected = {
+      text: `Claude Code Usage 2.6.0: ${I18n.t.releaseAnnouncement.v260}`,
+      actions: [I18n.t.popup.title],
+    };
+    assert.deepEqual(notices, [expected]);
+    assert.equal(state.get('ccu.lastSeenVersion'), '2.6.0');
+    assert.deepEqual(opened, []);
+    extension.previewWhatsNew();
+    assert.deepEqual(notices, [expected, expected]);
+  } finally {
+    I18n.setLanguage('en', 'en');
+  }
 });
 
 test('upgrade disable action saves OFF, applies in place, and retains OFF after reload', async () => {

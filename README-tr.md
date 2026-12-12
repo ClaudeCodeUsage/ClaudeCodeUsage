@@ -54,7 +54,21 @@ hazırlanmıştır.
 - **İçerik analizi.** İstemler, araç sonuçları, yanıtlar ve akıl yürütmenin belirteç kullanımındaki yaklaşık payını gösterir. İçerik taramasını ayarlardan kapatabilirsiniz.
 - **Yapay zekâ önerileri.** İsteğe bağlıdır. Yerel kanıtı inceleyip istek gövdesini önizleyin. Varsayılan istek yalnızca toplu verileri içerir. İstem örnekleri ve kişisel bağlam için ayrı onay gerekir. Gönder düğmesine basılmadan istek yapılmaz. Geri bildirim cihazda kalır.
 
+## v2.6 yenilikleri
+
+- **Türkçe arayüz** — VS Code dilini izleyin veya Türkçeyi seçin. Yaygın saat dilimleri listesinde İstanbul da var.
+- **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz. Codex tahminlerine GPT-6.3 Astra eklendi.
+- **Ortak tarih aralığı** — Tarihleri verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür.
+- **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
+- **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin. Claude kota tahminini kullanım özetinin altında açabilirsiniz.
+- **İsteğe bağlı görünümler** — durum çubuğundaki hızlı eylemleri veya yan çubuktaki kullanım görünümünü etkinleştirin.
+
+Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
+
 ## v2.5 yenilikleri
+
+<details>
+<summary>v2.5 sürüm özeti</summary>
 
 - **Yerel başarılar.** İndekslenen kullanım dönüm noktalarını görün, rozetleri sabitleyin ve yerel bir SVG kartı oluşturun. Galeriyi `enableAchievements` ayarıyla gizleyebilirsiniz.
 - **API eşdeğeri ısı haritası.** Sağlayıcı ve tarih aralığı seçin. Tutarları isteğe bağlı gösterin ve eksik fiyatlandırma kapsamını görün.
@@ -63,6 +77,8 @@ hazırlanmıştır.
 - **Kullanım tanılaması.** İsteğe bağlı görünümler geçen saat başına çıkışı ve günler arasındaki kullanım değişimini mevcut yerel toplamlardan gösterir.
 
 Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
+
+</details>
 
 ## Antigravity (Beta)
 

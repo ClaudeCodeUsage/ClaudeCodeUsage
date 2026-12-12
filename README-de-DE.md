@@ -70,7 +70,21 @@ Diese Updates bewahren die lokale Nutzungsverarbeitung. Claude nutzt den bestehe
 Das Bild nutzt synthetische Daten, nicht das Konto einer Person. Weitere
 Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](README.md).
 
+## Neu in v2.6
+
+- **Budgets und Export** – Lege Tages- oder Monatsbudgets fest, aktiviere bei Bedarf Benachrichtigungen, exportiere Nutzungsdaten als CSV oder JSON und sichere die Dashboard-Einstellungen. Der Vergleich zeigt geschätzte Kosten je Anbieter. Die Codex-Schätzung berücksichtigt GPT-6.3 Astra.
+- **Claude-Index und Diagnosen** — ein Hintergrundprozess speichert den lokalen Nutzungsindex für den nächsten Start. Sind die Daten vorhanden, zeigt das Dashboard Denk-Tokens, Cache-Laufzeiten, Aufwand und Subagenten an.
+- **Erfolge und Quoten** — entdecke Auszeichnungen für Antigravity, für mehrere Anbieter und für die Arbeitsweise mit Claude. Mit `{5h.eta}` zeigt die Statusleiste bei ausreichender Datenlage die geschätzte Zeit bis zur Ausschöpfung der Claude-Fünf-Stunden-Quote. Die Claude-Prognose lässt sich unter der Nutzungsübersicht aufklappen.
+- **Optionale VS-Code-Ansichten** — aktiviere Schnellaktionen beim Überfahren der Statusleiste, eine Anbieterübersicht oder die Seitenleiste „Usage Companion“ für Nutzung, Quoten und Sitzungen.
+- **Gemeinsamer Zeitraum** — Wähle den Zeitraum direkt über den Daten. Der Vergleich steht vor den Freigabeoptionen.
+- **Sitzungen und Einstellungen** — springe von Datum, Modell, Projekt oder Branch zu passenden Sitzungen und öffne Claude-Transkripte in einem Einschub. Durchsuche Einstellungen, prüfe Statusleistenformate in der Vorschau und bearbeite Modellpreise in einer Tabelle. Wenn Dateizugriffe zu genau einem registrierten Ordner passen, kennzeichnet Antigravity die Projektzuordnung als abgeleitet.
+
+Weitere Informationen stehen im [Changelog](CHANGELOG.md) und unter [lokale Daten und Datenschutz](LOCAL-DATA.md).
+
 ## Neu in v2.5
+
+<details>
+<summary>v2.5 · lokale Erfolge, Quotentempo und komprimierte Historie</summary>
 
 - **Lokale Erfolge** — Abzeichen, Fortschritt und nächste Ziele im Überblick. Standardmäßig
   aktiv; in den Einstellungen unter „Local achievements“ abschaltbar (`enableAchievements`).
@@ -88,6 +102,8 @@ Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](REA
 
 Details zu Datumsabdeckung, Export, Speicherung und Quoten stehen im
 [Changelog](CHANGELOG.md) und unter [lokale Daten und Datenschutz](LOCAL-DATA.md).
+
+</details>
 
 ## Antigravity (Beta)
 

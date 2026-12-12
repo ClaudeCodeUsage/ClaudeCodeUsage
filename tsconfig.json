@@ -13,6 +13,7 @@
   "include": ["src/**/*.ts"],
   "exclude": [
     "node_modules",
-    ".vscode-test"
+    ".vscode-test",
+    "src/webview/client/**"
   ]
 }

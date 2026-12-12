@@ -1,0 +1,139 @@
+.compare-usage {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.compare-usage > h2 {
+  margin: 0 0 var(--ccu-space-2);
+}
+.compare-usage > .section-header h2 {
+  margin: 0;
+}
+.compare-usage > .section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ccu-space-2);
+  margin-bottom: var(--ccu-space-2);
+}
+.compare-usage > .model-details {
+  margin: 0 0 var(--ccu-space-3);
+}
+.compare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ccu-space-2);
+}
+.compare-metrics small {
+  display: block;
+  min-width: 5em;
+  color: var(--vscode-foreground);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: normal;
+}
+.compare-metrics [data-compare-metric="estimated-cost"] td {
+  font-weight: 600;
+}
+.compare-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.compare-table-scroll:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+.compare-metrics {
+  min-width: 31rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.compare-metrics thead th:first-child {
+  inset-inline-start: 0;
+  z-index: 2;
+}
+.compare-metrics tbody th[scope="row"] {
+  position: sticky;
+  background-color: var(--vscode-editor-background);
+  inset-inline-start: 0;
+  max-width: min(10rem, 30vw);
+  z-index: 1;
+}
+.compare-metrics th:not(:first-child),
+.compare-metrics tbody td {
+  text-align: end;
+}
+.compare-metrics td {
+  white-space: nowrap;
+}
+.compare-trends,
+.compare-models {
+  margin-block-start: var(--ccu-space-5);
+}
+.compare-trends h3,
+.compare-models h3,
+.compare-models h4 {
+  margin: 0 0 var(--ccu-space-2);
+}
+.compare-trend-matrix,
+.compare-trend-row {
+  display: grid;
+  grid-template-columns: minmax(0, min(30%, 9rem)) repeat(2, minmax(0, 1fr));
+  gap: var(--ccu-space-2);
+  align-items: center;
+}
+.compare-trend-row {
+  grid-column: 1 / -1;
+  border-block-end: 1px solid var(--vscode-panel-border);
+  padding-block: var(--ccu-space-1);
+}
+.compare-trend-row svg {
+  display: block;
+  width: 100%;
+  height: 2.6rem;
+  border-block-end: 1px solid var(--vscode-charts-lines);
+  color: var(--vscode-charts-green);
+}
+.compare-trend-row div:last-child svg {
+  color: var(--vscode-charts-blue);
+}
+.compare-trend-track {
+  fill: currentColor;
+  opacity: 0.14;
+}
+.compare-trend-bar {
+  fill: currentColor;
+  opacity: 0.92;
+}
+.compare-models .summary-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+}
+.compare-models .summary-grid > section {
+  min-width: 0;
+  border-block-start: 1px solid var(--vscode-panel-border);
+  padding-block-start: var(--ccu-space-2);
+}
+.compare-models ol {
+  margin: 0;
+  padding-inline-start: 0;
+}
+.compare-models li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ccu-space-1);
+  margin-block: var(--ccu-space-1);
+}
+.compare-models li > span {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.compare-models li strong {
+  font-variant-numeric: tabular-nums;
+}
+.compare-total-col {
+  font-weight: 600;
+  border-inline-start: 1px solid var(--vscode-panel-border);
+}

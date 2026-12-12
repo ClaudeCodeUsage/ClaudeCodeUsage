@@ -134,9 +134,9 @@ Hover the quota indicator for a breakdown:
 chart, hourly breakdown, cache hit rate, cost composition by token type,
 plus per-model and per-day tables below.*
 
-### Content tab — where your tokens actually go
+### Insights — where your tokens actually go
 
-![Content tab](images/v2-content-en.png)
+![Insights](images/v2-content-en.png)
 
 *Estimated breakdown of which content consumes tokens — your prompts vs.
 tool results (by tool) vs. assistant output / thinking. This is the lever
@@ -193,7 +193,21 @@ real account or an installed-VSIX capture.*
 
 ---
 
+## What's new in 2.6
+
+- **Budgets and exports** — set daily or monthly budgets, opt into alerts, export usage as CSV or JSON, and back up dashboard preferences. Compare keeps cost estimates separate for each provider. Codex estimates now include GPT-6.3 Astra.
+- **Claude indexing and diagnostics** — a background worker saves a local usage index for reuse on startup. Inspect native thinking counts, cache lifetimes, effort, and subagent activity when your logs provide them.
+- **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available. Expand the Claude quota forecast below the usage summary.
+- **Optional VS Code views** — enable status bar hover actions, a side-by-side provider summary, or the Usage Companion sidebar to check usage, quota, and session details.
+- **One date range across the dashboard** — Choose dates above the data. Compare providers first, then open the sharing tools.
+- **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, and edit model prices in a table. Antigravity marks inferred projects when file operations match a single registered folder.
+
+See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md).
+
 ## What's new in 2.5
+
+<details>
+<summary>2.5 · local achievements, quota pace, and compressed history</summary>
 
 - **Local achievements** — browse earned badges, progress and next goals. Enabled by default;
   turn off Local achievements in Settings (`enableAchievements`). Dates reflect retained
@@ -209,6 +223,8 @@ real account or an installed-VSIX capture.*
 
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md)
 for date coverage, export, storage and quota limits.
+
+</details>
 
 ## Antigravity (Beta)
 
@@ -305,7 +321,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
   month/day/hour drill-downs, state-preserving refresh, accessible charts, and
   lower watcher/title-index overhead. Patch-level
   details stay in the changelog and GitHub Releases.
-- **Codex Beta, enabled by default** — usage records are discovered only from
+- **Codex, enabled by default** — usage records are discovered only from
   `sessions/**/*.jsonl` and `archived_sessions/**/*.jsonl`; credential,
   database, and unknown files stay excluded. Separately, the extension streams
   exactly `$CODEX_HOME/session_index.jsonl` to map `id` to `thread_name` for
@@ -439,7 +455,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
 - **Token heatmap** (opt-in, `showHeatmap`) — a GitHub-style yearly token heatmap
   on the All tab, plus **Export / Publish to your GitHub profile** as a
   self-contained SVG with a one-click Markdown embed.
-- **Experimental insights** (opt-in, `showInsights`, Content tab) — labelled
+- **Experimental insights** (opt-in, `showInsights`, Insights) — labelled
   estimates from your local logs: a **cache-churn bill** ($ spent re-writing
   cache after model switches / idle gaps), **cache warmth by model**, **big
   one-shot turns**, **your active hours**, and **skill ROI** (output tokens
@@ -482,7 +498,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
   `5h:50%:2.3h | wk:30%:3.2d`), both in ⚙ Settings.
 - **Wider dashboard** — detail page widened to 1600 px, still fluid
   on narrow screens.
-- **Workflows tab** — every multi-agent run in one place: dynamic-workflow
+- **Workflows under Workspaces** — every multi-agent run in one place: dynamic-workflow
   runs (ultracode) *and* ad-hoc sub-agent batches, with per-run cost, agent
   count, models used, **cache hit rate** (the "is my provider workflow-ready"
   diagnostic) and a per-agent drill-down labelled by each agent's task.
@@ -490,7 +506,7 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
   view, but multi-provider and with five scopes (Day / Week / Month /
   session / project): >150k-context share, 8h+-session share,
   subagent-heavy share, workflow share, plus Skills / Subagents / Plugins /
-  Models breakdowns. Compact card on the Today tab.
+  Models breakdowns. Compact card in Overview with Today selected.
 - **Thinking share** per session (Sessions column + Today card) with an
   `/effort` hint when it runs high.
 - **Workflow quota guard** — a dismissible banner before you start a run
@@ -592,6 +608,19 @@ downloaded `.vsix`.
 
 ---
 
+### Dashboard navigation
+
+Choose a provider in the top bar, then select **Today**, **7d**, **30d**,
+**All Time**, or enter **Custom** start and end dates. Date ranges are inclusive
+in the configured time zone and apply to Overview, Sessions, Workspaces,
+Insights, and Compare. Workspaces groups projects with Claude's branches
+and workflows. Open **⚙ Settings** from the top bar.
+
+Compare shows the available providers side by side. Estimated costs use each
+provider's usage and API pricing. Subscription allowances stay in separate
+sections, and the Sharing Workspace keeps its own presentation and export
+controls.
+
 ## Configuration
 
 Use **Export settings** and **Import settings** in the dashboard Settings tab to move portable preferences as a JSON file. Credentials, local paths, free text, and usage data stay on the original installation.
@@ -619,6 +648,16 @@ Everything else — refresh interval, status-bar items, number/date formatting,
 project grouping, content analysis, and all the AI advice / Optimizer options —
 is in the dashboard's ⚙ Settings tab. Upgrading keeps your existing values: a
 one-time migration copies them out of `settings.json` on first launch.
+
+Under **Status bar**, enable `statusBarHoverQuickActions` for refresh,
+provider switching, quota refresh, and dashboard settings links. Enable
+`statusBarHoverMultiProvider` for today's estimated costs, uncached input plus
+output tokens, and available quota across enabled providers.
+
+Under **General**, enable `enableSidebarCompanion` to add the Usage Companion
+to the Activity Bar. It shows the selected provider's quota, today's usage,
+and recent session data where available. You can move the view to the Secondary
+Side Bar. All three settings default to off.
 
 For a custom quota status-bar layout, choose **Custom** in ⚙ Settings. The
 template accepts `{5h.pct}`, `{wk.pct}` (or `{7d.pct}`), and

@@ -88,7 +88,8 @@ test('ready handshake synchronizes a valid restored tab without recording an ach
   assert.equal(p.webviewClientReady, true);
   assert.equal(actions, 0, 'restoring UI is not a fresh gallery visit');
   await handler({ command: 'localDataClientReady', provider: 'codex', activeTab: 'month', documentId: p.dashboardDocumentId });
-  assert.equal(p.currentTab, 'month');
+  assert.equal(p.currentTab, 'overview');
+  assert.equal(p.globalTimeRange, '30d');
   assert.equal(actions, 0);
   assert.equal(ready, 2);
 });
@@ -111,12 +112,12 @@ test('ready and tab messages reject unknown tabs, a different provider and disab
     { command: 'tabChanged', tab: 'branches' },
   ]) await handler({ ...message, documentId: p.dashboardDocumentId });
   assert.equal(p.webviewClientReady, false);
-  assert.equal(p.currentTab, 'today');
+  assert.equal(p.currentTab, 'overview');
   assert.equal(ready, 0);
   p.settings = { get: (key: string, fallback: unknown) => key === 'enableAchievements' ? false : fallback };
   await handler({ command: 'localDataClientReady', provider: 'codex', activeTab: 'achievements', documentId: p.dashboardDocumentId });
   await handler({ command: 'tabChanged', tab: 'achievements', documentId: p.dashboardDocumentId });
-  assert.equal(p.currentTab, 'today');
+  assert.equal(p.currentTab, 'overview');
   assert.equal(p.webviewClientReady, false);
   assert.equal(actions, 0);
 });
@@ -137,8 +138,8 @@ test('retired document ready and tab messages cannot revive a replacement docume
   const p = provider();
   await new Promise<void>(resolve => setImmediate(resolve));
   const retiredId = p.dashboardDocumentId;
-  p.renewDashboardDocument("<script>var __ccuDocumentId = '" + retiredId + "';</script>");
-  p.currentTab = 'today'; p.webviewClientReady = false;
+  p.renewDashboardDocument('<script type="application/json" id="ccu-bootstrap">{"documentId":"' + retiredId + '"}</script>');
+  p.currentTab = 'overview'; p.webviewClientReady = false;
   let actions = 0, ready = 0;
   p.recordAchievementFeature = () => { actions++; };
   p.onLocalDataClientReady = () => { ready++; };
@@ -146,7 +147,7 @@ test('retired document ready and tab messages cannot revive a replacement docume
     await handler({ command: 'localDataClientReady', provider: 'claude', activeTab: 'achievements', documentId });
     await handler({ command: 'tabChanged', tab: 'achievements', documentId });
   }
-  assert.equal(p.currentTab, 'today');
+  assert.equal(p.currentTab, 'overview');
   assert.equal(p.webviewClientReady, false);
   assert.equal(actions, 0); assert.equal(ready, 0);
   await handler({ command: 'localDataClientReady', provider: 'claude', activeTab: 'achievements', documentId: p.dashboardDocumentId });
@@ -369,13 +370,18 @@ test('Codex directory recovery remains visible to both providers after unavailab
   assert.match(p.renderSettingsPanel('claude'), /codex\.dataDirectory/);
 });
 
-test('unchanged dashboard renders reuse hidden data panels, but record and display changes invalidate them', () => {
+test('unchanged dashboard renders skip hidden data panels and reuse active cached panels until inputs change', () => {
   const p = provider();
   p.todayData = { totalInputTokens: 1 };
   p.panel = undefined;
   for (const name of ['renderTodayData', 'renderMonthData', 'renderSessionData', 'renderProjectData', 'renderBranchData', 'renderWorkflowData']) p[name] = () => '';
   let allTimeRenders = 0;
   p.renderAllTimeData = () => '<p>history-' + (++allTimeRenders) + '</p>';
+  p.currentTab = 'today';
+  p.getMainContent();
+  p.getMainContent();
+  assert.equal(allTimeRenders, 0, 'hidden All Time panel must not render while Today is active');
+  p.currentTab = 'all';
   p.getMainContent();
   p.getMainContent();
   assert.equal(allTimeRenders, 1);
@@ -534,7 +540,8 @@ test('production coordinator minute-spaced polls preserve accepted previews with
   const preview = posted.find((m) => m.command === 'shareCardResult')!;
   assert.ok(preview.previewId);
   const methods = ['renderTodayData', 'renderMonthData', 'renderAllTimeData',
-    'renderSessionData', 'renderProjectData', 'renderBranchData', 'renderWorkflowData', 'buildShareCardSvgFor'];
+    'renderSessionData', 'renderProjectData', 'renderBranchData', 'renderWorkflowData',
+    'renderContentData', 'renderAchievementData', 'renderSettingsPanel', 'buildShareCardSvgFor'];
   let renders = 0, todayRenders = 0;
   for (const name of methods) {
     const original = p[name];
@@ -570,9 +577,9 @@ test('production coordinator minute-spaced polls preserve accepted previews with
   for (let minute = 0; minute < 2; minute++) {
     restoreClock(); now += 60_000; restoreClock = freezeClock(now);
     await e.refreshData(false, 'poll');
-    assert.equal(attributionCalculations, 1, 'hourly Content expiration runs once, not on every minute');
-    assert.deepEqual(attributionScopes, ['week'], 'Today attribution survives the hour boundary');
-    assert.equal(renders, 6, 'only the first poll after the hour rebuilds hidden history');
+    assert.equal(attributionCalculations, 0, 'hidden Content tab must not scan records at the hour boundary');
+    assert.deepEqual(attributionScopes, [], 'Today attribution survives the hour boundary without hidden-tab scans');
+    assert.equal(renders, 0, 'hour rollover while viewing Today must trigger 0 hidden-panel renders');
     assert.equal(p.shareCardPreviewCache.previewId, preview.previewId);
   }
   assert.equal(posted.filter((m) => m.command === 'dashboardDataPatch').length, 0);
@@ -740,4 +747,31 @@ test('a failed replacement preview cannot expose a previous accepted export ID',
   p.buildShareCardSvgFor = () => { throw new Error('synthetic failure'); };
   assert.match(p.renderShareCardPanel('claudeShareCard'), /id="scPreview" data-preview-id=""/);
   assert.equal(p.shareCardPreviewCache, undefined);
+});
+
+test('time range accepts only current-document civil dates and preserves the selected domain', async () => {
+  const p = provider();
+  p.currentTab = 'sessions';
+  const documentId = p.dashboardDocumentId;
+  p.updateWebview = () => undefined;
+  const range = { kind: 'custom', startDate: '2026-02-28', endDate: '2026-03-02' };
+  for (const message of [
+    { documentId: 'stale', timeRange: range },
+    { documentId, timeRange: { ...range, startDate: '2026-02-29' } },
+    { documentId, timeRange: { ...range, startDate: '2026-03-03' } },
+  ]) await handler({ command: 'setTimeRange', ...message });
+  assert.equal(p.globalTimeRange, 'today');
+
+  await handler({ command: 'setTimeRange', documentId, timeRange: range });
+  assert.deepEqual(p.globalTimeRange, range);
+  assert.deepEqual(p.uiStateMirror?.timeRange, range);
+  assert.equal(p.currentTab, 'sessions');
+
+  await handler({ command: 'openTab', documentId, tab: 'branches' });
+  assert.equal(p.currentTab, 'workspaces');
+  assert.equal(p.workspaceTab, 'branches');
+  assert.deepEqual(p.globalTimeRange, range);
+  await handler({ command: 'openTab', documentId, tab: 'month' });
+  assert.equal(p.currentTab, 'overview');
+  assert.equal(p.globalTimeRange, '30d');
 });

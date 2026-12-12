@@ -4,14 +4,14 @@
 > provider 行为变化时必须同步更新。英文版见
 > [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 > 双语 [`v2.3.1 本地数据契约`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.zh-CN.md)
-> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.5.0
+> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.6.0
 > 数据清单与后续字段、保留、迁移、清除、导出的版本化补充。其明确的后续章节只覆盖
 > 对应事项；未变化的基线隐私规则继续适用。
 
 ## 产品边界
 
 **Claude Code Usage** 继续保持 local-first、无 runtime dependency 和 read-mostly。
-v2.3.0 保留完整 Claude 体验，并增加 provider-specific 的 Codex Beta 用量与优化视图。
+v2.3.0 保留完整 Claude 体验，并增加 provider-specific 的 Codex 用量与优化视图。
 v2.3.1 候选在不改变 provider 计量口径的前提下，增加一套默认关闭、
 local-first 的建议有效性闭环、唯一的显式 BYOK 请求边界、可持久的历史任务状态、
 Codex 有界的本地每周重置观测历史，以及滚动 30 天的日期→小时投影。
@@ -30,6 +30,8 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 - Codex：本地 processed/fresh/cache/output/reasoning 指标、模型与 effort 拆分、
   thread 结构、索引 coverage、quality flag 与结构化优化建议。已知模型还会显示明确限定的
   API 等效成本估算；它绝不是账单或订阅扣费，未知模型保持未定价。
+- Antigravity（Beta）：使用 Gemini／Antigravity 本地用量，在已知单价时估算 API 等效成本，
+  并可选择启用额度查询。有数据时参与对比与成就。
 - 分享与对比（内部 provider 键仍为 `compare`）：分享与可比指标并列展示的导航／页标题，
   绝不把不同 provider 的成本、配额或 token 求和为误导性总量。
 
@@ -38,6 +40,8 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 打开、切换、预览以及本地 SVG/Markdown 导出严格不联网，也不请求 GitHub 身份；
 只有独立的发布动作可以执行该网络操作。
 
+仪表盘将旧标签页路由映射至对应的功能视图，并按配置的时区使用包含首尾日期的时间范围。区间统计使用已汇总的提供方数据和仅在扩展宿主内运行的现有索引读取逻辑，Codex 持久化索引格式保持原样。对比视图采用同一日期边界，其用量区域可在保留分享工作区的情况下单独更新。
+
 ## 模块地图（`src/`）
 
 | 模块 | 职责 |
@@ -45,7 +49,8 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `extension.ts` | 激活、命令、设置、provider 生命周期、刷新编排、watcher、状态栏/webview 接线和匿名诊断。 |
 | `claudeApiClient.ts` | 既有 Claude OAuth／额度请求及最近成功请求所用凭证的运行期单向身份信号；周节奏只读取该信号，不新增请求或凭证查询。另以只读方式为所选 Claude profile 当前持有的凭证派生同一信号，用于匹配其他窗口已核验的观测。 |
 | `dataLoader.ts` | 为精确兼容保留的 Claude 解析、校验、归因和内容分析 primitive。 |
-| `claudeIncrementalIndex.ts` | 生产环境 Claude 内存 per-file 索引：append-tail 解析、精确跨文件 response 去重、受影响 group 聚合、内容分析 contribution 和已物化 dashboard row。 |
+| `claudeIncrementalIndex.ts`、`claudeIndexStorage.ts`、`claudeIndexWorker.ts`、`claudeIndexClient.ts` | 生产环境 Claude per-file 增量索引（`P1c`）：append-tail 解析、精确跨文件 response 去重、受影响 group 聚合、原生 thinking／effort／`cost-state`／1h 缓存／subagent 提取、脱敏磁盘持久化（`claude-index-v1-<hmac>.json`）及独立 Worker 后台冷启动。 |
+| `claudeQuotaBurn.ts`、`claudeUiCopy.ts` | 纯内存 5 小时窗口燃烧速率／撞墙倒计时估算与 Claude 诊断／官方额度 9 语言本地化文案。 |
 | `achievements.ts`、`achievementSnapshot.ts`、`achievementCalendar.ts`、`achievementHours.ts` | 带版本的规则与数值 Token／日／周／小时证据；`codexAchievementCalendarProjection` 先解析全清单祖先关系，再选择有见证的日期，区分正向子集与全清单完整性。 |
 | `achievementActivity.ts`、`achievementIcons.ts`、`achievementShare.ts` | 白名单内的主动本地行为枚举、随插件打包的徽章查找与明确触发的自包含 SVG 导出。 |
 | `achievementGallery.ts`、`achievementOverview.ts`、`achievementRecordStore.ts` | 纯主题归属／记录投影、稳定目标、自动／手动展示选择及 ≤64 KiB 权威 v2 封套；最多六项有序手动固定，共用 v1 租约／迁移屏障。 |
@@ -87,7 +92,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `statusBar.ts` / `codexStatus.ts` | Provider-specific 状态展示和通用 Claude 配额格式化；周节奏提示复用共享 I18n 文案，不改变简短文字及自定义格式。 |
 | `webview.ts` | Claude/Codex 唯一一套 provider-aware dashboard shell、共享 render function／client 行为、provider tab、Compare 与分享；当前也拥有宿主成就观测／收据／提示状态，不是纯展示模块。 |
 | `dashboardRefreshClient.ts` | 共享实时补丁的滚动锚点／焦点恢复，拒绝禁用控件并回退到稳定摘要；不执行供应商 I/O。 |
-| `i18n.ts` | 八个 UI locale 的全部用户可见文案。 |
+| `i18n.ts` | 九个 UI locale 的全部用户可见文案。 |
 | `types.ts` | 共享 extension 和 Claude contract。 |
 
 `quotaFormat.ts`、`dateKeys.ts`、`shareCard.ts`、`heatmap.ts`、`conversationLog.ts`、
@@ -97,6 +102,43 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 `webview.ts` 整合已接收结果、既有收据与展示。不为小功能另建数据生产者、renderer 或
 全语料扫描器。这些边界指导新增代码，不代表混合的旧方法已经拆出，也不要求顺带
 进行无关的大规模重构。
+
+## 构建与仪表盘生命周期（2.6.0）
+
+`npm run compile` 用 TypeScript 生成开发用 CommonJS 模块，并用 esbuild 构建浏览器资源。
+`npm run vscode:prepublish` 检查两套目标的类型，用 esbuild 生成生产 CommonJS 包
+`out/extension.js`，并将 VS Code API 保留为外部依赖。九个语言文件独立打包，
+由 `i18n.ts` 按当前语言按需加载。四个 CommonJS 工作线程入口保留在 `out/` 下的
+既定路径。`workerPath.ts` 从打包输出根目录或未打包调用方旁解析工作线程路径。
+
+仪表盘和侧栏伴侣分别加载 `out/webview-assets/` 中独立的浏览器 IIFE 脚本和 CSS。
+仪表盘使用经过转义的引导 JSON 初始化，通过事件委托处理操作。`webview.ts` 管理路由、
+供应商快照和当前面板缓存。页面外壳为非当前面板保留空容器。
+`dashboardRefreshClient.ts` 应用当前面板补丁并恢复滚动锚点和焦点。
+`retainContextWhenHidden: false` 允许 VS Code 释放隐藏文档。面板隐藏时推迟渲染与消息
+发送。新文档从 Webview 状态以及宿主内存中经校验的 `uiStateMirror` 恢复界面选择。
+
+`globalTimeRange.ts` 按配置时区校验预设和自定义范围，`timeRangeProjection.ts` 截取
+所选范围的供应商数据，`webview/routing.ts` 将旧标签页标识映射到对应功能视图。
+`webview/panels/` 包含概览、会话、工作区、洞察、对比与设置的渲染器。
+`sessionDrilldown.ts` 定义不透明选择键和可组合筛选，`webview/client/sessionDrawer.ts`
+负责内嵌会话抽屉。仅 Claude 支持按需打开本地对话，回复限定于当前文档。设置面板和
+`webview/client/settingsUx.ts` 使用 `customModelPricing.ts` 校验价格规则，并双向同步
+可视化编辑器和 JSON 字段。
+
+仅在主动导出明细时，才从内存中的 Claude 记录或 Codex 范围读取器获取不受页面行数限制的分组。
+仪表盘保留显示上限。对比页与 `usageExport.ts` 共用 `comparisonTotals.ts` 计算非金额合计。
+`budgetAlerts.ts` 按自然日统计至当日，提醒检查独立于仪表盘更新。
+`settingsPortability.ts` 负责筛选备份项与校验导入值，`SettingsStore` 写入经确认的改动并处理回滚。
+
+`CompanionViewProvider`（`companionView.ts`）注册可选择启用的侧栏伴侣，仅在视图启用
+且可见时显示已接收的用量和额度数据。`statusBar.ts` 独立控制状态栏悬停快捷操作与
+多供应商概要。快捷操作仅信任明确列入允许列表的命令，动态 Markdown 内容经过转义。
+两个悬停选项和侧栏伴侣均默认关闭。
+
+`multiWindowCoordinator.ts` 以租约协调本地索引和额度任务，自动刷新可以复用其他窗口
+已验证的结果。手动刷新与重新校准仍以当前来源的核验结果为准。保留字段与作用域见
+[本地数据与隐私](LOCAL-DATA.zh-CN.md)。
 
 ## Provider 数据流
 
@@ -174,14 +216,17 @@ Codex 的「今天」指配置时区中的当前自然日，而不是最近任�
 仍独立展示。未知模型计入 Token 分母但保持未定价，因此定价 coverage 始终可见。Claude 与 Codex 的
 时间序列布局使用对齐的响应式宽度，较密集的图表和表格在各自可键盘聚焦的区域内滚动。
 
-Provider panel 的实时 patch 会保留页面 anchor，以及标签栏、图表、表格、项目矩阵、
+仪表盘仅渲染当前面板，其他标签页使用空的 ARIA 面板。页面结构未变化时，主机直接发送
+当前面板和配额提示。打开空面板时，客户端请求已缓存或新渲染的内容。
+实时更新会保留页面锚点，以及标签栏、图表、表格、项目矩阵、
 热力图、分享区和预览区等有界 scroller 的非零水平位置。匹配只使用本次 patch 期间
 驻留内存的 privacy-safe 结构 key；不会逐帧写入 Webview state，也不会发送给
 Extension Host。Compare 显示的更新时间绑定到稳定的已渲染数据 snapshot，因此
 数据未变化的 refresh 保持 byte-identical，不会替换整份文档。
 用户连续滚动时，Webview 会将 provider panel 的更新合并到 120 ms 的静默间隔，
 并以 500 ms 为最长等待边界；只应用并确认最新修订。队列只驻留内存，既不重读
-源日志，也不逐帧持久化滚动位置。
+源日志，也不逐帧持久化滚动位置。VS Code 可释放隐藏的仪表盘。主机将渲染推迟至
+页面重新可见，重建后的页面从 Webview 状态和主机内存副本恢复显示选项。
 
 `dashboardAutoRefresh` 只控制两家供应商的页面交付，不停止后台收集和状态栏。
 启动时可以交付一次已验证快照；手动、设置和价格更新仍是显式交付入口。暂停期间
@@ -191,13 +236,13 @@ Extension Host。Compare 显示的更新时间绑定到稳定的已渲染数据 
 
 数据面板 HTML 按供应商／页签最多保存一份；Claude 每周用量输入另用单条缓存，
 避免反复遍历未变化记录。
-内容归因另保存一份数据区缓存，不缓存整个「内容」页面，AI 建议和优化器控件仍实时更新；
-沿用数据面板的自然日、设置和来源撤销边界。
+「内容」面板缓存随 AI 建议与优化器状态变化失效，覆盖授权变化和暂缓期限到期。
+内容归因另保存一份数据区缓存。
 今日数值归因另按记录、内容分析、配置自然日／时区及价格身份保存单份缓存；
 跨分钟轮询可更新倒计时 HTML 而不遍历全量历史。午夜、输入或价格变化仍重新计算，
-撤销来源及释放时清除旧引用。整点刷新隐藏面板时，内容周归因仍重新计算一次。
-数据、设置、价格、语言、币种、主题、自然日及额度到期边界
-使缓存失效；今日按分钟过期，隐藏历史按小时过期。释放或替换数据来源会释放旧引用。
+撤销来源及释放时清除旧引用。数据、设置、价格、语言、币种、主题、自然日及额度到期
+边界会使缓存失效。今日按分钟过期，历史数据按小时过期。未激活的面板在打开时重新渲染。
+释放或替换数据来源会释放旧引用。
 Claude 只保留一份按完整结构比较的、包含时间边界的呈现契约，未变化的轮询与聚焦
 交付复用其聚合引用；相同的额度／历史观测也保留对象身份。比较前仍重新计算会话
 到期、工作区范围及自然日范围，不用仅 Token 总量或固定小时键掩盖真实变化。
@@ -1162,11 +1207,10 @@ v2.3.0 不推断 20、100 或 200 美元的订阅档位。本地 Codex 日志没
   publish workflow 再从 tag 写入包版本。
 - 通过合并贡献者原 PR，或经授权先修改该 PR 分支再合并，保留贡献归属。
 
-## 尚未发布的可视化集成
+## 可视化集成
 
-本节描述当前集成，不代表已发布版本或原生验收。变更在原供应商面板与分享流程内完成，
-不新增应用外壳、来源扫描器、认证通路、后台采集或发布动作。既有另行启用的额度采集及
-明确分享／网络同意边界不变。
+供应商面板与分享工作台沿用现有本地来源读取逻辑、额度查询选项，以及要求用户明确
+同意的分享边界。
 
 `achievementAdornment.ts` 为原成就插画提供统一的有界方框几何；`achievementIcons.ts`
 与 `achievementShare.ts` 在图鉴、展示柜、下一目标、历史／分享缩略图及实际 SVG 导出
@@ -1218,8 +1262,9 @@ rule-version-1 记录保留原日期／来源及固定项，在详情、选择�
 
 - `src/providers/antigravity/`：
   - `antigravityDiscovery.ts`：目录发现（`~/.gemini/antigravity/brain`、`~/.gemini/antigravity-cli/brain` 或 `antigravity.dataDirectory`）、符号链接越界拦截与 HMAC 匿名化 manifest 键。
+  - `antigravityProjects.ts` 在默认配置下限量读取本地登记目录。`antigravityProjectMatch.ts` 在后台线程中按结构化文件操作匹配最深的登记目录。每个会话只匹配到一个目录时才推定项目，追加记录保留冲突状态。步骤修订或目录表版本变化时，按预算重新解析。供应商在缓存加载、跨窗口复用和刷新时按当前摘要解析显示名。
   - `antigravityParser.ts` / `antigravitySchema.ts`：有界逐行 JSONL 解析，将 `input_tokens` 校正为未命中缓存的新增输入（`inputTotal = input_tokens + cache_read_tokens`），按 `(conversation, step_index)` 去重，诚实标记无模型 `CHECKPOINT` 与 `ERROR` 步 token，并识别 `root` / `subagent` 角色。
   - `antigravityIndex.ts` / `antigravityIndexStorage.ts`：逐文件增量聚合索引（热刷新 0 次正文读取、字节尾追加并在遇到 `step_index` 修订时回退单文件重扫、原子落盘）。
   - `antigravityIndexWorker.ts` / `antigravityIndexClient.ts`：基于 `worker_threads` 的后台/前台索引隔离、取消与进度上报。
-  - `antigravityUsage.ts` / `antigravityProvider.ts`：配置时区下的 `today` / `last30Days` / `allTime` / 内存 `Month -> Day` 切片 / `sessions` / 诚实 `Unattributed` 项目投影，严格遵循 `getStrictModelPricing` 与可选 `customModelPricing`。
+  - `antigravityUsage.ts` / `antigravityProvider.ts`：配置时区下的 `today` / `last30Days` / `allTime` / 内存 `Month -> Day` 切片 / `sessions` / 按文件区分会话的推定与未归属项目投影，严格遵循 `getStrictModelPricing` 与可选 `customModelPricing`。
 - `src/antigravityStatus.ts`：Antigravity 状态栏用量与可选 `agy` 配额窗口格式化器。

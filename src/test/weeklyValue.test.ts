@@ -231,6 +231,23 @@ test('GPT-6 Astra contributes exact Standard short-context API-equivalent value'
   assert.equal(astra.totalTokens, 3_000_000);
 });
 
+test('Codex prices only confirmed GPT-6.3 Astra IDs, counting cached input and reasoning once', () => {
+  const tokens = { inputTotal: 2_000_000, cachedInput: 1_000_000, outputTotal: 1_000_000, reasoningOutput: 750_000 };
+  for (const id of ['gpt-6.3-astra', 'openai/gpt-6.3-astra']) {
+    assert.deepEqual(equivalentCostBreakdownFromProviderTokens(id, tokens), {
+      freshInputUsd: 8, cachedInputUsd: 0.4, outputUsd: 40, equivalentUsd: 48.4,
+      pricedTokens: 3_000_000, totalTokens: 3_000_000, pricingCoverage: 1,
+    }, id);
+  }
+  for (const id of ['gpt-6.3', 'gpt-6.3-sol', 'gpt-6.3-astra-pro', 'gpt-6.3-astra-20990101',
+    'openai/gpt-6.3-astra-fast', 'another-provider/gpt-6.3-astra']) {
+    const unknown = equivalentCostBreakdownFromProviderTokens(id, tokens);
+    assert.equal(unknown.equivalentUsd, 0, id);
+    assert.equal(unknown.pricedTokens, 0, id);
+    assert.equal(unknown.totalTokens, 3_000_000, id);
+  }
+});
+
 test('new Sol/Luna models preserve Codex cache/output semantics and exact pricing coverage', () => {
   for (const [model, input, cached, output] of [
     ['gpt-6.1-sol', 2, 0.1, 10],

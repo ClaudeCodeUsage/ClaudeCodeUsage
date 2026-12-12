@@ -5,7 +5,7 @@ import { ACHIEVEMENT_EXPORT_RANK_COLORS, achievementIconLayout, renderAchievemen
 import { API_ACHIEVEMENT_DEFINITIONS, type AchievementMoneyId } from './achievementMoneyCatalog';
 import { LONG_TERM_ACHIEVEMENT_DEFINITIONS, type LongTermAchievementId } from './achievementLongTerm';
 const apiImageFiles = Object.fromEntries(API_ACHIEVEMENT_DEFINITIONS.map(row=>
-  [row.id,row.id.replace(/-(bronze|silver|gold|platinum|legendary)$/,'-v242-v2.png')])) as Record<AchievementMoneyId,string>;
+  [row.id,row.id.replace(/-(bronze|silver|gold|platinum|legendary)$/,row.group==='antigravity'?'-v253.png':'-v242-v2.png')])) as Record<AchievementMoneyId,string>;
 
 /** Only bundled artwork can appear in the gallery or exported SVG. */
 const BASE_ACHIEVEMENT_IMAGE_FILES: Record<Exclude<AchievementId,LongTermAchievementId>, string> = {
@@ -37,6 +37,40 @@ const BASE_ACHIEVEMENT_IMAGE_FILES: Record<Exclude<AchievementId,LongTermAchieve
   'dual-provider-days-bronze': 'dual-provider-days-v242.png',
   'dual-provider-days-silver': 'dual-provider-days-v242.png',
   'dual-provider-days-gold': 'dual-provider-days-v242.png',
+  'tri-provider-days-bronze': 'combined-tri-provider-days-v253.png',
+  'tri-provider-days-silver': 'combined-tri-provider-days-v253.png',
+  'tri-provider-days-gold': 'combined-tri-provider-days-v253.png',
+  'tri-provider-day': 'combined-tri-provider-day-v253.png',
+  'antigravity-gemini-pro-bronze': 'antigravity-gemini-pro-v253.png',
+  'antigravity-gemini-pro-silver': 'antigravity-gemini-pro-v253.png',
+  'antigravity-gemini-pro-gold': 'antigravity-gemini-pro-v253.png',
+  'antigravity-gemini-neon-bronze': 'antigravity-gemini-neon-v253.png',
+  'antigravity-gemini-neon-silver': 'antigravity-gemini-neon-v253.png',
+  'antigravity-gemini-neon-gold': 'antigravity-gemini-neon-v253.png',
+  'antigravity-gemini-flash-bronze': 'antigravity-gemini-flash-v253.png',
+  'antigravity-gemini-flash-silver': 'antigravity-gemini-flash-v253.png',
+  'antigravity-gemini-flash-gold': 'antigravity-gemini-flash-v253.png',
+  'antigravity-gemini-pro-days-bronze': 'antigravity-gemini-pro-days-v253.png',
+  'antigravity-gemini-pro-days-silver': 'antigravity-gemini-pro-days-v253.png',
+  'antigravity-gemini-pro-days-gold': 'antigravity-gemini-pro-days-v253.png',
+  'antigravity-gemini-neon-days-bronze': 'antigravity-gemini-neon-days-v253.png',
+  'antigravity-gemini-neon-days-silver': 'antigravity-gemini-neon-days-v253.png',
+  'antigravity-gemini-neon-days-gold': 'antigravity-gemini-neon-days-v253.png',
+  'antigravity-gemini-flash-days-bronze': 'antigravity-gemini-flash-days-v253.png',
+  'antigravity-gemini-flash-days-silver': 'antigravity-gemini-flash-days-v253.png',
+  'antigravity-gemini-flash-days-gold': 'antigravity-gemini-flash-days-v253.png',
+  'antigravity-output-bronze': 'antigravity-output-v253.png',
+  'antigravity-output-silver': 'antigravity-output-v253.png',
+  'antigravity-output-gold': 'antigravity-output-v253.png',
+  'antigravity-cache-read-bronze': 'antigravity-cache-read-v253.png',
+  'antigravity-cache-read-silver': 'antigravity-cache-read-v253.png',
+  'antigravity-cache-read-gold': 'antigravity-cache-read-v253.png',
+  'antigravity-sessions-bronze': 'antigravity-sessions-v253.png',
+  'antigravity-sessions-silver': 'antigravity-sessions-v253.png',
+  'antigravity-sessions-gold': 'antigravity-sessions-v253.png',
+  'antigravity-subagents-bronze': 'antigravity-subagents-v253.png',
+  'antigravity-subagents-silver': 'antigravity-subagents-v253.png',
+  'antigravity-subagents-gold': 'antigravity-subagents-v253.png',
   'active-weeks-bronze': 'active-weeks-v242.png',
   'active-weeks-silver': 'active-weeks-v242.png',
   'active-weeks-gold': 'active-weeks-v242.png',
@@ -63,6 +97,18 @@ const BASE_ACHIEVEMENT_IMAGE_FILES: Record<Exclude<AchievementId,LongTermAchieve
   'claude-output-sessions-bronze': 'claude-output-sessions-v242.png',
   'claude-output-sessions-silver': 'claude-output-sessions-v242.png',
   'claude-output-sessions-gold': 'claude-output-sessions-v242.png',
+  'claude-cache-mastery-bronze': 'claude-cache-mastery-v253.png',
+  'claude-cache-mastery-silver': 'claude-cache-mastery-v253.png',
+  'claude-cache-mastery-gold': 'claude-cache-mastery-v253.png',
+  'claude-subagent-orchestrator-bronze': 'claude-subagent-orchestrator-v253.png',
+  'claude-subagent-orchestrator-silver': 'claude-subagent-orchestrator-v253.png',
+  'claude-subagent-orchestrator-gold': 'claude-subagent-orchestrator-v253.png',
+  'claude-effort-spectrum-bronze': 'claude-effort-spectrum-v253.png',
+  'claude-effort-spectrum-silver': 'claude-effort-spectrum-v253.png',
+  'claude-effort-spectrum-gold': 'claude-effort-spectrum-v253.png',
+  'claude-skill-craft-bronze': 'claude-skill-craft-v253.png',
+  'claude-skill-craft-silver': 'claude-skill-craft-v253.png',
+  'claude-skill-craft-gold': 'claude-skill-craft-v253.png',
   'claude-cache-creation-bronze': 'claude-cache-creation-v242.png',
   'claude-cache-creation-silver': 'claude-cache-creation-v242.png',
   'claude-cache-creation-gold': 'claude-cache-creation-v242.png',
@@ -195,7 +241,7 @@ export function renderAchievementWebviewIcon(id: AchievementId, imageSrc: string
  * requested size describes the artwork; coordinates locate its decorated box. */
 export function renderAchievementIcon(
   id: AchievementId,
-  _color: 'currentColor' | '#db8b5b' | '#82a9ed' | '#ad99e2',
+  _color: 'currentColor' | '#db8b5b' | '#82a9ed' | '#2dd4bf' | '#ad99e2',
   position?: { x: number; y: number; size?: number },
 ): string {
   const coordinates = position ? ` x="${position.x}" y="${position.y}"` : '';

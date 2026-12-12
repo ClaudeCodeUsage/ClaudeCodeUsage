@@ -1,6 +1,6 @@
-import { test, expect, openClaude, openCodex, openCompare } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openCompare, openOverviewRange } from './support/app.mjs';
 
-const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
 
 async function pageWidths(page) {
   return page.evaluate(() => ({
@@ -90,7 +90,11 @@ for (const locale of locales) {
     await expectSingleLineNavigation(page, '.provider-tabs .provider-tab');
     await expectSingleLineNavigation(page, '.tabs .tab');
 
-    for (const tab of ['month', 'all', 'sessions', 'projects', 'content', 'settings']) {
+    for (const range of ['7d', '30d', 'all']) {
+      await openOverviewRange(page, range);
+      await expectPageToFitViewport(page);
+    }
+    for (const tab of ['sessions', 'workspaces', 'insights', 'achievements', 'settings']) {
       await page.locator(`#tab-${tab}`).click();
       await expect(page.locator(`#${tab}`)).toBeVisible();
       await expectPageToFitViewport(page);
@@ -100,11 +104,25 @@ for (const locale of locales) {
     await expectPageToFitViewport(page);
     await expectSingleLineNavigation(page, '.provider-tabs .provider-tab');
     await expectSingleLineNavigation(page, '.tabs .tab');
-    for (const tab of ['month', 'all', 'sessions', 'projects', 'branches', 'workflows', 'settings']) {
+    for (const range of ['30d', 'all']) {
+      await openOverviewRange(page, range);
+      await expectPageToFitViewport(page);
+    }
+    for (const tab of ['sessions', 'workspaces']) {
       await page.locator(`#tab-${tab}`).click();
       await expect(page.locator(`#${tab}`)).toBeVisible();
       await expectPageToFitViewport(page);
     }
+    for (const workspace of ['projects', 'branches', 'workflows']) {
+      const subView = page.locator(`[data-workspace-tab="${workspace}"]`);
+      await subView.click();
+      await expect(subView).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#workspaces')).toBeVisible();
+      await expectPageToFitViewport(page);
+    }
+    await page.locator('#tab-settings').click();
+    await expect(page.locator('#settings')).toBeVisible();
+    await expectPageToFitViewport(page);
 
     await openCompare(page, { locale, width: 360, height: 800 });
     await expectPageToFitViewport(page);
@@ -192,8 +210,8 @@ test('desktop Codex sessions prioritize identifiers without horizontal overflow'
 for (const locale of ['en', 'de-DE']) {
   test(`${locale} Codex daily and session tables fit at 1280px`, async ({ page }) => {
     await openCodex(page, { locale, width: 1280, height: 900 });
-    await page.locator('#tab-month').click();
-    const dailyTable = page.locator('#month [data-codex-last30-daily] > .daily-table-container > .daily-table');
+    await openOverviewRange(page, '30d');
+    const dailyTable = page.locator('#overview [data-codex-last30-daily] > .daily-table-container > .daily-table');
     await expect(dailyTable).toBeVisible();
     await expect(dailyTable.locator(':scope > thead > tr > th')).toHaveCount(10);
     await expect(dailyTable.locator(':scope > thead > tr > th').nth(1)).toContainText('API');
@@ -217,8 +235,8 @@ test('desktop Codex destinations use the same container width as Claude', async 
 
 test('Claude main cost chart aligns with token composition and its table', async ({ page }) => {
   await openClaude(page, { locale: 'en', width: 1280, height: 900 });
-  await page.locator('#tab-month').click();
-  const month = page.locator('#month .daily-breakdown', {
+  await openOverviewRange(page, '30d');
+  const month = page.locator('#overview .daily-breakdown', {
     has: page.getByRole('heading', { name: 'Daily Usage', exact: true }),
   });
   await expect(month).toBeVisible();
@@ -227,9 +245,9 @@ test('Claude main cost chart aligns with token composition and its table', async
 
 test('Codex 30-day charts scroll horizontally without widening the dashboard', async ({ page }) => {
   await openCodex(page, { locale: 'en', width: 720, height: 900 });
-  await page.locator('#tab-month').click();
+  await openOverviewRange(page, '30d');
 
-  const breakdown = page.locator('#month [data-codex-last30-daily]');
+  const breakdown = page.locator('#overview [data-codex-last30-daily]');
   await expect(breakdown).toBeVisible();
   await expect(breakdown.locator(':scope > .chart-tabs .chart-tab.active'))
     .toHaveAttribute('data-metric', 'cost');

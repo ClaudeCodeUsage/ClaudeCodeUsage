@@ -16,6 +16,7 @@ async function activate(context) {
     userDataPath: path.resolve(context.globalStorageUri.fsPath, '../../..'),
     globalStoragePath: context.globalStorageUri.fsPath, workspaceStoragePath: context.storageUri?.fsPath,
     claudeDataDirectory: config.get('dataDirectory'), codexDataDirectory: config.get('codex.dataDirectory'),
+    antigravityDataDirectory: config.get('antigravity.dataDirectory'),
   };
   await guardAndSeedNativeActivation(plan, actual, context.globalState);
   production = require('./out/extension.js');
