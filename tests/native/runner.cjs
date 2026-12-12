@@ -13,6 +13,17 @@ async function bounded(work, milliseconds, reason) {
     timer = setTimeout(() => reject(new Error('native-test-runner:' + reason)), milliseconds);
   })]); } finally { clearTimeout(timer); }
 }
+async function waitForPanelReady(view, milliseconds = 15_000) {
+  const panel = view.panel;
+  assert.ok(panel, 'dashboard panel created');
+  const deadline = performance.now() + milliseconds;
+  for (;;) {
+    if (view.panel !== panel) throw new Error('native-test-runner:panel-replaced');
+    if (view.webviewClientReady === true) return;
+    if (performance.now() >= deadline) throw new Error('native-test-runner:panel-ready-timeout');
+    await delay(25);
+  }
+}
 async function disposePanelAndWait(view, milliseconds = 10_000) {
   const panel = view.panel;
   assert.equal(typeof panel?.onDidDispose, 'function', 'real panel disposal event available');
@@ -150,7 +161,13 @@ async function run() {
       view.show('achievements');
       assert.ok(view.panel, 'actual panel created');
       assert.ok(view.panel.webview.html.length > 0, 'actual webview HTML set');
-      await delay(100);
+      if (cycle === 1) {
+        stage = 'panel-client-ready';
+        await waitForPanelReady(view);
+        assertions.push('first dashboard client acknowledged the current panel document');
+      } else {
+        await delay(100);
+      }
       sample('panel-open-' + cycle);
       // Direct synthetic artifact seed exercises lifecycle retirement only.
       // It is not an earned selection, user share consent, preview UI or export.
@@ -215,5 +232,5 @@ async function run() {
   }
   if (failureStage) throw new Error('native-test-runner:failed-' + failureStage);
 }
-module.exports = { run, disposePanelAndWait, assertNativePanelCachesCleared, settle,
+module.exports = { run, waitForPanelReady, disposePanelAndWait, assertNativePanelCachesCleared, settle,
   createRefreshIoProbe, assertZeroBodyWarmRefreshes };

@@ -72,7 +72,9 @@ directly seeded synthetic single preview tests retirement, not earned-badge
 selection, share consent, the preview UI or an export. Separate pure helper
 tests use synthetic async events and the actual AchievementSharePreview class;
 they are not native evidence.
-A missing client-ready observation is not pixel acceptance. Process RSS includes
+The first dashboard must acknowledge its current document within 15 seconds.
+The remaining cycles cover disposal. A client-ready acknowledgement alone
+cannot verify pixel rendering. Process RSS includes
 worker threads; samples are not instantaneous peaks or a post-GC leak verdict.
 Warm I/O uses a fixed-size numeric-only probe of existing production diagnostic
 formats: unknown is not treated as zero, at least twenty observations per provider
