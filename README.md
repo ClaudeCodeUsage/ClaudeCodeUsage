@@ -29,7 +29,8 @@ bar. See [features](#features-at-a-glance), [privacy](#privacy),
 [日本語](README-ja.md) ·
 [한국어](README-ko.md) ·
 [Português (Brasil)](README-pt-BR.md) ·
-[Bahasa Indonesia](README-id.md)
+[Bahasa Indonesia](README-id.md) ·
+[Türkçe](README-tr.md)
 
 ---
 
@@ -530,6 +531,8 @@ drill-down. See [CHANGELOG.md](CHANGELOG.md) for patch-by-patch details.
 
 ## What's new in 2.0
 
+Turkish localization contribution by [@ramazansancar](https://github.com/ramazansancar).
+
 <details>
 <summary>Official Claude quota, new tabs, pricing, and live status bar</summary>
 
@@ -591,6 +594,10 @@ downloaded `.vsix`.
 
 ## Configuration
 
+Use **Export settings** and **Import settings** in the dashboard Settings tab to move portable preferences as a JSON file. Credentials, local paths, free text, and usage data stay on the original installation.
+
+Select `tr` for Turkish or keep `auto` to follow VS Code. The Common timezone list includes **(UTC+03:00) İstanbul** (`Europe/Istanbul`).
+
 **Most settings live in the dashboard now.** Open the dashboard (run
 **Show Usage Details**, or click the ⚙ in its header) and use the **⚙ Settings**
 tab — grouped into General, Status bar, Data & refresh, and AI advice &
@@ -604,7 +611,7 @@ for **`Claude Code Usage`**:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `language` | `"auto"` | UI language: `auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id`. |
+| `language` | `"auto"` | UI language: `auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr`. |
 | `dataDirectory` | `""` | Custom Claude data dir; empty = auto-detect. |
 | `codex.dataDirectory` | `""` | Custom Codex home; empty = `CODEX_HOME` or `~/.codex`. |
 

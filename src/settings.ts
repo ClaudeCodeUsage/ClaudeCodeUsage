@@ -154,6 +154,7 @@ const CURATED_ZONES: { zone: string; city: string }[] = [
   { zone: 'Europe/Paris', city: 'Paris' },
   { zone: 'Europe/Berlin', city: 'Berlin' },
   { zone: 'Europe/Athens', city: 'Athens' },
+  { zone: 'Europe/Istanbul', city: 'İstanbul' },
   { zone: 'Europe/Moscow', city: 'Moscow' },
   { zone: 'Asia/Dubai', city: 'Dubai' },
   { zone: 'Asia/Karachi', city: 'Karachi' },
@@ -240,7 +241,8 @@ export const SETTINGS: SettingDef[] = [
     group: 'general',
     label: 'Display language',
     help: 'UI language. "auto" follows VS Code.',
-    enumValues: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'],
+    enumValues: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'],
+    enumLabels: ['auto', 'en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'Türkçe'],
     providers: ['claude', 'codex', 'antigravity'],
   },
   {
@@ -905,6 +907,28 @@ export const KNOWN_CONFIGURATION_SETTING_KEYS: readonly string[] = [
   ]),
 ];
 
+export const SETTINGS_BACKUP_MAX_BYTES = 64 * 1024;
+type PreferenceValue = boolean | number | string;
+
+function isPortableSetting(def: SettingDef): boolean {
+  return def.visible !== false && !def.secret && def.storage !== 'secret' && def.type !== 'string';
+}
+
+function isPreferenceValue(def: SettingDef, value: unknown): value is PreferenceValue {
+  switch (def.type) {
+    case 'boolean': return typeof value === 'boolean';
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) &&
+        value >= (def.min ?? -Infinity) && value <= (def.max ?? Infinity);
+    case 'enum': return typeof value === 'string' && def.enumValues?.includes(value) === true;
+    default: return false;
+  }
+}
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 const BY_KEY: Map<string, SettingDef> = new Map(SETTINGS.map((d) => [d.key, d]));
 
 /** A snapshot of one setting for the webview panel: definition + current value. */
@@ -1120,6 +1144,67 @@ export class SettingsStore {
     return (def.key === 'displayCurrency'
       ? normalizeDisplayCurrencyCode(value)
       : value) as T;
+  }
+
+  exportPreferences(): string {
+    const preferences: Record<string, PreferenceValue> = {};
+    for (const def of SETTINGS.filter(isPortableSetting)) {
+      const current = this.get(def.key);
+      if (isPreferenceValue(def, current)) preferences[def.key] = current;
+    }
+    return JSON.stringify({ schemaVersion: 1, preferences }, null, 2) + '\n';
+  }
+
+  validatePreferencesBackup(json: string): Array<[SettingDef, PreferenceValue]> {
+    if (Buffer.byteLength(json) > SETTINGS_BACKUP_MAX_BYTES) throw new Error('Settings backup exceeds size limit');
+    const backup: unknown = JSON.parse(json);
+    if (!isJsonRecord(backup) || backup.schemaVersion !== 1 ||
+        Object.keys(backup).length !== 2 || !isJsonRecord(backup.preferences)) {
+      throw new Error('Unsupported settings backup');
+    }
+    return Object.entries(backup.preferences).map(([key, value]) => {
+      const def = BY_KEY.get(key);
+      if (!def || !isPortableSetting(def) || !isPreferenceValue(def, value)) {
+        throw new Error('Invalid portable setting');
+      }
+      return [def, value];
+    });
+  }
+
+  async importPreferences(json: string): Promise<void> {
+    const entries = this.validatePreferencesBackup(json);
+    const cfg = this.cfg();
+    const rollback: Array<() => PromiseLike<void>> = [];
+    try {
+      for (const [def, value] of entries) {
+        if (def.storage === 'config') {
+          const previous = cfg.inspect<PreferenceValue>(def.key)?.globalValue;
+          if (previous === value) continue;
+          const write = (setting: PreferenceValue | undefined) =>
+            cfg.update(def.key, setting, vscode.ConfigurationTarget.Global);
+          await write(value);
+          rollback.push(() => write(previous));
+        } else {
+          const key = STATE_PREFIX + def.key;
+          const previous = this.context.globalState.get<PreferenceValue>(key);
+          if (previous === value) continue;
+          await this.context.globalState.update(key, value);
+          rollback.push(() => this.context.globalState.update(key, previous));
+        }
+      }
+    } catch (error) {
+      // Restore the original persisted scopes, including absence of an override.
+      const failures: unknown[] = [];
+      for (const restore of rollback.reverse()) {
+        try {
+          await restore();
+        } catch (failure) {
+          failures.push(failure);
+        }
+      }
+      if (failures.length) throw new Error('Could not restore all preferences');
+      throw error;
+    }
   }
 
   /** Persist a value to whichever store owns the key. */

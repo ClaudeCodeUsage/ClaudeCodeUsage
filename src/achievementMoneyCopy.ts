@@ -4,6 +4,8 @@ interface Copy {unit:string;reference:string;coverage:string;unpriced:string;tot
 const copies:Record<SupportedLanguage,Omit<Copy,'week'>>={
   en:{unit:'USD API equivalent',reference:'Achievement reference price',coverage:'Priced {percent}%; unpriced usage remains in Token totals.',unpriced:'Usage is unpriced.',
     total:'Cumulative verified API-equivalent resources.',session:'One confirmed complete session.',task:'One verified task tree, including recorded approval-reviewer resources.',note:'Baseline reference estimate, not a bill or a task-quality score.'},
+  tr: {unit:"USD cinsinden API eşdeğeri",reference:"Başarı referans fiyatı",coverage:"%{percent} fiyatlandırıldı. Fiyatı bilinmeyen kullanım belirteç toplamına dahildir.",unpriced:"Kullanım fiyatlandırılmamış.",
+    total:"Doğrulanan birikimli kaynak kullanımının API eşdeğeri.",session:"Doğrulanmış tek bir tam oturum.",task:"Kayıtlı onay inceleyicisi kaynakları dahil, doğrulanmış bir görev ağacı.",note:"Referans fiyat tahmini. Fatura veya görev kalitesi puanı değildir."},
   'zh-CN':{unit:'USD API 等价金额',reference:'成就参考价',coverage:'已定价 {percent}%；未定价用量仍计入 Token。',unpriced:'用量尚未定价。',
     total:'累计可核验的 API 等价资源投入。',session:'一次可确认的完整会话。',task:'一次可确认的任务树，含已记录的审批审查器资源。',note:'按基准参考价估算，不是账单或任务质量评分。'},
   'zh-TW':{unit:'USD API 等效金額',reference:'成就參考價',coverage:'已定價 {percent}%；未定價用量仍計入 Token。',unpriced:'用量尚未定價。',
@@ -20,7 +22,8 @@ const copies:Record<SupportedLanguage,Omit<Copy,'week'>>={
     total:'Akumulasi sumber daya API terverifikasi.',session:'Satu sesi lengkap yang terkonfirmasi.',task:'Satu pohon tugas terverifikasi, termasuk sumber daya peninjau persetujuan yang tercatat.',note:'Estimasi harga dasar, bukan tagihan atau penilaian kualitas tugas.'},
 };
 const earnedReferences:Record<SupportedLanguage,string>={
-  en:'Awarded using', 'zh-CN':'授奖依据', 'zh-TW':'授獎依據',
+  en:'Awarded using',
+  tr: "Verildiği tarihteki referans", 'zh-CN':'授奖依据', 'zh-TW':'授獎依據',
   'de-DE':'Verliehen mit', ja:'授与時の参照価格', ko:'수여 당시 참조 가격',
   'pt-BR':'Concedido com', id:'Diberikan menggunakan',
 };

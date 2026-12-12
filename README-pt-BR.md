@@ -1,12 +1,14 @@
 # Claude Code Usage
 
-🌐 **Idioma**: [Página principal](README.md) · [English](README-en.md) · [Deutsch](README-de-DE.md) · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · **Português (Brasil)** · [Bahasa Indonesia](README-id.md)
+🌐 **Idioma**: [Página principal](README.md) · [English](README-en.md) · [Deutsch](README-de-DE.md) · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · **Português (Brasil)** · [Bahasa Indonesia](README-id.md) · [Türkçe](README-tr.md)
 
 **Uso local do Claude Code e do Codex na barra de status do VS Code.** A
 extensão lê registros locais e mostra cada provedor conforme o significado
 dos seus dados. **Não é uma ferramenta de cobrança.**
 
 ## Atualizações de visualização e cota
+
+Selecione `tr` para usar turco ou mantenha `auto` para seguir o VS Code. A lista de fusos comuns inclui **(UTC+03:00) İstanbul** (`Europe/Istanbul`).
 
 - As páginas de conquistas Claude e Codex compartilham um layout mais claro. As ilustrações mantêm o tamanho integral com adornos de nível nas bordas; os cartões de compartilhamento destacam as imagens em fileiras de emblemas centralizadas, preservando os critérios de conquista.
 - Os gráficos de projetos reúnem o período selecionado de 30/90 dias, o subtotal de Tokens indexados e a cobertura acima de legendas e gráficos alinhados. As datas recentes aparecem primeiro e a posição de rolagem é preservada. Continuam disponíveis as escalas diária, semanal e mensal, os filtros de projetos e a distinção entre valores desconhecidos, zero e subtotais parciais.
@@ -100,6 +102,8 @@ não são somados entre si. Registros ausentes ou ainda não indexados podem
 reduzir os totais mostrados; o limite do Codex é a última observação local.
 
 ## Instalação e privacidade
+
+Use **Exportar configurações** e **Importar configurações** na aba de configurações do painel para transferir preferências portáteis via JSON. Credenciais, caminhos locais, texto livre e dados de uso ficam na instalação original.
 
 Procure `Claude Code Usage` em **Extensões** no VS Code ou execute
 `ext install GrowthJack.claude-code-usage`. Abra o painel pela barra de status

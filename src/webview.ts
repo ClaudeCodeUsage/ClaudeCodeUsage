@@ -47,6 +47,7 @@ import { achievementCalendarSignals, claudeAchievementDayEvidence, AchievementDa
 import { getModelRatesPerMillion, getPricingBackend, getPricingLastFetched, getPricingRevision } from './pricing';
 import {
   SETTINGS,
+  SETTINGS_BACKUP_MAX_BYTES,
   SettingsStore,
   SettingProvider,
   SettingView,
@@ -170,6 +171,8 @@ import {
 } from './projectUsageMatrix';
 import * as os from 'os';
 import * as path from 'path';
+import { constants as fsConstants } from 'node:fs';
+import { open, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'crypto';
 import {
   AdviceEffectivenessProvider,
@@ -415,6 +418,36 @@ interface LocalDataUiCopy {
 }
 
 function localDataUiCopy(locale: string): LocalDataUiCopy {
+  if (locale === 'tr') {
+    return {
+      title: 'Yerel veriler ve gizlilik denetimleri',
+      intro: 'Envanter yalnızca kategorileri, hassas olmayan konum türlerini ve toplu üst verileri gösterir. Dosya yolları, hesap parmak izleri, ayar değerleri ve günlük içeriği gösterilmez.',
+      inventory: 'Yerel veri envanteri',
+      refresh: 'Envanteri yenile',
+      category: 'Kategori',
+      location: 'Konum türü',
+      schema: 'Şema',
+      sizeCount: 'Yaklaşık boyut / adet',
+      dateRange: 'En eski / en yeni',
+      network: 'Olası ağ etkileşimi',
+      clearability: 'Temizleme yöntemi',
+      actions: 'Güvenli temizleme ve yeniden oluşturma',
+      rebuildIndex: 'Codex dizinini yeniden oluştur…',
+      rebuildAntigravityIndex: 'Antigravity dizinini yeniden oluştur…',
+      quotaScope: 'Kota geçmişi kapsamı',
+      clearQuota: 'Seçili kota geçmişini temizle…',
+      clearAdvice: 'Öneri verilerini temizle…',
+      resetUi: 'Arayüz durumunu sıfırla…',
+      resetSharing: 'Paylaşım tercihlerini sıfırla…',
+      clearByok: 'BYOK anahtarını temizle…',
+      clearAll: 'Uzantının ürettiği tüm verileri temizle…',
+      loading: 'Yerel envanter okunuyor…',
+      unavailable: 'Yerel veri envanteri geçici olarak kullanılamıyor.',
+      bytes: 'bayt',
+      items: 'öğe',
+      sourceExclusions: 'Her zaman hariç tutulanlar:',
+    };
+  }
   if (locale === 'zh-CN') {
     return {
       title: '本地数据与隐私控制',
@@ -524,6 +557,7 @@ function combinedHeatmapIntensityUiCopy(locale: string): Pick<
 > {
   const copy: Record<string, [string, string, string, string]> = {
     en: ['Intensity scale', 'Quantile', 'Logarithmic', 'Linear'],
+    tr: ['Yoğunluk ölçeği', 'Kantil', 'Logaritmik', 'Doğrusal'],
     'de-DE': ['Intensitätsskala', 'Quantil', 'Logarithmisch', 'Linear'],
     'zh-TW': ['色階映射', '分位數', '對數', '線性'],
     'zh-CN': ['色阶映射', '分位数', '对数', '线性'],
@@ -538,6 +572,45 @@ function combinedHeatmapIntensityUiCopy(locale: string): Pick<
 
 function combinedHeatmapUiCopy(locale: string): CombinedHeatmapUiCopy {
   const intensity = combinedHeatmapIntensityUiCopy(locale);
+  if (locale === 'tr') {
+    return {
+      ...intensity,
+      eyebrow: 'Paylaşım alanı',
+      panelTitle: 'Birleşik etkinlik ısı haritası ve paylaşım kartı',
+      description: 'Claude ve Codex tarafından işlenen belirteçleri yerel takvim gününe göre birleştirir. Varsayılan renk yoğunluğu belirteç sayısını gösterir.',
+      previewLabel: 'Canlı önizleme',
+      privateBadge: 'Yalnızca gizliliği koruyan günlük toplamlar',
+      settingsLabel: 'Kart ayarları',
+      defaultTitle: 'Yerel Claude + Codex etkinliği',
+      titleLabel: 'Paylaşım başlığı',
+      rangeLabel: 'Tarih aralığı',
+      last30: 'Son 30 gün',
+      last90: 'Son 90 gün',
+      year: 'Son bir yıl',
+      paletteLabel: 'Isı haritası renkleri',
+      academicViolet: 'Akademik mor',
+      claudeOrange: 'Claude turuncusu',
+      codexBlue: 'Codex mavisi',
+      githubGreen: 'GitHub yeşili',
+      customPalette: 'Özel',
+      customAccent: 'Özel vurgu rengi',
+      privacyToggle: 'Gizlilik önizlemesini göster',
+      privacyIncludes: 'Dosya, özel başlığı, tarih aralığını ve Claude, Codex ve birleşik işlenen belirteçlerin günlük toplamlarını içerir.',
+      privacyExcludes: 'Hesaplar, projeler, konuşma başlıkları, yerel yollar ve günlük içeriği dahil edilmez.',
+      updatePreview: 'Önizlemeyi güncelle',
+      exportSvg: 'SVG olarak dışa aktar…',
+      copyMarkdown: 'Markdown olarak kopyala',
+      resetSharing: 'Paylaşım tercihlerini sıfırla',
+      resetComplete: 'Paylaşım tercihleri sıfırlandı.',
+      resetFailed: 'Paylaşım tercihleri tamamen sıfırlanamadı.',
+      markdownLabel: 'README / Markdown parçası',
+      noData: 'Seçili dönemde henüz yerel etkinlik yok.',
+      activityDisclaimer: 'Birleşik belirteçler yerel etkinlik hacmini gösterir. Üretkenlik, abonelik ücreti veya sağlayıcıların eşdeğerliği hakkında ölçüm yapmaz.',
+      combinedLabel: 'Birleşik',
+      processedTokensLabel: 'işlenen belirteç',
+      svgFooterNote: 'Yerel etkinlik hacmi · Üretkenlik, fatura veya sağlayıcı eşdeğerliği ölçülmez',
+    };
+  }
   if (locale === 'zh-CN') {
     return {
       ...intensity,
@@ -892,6 +965,26 @@ function projectMatrixUiCopy(locale: string): ProjectMatrixUiCopy {
       showLess: 'Show fewer projects',
       matrixAria: 'Project activity heatmap',
       trendAria: 'Daily project activity stacked trend',
+    },
+    tr: {
+      title: 'Proje etkinliği',
+      description: 'İki görünüm de projeye ve yerel güne göre dizine eklenen belirteçleri gösterir. Maliyet ve abonelik kotası dahil edilmez.',
+      rangeLabel: 'Dönem',
+      viewLabel: 'Görünüm',
+      last30: '30 gün',
+      last90: '90 gün',
+      heatmap: 'Isı haritası',
+      trend: 'Eğilim',
+      completeCoverage: 'Tam kapsam',
+      partialCoverage: 'Dizine eklenen ara toplam · Kısmi kapsam',
+      noCoverage: 'Dizine eklenen veri yok',
+      project: 'Proje',
+      activeDays: 'etkin gün',
+      otherProjects: 'Diğer projeler',
+      showMore: 'Daha fazla proje göster',
+      showLess: 'Daha az proje göster',
+      matrixAria: 'Proje etkinliği ısı haritası',
+      trendAria: 'Günlük proje etkinliğinin yığılmış eğilimi',
     },
     'de-DE': {
       title: 'Projektaktivität',
@@ -2149,6 +2242,73 @@ export class UsageWebviewProvider {
     }
   }
 
+  private settingsTransferInProgress = false;
+
+  private async transferSettings(direction: 'import' | 'export'): Promise<void> {
+    const store = this.settings;
+    if (!store || this.settingsTransferInProgress) return;
+    this.settingsTransferInProgress = true;
+    const t = I18n.t.popup;
+    const filters = { JSON: ['json'] };
+    try {
+      if (direction === 'export') {
+        const uri = await vscode.window.showSaveDialog({
+          filters, saveLabel: t.settingsExport,
+          defaultUri: vscode.Uri.file(path.join(os.homedir(), 'claude-code-usage-settings.json')),
+        });
+        if (!uri) return;
+        if (uri.scheme !== 'file' || path.extname(uri.fsPath).toLowerCase() !== '.json') {
+          throw new Error('Expected local JSON');
+        }
+        await writeFile(uri.fsPath, store.exportPreferences(), { flag: 'wx', mode: 0o600 });
+        void vscode.window.showInformationMessage(t.settingsExportDone);
+        return;
+      }
+
+      const [uri] = await vscode.window.showOpenDialog({
+        filters, openLabel: t.settingsImport, canSelectMany: false,
+      }) ?? [];
+      if (!uri) return;
+      if (uri.scheme !== 'file' || path.extname(uri.fsPath).toLowerCase() !== '.json') {
+        throw new Error('Expected local JSON');
+      }
+      const file = await open(uri.fsPath, fsConstants.O_RDONLY |
+        (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+      let backup: string;
+      try {
+        const stat = await file.stat();
+        if (!stat.isFile() || stat.size > SETTINGS_BACKUP_MAX_BYTES) {
+          throw new Error('Invalid settings backup file');
+        }
+        const buffer = Buffer.alloc(SETTINGS_BACKUP_MAX_BYTES + 1);
+        let length = 0;
+        while (length < buffer.length) {
+          const { bytesRead } = await file.read(buffer, length, buffer.length - length);
+          if (!bytesRead) break;
+          length += bytesRead;
+        }
+        if (length > SETTINGS_BACKUP_MAX_BYTES) throw new Error('Settings backup exceeds size limit');
+        backup = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
+        store.validatePreferencesBackup(backup);
+      } finally {
+        await file.close();
+      }
+      if (await vscode.window.showWarningMessage(t.settingsImportConfirm, { modal: true }, t.settingsImport)
+          !== t.settingsImport) return;
+      await store.importPreferences(backup);
+      if (!store.get<boolean>('enableAchievements') || !store.get<boolean>('enableShareCard')) {
+        this.acceptedAchievementPreview.clear();
+      }
+      if (!store.get<boolean>('enableShareCard')) this.sharingWorkspaceRequested = false;
+      this.onSettingsChanged?.();
+      void vscode.window.showInformationMessage(t.settingsImportDone);
+    } catch {
+      void vscode.window.showErrorMessage(t.settingsBackupFailed);
+    } finally {
+      this.settingsTransferInProgress = false;
+    }
+  }
+
   private async handleClearAdviceLocalDataMessage(): Promise<void> {
     const ok = await this.clearAdviceLocalData();
     this.postAdviceMessage({ command: 'adviceClearResult', ok });
@@ -3064,7 +3224,14 @@ export class UsageWebviewProvider {
           await this.openConversationViewer(sessionId, String(message.title || sessionId));
           break;
         }
+        case 'exportSettings':
+          await this.transferSettings('export');
+          break;
+        case 'importSettings':
+          await this.transferSettings('import');
+          break;
         case 'updateSetting':
+          if (this.settingsTransferInProgress) break;
           if (this.settings && typeof message.key === 'string') {
             const trackSetting = isAchievementSettingKey(message.key);
             const previous = trackSetting ? this.settings.get(message.key) : undefined;
@@ -3106,6 +3273,7 @@ export class UsageWebviewProvider {
           }
           break;
         case 'resetSetting':
+          if (this.settingsTransferInProgress) break;
           if (this.settings && typeof message.key === 'string') {
             await this.settings.reset(message.key);
             // Reset re-renders fully so the control visually reverts to default.
@@ -3113,6 +3281,7 @@ export class UsageWebviewProvider {
           }
           break;
         case 'resetAllSettings':
+          if (this.settingsTransferInProgress) break;
           if (this.settings) {
             const requested = Array.isArray(message.keys)
               ? new Set(message.keys.filter((key: unknown) => typeof key === 'string'))
@@ -4169,6 +4338,7 @@ export class UsageWebviewProvider {
       ko: '참고 및 집계 기준',
       'pt-BR': 'Notas e metodologia',
       id: 'Catatan & metodologi',
+      tr: 'Notlar ve yöntem',
     };
     const combinedPresentation = artifact ? '<section class="sharing-presentation combined-sharing-presentation"' +
       presentationState('combinedHeatmap') + ' aria-labelledby="combinedPresentationHeading">' +
@@ -6564,6 +6734,14 @@ export class UsageWebviewProvider {
       ')">' +
       t.settingsResetAll +
       '</button><span class="table-hint">' + this.escapeHtml(I18n.dashboardFeedback.resetPreservesKey) + '</span></div>';
+    if (this.settings) {
+      html += '<div class="settings-toolbar">' +
+        '<button class="btn-secondary btn-small" type="button" onclick="transferSettings(\'exportSettings\')">' +
+        this.escapeHtml(t.settingsExport) + '</button> ' +
+        '<button class="btn-secondary btn-small" type="button" onclick="transferSettings(\'importSettings\')">' +
+        this.escapeHtml(t.settingsImport) + '</button>' +
+        '<p class="table-hint">' + this.escapeHtml(t.settingsBackupHint) + '</p></div>';
+    }
     for (const g of groups) {
       const items = visible.filter((s) => s.group === g.key);
       if (items.length === 0) {
@@ -6687,11 +6865,12 @@ export class UsageWebviewProvider {
       }
       if (it.enumGroups && it.enumGroups.length > 0) {
         // Grouped <optgroup> rendering (e.g. timezone: Common / All zones).
+        const groupText = (label: string) => it.key === 'timezone' ? I18n.timezoneOptionText(label) : label;
         opts += it.enumGroups
           .map(
             (g) =>
-              '<optgroup label="' + esc(g.label) + '">' +
-              g.values.map((v, i) => option(v, g.labels[i] || (v === '' ? '(default)' : v))).join('') +
+              '<optgroup label="' + esc(groupText(g.label)) + '">' +
+              g.values.map((v, i) => option(v, groupText(g.labels[i] || (v === '' ? '(default)' : v)))).join('') +
               '</optgroup>'
           )
           .join('');
@@ -12633,9 +12812,17 @@ export class UsageWebviewProvider {
         padding: 4px 6px;
         color: var(--vscode-input-foreground);
         background: var(--vscode-input-background);
-        border: 1px solid var(--vscode-input-border, transparent);
+        border: 1px solid var(--vscode-input-border, var(--ccu-border));
         border-radius: 4px;
         min-width: 230px;
+      }
+      .set-control select {
+        color: var(--vscode-dropdown-foreground);
+        background: var(--vscode-dropdown-background);
+      }
+      .set-control :is(input:not([type="checkbox"]), select, textarea):focus-visible {
+        outline: 1px solid var(--vscode-focusBorder);
+        outline-offset: 1px;
       }
       .set-control input[type="number"] { min-width: 96px; width: 96px; }
       .set-control textarea { resize: vertical; min-width: 260px; }
@@ -17055,6 +17242,10 @@ function setQuotaFormatCustom(input) {
   }
 }
 
+function transferSettings(command) {
+  vscode.postMessage({ command: command });
+}
+
 function resetAllSettings(keys) {
   vscode.postMessage({ command: 'resetAllSettings', keys: Array.isArray(keys) ? keys : undefined });
 }
@@ -19588,7 +19779,7 @@ function compositionHtml(items) {
 
 function renderHourlyData(hourlyData, date) {
   if (!hourlyData || hourlyData.length === 0) {
-    return '<div class="no-data">${I18n.t.popup.noDataMessage}</div>';
+    return '<div class="no-data">${this.escapeHtml(I18n.t.popup.noDataMessage)}</div>';
   }
 
   const rowsByHour = new Map();
@@ -19663,7 +19854,7 @@ function renderHourlyData(hourlyData, date) {
 
 function renderDailyData(dailyData, monthDate) {
   if (!dailyData || dailyData.length === 0) {
-    return '<div class="no-data">${I18n.t.popup.noDataMessage}</div>';
+    return '<div class="no-data">${this.escapeHtml(I18n.t.popup.noDataMessage)}</div>';
   }
 
   const expandableDays = new Set(dailyData

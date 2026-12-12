@@ -15,6 +15,7 @@ const LOCALES: SupportedLanguage[] = [
   'ko',
   'pt-BR',
   'id',
+  'tr',
 ];
 
 function withLanguage<T>(language: SupportedLanguage, run: () => T): T {
@@ -31,7 +32,7 @@ function placeholders(value: string): string[] {
   return [...value.matchAll(/\{[a-z][a-zA-Z0-9]*\}/g)].map((match) => match[0]).sort();
 }
 
-test('AI advice effectiveness copy is complete and preserves placeholders in all eight locales', () => {
+test('AI advice effectiveness copy is complete and preserves placeholders in all nine locales', () => {
   const english = withLanguage('en', () => I18n.t.popup.adviceEffectiveness);
   const expectedKeys = Object.keys(english).sort();
   assert.ok(expectedKeys.length >= 40, 'expected the complete advice-effectiveness copy contract');

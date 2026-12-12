@@ -116,7 +116,7 @@ test('repository discovery link is fixed and label markup cannot introduce navig
 const sonnetNames = {
   en: 'Sonnet mainstay', 'zh-CN': 'Sonnet 主力', 'zh-TW': 'Sonnet 主力',
   'de-DE': 'Sonnet als Hauptmodell', ja: 'Sonnet の主力運用', ko: 'Sonnet 주력',
-  'pt-BR': 'Sonnet principal', id: 'Sonnet andalan',
+  'pt-BR': 'Sonnet principal', id: 'Sonnet andalan', tr: 'Sonnet müdavimi',
 };
 
 for (const [locale, copy] of Object.entries(ACHIEVEMENT_COPY)) {

@@ -302,9 +302,10 @@ test('maximum ASCII and CJK titles are visually contained in the SVG viewBox', (
   }
 });
 
-test('Claude heatmap labels and tooltips use all eight UI locales', () => {
+test('Claude heatmap labels and tooltips use all nine UI locales', () => {
   const expected = {
     en: ['Less', 'More', 'No tokens on June'],
+    tr: ['Daha az', 'Daha çok', 'Haziran · belirteç yok'],
     'de-DE': ['Weniger', 'Mehr', 'Keine Token am'],
     'zh-TW': ['較少', '較多', '無 Token 日期'],
     'zh-CN': ['较少', '较多', '无 Token 日期'],

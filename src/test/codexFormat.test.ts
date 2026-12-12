@@ -61,7 +61,7 @@ test('production Codex formatters honor an explicit locale timezone and clock', 
 });
 
 test('all supported locales use Intl units for Codex duration relative time and bytes', () => {
-  const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'];
+  const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
   const now = Date.parse('2026-07-20T12:00:00.000Z');
 
   for (const locale of locales) {

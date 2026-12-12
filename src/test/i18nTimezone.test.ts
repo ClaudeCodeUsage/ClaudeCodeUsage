@@ -26,7 +26,7 @@ test('isValidTimeZone distinguishes real zones from junk', () => {
 });
 
 test('every locale implements complete non-English Codex product copy', () => {
-  const languages = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id'] as const;
+  const languages = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'] as const;
   const userFacingKeys = [
     'title', 'refresh', 'overview', 'explore', 'recommendations', 'noMonthlyData',
     'coverage', 'usageLimits', 'fiveHourWindow', 'weeklyWindow', 'used',
@@ -79,4 +79,17 @@ test('Chinese Codex product copy preserves the overview, exploration, optimizati
   } finally {
     I18n.setLanguage(previous);
   }
+});
+
+test('İstanbul appears under Common time zones and buckets at UTC+03:00', () => {
+  const source = require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '../../src/settings.ts'), 'utf8',
+  ) as string;
+  const common = source.match(/const CURATED_ZONES[\s\S]*?\n\];/)?.[0] ?? '';
+  assert.match(common, /zone: 'Europe\/Istanbul', city: 'İstanbul'/);
+  const localHour = (date: string) => new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Istanbul', hour: '2-digit', hourCycle: 'h23',
+  }).format(new Date(date));
+  assert.equal(localHour('2026-01-01T21:00:00Z'), '00');
+  assert.equal(localHour('2026-07-01T21:00:00Z'), '00');
 });

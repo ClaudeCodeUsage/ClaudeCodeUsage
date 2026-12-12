@@ -149,7 +149,7 @@ test('ordinary reset omits secrets and Codex recovery directory is editable on t
   await expect.poll(async () => page.evaluate(() => window.__ccuPostedMessages.filter((m) => m.command === 'updateSetting').length)).toBeGreaterThan(0);
   const edit = await page.evaluate(() => window.__ccuPostedMessages.findLast((m) => m.command === 'updateSetting'));
   expect(edit.key).toBe('codex.dataDirectory');
-  await page.locator('.settings-toolbar button').click();
+  await page.getByRole('button', { name: 'Reset all to defaults', exact: true }).click();
   const reset = await page.evaluate(() => window.__ccuPostedMessages.findLast((m) => m.command === 'resetAllSettings'));
   expect(reset.keys).not.toContain('advice.apiKey');
   await openClaude(page, { claudeOnly: true });

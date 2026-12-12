@@ -867,3 +867,17 @@ test('overlapping unattributed Codex epochs never share usage for an allowance e
   assert.equal(points[0].unusedEquivalentUsd, null);
   assert.equal(points[0].confidence, 'usage-only');
 });
+
+test('new and retired Codex IDs contribute to estimates while unmatched models retain their tokens', () => {
+  const tokens = { inputTotal: 2_000_000, cachedInput: 1_000_000, outputTotal: 1_000_000, reasoningOutput: 500_000 };
+  const costs = [
+    equivalentCostBreakdownFromProviderTokens('openai/gpt-6.2-sol', tokens),
+    equivalentCostBreakdownFromProviderTokens('gpt-5.3-codex', tokens),
+    equivalentCostBreakdownFromProviderTokens('gpt-6.2-sol-unverified', tokens),
+  ];
+  assert.equal(costs[0].equivalentUsd, 12.1);
+  assert.equal(costs[1].equivalentUsd, 15.925);
+  assert.equal(costs[2].pricedTokens, 0);
+  assert.equal(costs[2].totalTokens, 3_000_000);
+  assert.equal(summarizeEquivalentCostBreakdowns(costs).pricingCoverage, 2 / 3);
+});

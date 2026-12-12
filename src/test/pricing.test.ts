@@ -18,6 +18,7 @@ import {
   calculateCostFromTokens,
   calculateCostBreakdown,
   getModelPricing,
+  getExactModelPricing,
   setPricingBackend,
 } from '../pricing';
 
@@ -245,4 +246,43 @@ test('an unknown model is reported once, not once per priced record', () => {
     ['Unknown model: claude-opus-99-test-once, using Opus (current tier) pricing as fallback'],
     ['Unknown model: unlabelled-model-test-once, using Sonnet pricing as fallback'],
   ]);
+});
+
+test('exact estimates cover new GPT models and retired Codex models', () => {
+  const cases = [
+    ['gpt-6.2-astra', 8, 40, 0.4],
+    ['gpt-6.2-sol', 2, 10, 0.1],
+    ['gpt-6.1-terra', 1, 5, 0.05],
+    ['gpt-5.4-mini', 0.75, 4.5, 0.075],
+    ['gpt-5.4-nano', 0.2, 1.25, 0.02],
+    ['gpt-5.3-codex', 1.75, 14, 0.175],
+    ['gpt-5.2-codex', 1.75, 14, 0.175],
+    ['gpt-5.2', 1.75, 14, 0.175],
+    ['gpt-5.1-codex', 1.25, 10, 0.125],
+    ['gpt-5.1-codex-max', 1.25, 10, 0.125],
+    ['gpt-5.1-codex-mini', 0.25, 2, 0.025],
+    ['gpt-5.1', 1.25, 10, 0.125],
+    ['gpt-5-codex', 1.25, 10, 0.125],
+    ['codex-mini-latest', 1.5, 6, 0.375],
+  ] as const;
+  for (const [model, input, output, cached] of cases) {
+    for (const id of [model, `openai/${model}`]) {
+      const rate = getExactModelPricing(id);
+      assert.ok(rate, id);
+      assert.equal(rate.input_cost_per_token, input / 1_000_000, id);
+      assert.equal(rate.output_cost_per_token, output / 1_000_000, id);
+      assert.equal(rate.cache_read_input_token_cost, cached / 1_000_000, id);
+    }
+  }
+  assert.equal(getExactModelPricing('gpt-6.2-sol-unverified'), null);
+});
+
+test('exact estimates reject inherited, wrong-provider and malformed model labels', () => {
+  for (const id of [
+    '__proto__', 'constructor', 'openai/toString', 'openai/claude-opus-5-5',
+    'openai/gemini-4-carbon', 'another-provider/gpt-6.2-sol',
+    'gpt-6.2-sol-unverified', 'openai/gpt-6.2-sol\n', '<unknown>',
+  ]) {
+    assert.equal(getExactModelPricing(id), null, JSON.stringify(id));
+  }
 });

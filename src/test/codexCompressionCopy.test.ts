@@ -10,6 +10,7 @@ const meanings: Record<SupportedLanguage, readonly RegExp[]> = {
   'zh-TW': [/目前 VS Code 執行環境不支援.*壓縮日誌/, /請更新 VS Code/, /保留上次.*驗證.*資料/],
   ja: [/実行環境.*圧縮.*ログ.*対応していません/, /VS Code を更新/, /前回.*検証済みデータ.*保持/],
   ko: [/실행 환경.*압축.*로그.*지원하지 않습니다/, /VS Code를 업데이트/, /마지막으로 검증된 데이터.*유지/],
+  tr: [/sıkıştırılmış Codex günlüklerini desteklemiyor/, /VS Code'u güncelleyin/, /Son doğrulanan veriler korunur/],
   'pt-BR': [/ambiente de execução.*não suporta logs compactados/i, /Atualize o VS Code/, /últimos dados verificados.*mantidos/],
   id: [/runtime.*tidak mendukung log Codex terkompresi/i, /Perbarui VS Code/, /Data terakhir yang terverifikasi.*dipertahankan/],
 };
@@ -36,15 +37,15 @@ for (const locale of Object.keys(meanings) as SupportedLanguage[]) {
   });
 }
 
-test('all eight compression notices have independent localized copy', () => {
+test('all nine compression notices have independent localized copy', () => {
   const previous = I18n.getCurrentLanguage();
   try {
     const copies = Object.keys(meanings).map(locale => {
       I18n.setLanguage(locale as SupportedLanguage);
       return I18n.codexCompressionRuntimeUnsupported;
     });
-    assert.equal(copies.length, 8);
-    assert.equal(new Set(copies).size, 8, 'no shared fallback text');
+    assert.equal(copies.length, 9);
+    assert.equal(new Set(copies).size, 9, 'no shared fallback text');
   } finally {
     I18n.setLanguage(previous);
   }

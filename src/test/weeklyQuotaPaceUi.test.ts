@@ -19,7 +19,7 @@ function owner() {
 function at(now:number,run:()=>void) {const old=Date.now;Date.now=()=>now;try {run();}finally {Date.now=old;}}
 test('real renderer shows original 29/25/116 and a scoped escaped independent row in eight languages',()=>at(T,()=>{
   const old=I18n.getLocale();
-  try {for(const locale of ['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id'] as SupportedLanguage[]) {
+  try {for(const locale of ['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id','tr'] as SupportedLanguage[]) {
     I18n.setLanguage(locale);const {p}=owner();p.updateQuotaPace(pace());
     const html=p.renderWeeklyQuotaPace('claude');assert.match(html,/29%/);assert.match(html,/25%/);assert.match(html,/116%/);
     p.usageLimits={limits:[{kind:'weekly_all',percent:29,resets_at:raw().seven_day.resets_at},

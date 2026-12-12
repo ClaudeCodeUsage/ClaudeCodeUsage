@@ -19,9 +19,9 @@ function file(key:string,model='gpt-6.1-sol',input=100_000_000,output=100_000):C
   return {total:tokens,byDay:{},byModel:{[model]:tokens},byEffort:{high:tokens},session:{sessionKey:key,role:'root'},
     structural:{patchCalls:0,toolCalls:0,postPatchToolCalls:0,compactCount:0,taskCompleteCount:0}};
 }
-test('real effort renderer explains six named tiers, three joint progress metrics and frozen-reference money in eight locales',()=>{
+test('real effort renderer explains six named tiers, three joint progress metrics and frozen-reference money in nine locales',()=>{
   const old=I18n.getLocale();
-  try {for(const locale of ['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id'] as SupportedLanguage[]) {
+  try {for(const locale of ['en','de-DE','zh-TW','zh-CN','ja','ko','pt-BR','id','tr'] as SupportedLanguage[]) {
     I18n.setLanguage(locale);const {p}=owner([file('private-root')]);
     for(const tier of [0,1,2]) {
       const html=p.renderAchievementEffortStatistics(tier);

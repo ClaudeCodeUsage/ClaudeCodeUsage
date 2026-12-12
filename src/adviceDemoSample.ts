@@ -426,6 +426,25 @@ Kenapa: memberi Claude satu batas keputusan, bukan selusin.
   kualitas yang tetap memadai.
 `;
 
+const TR = `## Özet
+
+Bu örnekte son 30 günlük tahmini maliyetin yaklaşık %68'i asistan çıkışı ve araç
+sonuçlarından, %11'i kullanıcının istemlerinden geliyor. “Şuna bir bak” gibi
+geniş istemler, gereğinden fazla Read ve Grep çağrısına yol açabiliyor.
+
+## Denenebilecek değişiklikler
+
+- İstemde incelenecek dosyayı, çözülmesi gereken sorunu ve beklenen çıktıyı belirtin.
+- İlgisiz bir göreve geçerken yeni oturum açın. Aynı görevde bağlam büyürse
+  /compact kullanmayı değerlendirin.
+- Basit biçimlendirme ve açıklama görevlerinde daha düşük maliyetli bir model deneyin.
+
+## Sonucu değerlendirme
+
+Benzer iki görevi karşılaştırın. Çıkış belirteçlerine ve araç çağrılarına bakarken
+sonucun doğruluğunu da denetleyin. Bu örnekteki sayılar temsili.
+`;
+
 const BODIES: Record<SupportedLanguage, string> = {
   'en': EN,
   'zh-CN': ZH_CN,
@@ -434,7 +453,8 @@ const BODIES: Record<SupportedLanguage, string> = {
   'ko': KO,
   'de-DE': DE,
   'pt-BR': PT_BR,
-  'id': ID
+  'id': ID,
+  'tr': TR
 };
 
 /** Demo body for the user's UI language; falls back to English. */

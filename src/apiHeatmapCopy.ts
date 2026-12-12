@@ -20,6 +20,7 @@ export interface ApiHeatmapCopy {
 /** Compact artifact copy only; integration UI remains owned by I18n. */
 const baseCopies: Record<SupportedLanguage, Omit<ApiHeatmapCopy,'sourceIncomplete' | 'compactRange' | 'promotion'>> = {
   en: { apiEquivalent: 'API equivalent', tokens: 'Processed tokens', estimated: 'Estimated', exact: 'Exact model pricing', currentPricing: 'Current pricing', noData: 'No data', unpriced: 'Unpriced', subtotal: 'Priced subtotal', coverage: 'Coverage', notBill: 'Reference estimate; not a bill or subscription usage.', missingLegend: 'Gray: unpriced; outline: no data; dashed: partial pricing.' },
+  tr: { apiEquivalent: "API eşdeğeri", tokens: "İşlenen belirteçler", estimated: "Tahmini", exact: "Kesin model fiyatları", currentPricing: "Güncel fiyatlar", noData: "Veri yok", unpriced: "Fiyatlandırılmamış", subtotal: "Fiyatlandırılan ara toplam", coverage: "Kapsam", notBill: "Referans tahminidir. Fatura veya abonelik kullanımı değildir.", missingLegend: "Gri: fiyat yok. Çerçeve: veri yok. Kesik çizgi: kısmi fiyatlandırma." },
   'de-DE': { apiEquivalent: 'API-Äquivalent', tokens: 'Verarbeitete Token', estimated: 'Geschätzt', exact: 'Exakte Modellpreise', currentPricing: 'Aktuelle Preise', noData: 'Keine Daten', unpriced: 'Ohne Preis', subtotal: 'Bepreiste Teilsumme', coverage: 'Abdeckung', notBill: 'Referenzschätzung; keine Rechnung oder Abonutzung.', missingLegend: 'Grau: ohne Preis; Umriss: keine Daten; gestrichelt: Teilpreise.' },
   'zh-TW': { apiEquivalent: 'API 等價金額', tokens: '已處理 Token', estimated: '估算', exact: '精確型號定價', currentPricing: '目前定價', noData: '無資料', unpriced: '未定價', subtotal: '已定價小計', coverage: '覆蓋', notBill: '參考估值；不是帳單或訂閱用量。', missingLegend: '灰色：未定價；空框：無資料；虛線：部分定價。' },
   'zh-CN': { apiEquivalent: 'API 等价金额', tokens: '已处理 Token', estimated: '估算', exact: '精确型号定价', currentPricing: '当前定价', noData: '无数据', unpriced: '未定价', subtotal: '已定价小计', coverage: '覆盖', notBill: '参考估值；不是账单或订阅用量。', missingLegend: '灰色：未定价；空框：无数据；虚线：部分定价。' },
@@ -30,6 +31,7 @@ const baseCopies: Record<SupportedLanguage, Omit<ApiHeatmapCopy,'sourceIncomplet
 };
 const incompleteCopies:Record<SupportedLanguage,string>={
   en:'Indexed subtotal; source history incomplete',
+  tr: "Dizine eklenen ara toplam · Kaynak geçmişi eksik",
   'de-DE':'Indizierte Teilsumme; Quellhistorie unvollständig',
   'zh-TW':'已索引小計；來源歷史尚未完整', 'zh-CN':'已索引小计；来源历史尚未完整',
   ja:'索引済み小計。元の履歴は未完了', ko:'색인된 소계이며 원본 이력이 불완전합니다',
@@ -38,6 +40,7 @@ const incompleteCopies:Record<SupportedLanguage,string>={
 };
 const compactCopies: Record<SupportedLanguage, Pick<ApiHeatmapCopy, 'compactRange'>> = {
   en: { compactRange: { '30d': 'last 30 days', '90d': 'last 90 days', year: 'trailing 12 months' } },
+  tr: { compactRange: { '30d': "son 30 gün", '90d': "son 90 gün", year: "son 12 ay" } },
   'de-DE': { compactRange: { '30d': 'letzte 30 Tage', '90d': 'letzte 90 Tage', year: 'letzte 12 Monate' } },
   'zh-TW': { compactRange: { '30d': '近 30 天', '90d': '近 90 天', year: '近 12 個月' } },
   'zh-CN': { compactRange: { '30d': '近 30 天', '90d': '近 90 天', year: '近 12 个月' } },

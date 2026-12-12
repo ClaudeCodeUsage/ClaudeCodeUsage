@@ -78,7 +78,7 @@ Simplified-Chinese review copy lives in [AGENTS.zh-CN.md](AGENTS.zh-CN.md).
   client behavior, plus existing host-side receipt/notice ownership. New pure
   calculations and eligibility rules belong in domain modules, not another
   renderer or duplicated scan. Compare never sums cost or quota across providers.
-- `src/i18n.ts`: all user-facing copy for all eight UI locales.
+- `src/i18n.ts`: all user-facing copy for all nine UI locales.
 - `src/types.ts`: shared contracts.
 - Read `ARCHITECTURE.md` before changing module ownership or the data flow. If
   that change is submitted for maintainer review, also provide a faithful
@@ -244,11 +244,11 @@ anchors. A static assertion of the first render is not acceptance evidence.
 
 ## Localization and review documents
 
-- Every user-facing string goes through `I18n` with all eight UI locales:
-  `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`, `pt-BR`, and `id`.
-- Update all nine README files together: `README.md`, `README-en.md`,
+- Every user-facing string goes through `I18n` with all nine UI locales:
+  `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`, `pt-BR`, `id`, and `tr`.
+- Update all ten README files together: `README.md`, `README-en.md`,
   `README-de-DE.md`, `README-zh-CN.md`, `README-zh-TW.md`, `README-ja.md`,
-  `README-ko.md`, `README-pt-BR.md`, and `README-id.md`.
+  `README-ko.md`, `README-pt-BR.md`, `README-id.md`, and `README-tr.md`.
 - README release summaries follow the existing minor-version What's New format:
   a short feature list, not an implementation diary or a second manual.
   Detailed rules, storage contracts and verification belong in linked documentation
@@ -344,7 +344,7 @@ An unreviewed automated Codex first pass uses exactly:
 - Attribution must name the actual generator. The current first-pass runner
   defaults to DeepSeek and must not be relabelled Codex.
 - The wrapper, not model output, owns the trusted footer and emits exactly one.
-- Credit Claude Code and OpenAI Codex as development tools in all nine README
+- Credit Claude Code and OpenAI Codex as development tools in all ten README
   files. Do not put tools in Release Drafter's human contributor list. A commit
   mainly written by OpenAI Codex must include this exact trailer:
 

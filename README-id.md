@@ -1,6 +1,6 @@
 # Claude Code Usage
 
-🌐 **Bahasa**: [🏠 Main](README.md) | [English](README-en.md) | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | [日本語](README-ja.md) | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | **Bahasa Indonesia**
+🌐 **Bahasa**: [🏠 Main](README.md) | [English](README-en.md) | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | [日本語](README-ja.md) | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | **Bahasa Indonesia** | [Türkçe](README-tr.md)
 
 ---
 
@@ -188,9 +188,13 @@ Juga tersedia di [Open VSX Registry](https://open-vsx.org/extension/GrowthJack/c
 
 ## Konfigurasi
 
+Gunakan **Ekspor pengaturan** dan **Impor pengaturan** pada tab Pengaturan untuk memindahkan preferensi portabel melalui file JSON. Kredensial, jalur lokal, teks bebas, dan data penggunaan tetap berada di instalasi asal.
+
+Pilih `tr` untuk bahasa Turki atau biarkan `auto` mengikuti VS Code. Daftar zona waktu umum mencakup **(UTC+03:00) İstanbul** (`Europe/Istanbul`).
+
 Buka Settings (`Ctrl+,`) dan cari **`Claude Code Usage`**. Semua pengaturan bersifat opsional. Yang paling berguna:
 
-- `language` — bahasa UI (`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id`).
+- `language` — bahasa UI (`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr`).
 - `timezone` — zona waktu IANA untuk tampilan tanggal (mis. `Asia/Jakarta`).
 - `usageLimitTracking` — tampilkan indikator kuota 5 jam / mingguan yang sebenarnya.
 - `showCost` / `showContext` — nyalakan/matikan item biaya dan indikator pengisian jendela konteks (seperti `/context`) di status bar.

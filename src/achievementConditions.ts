@@ -25,6 +25,15 @@ const templates: Record<SupportedLanguage, ConditionTemplates> = {
     evidence: 'Verified, deduplicated usage only; approval reviewers excluded.',
     roots: 'Main tasks with verifiable log ownership and recognized model usage. A task and its subagents count once together; this does not mean task completion.',
   },
+  tr: {
+    team: (n, output) => `Her görevde ≥${n} farklı alt ajan, her biri ≥${output} çıkış belirteci üretmeli. Ana oturum da çıkış üretmeli.`,
+    participation: 'Her farklı alt ajan ≥5K çıkış belirteci üretmeli.',
+    models: (n, output) => `Her görevde tanınan ≥${n} farklı model, her biri ≥${output} çıkış belirteci üretmeli. Model takma adları bir kez sayılır.`,
+    effort: (processed, output, tasks) => `Her düzeyde ≥${tasks} farklı ana görevde toplam ≥${processed} işlenen ve ≥${output} çıkış belirteci. Önce her görev ve düzeyin toplamı alınır. Yalnızca o düzeyde çıkış üreten görevler sayılır.`,
+    rainbow: 'Tanınan her ailede (desteklenen Fable 5/5.1 dahil) ≥10M işlenen ve ≥20K çıkış belirteci. Aile takma adları bir kez sayılır.',
+    evidence: 'Yalnızca doğrulanmış, yinelenmeyen kullanım sayılır. Onay inceleyicileri hariçtir.',
+    roots: 'Günlükte hangi oturuma ait olduğu doğrulanabilen ve tanınan modelleri kullanan ana görevler. Görev ve alt ajanları birlikte bir kez sayılır. Bu sayı, görevin tamamlandığını göstermez.',
+  },
   'zh-CN': {
     team: (n, output) => `每任务≥${n}个不同子智能体，各输出≥${output} Token；主会话有输出。`,
     participation: '每个不同子智能体输出≥5K Token。',
@@ -126,6 +135,7 @@ function conditionsFor(copy: ConditionTemplates): Partial<Record<AchievementId, 
 
 const conditions: Record<SupportedLanguage, Partial<Record<AchievementId, string>>> = {
   en: conditionsFor(templates.en),
+  tr: conditionsFor(templates.tr),
   'zh-CN': conditionsFor(templates['zh-CN']),
   'zh-TW': conditionsFor(templates['zh-TW']),
   'de-DE': conditionsFor(templates['de-DE']),
