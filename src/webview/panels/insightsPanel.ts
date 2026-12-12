@@ -1005,14 +1005,17 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
     const latestClosed = rollingDayKeysFromDayKey(today, 2)[0] ?? today;
     const asOfDay = bounds.endDayKey < latestClosed ? bounds.endDayKey : latestClosed;
     const selectedDays = rollingDayKeysFromDayKey(asOfDay, 30).filter((day) => dayKeyInRange(day, bounds));
-    const source = provider === 'codex' ? this.codexView : this.dailyDataForEveryDay;
+    const source = provider === 'codex' ? this.codexView
+      : provider === 'antigravity' ? this.antigravityView : this.dailyDataForEveryDay;
     const diagnosticSource = provider === 'codex' ? this.codexView?.diagnosticDays : undefined;
+    const diagnosticEndSource = provider === 'codex' ? this.codexView?.diagnosticDaysEnding : undefined;
     const claudeComplete = this.achievementCalendarTimeZone === zone && !!this.allTimeData &&
       !this.revokedAchievementEvidence?.has('claude');
     const key = [I18n.getCurrentLanguage(), zone, today, throughput, changes, claudeComplete,
       bounds.startDayKey, bounds.endDayKey].join('|');
     const previous = this.usageDiagnosticsRenderCache?.[provider];
-    if (previous && previous.source === source && previous.diagnosticSource === diagnosticSource && previous.key === key) return previous.html;
+    if (previous && previous.source === source && previous.diagnosticSource === diagnosticSource &&
+        previous.diagnosticEndSource === diagnosticEndSource && previous.key === key) return previous.html;
     const selected = new Set(selectedDays);
     let days: readonly DiagnosticDay[] = [];
     if (throughput || changes) {
@@ -1020,6 +1023,17 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
         if (this.codexView?.periodCoverage.timeZone === zone) {
           const preferred = this.codexView.diagnosticDaysEnding?.(asOfDay);
           days = (preferred ?? this.codexView.diagnosticDays?.() ?? []).filter(({ day }) => selected.has(day));
+        }
+      } else if (provider === 'antigravity') {
+        const view = this.antigravityView;
+        if (view?.timeZone === zone) {
+          // Only recorded days can contribute. There is no daily role breakdown.
+          const complete = view.coverage.complete && !view.allTime.partial;
+          days = view.dailyForHeatmap.filter(row => selected.has(row.day)).map(({day, totals, models}) => ({
+            day, output: totals.output, processed: totals.processed,
+            coverage: complete ? 'complete' : 'partial',
+            models: Object.fromEntries(Object.entries(models).map(([model, tokens]) => [model, tokens.outputTotal])),
+          }));
         }
       } else if (this.achievementCalendarTimeZone === zone) {
         days = adaptClaudeDiagnosticDays(this.dailyDataForEveryDay.filter(row => selected.has(row.date)), claudeComplete);
@@ -1038,10 +1052,10 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
     const before = days.find(({ day }) => day === beforeKey);
     const after = days.find(({ day }) => day === afterKey);
     const closedLabel = closedKeys.length ? closedKeys.join(' → ') : insightRangeLabel(this);
-    let body = '<p class="table-hint">' + esc(copy.scope) + '</p>';
+    let body = '';
     const method = (kind:string,content:string):string => '<details class="diagnostic-method" data-diagnostic-method="' + kind +
       '" data-persist="diagnostics:' + provider + ':method:' + kind + '"><summary>' + esc(I18n.visualization.evidenceDetails) +
-      '</summary>' + content + '<p class="table-hint">' + esc(copy.tps) + '</p></details>';
+      '</summary>' + content + '</details>';
     const section = (kind:string,title:string,content:string):string => '<section class="usage-diagnostic" data-diagnostic="' + kind +
       '"><h4 class="cbar-subhead">' + esc(title) + '</h4>' + content + '</section>';
     if (changes) {
@@ -1062,17 +1076,17 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
       if (primary) changeBody += '<p class="diagnostic-dimension-label">' + esc(primary.dimension==='models'?copy.model:copy.role) + '</p>' + barRows(primary.result);
       else changeBody += '<p class="diagnostic-quality">' + esc(copy.unavailable) + '</p>';
       for (const {dimension,result} of dimensions) {
+        if (result.delta === null) continue;
         const label=dimension==='models'?copy.model:copy.role;
         changeBody += '<details data-persist="diagnostics:' + provider + ':' + dimension + '"><summary>' + esc(label) + ' · ' +
-          (result.delta===null?'—':esc(signed(result.delta)+' '+copy.tokenUnit)) + '</summary>' + (result.delta===null
-            ? '<p class="table-hint">' + esc(copy.unavailable) + '</p>'
-            : '<div class="diagnostic-evidence">' + result.rows.map(row=>'<div><span>' + esc(labels[row.key]??row.key) +
+          esc(signed(result.delta)+' '+copy.tokenUnit) + '</summary>' +
+            '<div class="diagnostic-evidence">' + result.rows.map(row=>'<div><span>' + esc(labels[row.key]??row.key) +
               '</span><span>' + esc(copy.before+': '+I18n.formatNumber(row.before)+' → '+copy.after+': '+I18n.formatNumber(row.after)) +
-              '</span><strong>' + esc(signed(row.delta)) + '</strong></div>').join('') + '</div>') + '</details>';
+              '</span><strong>' + esc(signed(row.delta)) + '</strong></div>').join('') + '</div></details>';
       }
-      changeBody += '<p class="diagnostic-quality">' + esc(copy.overlap) + '</p>';
       const beforeHours=diagnosticThroughput(before,zone).hours,afterHours=diagnosticThroughput(after,zone).hours;
-      changeBody += method('change','<p class="table-hint">' + esc(copy.basis+' · '+closedLabel+' · '+zone) + '</p>' +
+      if (primary) changeBody += method('change',
+        (dimensions.every(({result}) => result.delta !== null) ? '<p class="table-hint">' + esc(copy.overlap) + '</p>' : '') +
         (beforeHours===undefined||afterHours===undefined?'':'<p class="table-hint">'+esc(copy.before+': '+beforeHours+' '+copy.hour+' · '+copy.after+': '+afterHours+' '+copy.hour)+'</p>'));
       body += section('change',copy.change,changeBody);
     }
@@ -1084,19 +1098,116 @@ export function renderUsageDiagnostics(this: WebviewHost, provider: SettingProvi
         (rate.value===null?'—':I18n.formatNumber(rate.value)) + '</strong> <span>' + esc(copy.outputPerHour) + '</span></p>' +
         '<p class="diagnostic-context">' + esc((afterKey ?? insightRangeLabel(this))+' · '+zone+(rate.hours===undefined?'':' · '+rate.hours+' '+copy.hour)) + '</p>' +
         (quality?'<p class="diagnostic-quality">'+esc(quality)+'</p>':'') + method('throughput','<p class="table-hint">'+esc(copy.throughputNote)+'</p><p class="table-hint">'+
-          esc(copy.seven+' · '+(provider==='codex'?I18n.t.providers.codex.processed:I18n.t.popup.totalTokens))+': '+
+          esc(copy.seven+' · '+(provider==='claude'?I18n.t.popup.totalTokens:I18n.t.providers[provider].processed))+': '+
           (peak&&peak.value.status==='exact'?esc(peak.value.units.toLocaleString(I18n.getLocale())+' Token · '+peak.startDay+' → '+peak.endDay):esc(copy.sevenUnavailable))+'</p>'));
     }
     const html = '<div class="daily-breakdown" data-usage-diagnostics="' + provider + '"><div class="section-header"><h3>' +
       esc(copy.title) + '</h3></div>' + body + '</div>';
-    (this.usageDiagnosticsRenderCache ??= {})[provider] = {source,diagnosticSource,key,html};
+    (this.usageDiagnosticsRenderCache ??= {})[provider] = { source, diagnosticSource, diagnosticEndSource, key, html };
     return html;
   }
 
-export function renderContentData(this: WebviewHost, provider: SettingProvider = 'claude'): string {
-    const summaryMetric = (label:string,value:string):string => '<div class="analysis-summary-metric"><strong>' +
-      this.escapeHtml(value) + '</strong><span>' + this.escapeHtml(label) + '</span></div>';
+type AnalysisRow = { label: string; value: number; color?: string };
 
+function summaryMetric(host: WebviewHost, label: string, value: string): string {
+  return '<div class="analysis-summary-metric"><strong>' + host.escapeHtml(value) +
+    '</strong><span>' + host.escapeHtml(label) + '</span></div>';
+}
+
+// Keep bar lengths relative to the largest row, with shares of the stated total.
+function analysisBars(host: WebviewHost, rows: AnalysisRow[], total: number): string {
+  if (total <= 0 || !rows.length) return '';
+  const max = rows.reduce((n, row) => Math.max(n, row.value), 1);
+  return '<div class="cbar-list">' + rows.map(({ label, value, color }) => {
+    const safe = host.escapeHtml(label);
+    return '<div class="cbar-row"><div class="cbar-label" title="' + safe + '">' + safe + '</div>' +
+      '<div class="cbar-track"><div class="cbar-fill ' + (color ?? 'cf-1') + '" style="width: ' +
+      (value / max * 100).toFixed(1) + '%;"></div></div>' +
+      '<div class="cbar-val">' + I18n.formatNumber(value) + '</div>' +
+      '<div class="cbar-pct">' + (value / total * 100).toFixed(1) + '%</div></div>';
+  }).join('') + '</div>';
+}
+
+function analysisStats(host: WebviewHost, entries: [string, string][]): string {
+  return '<div data-analysis-stats>' + entries.map(([label, value]) =>
+    '<div><span>' + host.escapeHtml(label) + '</span><strong>' + host.escapeHtml(value) + '</strong></div>'
+  ).join('') + '</div>';
+}
+
+function renderTokenAnalysis(host: WebviewHost, provider: 'codex' | 'antigravity', data: {
+  total: { input: number; cachedInput: number; output: number; processed: number };
+  cacheKnown: boolean;
+  partial: boolean;
+  sessions?: number;
+  models: AnalysisRow[];
+  behavior: string;
+}): string {
+  const { total, partial, sessions, cacheKnown, behavior } = data;
+  const copy = I18n.t.providers[provider];
+  const esc = (s: string) => host.escapeHtml(s);
+  const title = copy.tokenComposition + ' · ' + insightRangeLabel(host);
+  const heading = '<div class="daily-breakdown" data-analysis-summary="' + provider +
+    '"><div class="section-header"><h3>' + esc(title) + '</h3></div>';
+  const status = partial ? '<p class="table-hint">' + esc(I18n.usageDiagnostics.partial) + '</p>' : '';
+  if (!total.processed) {
+    return heading + '<p class="table-hint">' + esc(partial ? I18n.usageDiagnostics.unavailable : I18n.t.companion.noData) + '</p></div>';
+  }
+
+  // Cached input is included in input, just as reasoning is included in output.
+  const canSplit = cacheKnown && total.cachedInput >= 0 && total.cachedInput <= total.input;
+  const cache = canSplit && total.input > 0 ? Math.round(100 * total.cachedInput / total.input) + '%' : '—';
+  const rows: AnalysisRow[] = canSplit ? [
+    { label: copy.freshInput, value: total.input - total.cachedInput },
+    { label: copy.cachedInput, value: total.cachedInput, color: 'cf-3' },
+  ] : [{ label: I18n.t.providers.codex.input, value: total.input }];
+  rows.push({ label: copy.output, value: total.output, color: 'cf-2' });
+
+  const grouped = new Map<string, number>();
+  for (const {label, value} of data.models) {
+    if (value > 0) grouped.set(label, (grouped.get(label) ?? 0) + value);
+  }
+  const models = Array.from(grouped, ([label, value]) => ({label, value})).sort((a, b) => b.value - a.value);
+  const sessionLabel = provider === 'codex' ? I18n.t.providers.codex.threads : I18n.t.providers.antigravity.sessionsCount;
+  const behaviorLabel = provider === 'codex' ? I18n.t.providers.codex.behavior : copy.sessions;
+  return heading + status + '<div class="analysis-summary-metrics">' +
+    summaryMetric(host, I18n.t.popup.totalTokens, I18n.formatNumber(total.processed)) +
+    summaryMetric(host, I18n.t.popup.cacheHitRate, cache) +
+    summaryMetric(host, sessionLabel, sessions === undefined ? '—' : I18n.formatNumber(sessions)) +
+    '</div>' + analysisBars(host, rows, total.processed) +
+    (models.length ? '<details class="analysis-basis" data-persist="analysis:' + provider +
+      ':models"><summary>' + esc(copy.models) + ' · ' + I18n.formatNumber(models.length) + '</summary>' +
+      analysisBars(host, models, total.processed) + '</details>' : '') +
+    (behavior ? '<details class="analysis-basis" data-persist="analysis:' + provider +
+      ':behavior"><summary>' + esc(behaviorLabel) + '</summary>' + behavior +
+      '<button type="button" class="detail-button" data-action="showTab" data-action-arg="sessions">' +
+      esc(copy.sessions) + ' →</button></details>' : '') + '</div>';
+}
+
+function renderAntigravityAnalysis(host: WebviewHost): string {
+  const projection = host.getAntigravityRange('insights');
+  if (!projection || !host.antigravityView) return host.renderAntigravityEmptyState();
+  const { scope, partial } = projection;
+  const copy = I18n.t.providers.antigravity;
+  const exactSessions = host.antigravityView.readUsageRange || scope === host.antigravityView.allTime;
+  const counts: [string, string][] = [
+    [copy.turns, I18n.formatNumber(scope.totals.turns)],
+    [copy.checkpoints, I18n.formatNumber(scope.totals.checkpoints)],
+  ];
+  if (exactSessions) {
+    counts.push([copy.rootSessions, I18n.formatNumber(scope.rootSessions)],
+      [copy.subagents, I18n.formatNumber(scope.subagentSessions)]);
+    const unknown = scope.sessions - scope.rootSessions - scope.subagentSessions;
+    if (unknown > 0) counts.push([copy.unknownRole, I18n.formatNumber(unknown)]);
+  }
+  return renderTokenAnalysis(host, 'antigravity', {
+    total: scope.totals, cacheKnown: true, partial, sessions: exactSessions ? scope.sessions : undefined,
+    models: scope.models.map(row => ({label: row.baseModel || row.model, value: row.totals.processed})),
+    behavior: analysisStats(host, counts),
+  }) + host.renderUsageDiagnostics('antigravity');
+}
+
+export function renderContentData(this: WebviewHost, provider: SettingProvider = 'claude'): string {
+    if (provider === 'antigravity') return renderAntigravityAnalysis(this);
     if (provider === 'codex') {
       const view = this.codexView;
       const copy = I18n.t.providers.codex;
@@ -1110,43 +1221,11 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
       const scope = projection.scope;
       const behavior = behaviorView(scope);
       const percent = (value: number): string => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
-      const metric = (label: string, value: string): string =>
-        '<div class="cbar-row"><span style="flex:1;min-width:0;overflow-wrap:anywhere">' + this.escapeHtml(label) +
-        '</span><strong class="cbar-val">' + this.escapeHtml(value) + '</strong></div>';
-
-      const effFreshTotal = scope.efforts.reduce((s, e) => s + Math.max(0, e.totals.fresh), 0);
-      const effPills = effFreshTotal > 0
-        ? scope.efforts
-            .filter((e) => e.totals.fresh > 0)
-            .slice(0, 4)
-            .map((e) => `<span data-codex-pill>${this.escapeHtml(e.key)} ${Math.round((e.totals.fresh / effFreshTotal) * 100)}%</span>`)
-            .join('')
-        : '';
-      const cacheHitPct = Math.round(Math.max(0, Math.min(1, behavior.cacheShare)) * 100);
-      const cacheHealthAttr = cacheHitPct >= 70 ? ' data-codex-pill-state="healthy"' : cacheHitPct < 55 ? ' data-codex-pill-state="warn"' : '';
-      const threads30 = (view.recentThreads ?? []).filter((row) => row.periodMembership.includes('30d'));
-      const sessionSum30 = scope.total.processed > 0
-        ? scope.total.processed
-        : threads30.reduce((s, row) => s + row.total.processed, 0);
-      const top3Processed = [...threads30]
-        .sort((a, b) => b.total.processed - a.total.processed)
-        .slice(0, 3)
-        .reduce((s, row) => s + row.total.processed, 0);
-      const top3SharePct = sessionSum30 > 0 ? Math.min(100, Math.round((top3Processed / sessionSum30) * 100)) : 0;
-      const topSessionsPill = threads30.length >= 3 && sessionSum30 > 0
-        ? `<button type="button" data-codex-pill data-codex-mix-link data-action="showTab" data-action-arg="sessions">${this.escapeHtml(I18n.getLocale() === 'zh-CN' ? `Top 3 会话占 ${top3SharePct}%` : I18n.getLocale() === 'zh-TW' ? `Top 3 會話占 ${top3SharePct}%` : `Top 3 sessions ${top3SharePct}%`)}</button>`
-        : '';
-      const mixStrip = (effPills || topSessionsPill)
-        ? `<div data-codex-mix><span data-codex-pill${cacheHealthAttr}>${this.escapeHtml(copy.cacheShare)} ${cacheHitPct}%</span>${effPills}${topSessionsPill}</div>`
-        : '';
       const insightBadgeFor = (insight: CodexInsight): string => {
         const ev = insight.evidence;
         switch (insight.kind) {
-          case 'multi-agent-share': {
-            const tot = Number(ev.rootSessionFresh ?? 0) + Number(ev.subagentFresh ?? 0);
-            const pct = tot > 0 ? Math.round((Number(ev.subagentFresh ?? 0) / tot) * 100) : Math.round(behavior.childFreshShare * 100);
-            return `${pct}% · ${I18n.formatTokensCompact(Number(ev.subagentFresh ?? 0))}`;
-          }
+          case 'multi-agent-share':
+            return percent(behavior.childFreshShare) + ' · ' + I18n.formatTokensCompact(Number(ev.subagentFresh ?? 0));
           case 'effort-comparison': {
             const hi = Number(ev.highEffortFresh ?? 0);
             const tot = hi + Number(ev.lowMediumEffortFresh ?? 0);
@@ -1161,30 +1240,40 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
           case 'cache-context':
             return `${Number(ev.processedToFreshRatio ?? behavior.processedToFreshRatio).toFixed(1)}× · ${copy.cacheShare} ${Math.round(Number(ev.cachedInputShare ?? behavior.cacheShare) * 100)}%`;
           case 'approval-reviewer-share':
-          default: {
-            const tot = Number(ev.rootSessionFresh ?? 0) + Number(ev.approvalReviewerFresh ?? 0);
-            const pct = tot > 0 ? Math.round((Number(ev.approvalReviewerFresh ?? 0) / tot) * 100) : Math.round(behavior.approvalReviewerFreshShare * 100);
-            return `${pct}% · ${I18n.formatTokensCompact(Number(ev.approvalReviewerFresh ?? 0))}`;
-          }
+            return percent(behavior.approvalReviewerFreshShare) + ' · ' + I18n.formatTokensCompact(Number(ev.approvalReviewerFresh ?? 0));
         }
       };
-      const behaviorSummary = '<div class="analysis-summary-metrics">' +
-        summaryMetric(copy.childThreadsPerRootTask,behavior.childThreadsPerRootTask.toFixed(1)) +
-        summaryMetric(copy.highEffortFreshShare,percent(behavior.highEffortFreshShare)) +
-        summaryMetric(copy.reasoningOutputShare,percent(behavior.reasoningOutputShare)) + '</div>' +
-        mixStrip +
-        '<details class="analysis-basis" data-persist="analysis:codex:behavior"><summary>' + this.escapeHtml(I18n.visualization.evidenceDetails) + '</summary>' +
-        '<p class="table-hint">' + this.escapeHtml(copy.structuralProxy) + '</p>' +
-        '<div class="cbar-list">' +
-        metric(copy.childFreshShare, percent(behavior.childFreshShare)) +
-        metric(copy.approvalFreshShare, percent(behavior.approvalReviewerFreshShare)) +
-        metric(copy.processedToFreshRatio, behavior.processedToFreshRatio.toFixed(1)) +
-        metric(copy.postPatchToolCallsPerPatchCall, behavior.postPatchToolCallsPerPatchCall.toFixed(1)) +
-        metric(copy.compactions, I18n.formatNumber(behavior.compactCount)) +
-        '</div></details>';
-      const insights = buildCodexInsights(scope, scopeKey);
-      const insightHtml = insights.length === 0
-        ? '<div class="model-item"><p class="table-hint">' + this.escapeHtml(copy.recommendationEmpty) + '</p></div>'
+      const optimize = this.setting('codex.optimization.enabled', true);
+      const detailed = view.readUsageRange || scope === view.allTime || scope === view.today ||
+        scope === view.last7Days || scope === view.last30Days;
+      const fresh = scope.cacheInputComplete !== false && scope.total.fresh > 0;
+      const effort = scope.efforts.filter(row => row.totals.fresh > 0)
+        .map(row => ({label: row.key === 'unknown' ? I18n.usageDiagnostics.unknown : row.key, value: row.totals.fresh}));
+      const behaviorSummary = optimize && detailed && scope.total.processed ? analysisStats(this, [
+        [copy.childThreadsPerRootTask, scope.rootTasks ? behavior.childThreadsPerRootTask.toFixed(1) : '—'],
+        [copy.highEffortFreshShare, fresh && scope.efforts.some(row => row.key !== 'unknown' && row.totals.fresh > 0)
+          ? percent(behavior.highEffortFreshShare) : '—'],
+        [copy.reasoningOutputShare, scope.total.output ? percent(behavior.reasoningOutputShare) : '—'],
+        [copy.childFreshShare, fresh ? percent(behavior.childFreshShare) : '—'],
+        [copy.approvalFreshShare, fresh ? percent(behavior.approvalReviewerFreshShare) : '—'],
+        [copy.processedToFreshRatio, fresh ? behavior.processedToFreshRatio.toFixed(1) : '—'],
+        [copy.postPatchToolCallsPerPatchCall, behavior.patchCalls ? behavior.postPatchToolCallsPerPatchCall.toFixed(1) : '—'],
+        [copy.compactions, I18n.formatNumber(behavior.compactCount)],
+      ]) + (fresh && effort.length ? '<h4 class="cbar-subhead">' + this.escapeHtml(copy.efforts + ' · ' + copy.fresh) +
+        '</h4>' + analysisBars(this, effort, scope.total.fresh) : '') : '';
+      const summary = renderTokenAnalysis(this, 'codex', {
+        total: scope.total, cacheKnown: detailed && scope.cacheInputComplete !== false,
+        partial: projection.partial, sessions: detailed ? scope.threads : undefined,
+        models: scope.models.map(row => ({label: row.key === 'unknown' ? I18n.usageDiagnostics.unknown : row.key, value: row.totals.processed})),
+        behavior: behaviorSummary,
+      });
+      const diagnostics = this.renderUsageDiagnostics('codex');
+      if (!optimize) return summary + diagnostics;
+      // Only the tool-count observation is independent of cache evidence.
+      const insights = detailed && scope.total.processed
+        ? buildCodexInsights(scope, scopeKey).filter(insight => fresh || insight.kind === 'post-patch-tool-intensity')
+        : [];
+      const insightHtml = insights.length === 0 ? ''
         : '<div class="model-list">' + insights.map((insight) => {
             const evidence = Object.entries(insight.evidence).map(([key, value]) => {
               const label = copy.insightEvidenceLabels[key as keyof typeof copy.insightEvidenceLabels] ?? key;
@@ -1207,13 +1296,11 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
               this.escapeHtml(copy.insightTips[insight.kind]) + '</p>' +
               '<div class="model-details model-details-stacked">' + evidence + '</div></details>';
           }).join('') + '</div>';
-      const partial = projection.partial
-        ? '<p class="table-hint">' + this.escapeHtml(copy.recommendationPartial) + '</p>' : '';
-      return '<div class="daily-breakdown" data-analysis-summary="codex"><div class="section-header"><h3>' +
-        this.escapeHtml(copy.behavior+' · '+insightRangeLabel(this)) + '</h3></div>' +
-        partial + behaviorSummary + insightHtml + '</div>' + this.renderUsageDiagnostics('codex') +
-        '<div class="action-card"><div class="action-card-head"><span class="action-icon">✨</span><div class="action-card-titles"><h3>' +
-        this.escapeHtml(copy.optimization) + '</h3></div></div>' + this.renderAdviceEffectivenessBody('codex') + '</div>';
+      const advice = this.renderAdviceEffectivenessBody('codex');
+      return summary + insightHtml + diagnostics + (advice
+        ? '<div class="action-card"><div class="action-card-head"><span class="action-icon">✨</span><div class="action-card-titles"><h3>' +
+          this.escapeHtml(copy.optimization) + '</h3></div></div>' + advice + '</div>'
+        : '');
 
     }
     const t = I18n.t.popup;
@@ -1288,36 +1375,16 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
       toolResults: 'cf-5',
     };
 
-    const barRow = (label: string, tokens: number, barMax: number, colorClass: string): string => {
-      const pct = total > 0 ? (tokens / total) * 100 : 0;
-      const width = barMax > 0 ? (tokens / barMax) * 100 : 0;
-      return (
-        '<div class="cbar-row">' +
-        '<div class="cbar-label" title="' + this.escapeHtml(label) + '">' + this.escapeHtml(label) + '</div>' +
-        '<div class="cbar-track"><div class="cbar-fill ' + colorClass + '" style="width: ' + width.toFixed(1) + '%;"></div></div>' +
-        '<div class="cbar-val">' + I18n.formatNumber(tokens) + '</div>' +
-        '<div class="cbar-pct">' + pct.toFixed(1) + '%</div>' +
-        '</div>'
-      );
-    };
-
-    const catTokens = analysis.categories.map((c) => tokensFor(c.key, c.estimatedTokens));
-    const maxCat = Math.max(...catTokens, 1);
-    let catRows = '';
-    analysis.categories.forEach((c, i) => {
-      catRows += barRow(catLabel(c.key), catTokens[i], maxCat, catColor[c.key] || 'cf-1');
-    });
+    const catRows = analysisBars(this, analysis.categories.map(c => ({
+      label: catLabel(c.key), value: tokensFor(c.key, c.estimatedTokens), color: catColor[c.key],
+    })), total);
 
     let toolSection = '';
     if (analysis.toolResultBreakdown.length > 0) {
       // Tool results are input-side; scale by the same factor as toolResults.
-      const toolTokens = analysis.toolResultBreakdown.map((s) => tokensFor('toolResults', s.estimatedTokens));
-      const maxTool = Math.max(...toolTokens, 1);
-      let toolRows = '';
-      analysis.toolResultBreakdown.forEach((s, i) => {
-        toolRows += barRow(s.key, toolTokens[i], maxTool, 'cf-4');
-      });
-      toolSection = '<h4 class="cbar-subhead">' + t.byTool + '</h4><div class="cbar-list">' + toolRows + '</div>';
+      toolSection = analysisBars(this, analysis.toolResultBreakdown.map(s => ({
+        label: s.key, value: tokensFor('toolResults', s.estimatedTokens), color: 'cf-4',
+      })), total);
     }
 
     // Calibrated figures are exact-anchored; estimates are text-length only.
@@ -1331,8 +1398,8 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
     };
     return '<div class="daily-breakdown" data-analysis-summary="claude"><div class="section-header"><h3>' + t.contentAnalysis + '</h3></div>' +
       '<p class="table-hint">' + t.last30days + ' · ' + noteLine + '</p><div class="analysis-summary-metrics">' +
-      summaryMetric(totalLabel,totalPrefix+I18n.formatNumber(total)) + summaryMetric(t.catToolResults+' · Token',categorySummary('toolResults')) +
-      summaryMetric(t.catAssistantText+' · Token',categorySummary('assistantText')) + '</div><div class="cbar-list">' + catRows + '</div>' +
+      summaryMetric(this,totalLabel,totalPrefix+I18n.formatNumber(total)) + summaryMetric(this,t.catToolResults+' · Token',categorySummary('toolResults')) +
+      summaryMetric(this,t.catAssistantText+' · Token',categorySummary('assistantText')) + '</div>' + catRows +
       (toolSection?'<details class="analysis-basis" data-persist="analysis:claude:tools"><summary>'+t.byTool+'</summary>'+toolSection+'</details>':'') +
       '</div>' + usageTelemetry + this.renderUsageDiagnostics('claude') + this.renderAttributionSection() + topCards;
 

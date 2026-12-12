@@ -63,7 +63,6 @@ export function isDashboardTabAllowed(
   const route = resolveDashboardRoute(tab);
   if (!route) return false;
   if (route.tab === 'achievements') return achievementsEnabled;
-  if (route.tab === 'insights') return provider !== 'antigravity';
   if (route.subTab && route.subTab !== 'projects') return provider === 'claude';
   return true;
 }

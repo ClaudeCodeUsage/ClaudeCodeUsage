@@ -115,7 +115,9 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     };
     const content: ContentAnalysis = {
       categories: [
-        { key: 'assistantText', estimatedTokens: 300, charCount: 1_200, count: 1 },
+        { key: 'assistantText', estimatedTokens: 200, charCount: 800, count: 1 },
+        { key: 'userPrompts', estimatedTokens: 50, charCount: 200, count: 1 },
+        { key: 'assistantThinking', estimatedTokens: 50, charCount: 200, count: 1 },
         { key: 'toolResults', estimatedTokens: 100, charCount: 400, count: 1 },
       ],
       toolResultBreakdown: [{ key: 'Read', estimatedTokens: 100, charCount: 400, count: 1 }],
@@ -234,7 +236,7 @@ test('Codex dashboard HTML uses only classes already rendered by the Claude dash
     assert.ok(equivalentCostIndex >= 0, 'Codex summary shows API-equivalent cost');
     assert.ok(equivalentCostIndex < processedIndex, 'API-equivalent cost is the first summary card');
     assert.match(codexHtml, /\$[\d,.]+/);
-    assert.match(codexHtml, /not a bill or subscription charge/);
+    assert.match(codexHtml, /Estimate at API rates · Pricing coverage \d+%/);
     assert.match(
       codexHtml,
       /Parent session log missing; conservative usage retained[^<]*1/,

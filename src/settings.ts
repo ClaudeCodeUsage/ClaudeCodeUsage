@@ -501,12 +501,12 @@ export const SETTINGS: SettingDef[] = [
   },
   {
     key: 'showUsageThroughput', type: 'boolean', default: false, storage: 'state', group: 'features',
-    providers: ['claude', 'codex'], label: 'Output per elapsed hour',
+    providers: ['claude', 'codex', 'antigravity'], label: 'Output per elapsed hour',
     help: 'Off by default. Uses existing numeric aggregates only; no extra scans, collection or requests.',
   },
   {
     key: 'showUsageChange', type: 'boolean', default: false, storage: 'state', group: 'features',
-    providers: ['claude', 'codex'], label: 'Usage change breakdown',
+    providers: ['claude', 'codex', 'antigravity'], label: 'Usage change breakdown',
     help: 'Off by default. Uses existing numeric aggregates only; no extra scans, collection or requests.',
   },
   {

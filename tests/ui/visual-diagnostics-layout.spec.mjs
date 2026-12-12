@@ -23,7 +23,7 @@ async function patchDiagnostics(page,provider) {
 }
 
 for(const provider of ['claude','codex']) {
- for(const width of [320,960]) test(`${provider}: result-first diagnostics preserve visible scope and caveats at ${width}px`,async({page},info)=>{
+ for(const width of [320,960]) test(`${provider}: diagnostics show the comparison period without boilerplate at ${width}px`,async({page},info)=>{
   const panel=await openDiagnostics(page,provider,{width});
   const change=panel.locator('[data-diagnostic="change"]');
   const result=change.locator('[data-diagnostic-result]');
@@ -38,7 +38,8 @@ for(const provider of ['claude','codex']) {
   await expect(throughput.locator('details[data-diagnostic-method="throughput"]')).not.toHaveAttribute('open');
   await expect(panel.locator('[data-diagnostic]')).toHaveCount(2);
   await expect(panel.locator('[data-diagnostic="quota"]')).toHaveCount(0);
-  expect(await panel.innerText()).toContain('模型和角色');
+  expect(await panel.innerText()).not.toMatch(/不代表账号|不叠加贡献|模型和角色|未知不计为零/);
+  await expect(panel.locator(`details[data-persist="diagnostics:${provider}:roles"]`)).toHaveCount(provider === 'codex' ? 1 : 0);
   const models=panel.locator(`details[data-persist="diagnostics:${provider}:models"]`);
   await models.locator('summary').click();
   const layout=await panel.evaluate(el=>({

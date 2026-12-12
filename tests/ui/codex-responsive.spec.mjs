@@ -201,7 +201,7 @@ test('desktop Codex sessions prioritize identifiers without horizontal overflow'
   expect(widths.project).toBeGreaterThan(widths.output * 1.5);
 
   const spanHeader = table.locator('thead th').last();
-  await expect(spanHeader).toHaveAttribute('title', /first and last observed events.*not actual active time/i);
+  await expect(spanHeader).toHaveAttribute('title', /^Time between the first and last recorded events\.$/);
   await table.locator('[data-session-detail-toggle]').first().click();
   await expect(table.locator('[data-session-detail]').first()).toBeVisible();
   await expect(table.locator('[data-session-detail]').first().locator('[data-session-detail-item]')).toHaveCount(6);

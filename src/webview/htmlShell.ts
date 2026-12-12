@@ -26,7 +26,7 @@ import {
 
 export function isContentTabEnabled(host: WebviewHost, provider: SettingProvider): boolean {
   return provider === 'antigravity'
-    ? false
+    ? Boolean(host.antigravityView)
     : provider === 'codex'
       ? Boolean(
           host.codexView &&

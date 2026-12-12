@@ -1762,7 +1762,7 @@ export class UsageWebviewProvider {
       state.openDetails = input.openDetails.slice(0, 64).filter(
         (item): item is string =>
           typeof item === 'string' &&
-          /^(?:overview:claude:quota|costly-\d{1,6}|project-(?:filter|basis)-(?:claude|codex|antigravity)|(?:achievement|codex-insight):[a-z][a-z0-9-]{0,63}|analysis:(?:claude:tools|codex:behavior)|diagnostics:(?:claude|codex|antigravity):(?:models|roles|method:[a-z-]{1,24}))$/.test(item),
+          /^(?:overview:claude:quota|costly-\d{1,6}|project-(?:filter|basis)-(?:claude|codex|antigravity)|(?:achievement|codex-insight):[a-z][a-z0-9-]{0,63}|analysis:(?:claude:tools|(?:codex|antigravity):(?:behavior|models))|diagnostics:(?:claude|codex|antigravity):(?:models|roles|method:[a-z-]{1,24}))$/.test(item),
       );
     }
     if (input.scrollPositions && typeof input.scrollPositions === 'object' && !Array.isArray(input.scrollPositions)) {
@@ -4110,6 +4110,13 @@ export class UsageWebviewProvider {
     }
     refs.push(getPricingLastFetched(), getPricingRevision());
     if (name === 'content') {
+      if (provider === 'codex') {
+        // A retained display view can adopt new non-enumerable range readers.
+        refs.push(this.codexView?.readUsageRange);
+        if (this.setting('showUsageThroughput', false) || this.setting('showUsageChange', false)) {
+          refs.push(this.codexView?.diagnosticDays, this.codexView?.diagnosticDaysEnding);
+        }
+      }
       refs.push(this.optimizerState, this.adviceEffectivenessStates.claude,
         this.adviceEffectivenessStates.codex, this.adviceLocalState, this.adviceLocalStateStatus);
     }
@@ -6511,7 +6518,7 @@ export class UsageWebviewProvider {
   }
 
   usageDiagnosticsRenderCache?: Partial<Record<SettingProvider, {
-    source: unknown; diagnosticSource: unknown; key: string; html: string;
+    source: unknown; diagnosticSource: unknown; diagnosticEndSource: unknown; key: string; html: string;
   }>>;
 
   /** Default-off, numeric-only diagnostics in the existing Content panel. The

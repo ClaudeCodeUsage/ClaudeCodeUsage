@@ -164,7 +164,9 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
     };
     const content: ContentAnalysis = {
       categories: [
-        { key: 'assistantText', estimatedTokens: 300, charCount: 1_200, count: 1 },
+        { key: 'assistantText', estimatedTokens: 200, charCount: 800, count: 1 },
+        { key: 'userPrompts', estimatedTokens: 50, charCount: 200, count: 1 },
+        { key: 'assistantThinking', estimatedTokens: 50, charCount: 200, count: 1 },
         { key: 'toolResults', estimatedTokens: 100, charCount: 400, count: 1 },
       ],
       toolResultBreakdown: [{ key: 'Read', estimatedTokens: 100, charCount: 400, count: 1 }],
@@ -197,6 +199,7 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
       provider.currentProvider = targetProvider;
       for (const tab of tabs) {
         provider.currentTab = tab;
+        if (tab === 'content' || tab === 'insights') provider.selectTimeRange('30d');
         for (const cls of renderedClasses(provider.getMainContent())) {
           classes.add(cls);
         }
@@ -222,6 +225,7 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
       'all',
       'sessions',
       'projects',
+      'insights',
       'achievements',
       'settings',
     ]);
@@ -246,7 +250,11 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
     assert.match(agHtml, /id="tab-settings"/);
     assert.doesNotMatch(agHtml, /id="tab-branches"/);
     assert.doesNotMatch(agHtml, /id="tab-workflows"/);
-    assert.doesNotMatch(agHtml, /id="tab-insights"/);
+    assert.match(agHtml, /id="tab-insights"/);
+    provider.currentTab = 'insights';
+    const agInsights = provider.getMainContent();
+    assert.match(agInsights, /data-analysis-summary="antigravity"/);
+    assert.doesNotMatch(agInsights, /data-analysis-summary="claude"|synthetic prompt/);
     assert.match(agHtml, /id="tab-achievements"/);
 
     // Unpriced models show Unpriced hint + zero-IPC Last 30 Days hourly drilldown

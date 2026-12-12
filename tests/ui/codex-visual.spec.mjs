@@ -273,7 +273,7 @@ test('Codex summary leads with a clearly qualified API-equivalent cost', async (
   await expect(cards.first().locator('.value')).toHaveText(/^\$[\d,.]+$/);
   await expect(cards.first()).toHaveAttribute(
     'title',
-    /not a bill or subscription charge.*Priced model coverage: \d+%/,
+    /Estimate at API rates · Pricing coverage \d+%/,
   );
   await expect(cards.nth(1).locator('.label')).toHaveText('Processed');
   await expect(cards.nth(5).locator('.label')).toHaveText('Cache Hit Rate');
@@ -290,7 +290,7 @@ test('Codex model headlines use green API-equivalent prices while effort stays t
   await expect(modelPrice).toHaveText(/^\$[\d,.]+$/);
   await expect(modelPrice).toHaveAttribute(
     'title',
-    /not a bill or subscription charge.*Priced model coverage: 100%/,
+    /Estimate at API rates · Pricing coverage 100%/,
   );
   await expect(modelSummary).not.toContainText('Uncached usage');
   const expectedGreen = await page.evaluate(() => {
@@ -322,14 +322,14 @@ test('Codex shows an unpriced marker without hiding unknown-model token totals',
   const costText = await costValue.textContent();
   expect(costText).toBe('—');
   expect(costText).not.toContain('$');
-  await expect(costCard).toHaveAttribute('title', /Priced model coverage: 0%/);
+  await expect(costCard).toHaveAttribute('title', /Pricing coverage 0%/);
   const modelSection = page.locator('#overview .model-breakdown', {
     has: page.getByRole('heading', { name: 'Models', exact: true }),
   });
   await expect(modelSection.locator('summary .model-cost').first()).toHaveText('—');
   await expect(modelSection.locator('summary .model-cost').first()).toHaveAttribute(
     'title',
-    /Priced model coverage: 0%/,
+    /Pricing coverage 0%/,
   );
   await expect(
     page.locator('#overview [data-codex-today-hourly] .chart-content .hc-yaxis .hc-yval'),
@@ -648,7 +648,7 @@ test('Codex month chart defaults to API-equivalent cost and retains token switch
   await expect(mainChart.locator('.hc-barval').first()).toHaveText(/^(?:\$[\d,.]+|—)$/);
   await expect(mainChart.locator('.chart-bar[data-cost]').first()).toHaveAttribute(
     'title',
-    /Priced model coverage:/,
+    /Pricing coverage/,
   );
 });
 

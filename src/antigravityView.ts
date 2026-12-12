@@ -106,7 +106,7 @@ export const ANTIGRAVITY_COPY_EN: AntigravityViewCopy = {
   efforts: 'Reasoning effort',
   apiEquivalentCost: 'API-equivalent cost',
   apiEquivalentCostHelp:
-    'Estimated from indexed Antigravity tokens using custom or built-in official API pricing; unpriced models remain excluded. Pricing coverage: {coverage}.',
+    'Estimate at API rates · Pricing coverage {coverage}',
   unpriced: 'Unpriced',
   unpricedHint: 'Unpriced — set Custom Model Pricing in Settings',
   pricingSourceCustom: 'Custom price',

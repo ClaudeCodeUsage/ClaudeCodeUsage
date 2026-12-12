@@ -19,17 +19,16 @@ test('provider tabs include Antigravity (Beta) and support 4-tab keyboard naviga
   await expect(page.locator('#provider-tab-compare')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('Antigravity exposes its four domain tabs, the global ranges, and standalone Settings', async ({ page }) => {
+test('Antigravity exposes all five domain tabs, the global ranges, and standalone Settings', async ({ page }) => {
   await openAntigravity(page);
 
   for (const range of ['today', '7d', '30d', 'all']) await openOverviewRange(page, range);
-  await expect(page.locator('.tabs[role="tablist"]').getByRole('tab')).toHaveCount(4);
-  for (const tab of ['sessions', 'workspaces', 'achievements']) {
+  await expect(page.locator('.tabs[role="tablist"]').getByRole('tab')).toHaveCount(5);
+  for (const tab of ['sessions', 'workspaces', 'insights', 'achievements']) {
     await page.locator(`#tab-${tab}`).click();
     await expect(page.locator(`#${tab}`)).toHaveClass(/active/);
     await expect(page.locator(`#tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
   }
-  await expect(page.locator('#tab-insights')).toHaveCount(0);
   await page.locator('#tab-workspaces').click();
   await expect(page.locator('[data-workspace-tab="branches"], [data-workspace-tab="workflows"]')).toHaveCount(0);
   await page.locator('#tab-settings').click();
