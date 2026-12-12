@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, openClaude, openCodex, openCompare, openOverviewRange, selectTimeRange } from './support/app.mjs';
+import { test, expect, openAntigravity, openClaude, openCodex, openCompare, openOverviewRange, selectTimeRange } from './support/app.mjs';
 
 const fixture = 'navigation-three-provider';
 const custom = { kind: 'custom', startDate: '2026-07-18', endDate: '2026-07-20' };
@@ -138,6 +138,31 @@ test('time filters sit between domain tabs and data and keep an in-progress edit
   await expect(applied).toBeHidden();
 });
 
+for (const [provider, open, options] of [
+  ['claude', openClaude, { fixture: 'session-timezone-boundaries', timeZone: 'Pacific/Honolulu' }],
+  ['codex', openCodex, {}],
+  ['antigravity', openAntigravity, {}],
+]) {
+  test(`${provider} Sessions has a single date filter and ignores legacy ranges`, async ({ page }) => {
+    await open(page, options);
+    await openOverviewRange(page, 'all');
+    await page.locator('#tab-sessions').click();
+    const rows = page.locator('#sessions tr.sort-row');
+    const total = await rows.count();
+    expect(total).toBeGreaterThan(0);
+    await page.evaluate(() => localStorage.setItem('ccu.sessionRange', '7'));
+    await page.reload();
+    await waitForPanelUpdate(page, 'sessions');
+    await expect(preset(page, 'all')).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.locator('#sessions [data-group="range"], #sessions [data-range]').count()).toBe(0);
+    await expect(page.locator('#sessions tr.sort-row:visible')).toHaveCount(total);
+    await selectTimeRange(page, '7d');
+    await expect(page.locator('#sessions')).toBeVisible();
+    await selectTimeRange(page, 'all');
+    await expect(page.locator('#sessions tr.sort-row:visible')).toHaveCount(total);
+  });
+}
+
 test('global presets apply to the active panel and custom dates persist after reload', async ({ page }) => {
   await openCodex(page, { fixture, locale: 'en' });
   const ranges = page.getByRole('group', { name: 'Time range' });
@@ -199,10 +224,10 @@ test('global presets apply to the active panel and custom dates persist after re
   await expect(preset(page, 'custom')).toHaveAttribute('title', `${custom.startDate} – ${custom.endDate}`);
   await expect(page.locator('#tab-sessions')).toHaveAttribute('aria-selected', 'true');
 
-  await page.locator('#sessions .sess-filter-btn[data-range="7"]').click();
+  await page.locator('#sessions [data-session-sort]').selectOption('tokens-high');
   await expect(preset(page, 'custom')).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await expect(page.locator('#sessions .sess-filter-btn[data-range="7"]')).toHaveClass(/active/);
+  await expect(page.locator('#sessions [data-session-sort]')).toHaveValue('tokens-high');
   await expect(preset(page, 'custom')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#tab-sessions')).toHaveAttribute('aria-selected', 'true');
   await waitForPanelUpdate(page, 'sessions');

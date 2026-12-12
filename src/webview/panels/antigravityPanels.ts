@@ -525,11 +525,6 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
     const realSessionModels = allSessionModels.filter((model) => model !== 'checkpoint');
     const models = realSessionModels.length > 0 ? realSessionModels : allSessionModels;
     const filterBar = '<div class="sess-filters">' +
-      '<div class="sess-filter" data-group="range">' +
-      '<button class="sess-filter-btn active" data-range="all" data-action="sessionRange">' + this.escapeHtml(copy.all) + '</button>' +
-      '<button class="sess-filter-btn" data-range="7" data-action="sessionRange">' + this.escapeHtml(copy.last7Days) + '</button>' +
-      '<button class="sess-filter-btn" data-range="30" data-action="sessionRange">' + this.escapeHtml(copy.last30Days) + '</button>' +
-      '</div>' +
       '<div class="sess-filter" data-group="role">' +
       '<button class="sess-filter-btn active" data-role="all" data-action="sessionRole">' + this.escapeHtml(copy.allRoles) + '</button>' +
       '<button class="sess-filter-btn" data-role="root" data-action="sessionRole">' + this.escapeHtml(copy.rootRole) + '</button>' +
@@ -569,7 +564,6 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
         observedAt: session.lastTimestamp,
       });
       const mainRow = '<tr class="sort-row" data-session-row' + metadata + ' data-sort-time="' + session.lastTimestamp + '" ' +
-        'data-day-key="' + this.escapeHtml(activeDay) + '" ' +
         'data-sort-session="' + this.escapeHtml(session.shortId.toLowerCase()) + '" ' +
         'data-sort-role="' + this.escapeHtml(session.role) + '" ' +
         'data-sort-cost="' + session.apiEquivalent.equivalentUsd + '" ' +

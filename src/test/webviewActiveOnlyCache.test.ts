@@ -588,7 +588,7 @@ test('syncUiState sanitizes privacy-safe fields into bootstrap mirror and clears
       provider: 'claude',
       activeTab: 'sessions',
       timeRange: '7d',
-      sessionFilters: { mode: 'current', range: '7', role: 'root', signal: 'all', model: 'sonnet', compact: true },
+      sessionFilters: { mode: 'current', role: 'root', signal: 'all', model: 'sonnet', compact: true },
       openDetails: ['achievement:effort-breadth', 'overview:claude:quota'],
       scrollPositions: { 'claude:sessions': 320 },
       selectedMetric: 'cost',

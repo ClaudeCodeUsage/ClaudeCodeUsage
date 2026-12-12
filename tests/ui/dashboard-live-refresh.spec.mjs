@@ -92,8 +92,8 @@ test('a queued active-panel refresh preserves a newly hydrated tab and its focus
 
   await expect(sessions).toHaveAttribute('data-panel-hydrated', 'true');
   const sessionsTab = page.locator('#tab-sessions');
-  const rangeButton = sessions.locator('button[data-action="sessionRange"][data-range="7"]');
-  await rangeButton.focus();
+  const sort = sessions.locator('[data-session-sort]');
+  await sort.focus();
   await page.clock.runFor(650);
   await expect.poll(() => page.evaluate(() =>
     window.__ccuPostedMessages.find(message => message.command === 'dashboardDataPatchAck'),
@@ -101,7 +101,7 @@ test('a queued active-panel refresh preserves a newly hydrated tab and its focus
   await expect(sessionsTab).toHaveAttribute('aria-selected', 'true');
   await expect(sessions).toHaveAttribute('data-panel-hydrated', 'true');
   await page.clock.runFor(64);
-  await expect(rangeButton).toBeFocused();
+  await expect(sort).toBeFocused();
   await expect(sessions).toBeVisible();
 });
 

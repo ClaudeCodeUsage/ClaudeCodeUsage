@@ -48,17 +48,13 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         return copy.unknownRole;
       };
       const models = [...new Set(sessions.flatMap((session) => session.models))].sort();
-      const filterBar = '<div class="sess-filters"><div class="sess-filter" data-group="range">' +
-        '<button class="sess-filter-btn active" data-range="all" data-action="sessionRange">' + this.escapeHtml(copy.all) + '</button>' +
-        '<button class="sess-filter-btn" data-range="7" data-action="sessionRange">' + this.escapeHtml(copy.last7Days) + '</button>' +
-        '<button class="sess-filter-btn" data-range="30" data-action="sessionRange">' + this.escapeHtml(copy.last30Days) + '</button>' +
-        '</div>' + (models.length > 0
-          ? '<select class="sess-model-select" title="' + this.escapeHtml(copy.models) +
-            '" aria-label="' + this.escapeHtml(copy.models) + '" data-change="sessionModel">' +
-            '<option value="all">' + this.escapeHtml(copy.all + ' ' + copy.models) + '</option>' +
-            models.map((model) => '<option value="' + this.escapeHtml(model.toLowerCase()) + '">' + this.escapeHtml(model) + '</option>').join('') +
-            '</select>'
-          : '') + '</div>';
+      const filterBar = models.length > 0
+        ? '<div class="sess-filters"><select class="sess-model-select" title="' + this.escapeHtml(copy.models) +
+          '" aria-label="' + this.escapeHtml(copy.models) + '" data-change="sessionModel">' +
+          '<option value="all">' + this.escapeHtml(copy.all + ' ' + copy.models) + '</option>' +
+          models.map((model) => '<option value="' + this.escapeHtml(model.toLowerCase()) + '">' + this.escapeHtml(model) + '</option>').join('') +
+          '</select></div>'
+        : '';
       const subagentParents = new Set(
         (this.codexView?.recentThreads ?? sessions).flatMap((session) => session.role === 'subagent'
           ? [session.parentViewKey, session.rootTaskViewKey] : []),
@@ -88,7 +84,6 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
           observedAt: session.observedAt,
         });
         const mainRow = '<tr class="sort-row" data-session-row' + metadata + ' data-sort-time="' + session.observedAt + '" ' +
-          'data-day-key="' + this.escapeHtml(dateKey) + '" ' +
           'data-sort-session="' + this.escapeHtml(title.toLowerCase()) + '" ' +
           'data-sort-project="' + this.escapeHtml(project.toLowerCase()) + '" ' +
           'data-sort-role="' + this.escapeHtml(session.role) + '" ' +
@@ -283,7 +278,6 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       rows +=
         '<tr class="sort-row' + (foreign ? ' session-foreign' : '') + '" data-session-row' + metadata +
         ' data-sort-time="' + s.startTime.getTime() + '"' +
-        ' data-day-key="' + this.escapeHtml(this.configuredDateTimeParts(s.startTime).dayKey) + '"' +
         ' data-models="' + this.escapeHtml(rowModels.join('|').toLowerCase()) + '"' +
         ' data-has-subagent="' + (subagents.length > 0 ? '1' : '0') + '"' +
         ' data-has-compact="' + (compactCount > 0 ? '1' : '0') + '"' +
@@ -352,7 +346,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
     const th = (key: string, label: string, extraCls: string = ''): string =>
       '<th class="sortable' + (extraCls ? ' ' + extraCls : '') + '" data-sortkey="' + key + '">' + label + '</th>';
 
-    // Filter bar above the table: time range · project · signal · model · compact columns.
+    // Filter bar above the table: project · signal · model · compact columns.
     const total = sessions.length;
     const foreignCount = total - currentCount;
     const showToggle = !!workspacePath && currentCount > 0 && foreignCount > 0;
@@ -363,12 +357,6 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       .join('');
     const filterBar =
       '<div class="sess-filters session-filter-bar">' +
-      '<div class="sess-filter" data-group="range">' +
-        '<button class="sess-filter-btn active" data-range="all" data-action="sessionRange">' + this.escapeHtml(t.sessionFilterAll) + '</button>' +
-        '<button class="sess-filter-btn" data-range="today" data-action="sessionRange">' + this.escapeHtml(t.sessionRangeToday) + '</button>' +
-        '<button class="sess-filter-btn" data-range="7" data-action="sessionRange">' + this.escapeHtml(t.sessionRange7d) + '</button>' +
-        '<button class="sess-filter-btn" data-range="30" data-action="sessionRange">' + this.escapeHtml(t.sessionRange30d) + '</button>' +
-      '</div>' +
       (showToggle
         ? '<div class="sess-filter" data-group="project">' +
           '<button class="sess-filter-btn" data-mode="current" data-action="sessionFilter">' + this.escapeHtml(t.sessionFilterCurrent) + ' (' + currentCount + ')</button>' +

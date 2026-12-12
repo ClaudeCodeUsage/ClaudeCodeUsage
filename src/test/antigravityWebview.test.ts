@@ -139,6 +139,7 @@ test('Antigravity dashboard HTML uses only CSS classes rendered by Claude and re
       endTime: now,
       data: usage,
       peakContextTokens: 2_200,
+      compactCount: 1, // Exercise the shared session filter group through Claude signals.
     };
     const project: ProjectGroup = {
       groupName: 'ClaudeCodeUsage',

@@ -1,4 +1,4 @@
-import { test, expect, openClaude, openCodex, openOverviewRange } from './support/app.mjs';
+import { test, expect, openClaude, openCodex, openOverviewRange, selectTimeRange } from './support/app.mjs';
 
 async function dispatchDashboardDataPatch(
   page,
@@ -112,12 +112,12 @@ test('session range and model filters survive a full reload', async ({ page }) =
   await openCodex(page);
   await openOverviewRange(page, 'all');
   await page.locator('#tab-sessions').click();
-  await page.locator('#sessions .sess-filter-btn[data-range="7"]').click();
+  await selectTimeRange(page, '7d');
   await page.locator('#sessions .sess-model-select').selectOption('gpt-5.6-sol');
 
   await page.reload();
 
-  await expect(page.locator('#sessions .sess-filter-btn[data-range="7"]')).toHaveClass(/active/);
+  await expect(page.locator('[data-time-range="7d"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#sessions .sess-model-select')).toHaveValue('gpt-5.6-sol');
 });
 
@@ -131,21 +131,27 @@ test('session range filters use configured-zone civil days and survive reload', 
   await page.locator('#tab-sessions').click();
 
   const row = (title) => page.locator('#sessions tr.sort-row', { hasText: title });
-  await page.locator('#sessions .sess-filter-btn[data-range="today"]').click();
+  await page.evaluate(() => {
+    localStorage.setItem('ccu.sessionRange', 'today');
+    const state = JSON.parse(localStorage.getItem('__ccu-vscode-state') || '{}');
+    state.sessionFilters = { ...state.sessionFilters, range: 'today' };
+    localStorage.setItem('__ccu-vscode-state', JSON.stringify(state));
+  });
+  await selectTimeRange(page, 'today');
   await expect(row('Honolulu today')).toBeVisible();
   await expect(row('Honolulu yesterday')).toBeHidden();
 
-  await page.locator('#sessions .sess-filter-btn[data-range="7"]').click();
+  await selectTimeRange(page, '7d');
   await expect(row('Seven-day boundary inside')).toBeVisible();
   await expect(row('Seven-day boundary outside')).toBeHidden();
 
-  await page.locator('#sessions .sess-filter-btn[data-range="30"]').click();
+  await selectTimeRange(page, '30d');
   await expect(row('Thirty-day boundary inside')).toBeVisible();
   await expect(row('Thirty-day boundary outside')).toBeHidden();
 
   await page.reload();
 
-  await expect(page.locator('#sessions .sess-filter-btn[data-range="30"]')).toHaveClass(/active/);
+  await expect(page.locator('[data-time-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(row('Thirty-day boundary inside')).toBeVisible();
   await expect(row('Thirty-day boundary outside')).toBeHidden();
 });

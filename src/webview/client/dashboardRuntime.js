@@ -86,7 +86,7 @@ function ccuCollectPrivacySafeMirror() {
     var filters = state.sessionFilters;
     var model = filters.model;
     mirror.sessionFilters = {
-      mode: filters.mode, range: filters.range, role: filters.role, signal: filters.signal,
+      mode: filters.mode, role: filters.role, signal: filters.signal,
       compact: filters.compact,
       sort: isSessionSort(filters.sort) ? filters.sort : undefined,
       hasSubagents: typeof filters.hasSubagents === 'boolean' ? filters.hasSubagents : undefined,
@@ -812,39 +812,6 @@ function ccuFormatUsageDateKey(value, extra, monthly) {
   options.timeZone = 'UTC';
   return date.toLocaleDateString(__locale, options);
 }
-const __dayKeyFormatter = new Intl.DateTimeFormat('en-CA', __dateOpts({
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit'
-}));
-function ccuDayKey(value) {
-  var date = new Date(value);
-  if (isNaN(date.getTime())) { return ''; }
-  var parts = __dayKeyFormatter.formatToParts(date);
-  var year = '';
-  var month = '';
-  var day = '';
-  parts.forEach(function(part) {
-    if (part.type === 'year') { year = part.value; }
-    if (part.type === 'month') { month = part.value; }
-    if (part.type === 'day') { day = part.value; }
-  });
-  return year && month && day ? year + '-' + month + '-' + day : '';
-}
-function ccuRollingDaySet(count) {
-  var endKey = ccuDayKey(Date.now());
-  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(endKey);
-  var days = new Set();
-  if (!match || count <= 0) { return days; }
-  var end = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  for (var offset = 0; offset < count; offset++) {
-    var cursor = new Date(end.getTime());
-    cursor.setUTCDate(cursor.getUTCDate() - offset);
-    days.add(cursor.toISOString().slice(0, 10));
-  }
-  return days;
-}
-
 // Define basic functions
 function showProvider(provider, tab) {
   var current = ccuCurrentDashboardTab();
@@ -2279,13 +2246,11 @@ function viewConversation(btn) {
 
 function ccuSessState() {
   var pb = document.querySelector('.sess-filter[data-group="project"] .sess-filter-btn.active');
-  var rb = document.querySelector('.sess-filter[data-group="range"] .sess-filter-btn.active');
   var roleBtn = document.querySelector('.sess-filter[data-group="role"] .sess-filter-btn.active');
   var sigBtn = document.querySelector('.sess-filter[data-group="signal"] .sess-filter-btn.active');
   var ms = document.querySelector('.sess-model-select');
   return {
     project: pb ? pb.getAttribute('data-mode') : 'all',
-    range: rb ? rb.getAttribute('data-range') : 'all',
     role: roleBtn ? roleBtn.getAttribute('data-role') : 'all',
     signal: sigBtn ? sigBtn.getAttribute('data-signal') : 'all',
     model: ms ? ms.value : 'all'
@@ -2575,19 +2540,15 @@ function applySessionFilters() {
   ccuRenderSessionPills(filters, rows);
   let count = 0;
   var st = ccuSessState();
-  var dayCount = st.range === 'today' ? 1 : st.range === '7' ? 7 : st.range === '30' ? 30 : 0;
-  var allowedDays = dayCount > 0 ? ccuRollingDaySet(dayCount) : null;
   rows.forEach(function(tr) {
     var okProject = st.project === 'all' || !tr.classList.contains('session-foreign');
-    var rowDay = tr.getAttribute('data-day-key') || ccuDayKey(Number(tr.getAttribute('data-sort-time')));
-    var okTime = Boolean(filters.date) || !allowedDays || allowedDays.has(rowDay);
     var okRole = !st.role || st.role === 'all' || (tr.getAttribute('data-sort-role') || '') === st.role;
     var okSignal = !st.signal || st.signal === 'all' ||
       (st.signal === 'subagent' && tr.getAttribute('data-has-subagent') === '1') ||
       (st.signal === 'compact' && tr.getAttribute('data-has-compact') === '1');
     var okModel = st.model === 'all' || (tr.getAttribute('data-models') || '').split('|').indexOf(st.model) !== -1;
     const meta = ccuSessionRowMetadata(tr);
-    var visible = okProject && okTime && okRole && okSignal && okModel &&
+    var visible = okProject && okRole && okSignal && okModel &&
       (!meta || matchesSessionDrilldown(meta, filters, __ccuSessionQuery, hasSubagents));
     if (visible) count++;
     tr.style.display = visible ? '' : 'none';
@@ -2617,14 +2578,6 @@ function sessionFilter(btn) {
   var val = btn.getAttribute('data-mode');
   try { localStorage.setItem('ccu.sessionFilter', val); } catch (e) {}
   ccuUpdateSessionFilterState({ mode: val });
-  applySessionFilters();
-}
-function sessionRange(btn) {
-  if (!btn) { return; }
-  ccuSetActive(btn);
-  var val = btn.getAttribute('data-range');
-  try { localStorage.setItem('ccu.sessionRange', val); } catch (e) {}
-  ccuUpdateSessionFilterState({ range: val });
   applySessionFilters();
 }
 function sessionRole(btn) {
@@ -2669,7 +2622,6 @@ function restoreSessionFilter() {
     const sort = document.querySelector('[data-session-sort]');
     if (sort && isSessionSort(savedFilters.sort)) sort.value = savedFilters.sort;
     restoreSessionFilterButton('data-mode', savedFilters.mode || ccuGetLocalUiPreference('ccu.sessionFilter'));
-    restoreSessionFilterButton('data-range', savedFilters.range || ccuGetLocalUiPreference('ccu.sessionRange'));
     restoreSessionFilterButton('data-role', savedFilters.role || ccuGetLocalUiPreference('ccu.sessionRole'));
     restoreSessionFilterButton('data-signal', savedFilters.signal || ccuGetLocalUiPreference('ccu.sessionSignal'));
     var colsPref = typeof savedFilters.compact === 'boolean'
@@ -5031,7 +4983,6 @@ attachDashboardDelegation({
   toggleMonthlyDetail,
   toggleHourlyDetail,
   toggleClaudeAllTimeHourlyDetail,
-  sessionRange,
   sessionRole,
   sessionFilter,
   sessionSignal,
@@ -5091,7 +5042,6 @@ Object.assign(window, {
   resetAllSettings,
   requestLocalDataInventory,
   runLocalDataAction,
-  sessionRange,
   showProvider,
   showTab,
   ccuVerifyCanonicalPreview,

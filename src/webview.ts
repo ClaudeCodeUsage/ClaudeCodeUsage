@@ -1736,7 +1736,6 @@ export class UsageWebviewProvider {
       const filters = input.sessionFilters as Record<string, unknown>;
       const selected: NonNullable<WebviewUiStateMirror['sessionFilters']> = {};
       if (filters.mode === 'all' || filters.mode === 'current') selected.mode = filters.mode;
-      if (filters.range === 'all' || filters.range === 'today' || filters.range === '7' || filters.range === '30') selected.range = filters.range;
       if (filters.role === 'all' || filters.role === 'root' || filters.role === 'subagent') selected.role = filters.role;
       if (filters.signal === 'all' || filters.signal === 'subagent' || filters.signal === 'compact') selected.signal = filters.signal;
       if (

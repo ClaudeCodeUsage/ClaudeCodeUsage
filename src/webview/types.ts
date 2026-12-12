@@ -233,7 +233,6 @@ export interface WebviewUiStateMirror {
   sessionDrilldown?: Partial<Record<SettingProvider, SessionDrilldown>>;
   sessionFilters?: {
     mode?: string;
-    range?: string;
     role?: string;
     signal?: string;
     model?: string;

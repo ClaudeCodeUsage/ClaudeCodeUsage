@@ -36,7 +36,6 @@ export interface DashboardDelegationHandlers {
   toggleMonthlyDetail(month: string): void;
   toggleHourlyDetail(date: string): void;
   toggleClaudeAllTimeHourlyDetail(date: string, el: HTMLElement): void;
-  sessionRange(el: HTMLElement): void;
   sessionRole(el: HTMLElement): void;
   sessionFilter(el: HTMLElement): void;
   sessionSignal(el: HTMLElement): void;
@@ -201,9 +200,6 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         break;
       case 'toggleClaudeAllTimeHourlyDetail':
         if (arg) handlers.toggleClaudeAllTimeHourlyDetail(arg, el);
-        break;
-      case 'sessionRange':
-        handlers.sessionRange(el);
         break;
       case 'sessionRole':
         handlers.sessionRole(el);
