@@ -6,12 +6,12 @@ const require = createRequire(import.meta.url);
 const { EFFORT_PROCESSED, EFFORT_OUTPUT, EFFORT_ROOTS } = require('../../out/achievementCollaboration.js');
 const base = `http://127.0.0.1:${process.env.CCU_UI_TEST_PORT ?? 4173}`;
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
+const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr', 'fr'];
 const titles = {
   en: 'Effort usage and progress', 'de-DE': 'Denkstufen: Nutzung und Fortschritt',
   'zh-TW': '檔位用量與進度', 'zh-CN': '档位用量与进度', ja: '推論レベル別の使用量と進捗',
   ko: '추론 단계별 사용량과 진행률', 'pt-BR': 'Uso e progresso por esforço', id: 'Penggunaan dan progres per upaya',
-  tr: 'Düzeye göre kullanım ve ilerleme',
+  tr: 'Düzeye göre kullanım ve ilerleme', fr: 'Utilisation et progression par effort',
 };
 const card = page => page.locator('.achievement-card[data-achievement-key="effort-breadth"]');
 const stats = page => card(page).locator('.achievement-effort-statistics');
@@ -85,10 +85,10 @@ async function structure(page, locale = 'en') {
   await expect(stats(page).locator('[data-effort-progress]')).toHaveCount(18);
   await expect(stats(page).locator('[data-effort-joint-progress]')).toHaveCount(6);
   await expect(stats(page)).toContainText('USD');
-  await expect(stats(page)).not.toContainText('api-reference-2026-11-openai-v1');
+  await expect(stats(page)).not.toContainText('api-reference-');
   await expect(stats(page).locator('[data-achievement-reference]')).toHaveCount(1);
-  await expect(page.locator('#achievementMoneyReference [data-reference-provider="codex"]')).toContainText('api-reference-2026-11-openai-v1');
-  await expect(page.locator('#achievementMoneyReference [data-reference-provider="codex"]')).toContainText('2026-11-30');
+  await expect(page.locator('#achievementMoneyReference [data-reference-provider="codex"]')).toContainText('api-reference-2026-12-openai-v1');
+  await expect(page.locator('#achievementMoneyReference [data-reference-provider="codex"]')).toContainText('2026-12-13');
   expect(await stats(page).innerHTML()).not.toMatch(/private-effort|private-custom-model|sessionKey|parentSessionKey|gpt-6/);
   // This fixture publishes current statistics, not durable earned grants.
   await expect(card(page)).toHaveAttribute('data-achievement-earned', 'false');

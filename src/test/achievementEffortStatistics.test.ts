@@ -55,6 +55,15 @@ test('one full model prices multiple efforts with cache and reasoning counted on
   assert.equal(row([source]).boundState, 'exact');
 });
 
+test('GPT-6.3 Astra aliases price a single model across multiple Codex efforts', () => {
+  const source = file('astra', {
+    'gpt-6.3-astra': t(1_000_000, 100_000, 500_000),
+    'openai/gpt-6.3-astra': t(1_000_000, 100_000, 500_000),
+  }, { low: t(1_000_000, 100_000), high: t(1_000_000, 100_000, 1_000_000) });
+  assert.equal(row([source], 'low').microUsd, 12_000_000);
+  assert.equal(row([source], 'high').microUsd, 4_400_000);
+});
+
 test('explicit aliases of one complete model can price efforts; unknown lookalikes cannot', () => {
   const source = file('aliases', { 'gpt-6.1-sol': t(50, 1, 25), 'openai/gpt-6.1-sol': t(50, 1, 25) },
     { low: t(50, 1, 25), high: t(50, 1, 25) });

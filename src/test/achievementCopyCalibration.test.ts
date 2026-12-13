@@ -285,6 +285,7 @@ for (const locale of Object.keys(localeMarkers) as Array<keyof typeof localeMark
     assert.match(copy.units.weeks, /4\+/);
     assert.match(copy.units.weeks, markers.closed);
     assert.match(copy.units.weeks, markers.each);
+    if (locale === 'fr') assert.match(copy.units.weeks, /jours, chacun avec/);
     assert.match(copy.units.weeks, million);
     assert.match(copy.units.weeks, markers.output);
     assert.match(copy.units.weeks, markers.monday);

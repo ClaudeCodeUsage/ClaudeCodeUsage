@@ -146,7 +146,7 @@ test('retired source and OFF reject queued monetary provenance with no later rep
     assert.equal(h.host.usageAchievementReceipts.has('claude-api-total-bronze'),false);
   });
 });
-test('real Codex worker and facade deliver a frozen cumulative money receipt; warm refresh has zero bodies',async()=>owner(async h=>{
+test('real Codex worker and facade deliver a cumulative money receipt after switching to GPT-6.3 Astra; warm refresh has zero bodies',async()=>owner(async h=>{
   const workerStart=systemNow();h.clock(workerStart);
   const workerDay=new Date(workerStart).toISOString().slice(0,10);
   const root=path.join(h.root,'codex-source');await mkdir(path.join(root,'sessions'),{recursive:true});
@@ -170,7 +170,9 @@ test('real Codex worker and facade deliver a frozen cumulative money receipt; wa
     assert.equal(cold.snapshot.currentManifestVerified,true);assert.equal(cold.snapshot.coverage.complete,true);
     const first=await h.host.beginCodexAchievementObservation(()=>true);assert.equal(first?.window,undefined);accept(cold,first);await settle(h.host);
     h.clock(systemNow());const handle=await h.host.beginCodexAchievementObservation(()=>true);assert.ok(handle?.window);
-    await appendFile(log,token(50_000_000,1_000_000,handle.window.through));
+    // USD 98 of GPT-6 Sol plus USD 2 of GPT-6.3 Astra reaches the bronze threshold.
+    await appendFile(log,JSON.stringify({type:'turn_context',payload:{model:'gpt-6.3-astra',effort:'high'}})+'\n'+
+      token(49_250_000,250_000,handle.window.through));
     const live=await provider.refresh('foreground',undefined,true,handle.window);
     assert.equal(live.diagnostic?.bodyReads,1);assert.equal(live.achievementUsageDelta?.money?.openai?.microUsd,2_000_000,
       JSON.stringify({delta:live.achievementUsageDelta,diagnostic:live.diagnostic,quality:live.snapshot.qualityFlags,
@@ -178,7 +180,7 @@ test('real Codex worker and facade deliver a frozen cumulative money receipt; wa
     accept(live,handle);await settle(h.host);
     const row=(await loadAchievementRecords(h.file))?.records.find(r=>r.id==='codex-api-total-bronze');
     assert.ok(row);assert.equal(row.origin,'usage');assert.equal(row.unread,true);assert.equal(row.recordedDay,workerDay);
-    assert.equal(row.referencePricebook,'api-reference-2026-11-openai-v1');
+    assert.equal(row.referencePricebook,'api-reference-2026-12-openai-v1');
     assert.equal((await provider.refresh('foreground')).diagnostic?.bodyReads,0);
   } finally {await provider.dispose();}
 }));

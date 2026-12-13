@@ -70,7 +70,7 @@ test('quota format offers compact presets and reveals template syntax only for c
   });
 });
 
-for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr']) {
+for (const locale of ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr', 'fr']) {
   test(`${locale} quota format remains usable at narrow width`, async ({ page }) => {
     await openClaude(page, { locale, width: 360, height: 800 });
     await page.locator('#tab-settings').click();

@@ -10,6 +10,7 @@ Claude Code, Codex ve Antigravity kullanımını yerel günlüklerden gösteren 
 - Projeler sekmesi seçilen 30 veya 90 günlük dönemi, dizine eklenen belirteçlerin ara toplamını ve kapsamı grafiklerin üstünde gösterir. Tarihler yeniden eskiye sıralanır. Gün, hafta ve ay ölçekleri kullanılabilir. Kısmi veri, bilinmeyen değer ve doğrulanmış sıfır ayrı gösterilir.
 - Isı haritası tutarlarında standart ve kompakt düzenler vardır. Tutarlar her sağlayıcı için ayrı gösterilir. Ayarlar değişirse dışa aktarmadan önce yeni önizleme oluşturun.
 - Yedi günlük hacim ve tutar başarıları tamamlanmış, art arda yedi yerel takvim gününü kullanır. Önceki kuralla kazanılan rozetlerin ilk kayıt tarihi korunur.
+- Codex’te GPT-6.3 Astra kullanımı, API eşdeğeri tutara dayalı başarılara ve akıl yürütme düzeyine göre maliyet dökümüne dahildir. Kazanılan rozetlerin ilk kaydındaki tarife korunur.
 - Claude, Codex ve Antigravity analiz ekranları önce seçilen dönemin temel ölçümlerini, ardından gözlemleri, kanıtları ve önerileri gösterir. Saat başına çıkış ve kullanım değişimi tanılamaları varsayılan olarak kapalıdır.
 - `codex.statusBarUsageFormat` ile giriş, çıkış ve önbellek kullanımını durum çubuğunda birlikte gösterebilirsiniz. Alanı boş bırakırsanız mevcut ölçüt kullanılır. [Biçim ayrıntıları](CHANGELOG.md)
 

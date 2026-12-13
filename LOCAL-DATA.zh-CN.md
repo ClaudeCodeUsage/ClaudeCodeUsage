@@ -409,10 +409,8 @@ import-only 处理，不生成实时日期或提示。所有错误结果的清�
   有界旧文件边界只含派生存储的
   代次／序号／签名；最多 48 条旧规则记录保存已获的 21 个改变过的模型／团队／effort／
   彩虹条件，未知日期仍未知，不证明新规则。金额记录可含公开固定参考价版本，不含个人金额。
-  读取接收供应商当前价表及 `achievementReferenceBooks.ts` 中三个明确已发布的 v1 标签：
-  Claude 的 `api-reference-2026-10-anthropic-v1`、
-  `api-reference-2026-10-aws-bedrock-in-region-v1`，及 Codex 的
-  `api-reference-2026-10-openai-v1`。当前价表改变不重标已存记录；新增 `append` 和
+  读取时接受供应商当前价表及 `achievementReferenceBooks.ts` 为该供应商明确列出的版本，
+  包括 Codex 在 2026 年 10 月及 11 月的价表。当前价表改变不重标已存记录；新增 `append` 和
   `recordUsage` 草稿要求当前供应商价表，可读历史不授权新授奖。登记不新增价格、ID、
   存储字段或 schema，不按字符串模式放行未来价表。未知且非当前的价表安全拒绝，
   整个封套保留不动，清除全部也不改写；精确删除范围不扩大。
@@ -462,8 +460,11 @@ import-only 处理，不生成实时日期或提示。所有错误结果的清�
 仅允许明确的 `global`、`us`、`eu`、`jp`、`apac`、`in` Anthropic 前缀，拒绝 `xx`；
 已识别但无固定价格的命名家族标签仍未定价，不增加定价覆盖，也不证明上游型号身份。
 
-数值评估复用已物化索引。六个 API 等价成就主题使用带版本固定美元参考价
-（`api-reference-2026-10-{backend}-v1`，2026-10-09）、精确已知型号及完整组件价格
+2026-12-13 的 Codex 参考价表（`api-reference-2026-12-openai-v1`）为金额成就和推理档位统计
+新增 `gpt-6.3-astra` 和 `openai/gpt-6.3-astra`。按标准短上下文费率，每百万令牌的非缓存输入、
+缓存输入和输出价格分别为 8、0.40 和 40 美元。[OpenAI 型号定价](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+
+数值评估复用已物化索引。API 等价成就主题使用带版本固定美元参考价、精确已知型号及完整组件价格
 （含已知 Claude 缓存写入 TTL）；覆盖累计已定价小计、当前数据时区
 的已闭合连续七天峰值（见下文未发布迁移）及一个 Claude 会话／核验 Codex 任务树。已定价子集只证明下界，
 不是账单；金额历史静默。只有每家供应商四个累计金额等级可由已接受的原生 Claude／

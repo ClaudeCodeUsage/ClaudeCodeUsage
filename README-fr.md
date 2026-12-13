@@ -10,6 +10,7 @@ Une extension VS Code qui affiche l’utilisation de Claude Code, Codex et Antig
 - L’onglet Projets affiche la période de 30 ou 90 jours choisie, le sous-total des tokens indexés et la couverture au-dessus des graphiques. Les dates vont du plus récent au plus ancien. Les échelles jour, semaine et mois sont disponibles. Les données partielles, les valeurs inconnues et les zéros vérifiés sont distingués.
 - Les montants de la heatmap ont une disposition standard et une disposition compacte. Ils sont affichés séparément pour chaque fournisseur. Si les paramètres changent, régénérez l’aperçu avant d’exporter.
 - Les succès de volume et de montant sur sept jours s’appuient sur sept jours calendaires locaux consécutifs et terminés. Les badges obtenus avec l’ancienne règle conservent leur date de premier enregistrement.
+- Codex inclut GPT-6.3 Astra dans les montants équivalents à l’API pour les succès et dans les coûts par niveau d’effort de raisonnement. Les badges déjà obtenus conservent leur tarif de référence.
 - Les vues d’analyse de Claude, Codex et Antigravity présentent d’abord les mesures de base de la période choisie, puis les constats, les preuves et les recommandations. Les diagnostics de sortie par heure et de variation de l’utilisation sont désactivés par défaut.
 - Avec `codex.statusBarUsageFormat`, vous pouvez afficher ensemble l’entrée, la sortie et l’utilisation du cache dans la barre d’état. Si le champ est vide, la métrique existante est utilisée. [Détail du format](CHANGELOG.md)
 
@@ -161,7 +162,7 @@ Pour les versions correctives, consultez [CHANGELOG.md](CHANGELOG.md).
 2. Dans la palette de commandes, exécutez **Claude Code Usage: Show Usage Details**, ou cliquez sur l’élément d’utilisation de la barre d’état.
 3. Si votre VS Code est en français, l’option par défaut `auto` détecte le français. Pour le choisir manuellement, ajoutez `"claudeCodeUsage.language": "fr"` à `settings.json` de VS Code.
 
-Les options de langue prises en charge sont `auto`, `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`, `pt-BR`, `id`, `tr` et `fr`. Dans le tableau de bord, **Paramètres → Général → Fuseau horaire des dates** permet de choisir **(UTC+01:00) Paris**. Les dates et les périodes d’utilisation suivent alors les règles IANA `Europe/Paris`.
+Les options de langue prises en charge sont `auto`, `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`, `pt-BR`, `id`, `tr` et `fr`. Dans le tableau de bord, **Paramètres → Général → Fuseau horaire des dates** permet de choisir **Paris**. Les dates et les périodes d’utilisation suivent alors les règles du fuseau `Europe/Paris`, y compris les changements d’heure.
 
 ## Configuration
 
