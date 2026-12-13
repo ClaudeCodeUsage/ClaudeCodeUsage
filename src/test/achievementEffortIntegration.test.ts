@@ -131,9 +131,8 @@ test('actual Codex snapshot owner publishes six bounded effort rows from canonic
   assert.equal(calls.effort, 1);
   assert.equal(calls.files[0], snapshot.files, 'reuse the canonical aggregate census');
   assert.deepEqual(Object.keys(result).sort(), ['pricingVersion', 'referenceDate', 'rows']);
-  assert.equal(result.referenceDate, '2026-11-30');
-  assert.equal(typeof result.pricingVersion, 'string');
-  assert.ok(result.pricingVersion.length > 0);
+  assert.equal(result.referenceDate, '2026-12-13');
+  assert.equal(result.pricingVersion, 'api-reference-2026-12-openai-v1');
   const keys = ['effort', 'processed', 'output', 'qualifyingRoots', 'microUsd', 'amountPositive',
     'pricedTokens', 'unpricedTokens', 'pricingCoverage', 'status', 'valid', 'boundState'].sort();
   for (const row of result.rows) assert.deepEqual(Object.keys(row).sort(), keys);

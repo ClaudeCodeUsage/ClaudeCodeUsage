@@ -6,6 +6,11 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Fixed
+
+- **Codex achievement pricing** — GPT-6.3 Astra now counts toward API-equivalent achievements and cost totals by reasoning effort. Previously earned badges keep their original price reference. ([@ramazansancar](https://github.com/ramazansancar))
+  中文：Codex 的 API 等值金额成就及各推理档位的费用统计已包含 GPT-6.3 Astra。已获得的徽章保留原参考价版本。
+
 ## [2.6.0] - 2026-12-13
 
 ### Added
