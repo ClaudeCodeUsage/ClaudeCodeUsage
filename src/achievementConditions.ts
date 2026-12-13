@@ -124,6 +124,19 @@ const templates: Record<SupportedLanguage, ConditionTemplates> = {
     claudeEffortSpectrum: 'Cada nível Effort reconhecido do Claude (low, medium, high, xhigh, max) com ≥5 sessões distintas com saída.',
     claudeSkillCraft: 'Por sessão Claude deduplicada: ≥1 invocação de skill, plugin ou workflow com saída positiva.',
   },
+  fr: {
+    team: (n, output) => `Par tâche\u00A0: ≥${n} sous-agents distincts, chacun avec ≥${output} tokens de sortie\u00A0; la session principale a une sortie.`,
+    participation: 'Chaque sous-agent distinct\u00A0: ≥5K tokens de sortie.',
+    models: (n, output) => `Par tâche\u00A0: ≥${n} modèles reconnus distincts, chacun avec ≥${output} tokens de sortie. Les alias de modèle comptent une seule fois.`,
+    effort: (processed, output, tasks) => `Par niveau d’effort\u00A0: ≥${processed} tokens traités et ≥${output} tokens de sortie sur ≥${tasks} tâches racines distinctes. Regroupez d’abord par tâche et par niveau\u00A0; ne comptez que les tâches avec sortie à ce niveau.`,
+    rainbow: 'Par famille reconnue (dont Fable 5/5.1 pris en charge)\u00A0: ≥10M tokens traités et ≥20K tokens de sortie. Les alias de famille comptent une seule fois.',
+    evidence: 'Utilisation vérifiée et dédupliquée uniquement\u00A0; relecteurs d’approbation exclus.',
+    roots: 'Tâches principales dont la propriété est vérifiable dans les journaux et avec une utilisation de modèle reconnue. Une tâche et ses sous-agents comptent une seule fois ensemble\u00A0; cela ne signifie pas que la tâche est terminée.',
+    claudeCacheMastery: 'Par session Claude dédupliquée\u00A0: ≥50K tokens d’entrée au total, taux de cache hit ≥80\u00A0% et sortie positive.',
+    claudeSubagentOrchestrator: 'Par session Claude parente\u00A0: sortie positive et ≥2 transcriptions de sous-agents distincts avec sortie.',
+    claudeEffortSpectrum: 'Chaque niveau d’effort Claude reconnu (low, medium, high, xhigh, max) étayé par ≥5 sessions distinctes avec sortie.',
+    claudeSkillCraft: 'Par session Claude dédupliquée\u00A0: ≥1 tag de skill, de plugin ou de workflow invoqué et sortie positive.',
+  },
   id: {
     team: (n, output) => `Setiap tugas: ≥${n} subagen berbeda, tiap subagen dengan ≥${output} token output; sesi utama memiliki output.`,
     participation: 'Setiap subagen berbeda: ≥5K token output.',
@@ -195,6 +208,7 @@ const conditions: Record<SupportedLanguage, Partial<Record<AchievementId, string
   ko: conditionsFor(templates.ko),
   'pt-BR': conditionsFor(templates['pt-BR']),
   id: conditionsFor(templates.id),
+  fr: conditionsFor(templates.fr),
 };
 
 /** Pure detail/SVG copy lookup; unknown locales use English, other IDs have no condition. */

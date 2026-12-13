@@ -623,6 +623,7 @@ test('provider and Codex view copy is complete in every UI locale', () => {
     'pt-BR',
     'id',
     'tr',
+    'fr',
   ];
   const previous = I18n.getCurrentLanguage();
   const tokenTerms: Record<SupportedLanguage, readonly string[]> = {
@@ -635,6 +636,7 @@ test('provider and Codex view copy is complete in every UI locale', () => {
     'de-DE': ['Eingabe ohne Cache', 'Nutzung ohne Cache', 'Verarbeitet', 'Eingabe', 'Gecachte Eingabe', 'Ausgabe', 'Reasoning'],
     tr: ['Önbelleksiz giriş', 'Önbelleksiz kullanım', 'İşlenen', 'Giriş', 'Önbelleğe alınmış giriş', 'Çıkış', 'Akıl yürütme'],
     id: ['Input tanpa cache', 'Penggunaan tanpa cache', 'Diproses', 'Input', 'Input cache', 'Output', 'Penalaran'],
+    fr: ['Entrée hors cache', 'Utilisation hors cache', 'Traités', 'Entrée', 'Entrée en cache', 'Sortie', 'Raisonnement'],
   };
   const equivalentCostLabels: Record<SupportedLanguage, string> = {
     en: 'API-equivalent cost',
@@ -646,6 +648,7 @@ test('provider and Codex view copy is complete in every UI locale', () => {
     'pt-BR': 'Custo equivalente de API',
     tr: 'API eşdeğeri maliyet',
     id: 'Biaya ekuivalen API',
+    fr: 'Coût équivalent API',
   };
   try {
     for (const language of languages) {
@@ -711,6 +714,8 @@ test('provider and Codex view copy is complete in every UI locale', () => {
           'clearFilters',
           'activeFilters',
         ] as const) {
+          // French shares these exact words with English ("Parent", "Sessions"), so they are not a fallback.
+          if (language === 'fr' && (key === 'parentThread' || key === 'sessions')) continue;
           assert.notEqual(
             providers.codex[key],
             CODEX_COPY_EN[key],

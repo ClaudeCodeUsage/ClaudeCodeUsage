@@ -1,6 +1,6 @@
 # Claude Code Usage
 
-🌐 **Dil**: [Ana sayfa](README.md) · [English](README-en.md) · [Deutsch](README-de-DE.md) · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [Português (Brasil)](README-pt-BR.md) · [Bahasa Indonesia](README-id.md) · **Türkçe**
+🌐 **Dil**: [Ana sayfa](README.md) · [English](README-en.md) · [Deutsch](README-de-DE.md) · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [Português (Brasil)](README-pt-BR.md) · [Bahasa Indonesia](README-id.md) · **Türkçe** · [Français](README-fr.md)
 
 Claude Code, Codex ve Antigravity kullanımını yerel günlüklerden gösteren bir VS Code uzantısı. Durum çubuğundan özete, kullanım panelinden model, oturum ve proje ayrıntılarına ulaşabilirsiniz.
 
@@ -157,7 +157,7 @@ Düzeltme sürümleri için [CHANGELOG.md](CHANGELOG.md) dosyasına bakın.
 2. Komut Paleti'nden **Claude Code Usage: Show Usage Details** komutunu çalıştırın veya durum çubuğundaki kullanım öğesine tıklayın.
 3. Türkçe VS Code kullanıyorsanız varsayılan `auto` seçeneği Türkçeyi algılar. Elle seçmek için VS Code `settings.json` dosyasına `"claudeCodeUsage.language": "tr"` ekleyin.
 
-Desteklenen dil seçenekleri `auto`, `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`, `pt-BR`, `id` ve `tr` değerleridir. Panelde **Ayarlar → Genel → Tarihler için saat dilimi** alanındaki **Yaygın** grubundan **(UTC+03:00) İstanbul** seçilebilir. Tarih ve kullanım dönemleri için IANA `Europe/Istanbul` kuralları kullanılır.
+Desteklenen dil seçenekleri `auto`, `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`, `pt-BR`, `id`, `tr` ve `fr` değerleridir. Panelde **Ayarlar → Genel → Tarihler için saat dilimi** alanındaki **Yaygın** grubundan **(UTC+03:00) İstanbul** seçilebilir. Tarih ve kullanım dönemleri için IANA `Europe/Istanbul` kuralları kullanılır.
 
 ## Yapılandırma
 

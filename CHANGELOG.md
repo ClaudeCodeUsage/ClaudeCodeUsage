@@ -6,6 +6,11 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+- **French language support** — select `fr` or follow the VS Code display
+  language with `auto` (`fr` and `fr-*`). Includes the French README edition
+  and the localized extension manifest strings.
+
 ## [2.6.0] - 2026-12-13
 
 ### Added

@@ -30,7 +30,8 @@ bar. See [features](#features-at-a-glance), [privacy](#privacy),
 [한국어](README-ko.md) ·
 [Português (Brasil)](README-pt-BR.md) ·
 [Bahasa Indonesia](README-id.md) ·
-[Türkçe](README-tr.md)
+[Türkçe](README-tr.md) ·
+[Français](README-fr.md)
 
 ---
 
@@ -637,7 +638,7 @@ for **`Claude Code Usage`**:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `language` | `"auto"` | UI language: `auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr`. |
+| `language` | `"auto"` | UI language: `auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr` / `fr`. |
 | `dataDirectory` | `""` | Custom Claude data dir; empty = auto-detect. |
 | `codex.dataDirectory` | `""` | Custom Codex home; empty = `CODEX_HOME` or `~/.codex`. |
 

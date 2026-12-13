@@ -1,6 +1,6 @@
 # Claude Code Usage
 
-🌐 **Sprache**: [Hauptseite](README.md) · [English](README-en.md) · **Deutsch** · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [Português (Brasil)](README-pt-BR.md) · [Bahasa Indonesia](README-id.md) · [Türkçe](README-tr.md)
+🌐 **Sprache**: [Hauptseite](README.md) · [English](README-en.md) · **Deutsch** · [繁體中文](README-zh-TW.md) · [简体中文](README-zh-CN.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [Português (Brasil)](README-pt-BR.md) · [Bahasa Indonesia](README-id.md) · [Türkçe](README-tr.md) · [Français](README-fr.md)
 
 **Lokale Nutzungsübersicht für Claude Code und Codex in der VS-Code-Statusleiste.**
 Die Erweiterung liest lokale Nutzungsprotokolle und zeigt Anbieter-Daten mit

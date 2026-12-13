@@ -445,6 +445,59 @@ Benzer iki görevi karşılaştırın. Çıkış belirteçlerine ve araç çağr
 sonucun doğruluğunu da denetleyin. Bu örnekteki sayılar temsili.
 `;
 
+const FR = `## Résumé
+
+Sur les 30 derniers jours, **les sorties de l’assistant et les résultats
+d’outils dominent vos dépenses** (≈68\u00A0% au total), alors que vos propres
+prompts n’en représentent que ≈11\u00A0%. Le schéma\u00A0: des prompts courts et
+exploratoires comme *« regarde un peu... »* déclenchent plusieurs appels
+Read/Grep qui gonflent les tokens de sortie.
+
+Le principal levier est **la précision du prompt**, pas « utiliser un modèle plus petit ».
+
+## Réécritures concrètes
+
+### 1. Le cadrage « explore d’abord »
+
+**Avant\u00A0:** *« Regarde le module d’authentification et dis-moi ce qui se passe. »*
+
+**Après\u00A0:** *« Dans \`src/auth/session.ts\`, \`refreshToken()\` renvoie un 401
+par intermittence en production. Lis ce fichier et ses appelants directs, puis
+propose un correctif. Ne résume pas tout le module. »*
+
+Pourquoi\u00A0: on énonce le *symptôme*, on nomme le *périmètre* et on évite un résumé inutile.
+
+### 2. Dérive de périmètre en cours de tâche
+
+**Avant\u00A0:** *« Peux-tu aussi vérifier que les tests passent toujours\u00A0? Ajouter un test pour
+le cas limite dont on a parlé\u00A0? »*
+
+**Après\u00A0:** *« Ajoute **un seul** test pour le cas du tableau vide dans \`parseConfig\`.
+Lance uniquement \`npm test -- parseConfig.test.ts\`. N’ajoute pas de tests sans rapport. »*
+
+Pourquoi\u00A0: on borne la modification, la commande de test et la surface touchée.
+
+### 3. « Fais au mieux »
+
+**Avant\u00A0:** *« Refactorise ça comme tu le juges le plus propre. »*
+
+**Après\u00A0:** *« Extrais la logique de nouvelle tentative de \`processBatch\` dans un
+helper \`retryWithBackoff\`. Ne change rien d’autre. Ne renomme pas
+les variables. »*
+
+Pourquoi\u00A0: on donne à Claude une seule frontière de décision, pas une douzaine.
+
+## Économies plus modestes
+
+- **La part de lecture du cache est de 41\u00A0%**\u00A0: c’est bien. Ne la cassez pas en modifiant
+  CLAUDE.md en pleine session\u00A0; modifiez-le plutôt entre deux sessions.
+- **Contexte moyen en fin de session\u00A0: 89k tokens.** Au-delà de ~140k, chaque tour
+  coûte exponentiellement plus cher\u00A0: démarrez des sessions neuves plus tôt.
+- **Haiku 4.5 apparaît dans 0\u00A0% de vos sessions.** Pour les tâches triviales de
+  reformatage, de commentaire ou d’« explication d’une ligne », il coûte ~1/15 de Sonnet 4.6
+  et la qualité suffit.
+`;
+
 const BODIES: Record<SupportedLanguage, string> = {
   'en': EN,
   'zh-CN': ZH_CN,
@@ -454,7 +507,8 @@ const BODIES: Record<SupportedLanguage, string> = {
   'de-DE': DE,
   'pt-BR': PT_BR,
   'id': ID,
-  'tr': TR
+  'tr': TR,
+  'fr': FR
 };
 
 /** Demo body for the user's UI language; falls back to English. */

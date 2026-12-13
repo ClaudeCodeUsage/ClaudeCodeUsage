@@ -1,0 +1,7 @@
+{
+  "ccu.companion.title": "Compagnon d’utilisation",
+  "ccu.command.switchStatusBarProvider": "Changer de fournisseur de la barre d’état",
+  "ccu.command.refreshAllQuotas": "Actualiser tous les quotas",
+  "ccu.command.openDashboardSettings": "Ouvrir les paramètres du tableau de bord",
+  "ccu.command.exportUsageData": "Exporter les données d’utilisation (CSV / JSON)"
+}

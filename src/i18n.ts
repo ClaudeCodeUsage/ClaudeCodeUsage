@@ -94,6 +94,8 @@ function requireLocaleModule(lang: SupportedLanguage): { default?: LocaleBundle;
       return require('./i18n/locales/id');
     case 'tr':
       return require('./i18n/locales/tr');
+    case 'fr':
+      return require('./i18n/locales/fr');
   }
 }
 
@@ -380,6 +382,8 @@ export class I18n {
         return 'Türkçe (Turkish)';
       case 'id':
         return 'Bahasa Indonesia (Indonesian)';
+      case 'fr':
+        return 'Français (French)';
       case 'en':
       default:
         return 'English';
@@ -467,6 +471,7 @@ export class I18n {
     if (locale === 'pt' || locale.startsWith('pt-')) return 'pt-BR';
     if (locale === 'tr' || locale.startsWith('tr-')) return 'tr';
     if (locale === 'id' || locale.startsWith('id-')) return 'id';
+    if (locale === 'fr' || locale.startsWith('fr-')) return 'fr';
 
     return 'en';
   }

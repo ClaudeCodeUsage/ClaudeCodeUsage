@@ -25,6 +25,7 @@ const minimalEntries = [
   'extension/out/i18n/locales/pt-BR.js',
   'extension/out/i18n/locales/id.js',
   'extension/out/i18n/locales/tr.js',
+  'extension/out/i18n/locales/fr.js',
   'extension/out/webview-assets/dashboard.css',
   'extension/out/webview-assets/dashboard.js',
   'extension/out/webview-assets/companion.css',

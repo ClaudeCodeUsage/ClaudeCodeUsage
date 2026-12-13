@@ -1,6 +1,6 @@
 # Claude Code Usage
 
-🌐 **Bahasa**: [🏠 Main](README.md) | [English](README-en.md) | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | [日本語](README-ja.md) | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | **Bahasa Indonesia** | [Türkçe](README-tr.md)
+🌐 **Bahasa**: [🏠 Main](README.md) | [English](README-en.md) | [Deutsch](README-de-DE.md) | [繁體中文](README-zh-TW.md) | [简体中文](README-zh-CN.md) | [日本語](README-ja.md) | [한국어](README-ko.md) | [Português (Brasil)](README-pt-BR.md) | **Bahasa Indonesia** | [Türkçe](README-tr.md) | [Français](README-fr.md)
 
 ---
 
@@ -210,7 +210,7 @@ Pilih `tr` untuk bahasa Turki atau biarkan `auto` mengikuti VS Code. Daftar zona
 
 Buka Settings (`Ctrl+,`) dan cari **`Claude Code Usage`**. Semua pengaturan bersifat opsional. Yang paling berguna:
 
-- `language` — bahasa UI (`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr`).
+- `language` — bahasa UI (`auto` / `en` / `de-DE` / `zh-TW` / `zh-CN` / `ja` / `ko` / `pt-BR` / `id` / `tr` / `fr`).
 - `timezone` — zona waktu IANA untuk tampilan tanggal (mis. `Asia/Jakarta`).
 - `usageLimitTracking` — tampilkan indikator kuota 5 jam / mingguan yang sebenarnya.
 - `showCost` / `showContext` — nyalakan/matikan item biaya dan indikator pengisian jendela konteks (seperti `/context`) di status bar.
