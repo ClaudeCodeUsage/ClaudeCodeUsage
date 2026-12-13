@@ -15,7 +15,7 @@ export interface AchievementMoneyRates {
 }
 export interface AchievementMoneyPricebook {
   readonly version: string;
-  readonly referenceDate: '2026-11-30';
+  readonly referenceDate: '2026-11-30' | '2026-12-13';
   readonly backend: AchievementMoneyBackend;
   readonly rateUnit: 'usd-per-million-tokens';
   readonly rounding: 'floor-after-sum';
@@ -62,7 +62,7 @@ const anthropic: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze
   'claude-haiku-4-5': native('1', '5', '0.1', '1.25', '2'),
   'claude-3-5-haiku-20241022': native('0.8', '4', '0.08', '1', '1.6'),
 });
-const openaiPrices: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
+const novemberOpenaiPrices: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
   'gpt-6.2-astra': openai('8', '40', '0.4'),
   'gpt-6.2-sol': openai('2', '10', '0.1'),
   'gpt-6.1-terra': openai('1', '5', '0.05'),
@@ -87,6 +87,13 @@ const openaiPrices: Readonly<Record<string, AchievementMoneyRates>> = Object.fre
   'gpt-4o-mini': openai('0.15', '0.6', '0.075'),
   'o3': openai('2', '8', '0.5'),
   'o4-mini': openai('1.1', '4.4', '0.275'),
+});
+// Only the December Codex book adds GPT-6.3 Astra. Claude's November
+// references also price OpenAI proxy models and must keep their original set.
+// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+const decemberOpenaiPrices = Object.freeze({
+  ...novemberOpenaiPrices,
+  'gpt-6.3-astra': openai('8', '40', '0.4'),
 });
 const regionalOpus = native('5.5', '27.5', '0.55', '6.875', '11');
 const regionalSonnet = native('3.3', '16.5', '0.33', '4.125', '6.6');
@@ -126,10 +133,6 @@ for (const model of Object.keys(anthropic)) {
   aliasEntries[model] = model;
   aliasEntries[`anthropic/${model}`] = model;
 }
-for (const model of Object.keys(openaiPrices)) {
-  aliasEntries[model] = model;
-  aliasEntries[`openai/${model}`] = model;
-}
 for (const model of Object.keys(googlePrices)) {
   aliasEntries[model] = model;
   aliasEntries[`google/${model}`] = model;
@@ -146,12 +149,18 @@ Object.assign(aliasEntries, {
   'claude-sonnet-4-5-20250929': 'claude-sonnet-4-5',
   'claude-haiku-4-5-20251001': 'claude-haiku-4-5',
 });
-const aliases = Object.freeze(aliasEntries);
 function book(backend: AchievementMoneyBackend, prices: Readonly<Record<string, AchievementMoneyRates>>): AchievementMoneyPricebook {
+  const referenceDate = backend === 'openai' ? '2026-12-13' : '2026-11-30';
+  const openaiPrices = backend === 'openai' ? decemberOpenaiPrices : novemberOpenaiPrices;
+  const aliases: Record<string, string> = Object.assign(Object.create(null), aliasEntries);
+  for (const model of Object.keys(openaiPrices)) {
+    aliases[model] = model;
+    aliases[`openai/${model}`] = model;
+  }
   return Object.freeze({
-    version: `api-reference-2026-11-${backend}-v1`, referenceDate: '2026-11-30',
+    version: `api-reference-${referenceDate.slice(0, 7)}-${backend}-v1`, referenceDate,
     backend, rateUnit: 'usd-per-million-tokens', rounding: 'floor-after-sum',
-    aliases, prices: backend === 'google'
+    aliases: Object.freeze(aliases), prices: backend === 'google'
       ? Object.freeze({ ...prices })
       : Object.freeze({ ...prices, ...openaiPrices }),
   });
@@ -168,7 +177,8 @@ export function getAchievementMoneyPricebook(backend: AchievementMoneyBackend): 
   return books[backend];
 }
 /** Recognizes a reference model label, not proof of its remote backend identity. */
-export function normalizeAchievementMoneyModel(model: string | undefined): string | null {
+export function normalizeAchievementMoneyModel(model: string | undefined, pricebook = books.openai): string | null {
+  const { aliases } = pricebook;
   return typeof model === 'string' && Object.prototype.hasOwnProperty.call(aliases, model)
     ? aliases[model] : null;
 }
@@ -239,7 +249,7 @@ export interface AchievementMoneyEvidence {
 export function priceAchievementModelBucket(bucket: AchievementMoneyModelBucket,
   backend: AchievementMoneyBackend): AchievementMoneyModelResult {
   const pricebook = getAchievementMoneyPricebook(backend);
-  const canonicalModel = normalizeAchievementMoneyModel(bucket.model);
+  const canonicalModel = normalizeAchievementMoneyModel(bucket.model, pricebook);
   const rates = canonicalModel ? pricebook.prices[canonicalModel] : undefined;
   let totalTokens: number;
   let components: AchievementMoneyComponent[];

@@ -13,6 +13,7 @@ const published: Readonly<Record<UsageProvider,readonly string[]>> = Object.free
   codex:Object.freeze([
     'api-reference-2026-10-openai-v1',
     'api-reference-2026-11-openai-v1',
+    'api-reference-2026-12-openai-v1',
   ]),
   antigravity:Object.freeze(['api-reference-2026-11-google-v1']),
 });

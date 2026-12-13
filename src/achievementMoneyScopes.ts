@@ -124,7 +124,7 @@ function price(model: string, components: readonly bigint[],
   book: AchievementMoneyPricebook): Sum {
   const total = components.reduce((a, b) => a + b, 0n);
   safe(total);
-  const canonical = normalizeAchievementMoneyModel(model);
+  const canonical = normalizeAchievementMoneyModel(model, book);
   const rates = canonical && Object.prototype.hasOwnProperty.call(book.prices, canonical) ? book.prices[canonical] : undefined;
   if (!rates) return { total, priced: 0n, units: 0n };
   let units = 0n;

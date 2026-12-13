@@ -568,11 +568,9 @@ The extension-owned ledger contains only the following validated fields:
   At most 48 old-rule records retain saved awards from the 21 changed model/team/
   effort/rainbow conditions without authorizing new rules; unknown dates stay unknown.
   Money records may retain a public frozen-reference pricebook version, never
-  personal amounts. Reads accept the provider's current books plus the three
-  explicitly published v1 labels in `achievementReferenceBooks.ts`: Claude's
-  `api-reference-2026-10-anthropic-v1` and
-  `api-reference-2026-10-aws-bedrock-in-region-v1`, and Codex's
-  `api-reference-2026-10-openai-v1`. Changing the current book does not relabel
+  personal amounts. Reads accept the provider's current books and the versions
+  explicitly listed for that provider in `achievementReferenceBooks.ts`,
+  including the October and November 2026 Codex books. Changing the current book does not relabel
   saved records; new `append` and `recordUsage` drafts require a current provider
   book. Historical readability does not authorize a new grant. This registry
   adds no prices, IDs, storage fields or schema and does not admit future books
@@ -657,9 +655,13 @@ is independent of fixed pricing aliases. Claude admits only explicit `global`,
 named-family labels without fixed rates remain unpriced. This adds no pricing
 coverage or proof of upstream model identity.
 
-Numeric evaluation reuses materialized indexes. Six API-equivalent achievement
-themes use fixed versioned USD reference prices
-(`api-reference-2026-10-{backend}-v1`, dated 2026-10-09), exact known models and
+The Codex reference dated 2026-12-13 (`api-reference-2026-12-openai-v1`) adds
+`gpt-6.3-astra` and `openai/gpt-6.3-astra` for monetary achievements and effort
+statistics. Per million tokens, the standard short-context rates are USD 8 for
+uncached input, USD 0.40 for cached input and USD 40 for output. [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+
+Numeric evaluation reuses materialized indexes. API-equivalent achievement
+themes use fixed versioned USD reference prices, exact known models and
 complete component rates (including known Claude
 cache-write TTL). They cover cumulative priced subtotals, closed rolling-seven-day
 peaks under the unreleased migration below, and one Claude session/verified Codex task tree.

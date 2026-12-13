@@ -11,6 +11,7 @@ import {
   type AchievementMoneyModelBucket,
 } from '../achievementMoney';
 import { getModelPricing, setPricingBackend } from '../pricing';
+import { isPublishedAchievementReferencePricebook } from '../achievementReferenceBooks';
 
 const backend = 'anthropic' as const;
 const claude = (model: string | undefined, usage: {
@@ -45,6 +46,40 @@ test('frozen reference versions include backend and cannot follow dashboard muta
   } finally {
     rate.input_cost_per_token = original;
     setPricingBackend(backend);
+  }
+});
+
+test('December Codex reference prices GPT-6.3 Astra once per token and keeps other books separate', () => {
+  const book = getAchievementMoneyPricebook('openai');
+  assert.equal(book.version, 'api-reference-2026-12-openai-v1');
+  assert.equal(isPublishedAchievementReferencePricebook('codex', book.version), true);
+  assert.equal(isPublishedAchievementReferencePricebook('claude', book.version), false);
+  assert.equal(book.referenceDate, '2026-12-13');
+  assert.deepEqual(book.prices['gpt-6.3-astra'], { input: '8', cacheRead: '0.4', output: '40' });
+  assert.ok(Object.isFrozen(book.prices['gpt-6.3-astra']));
+  for (const id of ['gpt-6.3-astra', 'openai/gpt-6.3-astra']) {
+    const bucket = codex(id, 2_000_000, 1_000_000, 1_000_000, 750_000);
+    const result = priceAchievementModelBucket(bucket, 'openai');
+    assert.equal(result.canonicalModel, 'gpt-6.3-astra');
+    assert.equal(result.microUsd, 48_400_000);
+    assert.equal(result.pricedTokens, 3_000_000);
+    for (const other of ['anthropic', 'aws-bedrock-in-region', 'google'] as const) {
+      const previous = getAchievementMoneyPricebook(other);
+      assert.equal(previous.version, `api-reference-2026-11-${other}-v1`);
+      assert.equal(previous.aliases[id], undefined);
+      assert.equal(priceAchievementModelBucket(bucket, other).microUsd, null);
+    }
+  }
+});
+
+test('unverified Astra variants and provider prefixes cannot contribute to monetary achievements', () => {
+  for (const id of ['gpt-6.3-astra-fast', 'gpt-6.3-astra-20261212', 'gpt-6.3-astra[1m]',
+    'proxy/gpt-6.3-astra', 'openai/openai/gpt-6.3-astra', 'openai/gpt-6.3-astra\n']) {
+    const result = priceAchievementModelBucket(codex(id), 'openai');
+    assert.equal(result.reason, 'unknown-model', id);
+    assert.equal(result.microUsd, null, id);
+    assert.equal(result.pricedTokens, 0, id);
+    assert.equal(result.totalTokens, 110, id);
   }
 });
 
@@ -260,7 +295,6 @@ test('combined amounts and token totals guard overflow, empty and zero-priced ev
 });
 
 test('Nov 2026 models (GPT-6.2 Astra/Sol, GPT-6.1 Terra, GPT-5.4 mini/nano, Fable 5.2, Haiku 5.5, Gemini 3.6 Flash) use exact frozen rates and retain 2026-10 book compatibility', () => {
-  const { isPublishedAchievementReferencePricebook } = require('../achievementReferenceBooks') as typeof import('../achievementReferenceBooks');
   assert.equal(isPublishedAchievementReferencePricebook('codex', 'api-reference-2026-10-openai-v1'), true);
   assert.equal(isPublishedAchievementReferencePricebook('codex', 'api-reference-2026-11-openai-v1'), true);
   assert.equal(isPublishedAchievementReferencePricebook('claude', 'api-reference-2026-10-anthropic-v1'), true);

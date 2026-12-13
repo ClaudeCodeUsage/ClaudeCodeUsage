@@ -101,9 +101,28 @@ test('saved monetary awards require a bounded reference pricebook identity and n
 });
 test('Codex uses an explicitly OpenAI reference identity, never a Claude backend label',()=>{
   const book=getAchievementMoneyPricebook('openai' as any);
-  assert.equal(book.version,'api-reference-2026-11-openai-v1');
+  assert.equal(book.version,'api-reference-2026-12-openai-v1');
   assert.equal(book.prices['gpt-6.1-sol'].input,'2');
   assert.equal(book.prices['claude-opus-5-5'],undefined);
+});
+test('Codex November awards remain readable while new grants require the December book', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ccu-codex-reference-'));
+  try {
+    const repo = new AchievementRecordRepository(path.join(directory, 'achievements-v2.json'));
+    const initial = await repo.initialize([]);
+    const draft = { id: 'codex-api-total-bronze', origin: 'history', recordedDay: null, timeZone: null,
+      referencePricebook: 'api-reference-2026-11-openai-v1' } as const;
+    await assert.rejects(repo.append(initial.generation, [draft]), /invalid/);
+    const current = { ...draft, referencePricebook: 'api-reference-2026-12-openai-v1' };
+    const { store } = await repo.append(initial.generation, [current]);
+    const historical = { ...store, records: [{ ...store.records[0], referencePricebook: draft.referencePricebook }] };
+    assert.deepEqual(parseAchievementRecordStore(historical), historical);
+    assert.throws(() => parseAchievementRecordStore({
+      ...store, records: [{ ...store.records[0], referencePricebook: 'api-reference-2027-01-openai-v1' }],
+    }), /invalid/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 test('a provenance-free monetary Memento seed cannot poison unrelated valid legacy records',async()=>{
   const directory=await mkdtemp(path.join(os.tmpdir(),'ccu-money-seed-'));
