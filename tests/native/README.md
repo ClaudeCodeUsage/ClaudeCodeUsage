@@ -65,6 +65,13 @@ instance. This wrapper is not shipped as a release candidate.
 
 The project history smoke executes the VS Code command, waits for the current Webview, checks one shared day and six Claude/Codex sessions in the synthetic workspace, then verifies selection and cache disposal. Antigravity stays disabled here. Browser fixtures exercise the three-provider UI separately.
 
+启动后台窗口时，焦点切换可能取消正在进行的 Codex 读取。预热测量前，原生焦点和扩展记录的焦点须连续一致且稳定一秒，五秒超时。测量开始后仍要求每端至少二十次回执，缺失回执不会重试。
+
+Before sampling warm I/O, the native and extension focus states must agree and
+remain stable for one second within a five-second deadline. A blur during
+startup can cancel a Codex read. Once measurement starts, missing observations
+are never retried.
+
 runner.cjs uses the real native VS Code API, not a mocked webview. It exercises
 the small synthetic cold scan, twenty explicit warm refreshes, twenty actual
 WebviewPanel open/dispose cycles, achievement OFF/ON, twenty content-analysis
