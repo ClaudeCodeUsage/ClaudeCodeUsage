@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { getBuiltInModelIds, getExactModelPricing, getStrictModelPricing, setCustomModelPricing } from '../pricing';
@@ -33,6 +34,15 @@ const canonicalAliases = new Map([
   ['claude-haiku-4-5-20251001', 'claude-haiku-4-5'],
 ]);
 
+// Freeze published decimal rates, aliases and rounding together. Key order
+// is irrelevant. Add a new entry for a reviewed book and retain prior IDs.
+const fingerprints: Readonly<Record<string, string>> = {
+  'api-reference-2026-11-anthropic-v1': '29bc8d9ee982336cb7528c4f3ed526698172c0f16e37a36a994d877a64bb8d9a',
+  'api-reference-2026-11-aws-bedrock-in-region-v1': 'eb4898adeed863c3220448874f90bf23f2cf117037cbe2d270059ecbd03a4be2',
+  'api-reference-2026-12-openai-v1': '41f1d7b42443dd2dc30121ef319b9de62a27227e12de1ba2a856c6bfec524da9',
+  'api-reference-2026-11-google-v1': '934a34b0b1ffb66cc732385e13be3ece750138223f95f796621724d93e3f2737',
+};
+
 for (const backend of Object.keys(providers) as AchievementMoneyBackend[]) {
   const provider = providers[backend];
   test(`${backend} reference covers built-in native IDs and aliases or explicitly records the gap`, () => {
@@ -64,6 +74,13 @@ for (const backend of Object.keys(providers) as AchievementMoneyBackend[]) {
     }
     assert.deepEqual(missing.sort(), [...dashboardOnly[backend]].sort(),
       `Review ${backend} coverage and version the reference before adding rates or aliases`);
+  });
+  test(`${backend} cannot silently redefine an issued achievement pricebook`, () => {
+    const book = getAchievementMoneyPricebook(backend);
+    const canonical = JSON.stringify(book, (_, value) => value && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+    assert.equal(createHash('sha256').update(canonical).digest('hex'), fingerprints[book.version],
+      `Review ${book.version}. Changed rates or aliases require a new reference version.`);
   });
   test(`${backend} current reference is registered for its own provider only`, () => {
     const { version, referenceDate } = getAchievementMoneyPricebook(backend);

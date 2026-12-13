@@ -84,6 +84,20 @@ Simplified-Chinese review copy lives in [AGENTS.zh-CN.md](AGENTS.zh-CN.md).
   that change is submitted for maintainer review, also provide a faithful
   Simplified-Chinese review companion.
 
+### Model pricing and historical views
+
+- For a new model or alias, follow the [pricing map](ARCHITECTURE.md#model-pricing-changes).
+  Check the built-in dashboard table, provider token semantics and the current
+  achievement reference. Run `pricingCoverage.test.ts` and the relevant provider
+  and amount tests. Document intentional gaps next to the exact IDs.
+- Keep published achievement rates and aliases immutable. A changed book needs
+  a new version and a matching provider entry in `achievementReferenceBooks.ts`.
+  Preserve readers for earlier awards. Never feed runtime overrides into awards.
+- Project history, native Timeline and Release Recap share `projectHistory/`.
+  Keep provider identity and positive-usage checks there. Annual Review reads
+  the existing provider day summaries. Test a stale snapshot, an ambiguous
+  directory and partial coverage when changing these boundaries.
+
 ## Safety and privacy invariants
 
 - Never upload prompt text, response text, raw JSONL lines, absolute paths, raw

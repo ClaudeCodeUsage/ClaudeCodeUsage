@@ -132,6 +132,35 @@ second producer, renderer or corpus scan to implement a small feature. These
 boundaries guide additions; they do not imply that mixed legacy methods have
 already been extracted or require an unrelated large refactor.
 
+## Model pricing changes
+
+| What changes | Owner under `src/` | Check |
+|---|---|---|
+| Built-in model, alias, backend or effective date | `pricing.ts` | Check exact IDs, cache rates and both sides of a date boundary. Keep user and downloaded overrides separate. |
+| Token meaning | Provider adapter in `providers/` | Cached input is included in normalized input. Reasoning is part of output. Check each once. |
+| New achievement rates or aliases | `achievementMoney.ts` | Version the affected reference. Check shared aliases against each backend, including older proxy coverage. |
+| Eligibility and history | `achievementMoneyScopes.ts`, `achievementReferenceBooks.ts` | Test cumulative, completed seven-day and session/task totals, effort statistics and reading an older award. |
+| Reports | `apiHeatmapDaily.ts`, `annualReview/sources.ts` | Reuse the provider estimates. A missing price stays unknown and the token count remains visible. |
+
+`test/pricingCoverage.test.ts` enumerates the built-in native text IDs. It
+checks the complete difference against the explicit dashboard-only list, so
+both an omitted ID and an obsolete exception fail. A dashboard promotion
+can change the dated estimate independently of a frozen achievement rate.
+When changing a reference, review the sorted rate and alias diff before
+recording its new version and test fingerprint. Previously issued versions
+retain their original fingerprints.
+
+### Project activity consumers
+
+`extension.ts` publishes accepted indexes to Timeline and Release Recap.
+A failed refresh withdraws that provider until recovery. The dashboard can
+keep displaying prior observations with incomplete coverage. The three
+project views use `projectHistory/` for date and identity rules. Reuse a
+Codex binding only while immutable files, coverage and verification match.
+Annual Review groups local dates across tools without assigning them to a
+repository. A release range uses fully covered days in the selected project,
+so these counts can legitimately differ.
+
 ## Native project timeline
 
 The Command Palette action `claudeCodeUsage.toggleNativeTimeline` controls one

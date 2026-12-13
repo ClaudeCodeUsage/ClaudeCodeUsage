@@ -60,10 +60,16 @@
 - `src/webview.ts`：Claude/Codex 唯一一套 provider-aware dashboard HTML 与客户端行为，
   以及既有宿主收据／提示所有权。新增纯计算和资格规则进入领域模块，不另建 renderer
   或重复扫描器；Compare 绝不跨 provider 求和成本或配额。
-- `src/i18n.ts`：八个 UI locale 的全部用户可见文案。
+- `src/i18n.ts`：十种界面语言的全部用户可见文案。
 - `src/types.ts`：共享 contract。
 - 改变模块职责或数据流前先读 `ARCHITECTURE.md`；若该变化需要维护者审阅，
   同时提供忠实的简体中文 review companion。
+
+### 模型定价与历史视图
+
+- 新增型号或别名时，按[定价修改指南](ARCHITECTURE-zh-CN.md#模型定价修改指南)核对内置价表、供应商的 Token 口径和当前成就参考价。运行 `pricingCoverage.test.ts` 及相关供应商和金额测试。确有意保留的差异，在精确型号旁写明原因。
+- 已发布的成就费率与别名保持不变。变更价表时新建版本，在 `achievementReferenceBooks.ts` 登记对应供应商并保留旧徽章的读取能力。运行时价格覆盖不进入成就计算。
+- 项目成长史、原生时间线和版本回顾共用 `projectHistory/` 的项目身份与有效用量判定。年度报告读取各供应商已经生成的每日汇总。修改这些边界时，覆盖快照失效、目录歧义和部分数据三种场景。
 
 ## 安全与隐私不变量
 
