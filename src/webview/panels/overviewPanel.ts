@@ -1,5 +1,6 @@
 import { computeBudgetProgress, summarizeBudgetSpend } from '../../budgetAlerts';
 import { renderExportButtons } from './exportButtons';
+import { annualReviewButton } from '../../annualReview/presentation';
 import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
 import { I18n, achievementCopyFor, weeklyQuotaPaceCopy } from '../../i18n';
 import {adaptClaudeQuotaPace, adaptCodexQuotaPace, QUOTA_PACE_MAX_WINDOWS} from '../../quotaPaceAdapters';
@@ -1667,10 +1668,10 @@ export function renderAllTimeData(this: WebviewHost, provider: SettingProvider =
             '<div class="loading-indicator">' + this.escapeHtml(I18n.t.statusBar.loading) + '</div>' +
             '</div></td></tr>';
           }).join('') + '</tbody></table></div></div>';
-      const sharingWorkspace = !this.providerAvailability.claude &&
-        (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested) &&
-        this.setting<boolean>('enableAchievements', true)
-          ? this.renderSharingWorkspace() : '';
+      const showSharing = !this.providerAvailability.claude &&
+        (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested);
+      const sharingWorkspace = !showSharing ? '' : this.setting<boolean>('enableAchievements', true)
+        ? this.renderSharingWorkspace() : annualReviewButton(I18n.annualReview);
       return this.renderUsageData(null, provider, view.allTime) +
         this.renderWeeklyValuePanel(provider) + breakdown + sharingWorkspace;
     }

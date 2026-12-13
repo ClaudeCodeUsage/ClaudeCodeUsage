@@ -373,7 +373,7 @@ function claudeUsage(multiplier = 1) {
 function addClaudeData(provider, { fixture = 'default', enableContent = false } = {}) {
   const today = claudeUsage();
   const now = new Date(CODEX_WEBVIEW_NOW);
-  const drilldownSessions = fixture === 'phase5-drilldown'
+  const drilldownSessions = fixture === 'phase5-drilldown' || fixture.startsWith('project-history')
     ? [
         ['atlas-review', 'Atlas release review', 'Atlas', 'release/v2', '2026-07-20', 3],
         ['atlas-notes', 'Atlas planning notes', 'Atlas', 'main', '2026-07-19', 1],
@@ -783,6 +783,7 @@ async function renderHarness({
   tab = '',
   timeRange,
   workspaceTab,
+  history,
   panelOnly = false,
   createProvider = context => new UsageWebviewProvider(context),
 } = {}) {
@@ -828,6 +829,14 @@ async function renderHarness({
         : fixture === 'complete-index'
           ? completedHistorySnapshot(baseSnapshot)
         : baseSnapshot;
+    if (fixture.startsWith('project-history')) {
+      const { pseudonymousIdentityKey } = require('../../../out/providers/codex/codexIdentity.js');
+      for (const file of snapshot.files) {
+        file.session.projectKey = pseudonymousIdentityKey('fixture-salt', '/fixture/Atlas');
+        file.session.projectName = 'Atlas';
+        file.session.projectDirectoryName = 'Atlas';
+      }
+    }
     const view = buildCodexUsageView(snapshot, now);
     if (fixture === 'weekly-quota-pace' && view.limit) {
       // Give Codex the same valid 29% weekly numeric sample. Its local-log
@@ -850,7 +859,7 @@ async function renderHarness({
       || adviceOptimizerFixture
       || fixture === 'advice-effectiveness-disabled';
     const antigravityQuota = pricingCatalog || ['antigravity-quota', 'three-provider', 'navigation-three-provider'].includes(fixture);
-    const includeAntigravity = pricingCatalog || selectedProvider === 'antigravity' ||
+    const includeAntigravity = pricingCatalog || fixture.startsWith('project-history') || selectedProvider === 'antigravity' ||
       fixture.startsWith('antigravity') ||
       ['three-provider', 'navigation-three-provider'].includes(fixture) ||
       /^\d{4}-\d{2}$/.test(antigravityMonth);
@@ -941,6 +950,12 @@ async function renderHarness({
     let agView = null;
     if (includeAntigravity) {
       agSnapshot = buildAntigravityHarnessSnapshot(antigravityQuota, now);
+      if (fixture.startsWith('project-history')) {
+        const key = require('node:crypto').createHmac('sha256', agSnapshot.index.salt)
+          .update(JSON.stringify(['antigravity-folder-v1', '/fixture/Atlas'])).digest('hex');
+        agSnapshot.index.files['file-root'].projectKey = key;
+        agSnapshot.projectLabels = new Map([['file-root', { key, name: 'Atlas' }]]);
+      }
       if (fixture === 'antigravity-projects') {
         agSnapshot.projectLabels = new Map([['file-root', { key: 'private-key', name: 'Atlas & Co' }]]);
       }
@@ -955,6 +970,33 @@ async function renderHarness({
     provider.currentProvider = selectedProvider;
     if (pricingCatalog) provider.globalTimeRange = 'all';
     if (timeRange) provider.globalTimeRange = timeRange;
+    if (fixture.startsWith('project-history')) {
+      provider.projectHistoryScope = 'synthetic-dashboard';
+      provider.codexFolderKey = folder =>
+        require('../../../out/providers/codex/codexIdentity.js').pseudonymousIdentityKey('fixture-salt', folder);
+      provider.projectHistoryState = require('../../../out/projectHistory/catalog.js').sanitizeHistoryState(history);
+      provider.allRecords = [
+        ['Atlas', '2024-02-29', 'claude-sonnet-4-5'], ['Atlas', '2026-07-18', 'claude-sonnet-4-5'],
+        ['Atlas', '2026-07-19', 'claude-sonnet-4-5'], ['Atlas', '2026-07-20', 'claude-opus-4-6'],
+        ['Beacon', '2026-07-20', 'claude-haiku-4-5'],
+      ].map(([name, day, model], i) => ({
+        timestamp: day + 'T10:00:00Z', _projectPath: '/fixture/' + name, _sessionId: 'private-' + i,
+        message: { model, usage: { input_tokens: 2, output_tokens: 3 } },
+      }));
+    }
+    if (fixture.startsWith('project-history')) {
+      provider.allRecords.push({ ...provider.allRecords[1], _sessionId: undefined });
+    }
+    if (fixture === 'project-history-many') {
+      for (let i = 0; i < 65; i++) {
+        provider.allRecords.push({ ...provider.allRecords[0], _sessionId: 'earlier-' + i,
+          timestamp: new Date(Date.UTC(2025, 0, i + 1, 9)).toISOString() });
+      }
+      for (let i = 0; i < 26; i++) {
+        provider.allRecords.push({ ...provider.allRecords[3], _sessionId: 'later-' + String(i).padStart(2, '0'),
+          message: { ...provider.allRecords[3].message, usage: { input_tokens: i + 11, output_tokens: i + 2 } } });
+      }
+    }
     if (workspaceTab) provider.workspaceTab = workspaceTab;
     const route = resolveDashboardRoute(tab);
     if (route && selectedProvider !== 'compare' && provider.isDashboardTabAllowed(route.tab)) {

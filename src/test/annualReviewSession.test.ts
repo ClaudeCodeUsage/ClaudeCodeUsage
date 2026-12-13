@@ -1,0 +1,136 @@
+import * as assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { I18n } from '../i18n';
+import { AnnualSession, type AnnualContext } from '../annualReview/session';
+import { claude } from './annualReviewFixtures';
+
+function fixture() {
+  I18n.setLanguage('en');
+  const days = [claude('2026-06-02'), claude('2024-02-29')];
+  const ctx: AnnualContext = {
+    documentId: 'synthetic', revision: 1,
+    sources: {
+      now: Date.parse('2026-06-06T12:00Z'), timeZone: 'UTC', availability: { claude: true, codex: false },
+      claudeDays: days, claudeTimeZone: 'UTC', claudeComplete: true,
+      codex: null, codexLoading: false, antigravity: null, antigravityLoading: false,
+    },
+  };
+  const session = new AnnualSession();
+  const first = session.present(ctx);
+  assert.equal(session.select({ ...first, year: 2024 }), true);
+  const chosen = session.present(ctx);
+  assert.equal(chosen.year, 2024);
+  return { ctx, days, session, chosen };
+}
+
+test('2024 → temporary gap → restored 2024 keeps intent without silently authorizing 2026', async () => {
+  const { ctx, days, session, chosen } = fixture();
+  const approved = session.accept(chosen)!;
+  ctx.sources.claudeDays = days.slice(0, 1);
+  ctx.sources.claudeComplete = false;
+  const gap = session.present(ctx);
+  ctx.sources.claudeDays = days;
+  ctx.sources.claudeComplete = true;
+  const restored = session.present(ctx);
+  assert.deepEqual([chosen.year, gap.year, restored.year], [2024, 2024, 2024]);
+  assert.match(gap.html, /value="2024" selected/);
+  assert.ok(gap.html.includes(I18n.annualReview.rebuilding));
+  assert.match(gap.html, /data-annual="retry"/);
+  assert.doesNotMatch(gap.html, /<svg|data-annual="save"/);
+  assert.equal(session.accept(gap), undefined);
+  const fresh = session.accept(restored)!;
+  assert.notEqual(approved.previewId, fresh.previewId);
+  assert.equal(await session.output.save(approved, () => true, {
+    choose: async () => assert.fail(), read: async () => assert.fail(), write: async () => assert.fail(),
+  }), 'stale');
+});
+
+test('an empty complete index, verified removal and pending rebuild are different states', () => {
+  const { ctx, session, chosen } = fixture();
+  const current = new AnnualSession();
+  ctx.sources.claudeDays = [];
+  assert.ok(current.present(ctx).html.includes(I18n.annualReview.empty));
+  const removed = session.present(ctx);
+  assert.equal(removed.year, chosen.year);
+  assert.ok(removed.html.includes(I18n.annualReview.removed));
+  assert.equal(session.accept(removed), undefined);
+  assert.ok(session.select({ ...removed, year: 2026 }));
+  assert.ok(session.present(ctx).html.includes(I18n.annualReview.empty));
+  ctx.sources.claudeComplete = false;
+  const incomplete = session.present(ctx);
+  assert.ok(incomplete.html.includes(I18n.annualReview.rebuilding));
+  assert.equal(session.accept(incomplete), undefined);
+});
+
+test('a missing provider or discarded invalid row cannot establish removal of observed activity', () => {
+  const { ctx, session, days } = fixture();
+  ctx.sources.availability.claude = false;
+  const missing = session.present(ctx);
+  assert.ok(missing.html.includes(I18n.annualReview.rebuilding));
+  assert.doesNotMatch(missing.html, /<svg/);
+  ctx.sources.availability.claude = true;
+  ctx.sources.claudeDays = [claude('2024-02-29', 'claude-sonnet-4', -1)];
+  const rejected = session.present(ctx);
+  assert.ok(rejected.html.includes(I18n.annualReview.rebuilding));
+  assert.equal(session.accept(rejected), undefined);
+  ctx.sources.claudeDays = days;
+  assert.ok(session.accept(session.present(ctx)));
+});
+
+test('a projection error keeps its selected year and retry re-evaluates the same year', () => {
+  const { ctx, session, days } = fixture();
+  ctx.sources.claudeDays = new Proxy(days, { get() { throw Error('synthetic'); } });
+  const failed = session.present(ctx);
+  assert.equal(failed.year, 2024);
+  assert.ok(failed.html.includes(I18n.annualReview.failed));
+  assert.ok(session.select(failed));
+  ctx.sources.claudeDays = days;
+  const again = session.present(ctx);
+  assert.equal(again.year, 2024);
+  assert.ok(session.accept(again));
+});
+
+test('New Year in the configured zone invalidates the old card, without moving a pinned year', () => {
+  const { ctx, session } = fixture();
+  ctx.sources.timeZone = ctx.sources.claudeTimeZone = 'Asia/Shanghai';
+  ctx.sources.now = Date.parse('2026-12-31T15:59:59.999Z');
+  assert.ok(session.select({ ...session.present(ctx), year: 2026 }));
+  const before = session.present(ctx);
+  const accepted = session.accept(before)!;
+  ctx.sources.now++;
+  assert.equal(session.current(ctx), false);
+  const after = session.present(ctx);
+  assert.equal(after.year, 2026);
+  assert.match(after.html, /value="2027"/);
+  assert.doesNotMatch(after.html, /2026-12-31/);
+  assert.ok(!session.matches(accepted));
+});
+
+test('only a fresh opt-in includes host-selected tied months, never client labels, dates or prior permissions', async () => {
+  const { ctx, session } = fixture();
+  ctx.sources.claudeDays = [claude('2024-10-05'), claude('2024-02-29')];
+  const frame = session.present(ctx);
+  assert.match(frame.html, /data-annual="peaks"/);
+  const normal = session.accept(frame)!;
+  const opted = session.accept({ ...frame, includePeaks: true, months: ['private'] })!;
+  const writes: string[] = [];
+  const exportPreview = (request: Record<string, unknown>) => session.output.save(request, () => true, {
+    choose: async () => ({ scheme: 'file', path: '/synthetic/card.svg' }),
+    read: async () => Buffer.from(writes[writes.length - 1]),
+    write: async (_, bytes) => { writes.push(Buffer.from(bytes).toString()); },
+  });
+  assert.equal(await exportPreview(normal), 'stale');
+  assert.equal(await exportPreview(opted), 'saved');
+  assert.match(writes[0], /Feb/);
+  assert.match(writes[0], /Oct/);
+  assert.doesNotMatch(writes[0], /2024-|private|claude|sonnet|codex/i);
+  const fresh = session.present(ctx);
+  assert.equal(await exportPreview(opted), 'stale');
+  assert.equal(await exportPreview(session.accept(fresh)!), 'saved');
+  assert.doesNotMatch(writes[1], /Feb|Oct/);
+  assert.ok(fresh.html.includes(writes[1]));
+  ctx.sources.claudeComplete = false;
+  const partial = session.present(ctx);
+  assert.doesNotMatch(partial.html, /data-annual="peaks"/);
+  assert.equal(session.accept({ ...partial, includePeaks: true }), undefined);
+});

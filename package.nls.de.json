@@ -3,5 +3,9 @@
   "ccu.command.switchStatusBarProvider": "Statusleistenanbieter wechseln",
   "ccu.command.refreshAllQuotas": "Alle Kontingente aktualisieren",
   "ccu.command.openDashboardSettings": "Dashboard-Einstellungen öffnen",
-  "ccu.command.exportUsageData": "Nutzungsdaten exportieren (CSV / JSON)"
+  "ccu.command.exportUsageData": "Nutzungsdaten exportieren (CSV / JSON)",
+  "ccu.command.showProjectHistory": "Projektverlauf",
+  "ccu.command.toggleNativeTimeline": "KI-Aktivität im Projekt auf der Zeitachse ein- oder ausblenden",
+  "ccu.command.releaseRecap": "Versionsrückblick und Abspann",
+  "ccu.command.annualReview": "Jahresrückblick"
 }

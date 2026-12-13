@@ -37,3 +37,76 @@ test('actual snapshot adoption preserves display identity while promoting and wi
  const retired=structuredClone(fresh);delete retired.files[0].period.lineageVersion;e.applyCodexSnapshot(retired);
  assert.equal(e.codexView,retained);assert.deepEqual(e.codexView.diagnosticDays(),[],'withdrawn proof must not remain cached');
 }));
+
+test('a disabled timeline never keeps its own strong reference to the accepted Codex publication', () => host(e => {
+  const { snapshotFixture } = require('./codexFixtures');
+  const snapshot = snapshotFixture();
+  const config = e.getConfiguration();
+  e.getConfiguration = () => ({ ...config, enableAchievements: false });
+  e.recordCodexQuotaObservations = async () => undefined;
+  e.applyCodexSnapshot(snapshot);
+  assert.equal(e.nativeTimeline, undefined);
+  assert.ok(!Object.values(e).includes(snapshot));
+  assert.equal(e.codexPublication?.deref(), snapshot);
+}));
+
+test('Timeline and Release Recap use the same accepted sources and revoke them on failure', () => host(e => {
+  const { snapshotFixture } = require('./codexFixtures');
+  const snapshot = snapshotFixture();
+  e.cache.dataDirectory = '/synthetic/claude';
+  e.claudeUsageSource = e.claudeUsageSourceKey('');
+  e.projectClaudeReady = true;
+  e.codexSnapshotHome = e.codexHome();
+  e.codexPublication = new WeakRef(snapshot);
+  e.codexProvider = { snapshot: () => assert.fail('an unpublished refresh must not replace accepted data') };
+  e.antigravitySnapshot = { index: { salt: 'synthetic' } };
+  Object.assign(vscode.window, { showInformationMessage: noop });
+  e.toggleNativeTimeline();
+  const timeline = e.nativeTimeline;
+  const recap = () => e.releaseRecap.source().indexes;
+  let changes = 0;
+  timeline.refresh = () => changes++;
+  e.publishRefreshState = noop;
+  assert.equal(timeline.data().antigravity, undefined, 'a restored snapshot must await verification');
+  assert.equal(recap().antigravity, undefined);
+  e.antigravitySnapshotVerified = true;
+  assert.equal(timeline.data().codex.snapshot, snapshot);
+  assert.equal(recap().codex, snapshot);
+  for (const provider of ['claude', 'codex', 'antigravity']) {
+    const before = changes;
+    assert.ok(timeline.data()[provider]);
+    assert.ok(recap()[provider]);
+    e.recordRefreshState(provider, true, 'manual');
+    assert.equal(timeline.data()[provider], undefined);
+    assert.equal(recap()[provider], undefined);
+    assert.equal(changes, before + 1);
+    e.recordRefreshState(provider, true, 'manual');
+    assert.equal(changes, before + 1, 'unchanged failure must not invalidate again');
+    e.recordRefreshState(provider, false, 'manual');
+    assert.equal(changes, before + 2);
+    assert.ok(timeline.data()[provider]);
+    assert.ok(recap()[provider]);
+  }
+}));
+
+test('unchanged immutable Codex history reuses its binding but coverage and files invalidate it', () => {
+  const { snapshotFixture } = require('./codexFixtures');
+  const { immutableCodexAchievementFiles } = require('../codexAchievementRevision');
+  const { buildCodexUsageView, projectHistorySource, adoptCodexDiagnosticSource } =
+    require('../providers/codex/codexUsage');
+  const snapshot = snapshotFixture();
+  snapshot.files = immutableCodexAchievementFiles(snapshot.files);
+  const view = buildCodexUsageView(snapshot);
+  const first = projectHistorySource(view);
+  const refresh = { ...snapshot, coverage: structuredClone(snapshot.coverage) };
+  adoptCodexDiagnosticSource(view, buildCodexUsageView(refresh));
+  assert.strictEqual(projectHistorySource(view), first);
+  refresh.coverage.complete = !refresh.coverage.complete;
+  adoptCodexDiagnosticSource(view, buildCodexUsageView(refresh));
+  const second = projectHistorySource(view);
+  assert.notStrictEqual(second, first);
+  const files = immutableCodexAchievementFiles(structuredClone(snapshot.files));
+  adoptCodexDiagnosticSource(view, buildCodexUsageView({ ...refresh, files }));
+  assert.notStrictEqual(projectHistorySource(view), second);
+  assert.strictEqual(projectHistorySource(view).files, files);
+});

@@ -3,5 +3,9 @@
   "ccu.command.switchStatusBarProvider": "Switch Status Bar Provider",
   "ccu.command.refreshAllQuotas": "Refresh All Quotas",
   "ccu.command.openDashboardSettings": "Open Dashboard Settings",
-  "ccu.command.exportUsageData": "Export Usage Data (CSV / JSON)"
+  "ccu.command.exportUsageData": "Export Usage Data (CSV / JSON)",
+  "ccu.command.showProjectHistory": "Project history",
+  "ccu.command.toggleNativeTimeline": "Toggle Project AI Activity in Timeline",
+  "ccu.command.releaseRecap": "Release Recap and Credits",
+  "ccu.command.annualReview": "Annual Review"
 }

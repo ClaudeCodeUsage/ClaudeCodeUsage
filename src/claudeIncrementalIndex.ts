@@ -157,6 +157,11 @@ export interface IndexedRecord {
   record: ClaudeUsageRecord;
 }
 
+/** Non-enumerable so dashboard spreads, serialized rows and disk caches cannot export it. */
+export function setObservedClaudeCwd(record: ClaudeUsageRecord, cwd?: string): void {
+  if (cwd) Object.defineProperty(record, '_observedCwd', { value: cwd });
+}
+
 export interface ClaudeUsageFileContribution {
   fileId: string;
   path: string;
@@ -167,6 +172,8 @@ export interface ClaudeUsageFileContribution {
   firstTimestampMs: number;
   recentPrompts: Map<string, number>;
   usage: Map<string, IndexedRecord>;
+  /** Worker handoff only. A missing cwd starts an explicit gap in the ordered usage stream. */
+  observedCwdChanges?: Array<[endOffset: number, cwd: string | undefined]>;
   prompts: Map<string, IndexedRecord>;
   aiTitle?: OrderedText;
   customTitle?: OrderedText;
@@ -216,6 +223,7 @@ interface CopyOnWriteKeys {
   candidateDirect: Set<string>;
   visibleSessions: Set<string>;
   visibleProjects: Set<string>;
+  visibleAlternateCwds: Set<string>;
   visibleBranches: Set<string>;
   visibleWorkflows: Set<string>;
   visibleLocalDays: Set<string>;
@@ -239,6 +247,8 @@ export interface ClaudeUsageIndex {
   visibleRecords: Map<string, ClaudeUsageRecord>;
   visibleKeysBySession: Map<string, Set<string>>;
   visibleKeysByProject: Map<string, Set<string>>;
+  /** Only records whose observed directory falls outside their restored project group. */
+  visibleKeysByAlternateCwd: Map<string, Set<string>>;
   visibleKeysByBranch: Map<string, Set<string>>;
   visibleKeysByWorkflow: Map<string, Set<string>>;
   visibleKeysByLocalDay: Map<string, Set<string>>;
@@ -506,6 +516,7 @@ function emptyCopyOnWriteKeys(): CopyOnWriteKeys {
     candidateDirect: new Set(),
     visibleSessions: new Set(),
     visibleProjects: new Set(),
+    visibleAlternateCwds: new Set(),
     visibleBranches: new Set(),
     visibleWorkflows: new Set(),
     visibleLocalDays: new Set(),
@@ -541,6 +552,7 @@ export function createClaudeUsageIndex(): ClaudeUsageIndex {
     visibleRecords: new Map(),
     visibleKeysBySession: new Map(),
     visibleKeysByProject: new Map(),
+    visibleKeysByAlternateCwd: new Map(),
     visibleKeysByBranch: new Map(),
     visibleKeysByWorkflow: new Map(),
     visibleKeysByLocalDay: new Map(),
@@ -735,6 +747,7 @@ function cloneFile(prior: ClaudeUsageFileContribution, entry: UsageFileFingerpri
     fingerprint: entry,
     recentPrompts: new Map(prior.recentPrompts),
     usage: new Map(prior.usage),
+    ...(prior.observedCwdChanges ? { observedCwdChanges: prior.observedCwdChanges.slice() } : {}),
     prompts: new Map(prior.prompts),
     ...(prior.costState ? { costState: { ...prior.costState } } : {}),
     ...(prior.compacts ? { compacts: prior.compacts.map((c) => ({ ...c })) } : {}),
@@ -1656,9 +1669,15 @@ async function parsePlan(
         tagClaudeSessionEvidence(record, plan.entry.path);
         record._projectDirEncoded = sessionInfo.projectPath;
         const cwd = parsed.cwd;
-        if (typeof cwd === 'string' && cwd.trim()) {
-          record._projectPath = cwd;
-          record._projectName = ClaudeDataLoader.lastPathSegment(cwd);
+        const observed = typeof cwd === 'string' && cwd.trim() ? cwd : undefined;
+        const changes = base.observedCwdChanges;
+        if (observed !== changes?.[changes.length - 1]?.[1]) {
+          (base.observedCwdChanges ??= []).push([endOffset, observed]);
+        }
+        if (observed) {
+          setObservedClaudeCwd(record, observed);
+          record._projectPath = observed;
+          record._projectName = ClaudeDataLoader.lastPathSegment(observed);
         } else {
           record._projectPath = sessionInfo.projectPath;
           record._projectName = sessionInfo.projectName;
@@ -2031,10 +2050,19 @@ function markDirty(index: ClaudeUsageIndex, record: ClaudeUsageRecord): void {
   if (keys.workflow) index.dirtyGroups.workflows.add(keys.workflow);
 }
 
+// Directory hints are for display grouping. Keep a sparse, in-memory lookup for
+// exact project reads without changing the dashboard totals or the disk format.
+function alternateCwd(record: ClaudeUsageRecord, projectKey: string): string | undefined {
+  const cwd = record._observedCwd;
+  return cwd && cwd !== record._projectPath && ClaudeDataLoader.normalizePath(cwd) !== projectKey
+    ? cwd : undefined;
+}
+
 function addVisibleMembership(index: ClaudeUsageIndex, visibleKey: string, record: ClaudeUsageRecord): void {
   const keys = membershipKeys(index, record);
   addMembership(index.visibleKeysBySession, keys.session, visibleKey, index.copyOnWrite.visibleSessions);
   addMembership(index.visibleKeysByProject, keys.project, visibleKey, index.copyOnWrite.visibleProjects);
+  addMembership(index.visibleKeysByAlternateCwd, alternateCwd(record, keys.project), visibleKey, index.copyOnWrite.visibleAlternateCwds);
   addMembership(index.visibleKeysByBranch, keys.branch, visibleKey, index.copyOnWrite.visibleBranches);
   addMembership(index.visibleKeysByWorkflow, keys.workflow, visibleKey, index.copyOnWrite.visibleWorkflows);
   addMembership(index.visibleKeysByLocalDay, keys.localDay, visibleKey, index.copyOnWrite.visibleLocalDays);
@@ -2045,6 +2073,7 @@ function removeVisibleMembership(index: ClaudeUsageIndex, visibleKey: string, re
   const keys = membershipKeys(index, record);
   removeMembership(index.visibleKeysBySession, keys.session, visibleKey, index.copyOnWrite.visibleSessions);
   removeMembership(index.visibleKeysByProject, keys.project, visibleKey, index.copyOnWrite.visibleProjects);
+  removeMembership(index.visibleKeysByAlternateCwd, alternateCwd(record, keys.project), visibleKey, index.copyOnWrite.visibleAlternateCwds);
   removeMembership(index.visibleKeysByBranch, keys.branch, visibleKey, index.copyOnWrite.visibleBranches);
   removeMembership(index.visibleKeysByWorkflow, keys.workflow, visibleKey, index.copyOnWrite.visibleWorkflows);
   removeMembership(index.visibleKeysByLocalDay, keys.localDay, visibleKey, index.copyOnWrite.visibleLocalDays);
@@ -2211,6 +2240,7 @@ function retagMovedFile(
   const newInfo = ClaudeDataLoader.parseSessionInfo(entry.path);
   const retag = (value: IndexedRecord): IndexedRecord => {
     const record = { ...value.record, message: value.record.message };
+    setObservedClaudeCwd(record, value.record._observedCwd);
     record._sessionId = newInfo.sessionId;
     tagClaudeSessionEvidence(record, entry.path);
     record._projectDirEncoded = newInfo.projectPath;
@@ -2273,6 +2303,7 @@ function refreshSessionTitle(index: ClaudeUsageIndex, sessionId: string): void {
     if (!record) continue;
     if (record._sessionTitle === title) continue;
     const next = { ...record };
+    setObservedClaudeCwd(next, record._observedCwd);
     if (title) next._sessionTitle = title;
     else delete next._sessionTitle;
     index.visibleRecords.set(key, next);
@@ -2290,6 +2321,7 @@ function cloneIndexForCommit(previous: ClaudeUsageIndex): ClaudeUsageIndex {
     visibleRecords: new Map(previous.visibleRecords),
     visibleKeysBySession: new Map(previous.visibleKeysBySession),
     visibleKeysByProject: new Map(previous.visibleKeysByProject),
+    visibleKeysByAlternateCwd: new Map(previous.visibleKeysByAlternateCwd),
     visibleKeysByBranch: new Map(previous.visibleKeysByBranch),
     visibleKeysByWorkflow: new Map(previous.visibleKeysByWorkflow),
     visibleKeysByLocalDay: new Map(previous.visibleKeysByLocalDay),

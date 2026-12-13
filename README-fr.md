@@ -65,6 +65,34 @@ et les variables de thème de VS Code.
 
 Pour les détails, consultez les [notes de version](CHANGELOG.md) et le [document sur les données locales](LOCAL-DATA.md).
 
+## Activité et bilans du projet
+
+### Historique du projet
+
+Dans **Espaces de travail → Projets**, ouvrez l’historique d’un projet ou lancez **Historique du projet** depuis la palette de commandes. Choisissez une période, puis une date pour consulter le résumé d’une session. La touche **Échap** vous ramène à la même journée.
+
+Vous pouvez parcourir les étapes clés et les jours actifs, ou rejoindre la dernière activité de la période. Les dates correspondent aux relevés indexés localement. Si certaines sessions ne peuvent pas être reliées au projet, seules les sessions liées sont affichées et le total reste inconnu. Une simple indication de dossier restaurée pour Claude ne suffit pas. Le projet est déduit pour Antigravity. Si le dépôt Codex apparaît séparément, sélectionnez-le dans le panneau. Git est facultatif.
+
+### Activité IA dans la chronologie
+
+Dans VS Code 1.145 ou version ultérieure, lancez **Afficher ou masquer l’activité IA du projet dans la chronologie**. L’affichage est désactivé par défaut et ne vaut que pour la fenêtre en cours, jusqu’à son rechargement.
+
+Dans l’explorateur, ouvrez la chronologie d’un dossier racine local ou épinglez celle de l’espace de travail. Les numéros de racine distinguent les dossiers de même nom. Seuls les jours avec une session indexée et une heure d’activité connue apparaissent. Sélectionnez un jour, puis appuyez sur **Entrée** sur une session pour lire son résumé local sans ouvrir la conversation. **Retour aux sessions** réaffiche la liste. [Données et confidentialité](LOCAL-DATA.md)
+
+### Bilan annuel
+
+Lancez **Bilan annuel** depuis la palette de commandes. Si le partage est activé, le bouton apparaît également dans **Partager et comparer** pour plusieurs outils ou dans **Vue d’ensemble → Depuis le début** pour un seul outil.
+
+Choisissez une année et parcourez les temps forts de votre activité. L’année en cours s’arrête à aujourd’hui dans le fuseau horaire choisi. Sélectionnez un mois pour voir les jours actifs et le nombre d’outils utilisés chaque jour. Chaque jour compte une seule fois. Les relevés ne précisent pas si les outils ont fonctionné en parallèle.
+
+Vérifiez l’aperçu anonyme avant d’enregistrer le SVG localement. Vous pouvez y ajouter les noms des mois comptant le plus de jours actifs. Ce choix ne vaut que pour cet aperçu. [Contenu de la carte](LOCAL-DATA.md#annual-review)
+
+### Bilan de la version et générique
+
+Dans un espace de travail local approuvé, lancez **Bilan de la version et générique**. Choisissez un dépôt et deux tags Git. Le bilan distingue les nouveaux commits, les jours avec des commits et les jours d’activité IA sur le projet. Seules les journées entièrement couvertes par la période comptent pour l’activité IA. Ces données ne permettent pas d’attribuer le code à un auteur.
+
+Lisez le générique à votre rythme ou lancez le défilement avec possibilité de pause. Vérifiez [l’aperçu anonyme](LOCAL-DATA.md#release-recap-and-credits) avant de copier le Markdown pour une publication GitHub ou d’enregistrer une carte SVG statique. L’extension ne publie rien.
+
 ## Nouveautés de la v2.5
 
 <details>

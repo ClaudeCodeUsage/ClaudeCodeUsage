@@ -39,6 +39,8 @@ export interface ClaudeUsageRecord {
   _sessionId?: string;
   _projectName?: string;
   _projectPath?: string;
+  /** Host-only per-usage evidence. Directory hints and restored disk entries never set this. */
+  _observedCwd?: string;
   _gitBranch?: string;
   // Human-readable conversation title (what `claude --resume` shows),
   // harvested from `custom-title` / `ai-title` / legacy `summary` log lines.

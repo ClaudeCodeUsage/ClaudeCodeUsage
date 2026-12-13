@@ -82,6 +82,51 @@ Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](REA
 
 Weitere Informationen stehen im [Changelog](CHANGELOG.md) und unter [lokale Daten und Datenschutz](LOCAL-DATA.md).
 
+## Projektaktivität und Rückblicke
+
+### Projektverlauf
+
+Öffne den Verlauf unter **Arbeitsbereiche → Projekte** oder mit **Claude Code Usage: Projektverlauf** in VS Code. Wähle einen Zeitraum und öffne an einem aktiven Tag die Sitzungsübersicht. Esc führt zum selben Tag zurück. Das erste und letzte Datum stammen aus dem lokalen Index. Die Projektzuordnung von Antigravity ist abgeleitet. Ein separat aufgeführtes Codex-Repository kannst du im Verlauf auswählen. Git ist optional.
+
+Die Schaltflächen zeigen die Anzahl der Meilensteine und der aktiven Tage im gewählten Zeitraum. Springe zu einem Datum oder zur letzten Aktivität im Zeitraum. Bei fehlenden Sitzungskennungen werden nur verknüpfte Sitzungen angezeigt. Die Gesamtzahl bleibt unbekannt. Ein Ordnerhinweis aus dem Claude-Cache allein belegt keine Projektaktivität.
+
+### Projektaktivität auf der Zeitachse
+
+Führen Sie in VS Code ab 1.145 mit stabiler Timeline-API den Befehl **KI-Aktivität im Projekt auf der Zeitachse ein- oder ausblenden** in der Befehlspalette aus. Die Anzeige ist standardmäßig aus, gilt nur im aktuellen Fenster und wird beim Neuladen deaktiviert.
+
+Klicken Sie im Explorer mit der rechten Maustaste auf einen lokalen Stammordner und wählen Sie **Open Timeline** oder im Zeitachsenmenü **Pin Workspace Timeline**. Wählen Sie einen Tag aus, um die Sitzungen dieses Projektordners zu sehen. Drücken Sie bei einer Sitzung **Enter**, um die Nutzung an diesem Tag lokal einzusehen. Wählen Sie anschließend **Zurück zur Sitzungsliste**. Gespräche bleiben geschlossen. Sichtbar sind nur Tage mit einer indizierten Sitzung und einer erfassten Aktivitätszeit. Nummern unterscheiden gleichnamige Stammordner. Siehe [Abdeckung und Datenschutz](LOCAL-DATA.md).
+
+### Jahresrückblick
+
+Rufe **Jahresrückblick** über die Befehlspalette auf. Wenn das Teilen
+aktiviert ist, findest du die Schaltfläche bei mehreren Tools unter
+**Teilen & vergleichen**, bei einem Tool unter **Übersicht → Seit Aufzeichnungsbeginn**.
+
+Wähle ein Jahr. Das laufende Jahr umfasst in der eingestellten Zeitzone
+auch den heutigen Tag. Du kannst die Abschnitte zu aktiven Tagen und
+Modellfamilien durchblättern oder überspringen. Öffne einen Monat, um die
+aktiven Tage und die Zahl der erfassten Tools je Tag zu sehen. Jeder Tag
+zählt einmal. Ob die Tools gleichzeitig liefen, lässt sich daraus nicht ablesen.
+
+In der anonymen Vorschau kannst du die Namen der Monate mit den meisten
+aktiven Tagen einblenden. Das gilt nur für diese Vorschau. Du kannst die
+Karte lokal als SVG speichern. Die Erweiterung veröffentlicht sie nie.
+[Inhalt der Karte](LOCAL-DATA.md#annual-review)
+
+### Versionsrückblick und Abspann
+
+Öffne die Befehlspalette in einem vertrauenswürdigen lokalen Arbeitsbereich
+und rufe **Versionsrückblick und Abspann** auf. Wähle das Stammverzeichnis eines
+Repositorys und zwei Git-Tags aus. Der Rückblick zeigt neue Commits, Tage mit
+Commits und Tage mit KI-Nutzung im Projekt getrennt an. Für die KI-Nutzung
+zählen nur Kalendertage, die ganz im gewählten Zeitraum liegen. Wer den Code
+geschrieben hat, lässt sich daraus nicht ableiten.
+
+Lies den Abspann als Liste oder starte und pausiere die Wiedergabe. Prüfe die
+[standardmäßig anonyme Vorschau](LOCAL-DATA.md#release-recap-and-credits),
+bevor du Markdown für ein GitHub-Release kopierst oder eine statische SVG-Karte
+speicherst. Die Erweiterung lädt nichts hoch.
+
 ## Neu in v2.5
 
 <details>

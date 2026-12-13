@@ -5,7 +5,7 @@ only bounded derived state needed for fast refresh and reset-aware estimates,
 and never treats API-equivalent cost as a bill.
 
 This page is the current inventory and versioned data-contract supplement for
-version 2.6.0. It covers persisted usage indexes, dashboard state, sharing,
+version 2.6.1. It covers persisted usage indexes, dashboard state, sharing,
 quota history, and achievements. The historical v2.3.1 field-level baseline is in
 [`docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md).
 The later compression, sharing, quota-pace and achievement sections here govern their added
@@ -28,6 +28,56 @@ credential, account-separation or explicit-network-consent restrictions.
 | Advice evidence | Derived local aggregates and explicit feedback | Coarse observations, recommendations, ratings, snoozes, comparable-task metrics, coverage, and versions | Bounded local ledger; clear independently | Nothing by default; only the exact previewed request is sent after a separate action |
 | Local achievements (2.5.0) | Verified numeric usage and deliberate allowlisted local actions | A ≤64 KiB award envelope with public IDs, sequence/reason/unread state and optional first-record day/zone; safe setting-key/feature enums (never values), hour-streak maximum and qualified four-week peak | Default on; off stops new grants and extra proof work. Clear all removes exact achievement state and retains only an empty clear fence | None; sharing requires explicit local preview/export, not GitHub authentication |
 | Advice API key | User-provided secret | Secret value in VS Code SecretStorage only | Until the key or all derived data is cleared | Used only as the authorization credential for the explicitly configured endpoint |
+
+## Project history
+
+Open history from a project row or the VS Code command. The timeline and summary use local indexes without Git, a network request, a conversation body or a new log scan. The native picker can show local paths to distinguish matching names. Claude activity requires the directory observed on the individual usage row. The worker passes changes of directory and gaps at exact record offsets in memory. The disk index does not store the new observations. A folder hint on a restored prefix is insufficient even after new records are appended. The history can therefore omit earlier days after restart until those rows are indexed again. Codex uses its indexed project identity, which can span checkouts. Select a separately keyed Codex repository in the panel and return to automatic matching to clear that association. Antigravity shows inferred activity only for a unique directory match.
+
+The first and latest dates reflect retained usage. Active days count distinct dates in the selected time zone and range. Missing dates, incomplete indexes and time buckets crossing local midnight can limit coverage. Gaps do not establish inactivity. Source changes, deletion or reindexing can move the earliest date. A session summary shows models and input/output counts for the project and day, with date span and active days limited to the selected range. Input accounting follows each provider. Missing model labels keep valid usage visible. When session identifiers are missing, the total is unknown and only linked sessions can be opened. Usage cannot establish work time or code authorship.
+
+Additional view state holds only panel-scoped project handles, an optional Codex association, the day, expansion mode and page positions. Short session labels work across dates in the same dashboard and expire when it closes. Collapse history to clear the selection. Closing or resetting the dashboard releases temporary history data. No new on-disk database or source-log writes are needed.
+
+## Native project timeline
+
+**Toggle Project AI Activity in Timeline** is off by default. Run the command
+again to turn it off. The choice lasts only for this window’s extension host
+and resets on reload. The extension uses indexed local activity without
+rereading logs, requesting conversation bodies or making network calls for
+this view. It adds no persistent timeline store.
+
+- Claude requires the working directory observed on the usage record itself.
+  The local worker passes this evidence in memory only. A shared directory hint
+  restored from a checkpoint cannot establish it, so older activity can disappear
+  after a restart.
+- Codex requires a project key derived from the exact working directory.
+  A repository key shared across checkouts cannot identify a particular root.
+- Antigravity uses only existing inferred project matches and labels them as
+  inferred. A day bucket can contribute to a row when another observation
+  supplies a real time for that checkout and day.
+
+Only matching local workspace roots appear. Activity is never attributed to
+files, non-root folders, lines or Git commits. The date uses the
+configured time zone, including daylight-saving changes. The time represents
+one recorded activity that day. Incomplete coverage is marked, and an absent
+day does not establish zero usage.
+
+[Timeline actions from other extensions](https://code.visualstudio.com/api/extension-guides/timeline)
+can receive a read-only copy of an item without its command. Visible data
+includes the root number, date, recorded time, zone, providers, indexed session count and coverage.
+VS Code can pass the selected resource URI separately. The extension embeds no
+paths, project keys, raw session IDs or titles in its items or command arguments.
+Selecting a day lists providers, session numbers, recorded times and sanitized
+model names in a native picker. Press Enter for that session’s input and output
+tokens on the selected day. Claude input excludes cache. Unavailable models,
+times and counts stay unavailable. Records without a session ID do not increase
+the session count. Back restores the page, filter and selection. Closing the
+picker releases the local selection and filter. Source, workspace or time-zone
+changes, data resets and disabling the feature invalidate previous links.
+
+A single root might show `AI 2026-12-12 ×6 Cl+Cx`. Multiple roots use their
+workspace number. `×6` counts six listable sessions. `Cl`, `Cx` and `Ag~`
+mean Claude, Codex and Antigravity with inferred project attribution. An
+asterisk indicates partial indexing. Hover or use a screen reader for details.
 
 ## Usage reports, budgets and settings backups (2.6.0)
 
@@ -237,6 +287,86 @@ usage records, derived data, and consent records. Exports create a new local
 JSON file. Imports validate the complete file (up to 64 KiB) and ask for
 confirmation before replacing listed preferences. Preferences omitted from
 the file keep their current values. File contents stay local.
+
+## Release Recap and Credits
+
+This command (`claudeCodeUsage.releaseRecap`) reads Git metadata only
+after you select a repository root in a trusted local workspace. Git must
+support `--no-lazy-fetch`. The extension checks the root and shallow status,
+reads local tags and their target types, object IDs and times, then compares
+your two choices using reachability and committer times. It never requests
+commit messages, diffs or author details, fetches objects, checks out a ref
+or changes Git state. The recap keeps this metadata in memory only.
+Choose other tags from the project picker or the credits to keep the selected
+repository and clear any public aliases. A range with no full day skips
+project selection and activity processing.
+
+AI activity comes from existing project indexes without rereading log files.
+When prompted, check the project match or skip it. In the configured time zone, activity
+starts at the first tag time and stops just before the second. Only fully
+covered calendar days count. Midnight on February 4 to midnight on February 5
+includes February 4. Starting at noon instead leaves no full day. If a longer
+interval has records only on partial days, the recap says so.
+A day with both Claude and Codex activity counts
+once for the project and once for each tool. Claude and Antigravity project
+matches are marked inferred. Each Claude record must have its own observed working directory.
+A restored folder hint alone cannot add a day. The in-memory index keeps a
+separate lookup only for working directories outside their display group.
+It is discarded with the index and adds no field to disk or exports.
+Gaps in the index leave activity unknown. These records cannot
+identify who wrote a commit or measure a tool's contribution.
+
+The credits and sharing preview keep separate reading positions within the panel.
+Returning to the credits leaves playback paused. Reselecting moved tags clears
+the earlier aliases and approval.
+
+The sharing preview starts anonymous. It includes available counts, observed
+tool names and relevant caveats. You can supply public aliases for the project,
+tags and acknowledgments. Use aliases for both tags or leave both blank.
+Leave other optional fields blank to hide them. The export does not
+copy local names, raw tags, paths, email addresses, object or session IDs,
+prompts or exact timestamps from source data.
+
+Check the preview before copying Markdown for a GitHub Release or saving a
+static SVG card. Use a new local filename. Existing files are never replaced.
+Changes to the selected tags, project evidence shown, language or time zone
+invalidate the preview. Neither action signs in or uploads anything. The extension
+keeps no recap history or saved aliases. Clearing extension data leaves your
+clipboard and exported files alone.
+
+## Annual Review
+
+The review uses existing local daily aggregates. It adds no log or
+conversation reads, credential lookups, network requests or persistent
+usage history. Each date with positive token usage counts once across tools.
+Same-day use cannot establish concurrency. Gaps stay unknown.
+
+The private review can show model families and the cutoff date. Open a
+recorded month to see active dates and the number of tools observed each
+day. Webview state keeps the year, story, month, focus and scroll position
+so you can return to the same place after an update. Closing or resetting
+the review clears this selection. Changing the data source closes the old
+review. There are no new `localStorage` or `globalState` keys.
+
+A refresh keeps your chosen year even if the index temporarily lacks that
+year. Without a verified active day, export is unavailable. During a rebuild,
+missing records remain unconfirmed. Only a complete index can confirm that
+previously shown activity is gone.
+
+The anonymous preview and SVG have a separate allowlist. By default they can
+show the year, whether it runs through today, coverage, counts of active days,
+active months and tools, and the number of days with multiple tools if known.
+
+With a complete local index and at least two active months, you can check a
+box to include the names of all months tied for the most active days. This
+adds only the names, without per-month counts or dates. Leaving the preview,
+changing years, refreshing or resetting clears the choice.
+
+The card omits provider and model names, projects, repositories, paths,
+usernames, prompts, identifiers, exact dates and times, time zone, token
+totals and amounts. Saving requires a preview and a separate local SVG
+save action. The extension never publishes the card. A saved file stays
+where you put it, even after you clear the extension's data.
 
 ## Sharing workspace and exports
 

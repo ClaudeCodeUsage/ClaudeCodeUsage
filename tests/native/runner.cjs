@@ -172,8 +172,25 @@ async function run() {
     assertZeroBodyWarmRefreshes(warmIo, 20);
     sample('twenty-warm-refreshes');
     assertions.push('twenty actual host refreshes observe known zero Claude/Codex body reads and Claude body bytes, without owned network or watcher');
-    stage = 'panel-lifecycle';
+    stage = 'project-history-command';
     const view = api.instance.webviewProvider;
+    await bounded(vscode.commands.executeCommand('claudeCodeUsage.showProjectHistory'), 15_000, 'history-command');
+    await waitForPanelReady(view);
+    assert.equal(view.currentTab, 'workspaces');
+    assert.equal(view.workspaceTab, 'projects');
+    assert.match(view.panel.webview.html, /data-project-history/);
+    const history = view.historyCache?.history;
+    assert.ok(history && history.activeDays === 1);
+    assert.deepEqual(history.sources.map(row => row.provider), ['claude', 'codex']);
+    const selected = history.select({ startDayKey: null, endDayKey: history.asOfDay });
+    assert.equal(selected.sessionsOn(history.firstDay).total, 6);
+    sample('project-history-ready');
+    await disposePanelAndWait(view);
+    assert.equal(view.historyCache, undefined);
+    assert.equal(view.projectHistoryState, undefined);
+    assertNativePanelCachesCleared(view);
+    assertions.push('project history command opened the local workspace and matched six synthetic sessions on one day');
+    stage = 'panel-lifecycle';
     for (let cycle = 1; cycle <= 20; cycle++) {
       view.show('achievements');
       assert.ok(view.panel, 'actual panel created');

@@ -1,3 +1,4 @@
+import { AnnualSession, type AnnualContext } from './annualReview/session';
 import { projectChartProjection, ProjectChartScale } from './projectChartProjection';
 import * as vscode from 'vscode';
 import { ClaudeDataLoader } from './dataLoader';
@@ -252,6 +253,10 @@ import * as insightsPanel from './webview/panels/insightsPanel';
 import * as overviewPanel from './webview/panels/overviewPanel';
 import * as sessionsPanel from './webview/panels/sessionsPanel';
 import * as settingsPanel from './webview/panels/settingsPanel';
+import { buildProjectHistory, projectHistorySteps } from './projectHistory';
+import { projectCatalog, projectHandle, sanitizeHistoryState, type HistoryState } from './projectHistory/catalog';
+import { projectHistorySource } from './providers/codex/codexUsage';
+import { renderHistoryPicker, renderProjectHistory } from './webview/panels/projectHistoryPanel';
 import * as workspacesPanel from './webview/panels/workspacesPanel';
 
 export type { ClaudeAchievementSnapshot, SharingTemplate } from './webview/types';
@@ -259,6 +264,10 @@ export type { ClaudeAchievementSnapshot, SharingTemplate } from './webview/types
 export class UsageWebviewProvider {
   private panel: vscode.WebviewPanel | undefined;
   private webviewClientReady = false;
+  private annualReview?: AnnualSession;
+  private annualClientReady = false;
+  private pendingAnnualClose?: string;
+  private readonly revokedAnnualSources = new Set<SettingProvider>();
   private dashboardDocumentId = randomBytes(24).toString('hex');
   private achievementUnreadPacket?: { id: string; documentId: string; generation: number;
     provider: 'claude' | 'codex' | 'antigravity' | 'compare'; batch: AchievementUnreadBatch };
@@ -295,6 +304,13 @@ export class UsageWebviewProvider {
   private globalTimeRange: GlobalTimeRange = 'today';
   private workspaceTab: WorkspaceTab = 'projects';
   private projectChartSelection: Partial<Record<SettingProvider, string[]>> = {};
+  private projectHistoryScope = randomBytes(24).toString('hex');
+  private projectHistoryState?: HistoryState;
+  private historyRequest = 0;
+  private historyCache?: {
+    refs: unknown[]; catalog: ReturnType<typeof projectCatalog>;
+    key?: string; history?: ReturnType<typeof buildProjectHistory>;
+  };
   private projectChartHandles?: Map<string, string>;
   projectChartCache?: WeakMap<ProjectUsageMatrixSnapshot, Map<string, ReturnType<typeof projectChartProjection>>>;
   private projectChartHandleScopes?: Partial<Record<SettingProvider,string>>;
@@ -624,7 +640,7 @@ export class UsageWebviewProvider {
   private adviceLocalStateWrite: Promise<void> = Promise.resolve();
   private adviceComparisonProductionRevision = '';
 
-  constructor(private context: vscode.ExtensionContext) {
+  constructor(private context: vscode.ExtensionContext, private readonly codexFolderKey?: (folder: string) => string) {
     // Real hosts always supply globalStorageUri. Pathless unit fixtures keep
     // their legacy Memento test seam; a real filesystem failure never falls back.
     if (typeof context.globalStorageUri?.fsPath === 'string') {
@@ -1320,6 +1336,7 @@ export class UsageWebviewProvider {
   public requestClientLocalDataAction(action: LocalDataClientAction): Promise<boolean> {
     const resetsUiState = action === 'reset-ui-state' || action === 'clear-all-client-state';
     if (resetsUiState) {
+      this.closeAnnualReview();
       this.clearProjectChartRuntime(true);
       this.uiStateMirror = undefined;
     }
@@ -1343,6 +1360,7 @@ export class UsageWebviewProvider {
   }
 
   public clearSharingRuntimeState(): void {
+    this.closeAnnualReview();
     this.invalidateSharingCaches();
     this.lastShareCardConfig = undefined;
     this.achievementShareSelection = undefined;
@@ -1763,7 +1781,7 @@ export class UsageWebviewProvider {
       state.openDetails = input.openDetails.slice(0, 64).filter(
         (item): item is string =>
           typeof item === 'string' &&
-          /^(?:overview:claude:quota|costly-\d{1,6}|project-(?:filter|basis)-(?:claude|codex|antigravity)|(?:achievement|codex-insight):[a-z][a-z0-9-]{0,63}|analysis:(?:claude:tools|(?:codex|antigravity):(?:behavior|models))|diagnostics:(?:claude|codex|antigravity):(?:models|roles|method:[a-z-]{1,24}))$/.test(item),
+          /^(?:overview:claude:quota|project-history-coverage|costly-\d{1,6}|project-(?:filter|basis)-(?:claude|codex|antigravity)|(?:achievement|codex-insight):[a-z][a-z0-9-]{0,63}|analysis:(?:claude:tools|(?:codex|antigravity):(?:behavior|models))|diagnostics:(?:claude|codex|antigravity):(?:models|roles|method:[a-z-]{1,24}))$/.test(item),
       );
     }
     if (input.scrollPositions && typeof input.scrollPositions === 'object' && !Array.isArray(input.scrollPositions)) {
@@ -1795,6 +1813,7 @@ export class UsageWebviewProvider {
   }
 
   show(tab?: string, provider?: SettingProvider): void {
+    if (tab) this.closeAnnualReview();
     this.achievementOverviewSelection = undefined;
     if (tab) {
       const previousTab = this.currentTab;
@@ -1838,6 +1857,8 @@ export class UsageWebviewProvider {
     this.panel.onDidChangeViewState?.((event) => {
       if (!this.panel || event.webviewPanel !== this.panel) return;
       if (event.webviewPanel.visible === false) {
+        this.annualClientReady = false;
+        this.annualReview?.retire();
         this.activeConversationDrawer = undefined;
         this.webviewClientReady = false;
         this.pendingDashboardLivePatch = undefined;
@@ -1852,6 +1873,10 @@ export class UsageWebviewProvider {
     });
 
     this.panel.onDidDispose(() => {
+      this.pendingAnnualClose = undefined;
+      this.annualClientReady = false;
+      this.annualReview?.retire();
+      this.annualReview = undefined;
       this.activeConversationDrawer = undefined;
       this.clearProjectChartRuntime();
       this.panel = undefined;
@@ -1936,7 +1961,32 @@ export class UsageWebviewProvider {
         case 'clearAdviceLocalData':
           await this.handleClearAdviceLocalDataMessage();
           break;
+        case 'annualReviewOpen':
+          if (message.documentId === this.dashboardDocumentId && this.panel?.visible &&
+              this.annualClientReady && !this.annualReview) {
+            this.annualReview = new AnnualSession();
+            this.syncAnnualReview();
+          }
+          break;
+        case 'annualReviewClose':
+        case 'annualReviewYear':
+        case 'annualReviewPreview':
+        case 'annualReviewLeavePreview':
+        case 'annualReviewSave':
+          await this.handleAnnualReview(message);
+          break;
         case 'localDataClientReady': {
+          // Empty and recovery shells have no active provider tab.
+          if (message.documentId === this.dashboardDocumentId && this.panel?.visible) {
+            this.annualClientReady = true;
+            if (this.pendingAnnualClose) {
+              void this.panel.webview.postMessage({ command: 'annualReviewClosed',
+                openingId: this.pendingAnnualClose, documentId: this.dashboardDocumentId });
+              this.pendingAnnualClose = undefined;
+            }
+            this.annualReview?.retire();
+            this.syncAnnualReview();
+          }
           // Restoring a tab does not send tabChanged or count a new feature use.
           // Accept only the current provider's actual panels, never a provider switch.
           if (this.panel?.visible === false || message.documentId !== this.dashboardDocumentId ||
@@ -2350,6 +2400,9 @@ export class UsageWebviewProvider {
           if (typeof message.tab === 'string') this.show(message.tab);
           break;
         }
+        case 'setProjectHistory':
+          await this.changeProjectHistory(message);
+          break;
         case 'setTimeRange': {
           if (message.documentId !== this.dashboardDocumentId) break;
           const range = normalizeGlobalTimeRange(message.timeRange);
@@ -2694,9 +2747,104 @@ export class UsageWebviewProvider {
     this.updateWebview();
   }
 
+  public showAnnualReview(): void {
+    this.annualReview?.retire();
+    this.annualReview = new AnnualSession();
+    if (this.panel?.visible === false) this.pendingUpdateWhileHidden = true;
+    this.show();
+    this.syncAnnualReview();
+  }
+
+  private annualContext(): AnnualContext {
+    return {
+      documentId: this.dashboardDocumentId, revision: this.apiHeatmapRevision,
+      sources: {
+        now: Date.now(), timeZone: resolveTimeZone(I18n.getTimezone()), availability: this.providerAvailability,
+        claudeDays: this.dailyDataForEveryDay,
+        claudeTimeZone: this.revokedAnnualSources.has('claude') ? undefined : this.achievementCalendarTimeZone,
+        claudeComplete: !this.isLoading && !this.error && !this.apiHeatmapPricingPending && !this.refreshStates.claude?.failed,
+        codex: this.revokedAnnualSources.has('codex') ? null : this.codexView,
+        codexLoading: this.codexLoading || !!this.refreshStates.codex?.failed,
+        antigravity: this.revokedAnnualSources.has('antigravity') ? null : this.antigravityView,
+        antigravityLoading: this.antigravityLoading || !!this.refreshStates.antigravity?.failed,
+      },
+    };
+  }
+
+  private syncAnnualReview(): void {
+    const session = this.annualReview;
+    if (!session || !this.panel?.visible || !this.annualClientReady) return;
+    const context = this.annualContext();
+    if (!session.current(context)) void this.panel.webview.postMessage(session.present(context));
+  }
+
+  /** A normal refresh can reuse a displayed snapshot. A change of source cannot. */
+  public invalidateAnnualSource(provider: SettingProvider, notify = true): void {
+    this.revokedAnnualSources.add(provider);
+    if (!this.annualReview) return;
+    this.closeAnnualReview();
+    if (notify && this.panel?.visible) void vscode.window.showInformationMessage(I18n.annualReview.sourceChanged);
+  }
+
+  private closeAnnualReview(): void {
+    if (!this.annualReview) return;
+    const { openingId } = this.annualReview;
+    this.annualReview.retire();
+    this.annualReview = undefined;
+    if (!this.panel?.visible || !this.annualClientReady) this.pendingAnnualClose = openingId;
+    else void this.panel.webview.postMessage({ command: 'annualReviewClosed', documentId: this.dashboardDocumentId, openingId });
+  }
+
+  private async handleAnnualReview(message: Record<string, unknown>): Promise<void> {
+    const session = this.annualReview;
+    if (!session || !this.panel?.visible || !this.annualClientReady ||
+        message.documentId !== this.dashboardDocumentId) return;
+    if (message.command === 'annualReviewClose' && message.openingId === session.openingId) {
+      return this.closeAnnualReview();
+    }
+    if (message.command === 'annualReviewYear') {
+      if (session.select(message)) this.syncAnnualReview();
+      return;
+    }
+    if (!session.matches(message)) return;
+    const current = () => this.annualReview === session && this.panel?.visible === true && this.annualClientReady &&
+      session.matches(message) && session.current(this.annualContext());
+    if (message.command === 'annualReviewClose') {
+      this.closeAnnualReview();
+    } else if (!current()) {
+      this.syncAnnualReview();
+    } else if (message.command === 'annualReviewPreview') {
+      const accepted = session.accept(message);
+      if (accepted) void this.panel.webview.postMessage(accepted);
+    } else if (message.command === 'annualReviewLeavePreview') {
+      session.output.clear();
+    } else if (message.command === 'annualReviewSave') {
+      const result = await session.output.save<vscode.Uri>(message, current, {
+        choose: filename => vscode.window.showSaveDialog({
+          defaultUri: vscode.Uri.file(path.join(os.homedir(), filename)),
+          filters: { SVG: ['svg'] }, saveLabel: I18n.annualReview.save,
+        }),
+        write: (uri, bytes) => vscode.workspace.fs.writeFile(uri, bytes),
+        read: uri => vscode.workspace.fs.readFile(uri),
+      });
+      if (current()) {
+        void this.panel?.webview.postMessage({ command: 'annualReviewResult', documentId: this.dashboardDocumentId,
+          year: message.year, viewId: message.viewId, previewId: message.previewId, result });
+      } else if (this.annualReview === session && this.panel?.visible && this.annualClientReady &&
+          message.documentId === this.dashboardDocumentId) {
+        this.syncAnnualReview();
+        // A passive refresh may replace the preview while the picker is open.
+        // Report its outcome separately, without transferring the old permission.
+        const feedback = session.feedback(message.year, result);
+        if (feedback) void this.panel.webview.postMessage(feedback);
+      }
+    }
+  }
+
   /** Compatibility commands enter the same preview-first workspace instead of
    * bypassing it with an immediate picker or network flow. */
   public showSharingWorkspace(template: SharingTemplate): void {
+    this.closeAnnualReview();
     if (!this.allRecords || this.allRecords.length === 0) {
       void vscode.window.showWarningMessage(I18n.t.popup.noDataMessage);
       return;
@@ -2722,6 +2870,7 @@ export class UsageWebviewProvider {
 
   /** Drop every source-owned artifact before a replacement source is verified. */
   clearClaudeSource(): void {
+    this.invalidateAnnualSource('claude');
     this.clearProjectChartRuntime(true, 'claude');
     this.invalidateAchievementEvidence('claude');
     this.achievementNoticeBaseline.reset();
@@ -2775,6 +2924,7 @@ export class UsageWebviewProvider {
     if (this.dailyDataForEveryDay !== dailyDataForEveryDay) {
       this.invalidateSharingCaches();
     }
+    if (!error && achievementTimeZone) this.revokedAnnualSources.delete('claude');
     this.dailyDataForEveryDay = dailyDataForEveryDay;
     // This transport is supplied only after the canonical loader has accepted
     // the materialized snapshot under its source/pricing generation guard.
@@ -2853,6 +3003,7 @@ export class UsageWebviewProvider {
       this.achievementHourCache = undefined;
     }
     if (this.codexView?.daily !== codexView?.daily) this.invalidateSharingCaches();
+    if (codexView?.currentManifestVerified && codexView !== this.codexView) this.revokedAnnualSources.delete('codex');
     this.codexView = codexView;
     this.codexAchievementSignals = codexAchievementSignals ?? {
       modelCount: 0, efforts: [], familyRootCounts: { astra: 0, sol: 0, luna: 0 },
@@ -2889,7 +3040,12 @@ export class UsageWebviewProvider {
     if (this.antigravityView?.dailyForHeatmap !== antigravityView?.dailyForHeatmap) {
       this.invalidateSharingCaches();
     }
+    if (snapshot?.index && snapshot.index !== prevIndex && evidenceTrusted) this.revokedAnnualSources.delete('antigravity');
     this.antigravityView = antigravityView;
+    if (prevIndex && (!snapshot || !providerAvailability.antigravity ||
+        prevIndex.salt !== snapshot.index.salt || (this.antigravitySnapshot?.projectLabels && !snapshot.projectLabels))) {
+      this.clearProjectHistory();
+    }
     this.antigravitySnapshot = snapshot;
     this.antigravityLoading = providerAvailability.antigravityLoading ?? false;
     this.antigravityProgress = providerAvailability.antigravityProgress ?? null;
@@ -2998,6 +3154,7 @@ export class UsageWebviewProvider {
     const previous = this.refreshStates[provider];
     if (previous?.failed === state.failed && previous?.lastSuccessfulAt === state.lastSuccessfulAt) return;
     this.refreshStates[provider] = { ...state };
+    this.syncAnnualReview();
     if (this.panel?.visible === false) {
       this.pendingUpdateWhileHidden = true;
       return;
@@ -3689,6 +3846,7 @@ export class UsageWebviewProvider {
       return;
     }
     this.pendingUpdateWhileHidden = false;
+    this.syncAnnualReview();
 
     const shellKey = this.computeShellStructureKey();
     if (
@@ -3818,6 +3976,8 @@ export class UsageWebviewProvider {
 
   /** One runtime document identity; unchanged patches retain it, replacements retire it. */
   private renewDashboardDocument(html: string): string {
+    this.annualClientReady = false;
+    this.annualReview?.retire();
     this.activeConversationDrawer = undefined;
     this.dashboardDocumentId = randomBytes(24).toString('hex');
     this.apiHeatmapRequestSequence = 0;
@@ -4107,6 +4267,10 @@ export class UsageWebviewProvider {
             this.sessionBreakdown, this.projectBreakdown, this.claudeProjectUsageMatrix,
             this.contentAnalysis, this.branchBreakdown, this.workflowBreakdown, this.costliestMessages,
             this.usageLimits, this.claudeWeeklyQuotaHistory];
+    if (name === 'projects') {
+      refs.push(this.projectHistoryScope, this.projectHistoryState);
+      if (this.projectHistoryState) refs.push(...this.historyInputs().refs);
+    }
     if (provider === 'claude' && name === 'today') {
       refs.push(this.claudeFiveHourBurn, this.claudeCredentialStatus, this.claudeQuotaPaceSnapshot);
     }
@@ -5953,7 +6117,155 @@ export class UsageWebviewProvider {
     return workspacesPanel.projectMatrixCoverageLabel.call(this.host(), coverage, copy);
   }
 
+  private clearProjectHistory(): void {
+    this.historyRequest++;
+    this.projectHistoryState = undefined;
+    this.projectHistoryScope = randomBytes(24).toString('hex');
+    this.historyCache = undefined;
+    for (const key of ['claude', 'codex', 'antigravity']) this.dataPanelCache?.delete(key + ':projects');
+  }
+
+  private historyInputs() {
+    const roots = (vscode.workspace?.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file')
+      .map(folder => folder.uri.fsPath);
+    const available = this.providerAvailability;
+    const codex = available.codex && this.codexView ? projectHistorySource(this.codexView) : undefined;
+    const antigravity = available.antigravity ? this.antigravitySnapshot : undefined;
+    const records = available.claude ? this.allRecords : undefined;
+    const incomplete = (provider: SettingProvider) => Boolean(this.refreshStates[provider]?.failed ||
+      this.revokedAchievementEvidence.has(provider));
+    const refs = [this.projectHistoryScope, JSON.stringify(roots), records, records?.length, codex, antigravity,
+      this.error, incomplete('claude'), incomplete('codex'), incomplete('antigravity')];
+    return { refs, input: { scope: this.projectHistoryScope, roots, records: records ?? [], codexFolderKey: this.codexFolderKey,
+      claudeComplete: !this.error && !incomplete('claude'),
+      codex: codex && incomplete('codex') ? { ...codex, currentManifestVerified: false } : codex,
+      antigravity: antigravity && incomplete('antigravity') ? { ...antigravity, index: { ...antigravity.index,
+        coverage: { ...antigravity.index.coverage, complete: false } } } : antigravity } };
+  }
+
+  // Lazy, panel-local. A date, expansion or page change reuses the same index.
+  private historyCatalog() {
+    const { refs, input } = this.historyInputs();
+    const cached = this.historyCache;
+    if (cached && refs.every((ref, i) => cached.refs[i] === ref)) return cached;
+    this.historyCache = { refs, catalog: projectCatalog(input) };
+    return this.historyCache;
+  }
+
+  private async chooseHistoryProject(workspaceOnly: boolean): Promise<HistoryState | undefined> {
+    const { catalog } = this.historyCatalog();
+    const roots = catalog.projects.filter(item => item.workspace);
+    const choices = workspaceOnly && roots.length ? roots : catalog.projects;
+    const copy = I18n.t.projectHistory;
+    if (!choices.length) {
+      void vscode.window.showInformationMessage(copy.noProject);
+      return;
+    }
+    if (workspaceOnly && roots.length === 1) return { project: roots[0].handle };
+    const picked = await vscode.window.showQuickPick(choices.map(choice => ({
+      label: choice.name, handle: choice.handle,
+      description: [choice.workspace ? copy.workspace : '', choice.providers.join(', '), choice.handle.slice(-6)]
+        .filter(Boolean).join(' · '),
+      detail: catalog.resolve({ project: choice.handle })?.claude?.projectPath ??
+        (choice.workspace ? this.workspaceHistoryPath(choice.handle) : undefined),
+    })), { title: copy.title, placeHolder: copy.pick, matchOnDetail: true });
+    if (picked) return { project: picked.handle };
+  }
+
+  private workspaceHistoryPath(handle: string) {
+    return vscode.workspace.workspaceFolders?.find(folder => folder.uri.scheme === 'file' &&
+      projectHandle(this.projectHistoryScope, 'claude', folder.uri.fsPath) === handle)?.uri.fsPath;
+  }
+
+  private historyContext(state: HistoryState) {
+    const timeZone = I18n.getTimezone();
+    const asOfDay = dayKeyInZone(new Date(Date.now()), timeZone);
+    return { timeZone, asOfDay, key: JSON.stringify([state.project, state.codex, timeZone, asOfDay]) };
+  }
+
+  // On an explicit open, yield between batches. Never publish a cancelled
+  // result or put a retired snapshot back into the cache after a refresh.
+  private async prepareHistory(state: HistoryState, current: () => boolean) {
+    const cache = this.historyCatalog();
+    const binding = cache.catalog.resolve(state);
+    if (!binding || !current()) return false;
+    const { timeZone, asOfDay, key } = this.historyContext(state);
+    if (cache.key === key) return true;
+    const steps = projectHistorySteps({ ...binding, timeZone, asOfDay });
+    let result = steps.next();
+    while (!result.done) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (!current() || this.historyCatalog() !== cache) return false;
+      result = steps.next();
+    }
+    cache.history = result.value;
+    cache.key = key;
+    return true;
+  }
+
+  async showProjectHistory(): Promise<void> {
+    const request = ++this.historyRequest;
+    const state = await this.chooseHistoryProject(true);
+    const current = () => request === this.historyRequest;
+    if (!state || !current() || !await this.prepareHistory(state, current) || !current()) return;
+    if (this.currentProvider === 'compare') {
+      const { claude, codex, antigravity } = this.providerAvailability;
+      this.currentProvider = defaultDashboardProvider(claude, codex, antigravity);
+    }
+    this.projectHistoryState = state;
+    this.requestedActiveTab = 'workspaces';
+    this.lastShellStructureKey = undefined;
+    this.show('projects');
+  }
+
+  private async changeProjectHistory(message: Record<string, unknown>): Promise<void> {
+    const current = () => this.panel && this.panel.visible !== false && message.documentId === this.dashboardDocumentId &&
+      message.provider === this.currentProvider && this.currentTab === 'workspaces' && this.workspaceTab === 'projects';
+    if (!current()) return;
+    const request = ++this.historyRequest;
+    const previous = this.projectHistoryState;
+    let state: HistoryState | undefined;
+    if (message.action === 'pick') state = await this.chooseHistoryProject(false);
+    else if (message.action === 'codex' && previous) {
+      const { catalog } = this.historyCatalog();
+      const copy = I18n.t.projectHistory;
+      const item = await vscode.window.showQuickPick([
+        { label: copy.automatic, handle: undefined, description: '' },
+        ...catalog.codexChoices.map(row => ({ label: row.name, handle: row.handle, description: row.handle.slice(-6) })),
+      ], { title: copy.chooseCodex });
+      if (item) state = { project: previous.project, codex: item.handle };
+    } else if (message.state !== null) {
+      state = sanitizeHistoryState(message.state);
+      // Only a native picker can explicitly bind an unrelated repository.
+      if (state?.codex && (state.project !== previous?.project || state.codex !== previous.codex)) return;
+    }
+    const pending = () => Boolean(current()) && request === this.historyRequest && this.projectHistoryState === previous;
+    if (!pending()) return;
+    if (state ? !await this.prepareHistory(state, pending) : message.state !== null || message.action) return;
+    if (!pending()) return;
+    this.projectHistoryState = state;
+    if (!state) {
+      this.historyCache = undefined;
+      for (const key of ['claude', 'codex', 'antigravity']) this.dataPanelCache.delete(key + ':projects');
+    }
+    this.updateWebview({ forceHydrateTab: true, hydration: true });
+  }
+
+  private renderHistory(): string {
+    const state = this.projectHistoryState;
+    if (!state) return '';
+    const cache = this.historyCatalog();
+    const { timeZone, asOfDay, key } = this.historyContext(state);
+    if (cache.key !== key) {
+      const binding = cache.catalog.resolve(state);
+      cache.history = binding && buildProjectHistory({ ...binding, timeZone, asOfDay });
+      cache.key = key;
+    }
+    return renderProjectHistory(cache.catalog, state, this.getTimeRangeBounds(), timeZone, asOfDay, cache.history);
+  }
+
   private clearProjectChartRuntime(retire = false, provider?: SettingProvider): void {
+    this.clearProjectHistory();
     if (!this.projectChartEpochs) this.projectChartEpochs = {};
     if (retire) for (const key of provider ? [provider] : ['claude','codex'] as const) this.projectChartEpochs[key] = randomBytes(12).toString('hex');
     if (provider) {
@@ -6004,7 +6316,8 @@ export class UsageWebviewProvider {
   }
 
   renderProjectData(provider: SettingProvider = 'claude'): string {
-    return workspacesPanel.renderProjectData.call(this.host(), provider);
+    return renderHistoryPicker() + this.renderHistory() +
+      workspacesPanel.renderProjectData.call(this.host(), provider);
   }
 
   renderBranchData(): string {

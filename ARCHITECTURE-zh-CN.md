@@ -4,7 +4,7 @@
 > provider 行为变化时必须同步更新。英文版见
 > [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 > 双语 [`v2.3.1 本地数据契约`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.zh-CN.md)
-> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.6.0
+> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.6.1
 > 数据清单与后续字段、保留、迁移、清除、导出的版本化补充。其明确的后续章节只覆盖
 > 对应事项；未变化的基线隐私规则继续适用。
 
@@ -47,6 +47,8 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | 模块 | 职责 |
 |---|---|
 | `extension.ts` | 激活、命令、设置、provider 生命周期、刷新编排、watcher、状态栏/webview 接线和匿名诊断。 |
+| `projectHistory/` | 按项目从各工具的现有索引提取活动日和数据覆盖情况。 |
+| `releaseRecap/` | 读取本地 Git 元数据，用纯函数计算版本范围和同期活动，管理命令流程、片尾预览与本地导出。 |
 | `claudeApiClient.ts` | 既有 Claude OAuth／额度请求及最近成功请求所用凭证的运行期单向身份信号；周节奏只读取该信号，不新增请求或凭证查询。另以只读方式为所选 Claude profile 当前持有的凭证派生同一信号，用于匹配其他窗口已核验的观测。 |
 | `dataLoader.ts` | 为精确兼容保留的 Claude 解析、校验、归因和内容分析 primitive。 |
 | `claudeIncrementalIndex.ts`、`claudeIndexStorage.ts`、`claudeIndexWorker.ts`、`claudeIndexClient.ts` | 生产环境 Claude per-file 增量索引（`P1c`）：append-tail 解析、精确跨文件 response 去重、受影响 group 聚合、原生 thinking／effort／`cost-state`／1h 缓存／subagent 提取、脱敏磁盘持久化（`claude-index-v1-<hmac>.json`）及独立 Worker 后台冷启动。 |
@@ -63,6 +65,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `achievementUnit.ts` | 图鉴与正式 SVG 共用的本地化单位选择；数值门槛仍由原目录定义，不改变授奖资格。 |
 | `achievementDetailPresentation.ts`、`achievementHistoryDates.ts`、`achievementCalibration.ts` | 精确共同条件展示、仅运行期逐级日志日期归约及受 guard 保护的本地增量校准；不新增持久存储或来源解析器。 |
 | `achievementEffortStatistics.ts`、`achievementCollaboration.ts` | 当前完整索引的 Codex 根任务 × effort 统计及既有联合等级条件；可选 `CodexAchievementSignals.effortStatistics` 按证明修订缓存，仅在已有 effort 广度详情显示。 |
+| `annualReview/` | 按需汇总自然年用量、比较模型家族、选择片段、提取匿名卡片字段并导出本地 SVG。 |
 | `apiHeatmapDaily.ts`、`pricing.ts#getCurrentEstimatePricing` | 最多 366 日只读投影，按次缓存选中型号／组件的内存单价准入；保留当前成本标量，排除通用未知型号回退覆盖，不联网、不读全量记录。 |
 | `apiHeatmap.ts`、`apiHeatmapCopy.ts` | 白名单供应商／指标配置及规范本地 SVG／Markdown 产物；默认 Token、主动选择金额、供应商金额分块及九语产物文案。 |
 | `quotaPace.ts`、`quotaPaceAdapters.ts`、`quotaPaceSource.ts` | 纯周期均速计算、最多 16 个窗口的数值适配及使用原始成功额度观测的运行期账号／窗口连续性所有者；无 I/O、定时器或持久历史。 |
@@ -103,6 +106,96 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 全语料扫描器。这些边界指导新增代码，不代表混合的旧方法已经拆出，也不要求顺带
 进行无关的大规模重构。
 
+## 原生项目时间线
+
+命令面板中的 `claudeCodeUsage.toggleNativeTimeline` 仅控制当前扩展宿主，默认关闭，
+不保存开关状态。`src/nativeTimeline/host.ts` 检查 VS Code 版本是否达到 1.145，
+并核实[正式时间线接口](https://code.visualstudio.com/updates/v1_145#_timeline-api-finalized)是否可用。
+扩展的引擎和类型基线仍为 1.74。能力缺失或注册失败时，仪表盘仍可使用。
+资源和工作区两个提供程序共用一个来源筛选项。关闭功能时一并注销这两个提供程序、
+相关监听器和会话列表命令。
+
+`src/projectHistory/` 从已接受的索引中确定项目活跃日和相关会话。
+`src/nativeTimeline/` 按完整 URI 绑定各个本地工作区根目录。资源请求必须与根目录
+完全匹配。工作区按检出分别列行，按工作区顺序为同名目录编号。
+按配置时区划分自然日，当天须有匹配的已索引会话和真实活动时间才会显示。
+日桶或小时桶不能充当时间戳。条目只表示项目整体活动，不提供用于文件比较的 `resourceUri`。
+
+时间线按目录分组，向共享目录表注入 `codexFolderKey` 函数。宿主以弱引用指向已接受的
+Codex 快照。冷读取按 `HISTORY_BATCH_SIZE` 让出执行权，刷新、注销和宿主取消都会中断扫描。
+`projectHistorySteps` 统一判定活动，`onObservation` 只传递确认过会话的 Claude 时刻。
+每次打开或翻页通过 `sessionsOn` 读取至多 25 个会话，使用 `sessionHandle` 在内存中
+关联时刻。摘要沿用同一个 QuickPick，返回列表恢复页码、筛选词和选中项。
+
+提供程序按需取数，每页最多 50 条，时间倒序，同一时刻按根目录序号排序。
+取消或过期的读取结果会被丢弃。单次注册期间，根目录、检出、时区和日期相同的条目在
+数据刷新后保持相同标识。签名游标仅对原资源或原工作区有效。
+展示会话列表前再次核对当前快照和根目录绑定。更换来源、工作区、时区或重置数据
+都会使原有请求和跳转失效。详见[本地数据与隐私](LOCAL-DATA.zh-CN.md)。
+
+## 版本开发回顾与片尾字幕
+
+`extension.ts` 注册 `claudeCodeUsage.releaseRecap`，按需提供各工具的现有索引。
+用户在受信任的本地工作区选择仓库根目录和两个标签。`releaseRecap/localGit.ts`
+核实仓库根目录，限制每次读取的时间和输出量，比较后复核所选引用和浅克隆状态。
+本机 Git 需支持 `--no-lazy-fetch`。
+
+- **提交历史**。一次遍历 `A...B` 区分两端独有的提交。`releaseRecap/range.ts`
+  统计从 B 可达且从 A 不可达的提交（`A..B`），包含合并提交，按对象去重。
+  在配置的时区内，按提交者时间统计不同的提交日。日期不影响提交集合。
+  两个标签指向同一提交时可确认新增零次。指向不同提交时，浅克隆无法确认差集。
+  倒序或分叉的标签不生成线性版本回顾。
+- **项目活动**。正向区间中，附注标签取标签作者时间，轻量标签取目标提交的提交者时间。
+  时间缺失或终点不晚于起点时，活动情况未知。`releaseRecap/story.ts` 从同一时区的
+  `projectHistory/` 读取活动日和覆盖情况。按 `[A, B)` 判断完整自然日，
+  通过相邻毫秒的本地日期变化识别日界，夏令时切换日无需满 24 小时。
+  完整覆盖的日期中，项目索引记录的用量大于零就计为一个活动日，
+  当天用过的每种工具各计一天。Claude 按每条记录实际观测到的工作目录匹配。
+  对恢复后分组不同的记录，稀疏映射 `visibleKeysByAlternateCwd` 可按实际目录取回。
+  Claude 与 Antigravity 的匹配都标作推定。Codex 和 Antigravity
+  只用用户明确选择的项目，跳过同名歧义。索引不完整时只算已观测到的日期。
+  缺少记录时用量未知。同期活动无法证明代码归属或贡献比例。
+
+项目选择与活动复核在批次间允许取消。活动由共享的 `projectHistorySteps` 计算。
+缺少模型或会话时仍保留可信的正用量日期，并标记部分覆盖。
+标签移动会使旧授权和别名失效，回到原仓库的标签选择步骤。
+片尾默认显示静态名录，由用户主动播放，可随时暂停。减少动态效果时仍能阅读全部内容。
+`releaseRecap/share.ts` 按白名单生成片尾、Markdown 和静态 SVG 共用的条目与说明。
+只有正向区间可以生成[默认匿名的分享预览](LOCAL-DATA.zh-CN.md#版本开发回顾与片尾字幕)。
+
+## 年度报告
+
+命令面板中的 `claudeCodeUsage.annualReview` 和分享区的独立按钮沿用仪表盘共享渲染逻辑，
+打开同一份报告。开启分享后，多工具用户从「分享与对比」进入，单工具用户在「总览」选择
+「所有」后进入。宿主按需提供所选年份、当前时刻、配置时区和已有日索引。无需定时任务、
+额外日志扫描或新依赖。
+
+- `annualReview/sources.ts` 按日期键列出候选年份，始终保留当年。它复用 Claude 日数据和
+  Codex 全期日数据。配置非 UTC 时区时，Antigravity 和日归属不确定的 Codex 需要从已有
+  索引提取所选区间内可核实的概览。核实后，候选年份仍可能没有可用数据。
+- `annualReview/session.ts` 在刷新时保留所选年份，即使它暂时不在候选列表中。
+  索引不完整时，不能断言此前观察到的活动已被移除。切换数据源会关闭原报告。
+- `annualReview/aggregate.ts` 在各工具的有序日数据中二分定位所选区间。按配置时区从
+  1 月 1 日统计至 12 月 31 日，当年统计至今天，包含首尾日期和闰日。拒绝未来年份，
+  排除时区未经核实或与配置不符的数据源。缺失日期保持未知，部分覆盖时只计已知下界。
+- `apiHeatmapDaily.ts` 保留各工具的计量口径。Claude 计入输入、输出、缓存写入和读取，
+  Codex 与 Antigravity 直接使用各自的已处理总量。Claude 费用估算及另外两种工具的
+  API 等值估算分别保留计价覆盖和已计价小计。报告不跨工具加总 Token、金额、时长或额度。
+- `annualReview/chapters.ts` 以各工具 Token 用量大于零的日期并集开场。私人的节奏片段
+  支持按月查看活跃日期和每天记录到的工具数。返回或更新后恢复阅读位置，关闭或重置时清除。
+  同日使用两种及以上工具只计一天，无法据此判断并行使用或工作时长。
+- `annualReview/modelChange.ts` 按 Claude 和 Antigravity 分别统计，每个模型家族在
+  每个活跃日只计一次。仅当该工具的本地索引完整、按日归属可核实，且上下半年各有唯一
+  领先家族并发生变化时才显示。下半年最多统计到所选截止日。Codex 缺少按日模型明细，
+  现有项目历史也不足以可靠地选出年度项目高光。
+- 用户可以跳到[匿名预览](LOCAL-DATA.zh-CN.md#年度报告)。没有可核实的活跃日时，
+  不生成片段或导出卡片。报告不奖励 Token 消耗量或深夜使用。
+- 仅当本地索引完整、至少有两个活跃月且用户在本次预览中主动勾选时，才加入活跃天数
+  最多的月份名称。并列月份全部列出，不附具体日期或各月天数。离开预览、换年、刷新
+  或重置后，授权失效。
+- `annualReview/export.ts` 在宿主内存中保留一份 SVG，保存时校验文档、视图、年份和
+  不透明预览 ID。只允许保存为本地 `.svg` 文件，写入后回读核对字节。
+
 ## 构建与仪表盘生命周期（2.6.0）
 
 `npm run compile` 用 TypeScript 生成开发用 CommonJS 模块，并用 esbuild 构建浏览器资源。
@@ -139,6 +232,18 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 `multiWindowCoordinator.ts` 以租约协调本地索引和额度任务，自动刷新可以复用其他窗口
 已验证的结果。手动刷新与重新校准仍以当前来源的核验结果为准。保留字段与作用域见
 [本地数据与隐私](LOCAL-DATA.zh-CN.md)。
+
+## 项目成长史
+
+`claudeCodeUsage.showProjectHistory` 和项目行复用工作区路由。单个本地工作区目录直接打开，多根目录先选，无本地目录时按索引选择。命令保留当前全局日期。默认折叠；没有对应表格行时，成长史显示在项目表上方。
+
+`projectHistory/catalog.ts` 在宿主按完整目录、Codex 项目键和 Antigravity 唯一目录摘要建立绑定，名称仅用于显示。扩展提供 Codex 目录键函数，仓库键仅由用户主动关联。项目命令和选择消息须通过当前绑定验证。刷新后校验文档、供应商、活动标签和句柄，项目选择器返回时再次验证。重置时更换面板密钥。
+
+`buildProjectHistory` 按需读取已接受的 Claude 记录、Codex 规范文件的日期分区及 Antigravity 的 UTC 桶。`projectHistorySource` 通过 WeakMap 关联原始索引引用，保留等价 Codex 视图时同步更新。视图、源引用、时区、截止日或选择变化时更新投影。时间线按正用量日期取并集，切换范围不会重算首次出现。供本机时间线复用的 `select(bounds).days` 返回日期、来源、模型及首次标记，`sessionsOn(day, offset)` 返回当日摘要，`visitSessions` 仅供宿主查找精确会话。每页最多 60 个日期、25 个会话，保留全部可验证日期。会话抽屉的成长史入口不请求对话正文。
+
+同步入口遍历 `projectHistorySteps(input)`。主动打开时在批次之间让出扩展宿主，丢弃已失效的快照。可选的 Claude 回调 `onObservation(day, session, timestamp)` 仅在宿主报告已接受并关联会话的观测时刻，单位为 Unix 毫秒。调用方停止迭代时须丢弃自己累积的中间结果。工作线程仅在内存中按记录偏移传递目录变化，目录级缓存提示不能证明归属。缺模型名仍保留活跃日并标为部分记录，缺会话标识则总数不详。
+
+每个来源按会话索引出现过的日期。首次访问某天时排序会话键，翻页按下标读取。每个快照复用最近一个日期范围的投影，定位日期自动切到对应页。摘要变化或项目失效时清除旧抽屉。成长史与分析折叠项共用经校验的状态列表。
 
 ## Provider 数据流
 

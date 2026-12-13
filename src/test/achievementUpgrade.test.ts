@@ -95,66 +95,72 @@ test('2.5.0 upgrade reminds once without forcing a panel and survives reload', a
   assert.equal(notices.length, 0);
 });
 
-test('2.6.0 upgrade shows concise toast and opens formatted multi-line modal release notes on request', async () => {
-  const { extension, state, opened } = harness(new Map([['ccu.lastSeenVersion', '2.5.2']]), '2.6.0');
-  I18n.setLanguage('zh-CN', 'zh-CN');
-  try {
-    const viewDetails = I18n.t.releaseAnnouncement.viewDetails;
-    const openDashboard = I18n.t.dashboardNavigation.alertOpenDashboard;
-    choose = async (notice) => {
-      if (!notice.options?.modal) return viewDetails;
-      return openDashboard;
-    };
+for (const [previous, version, summary, details] of [
+  ['2.5.2', '2.6.0', 'v260Summary', 'v260'],
+  ['2.6.0', '2.6.1', 'v261Summary', 'v261'],
+] as const) {
+  test(`${version} upgrade opens its own details and manual preview uses the latest release`, async () => {
+    const { extension, state, opened } = harness(new Map([['ccu.lastSeenVersion', previous]]), version);
+    I18n.setLanguage('zh-CN', 'zh-CN');
+    try {
+      const viewDetails = I18n.t.releaseAnnouncement.viewDetails;
+      const openDashboard = I18n.t.dashboardNavigation.alertOpenDashboard;
+      choose = async (notice) => {
+        if (!notice.options?.modal) return viewDetails;
+        return openDashboard;
+      };
 
-    extension.maybeAnnounceWhatsNew();
-    await settle(extension);
-    await new Promise<void>(resolve => setImmediate(resolve));
+      extension.maybeAnnounceWhatsNew();
+      await settle(extension);
+      await new Promise<void>(resolve => setImmediate(resolve));
 
-    const expectedToast: Notice = {
-      text: `Claude Code Usage 2.6.0: ${I18n.t.releaseAnnouncement.v260Summary}`,
-      actions: [viewDetails, openDashboard],
-    };
-    const expectedDetail = I18n.t.releaseAnnouncement.v260
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .join('\n\n');
-    const expectedModal: Notice = {
-      text: I18n.t.releaseAnnouncement.modalTitle.replace('{version}', '2.6.0'),
-      options: { modal: true, detail: expectedDetail },
-      actions: [openDashboard],
-    };
+      const expectedToast: Notice = {
+        text: `Claude Code Usage ${version}: ${I18n.t.releaseAnnouncement[summary]}`,
+        actions: [viewDetails, openDashboard],
+      };
+      const expectedDetail = I18n.t.releaseAnnouncement[details]
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join('\n\n');
+      const expectedModal: Notice = {
+        text: I18n.t.releaseAnnouncement.modalTitle.replace('{version}', version),
+        options: { modal: true, detail: expectedDetail },
+        actions: [openDashboard],
+      };
 
-    assert.deepEqual(notices, [expectedToast, expectedModal]);
-    assert.ok(expectedDetail.includes('\n\n'));
-    assert.equal(state.get('ccu.lastSeenVersion'), '2.6.0');
-    assert.deepEqual(opened, []);
-    assert.deepEqual(executedCommands, ['claudeCodeUsage.showDetails']);
+      assert.deepEqual(notices, [expectedToast, expectedModal]);
+      assert.ok(expectedDetail.includes('\n\n'));
+      assert.equal(state.get('ccu.lastSeenVersion'), version);
+      assert.deepEqual(opened, []);
+      assert.deepEqual(executedCommands, ['claudeCodeUsage.showDetails']);
 
-    // Toast "Open Dashboard" action opens the dashboard directly without the modal.
-    notices.length = 0;
-    executedCommands.length = 0;
-    choose = async () => openDashboard;
-    extension.previewWhatsNew();
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(notices, [expectedToast]);
-    assert.deepEqual(executedCommands, ['claudeCodeUsage.showDetails']);
+      const previewToast = { ...expectedToast, text: `Claude Code Usage 2.6.1: ${I18n.t.releaseAnnouncement.v261Summary}` };
+      // Toast "Open Dashboard" action opens the dashboard directly without the modal.
+      notices.length = 0;
+      executedCommands.length = 0;
+      choose = async () => openDashboard;
+      extension.previewWhatsNew();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.deepEqual(notices, [previewToast]);
+      assert.deepEqual(executedCommands, ['claudeCodeUsage.showDetails']);
 
-    // Late clicks after disposal never open the modal or dashboard.
-    notices.length = 0;
-    executedCommands.length = 0;
-    let pickToast!: (value: string | undefined) => void;
-    choose = () => new Promise(resolve => { pickToast = resolve; });
-    extension.previewWhatsNew();
-    extension.disposed = true;
-    pickToast(viewDetails);
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(notices, [expectedToast]);
-    assert.deepEqual(executedCommands, []);
-  } finally {
-    I18n.setLanguage('en', 'en');
-  }
-});
+      // Late clicks after disposal never open the modal or dashboard.
+      notices.length = 0;
+      executedCommands.length = 0;
+      let pickToast!: (value: string | undefined) => void;
+      choose = () => new Promise(resolve => { pickToast = resolve; });
+      extension.previewWhatsNew();
+      extension.disposed = true;
+      pickToast(viewDetails);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.deepEqual(notices, [previewToast]);
+      assert.deepEqual(executedCommands, []);
+    } finally {
+      I18n.setLanguage('en', 'en');
+    }
+  });
+}
 
 test('upgrade disable action saves OFF, applies in place, and retains OFF after reload', async () => {
   const { extension, state, settings, opened, changes } = harness();

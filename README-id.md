@@ -82,6 +82,50 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 
 Lihat [catatan perubahan](CHANGELOG.md) dan [data lokal dan privasi](LOCAL-DATA.md).
 
+## Aktivitas dan ulasan proyek
+
+### Riwayat proyek
+
+Buka riwayat di **Ruang kerja → Proyek** atau jalankan **Claude Code Usage: Riwayat proyek** di VS Code. Pilih rentang tanggal, buka hari aktif lalu lihat ringkasan sesi. Tekan Esc untuk kembali ke hari yang sama. Tanggal pertama dan terakhir berasal dari indeks lokal. Pencocokan proyek Antigravity ditandai sebagai perkiraan. Repositori Codex yang terdaftar terpisah dapat dipilih di panel riwayat. Git tidak diperlukan.
+
+Tombol menampilkan jumlah tonggak dan hari aktif dalam rentang yang dipilih. Buka tanggal tertentu atau aktivitas terbaru dalam rentang itu. Jika sebagian ID sesi tidak tersedia, hanya sesi tertaut yang ditampilkan dan jumlah keseluruhan tetap tidak diketahui. Petunjuk folder dari cache Claude saja tidak membuktikan aktivitas proyek.
+
+### Aktivitas proyek di linimasa
+
+Di VS Code 1.145 atau yang lebih baru dengan API linimasa stabil, jalankan **Tampilkan atau sembunyikan aktivitas AI proyek di linimasa** dari Palet Perintah. Fitur ini nonaktif secara default, hanya berlaku untuk jendela saat ini, dan kembali nonaktif saat dimuat ulang.
+
+Di Explorer, klik kanan folder akar ruang kerja lokal lalu pilih **Open Timeline**, atau pilih **Pin Workspace Timeline** dari menu linimasa. Pilih tanggal untuk melihat sesi pada salinan proyek tersebut. Pilih sesi lalu tekan **Enter** untuk melihat ringkasan penggunaan sesi hari itu secara lokal. Setelah selesai, pilih **Kembali ke daftar sesi**. Isi percakapan tetap tertutup. Hanya hari dengan sesi terindeks dan waktu aktivitas yang tercatat yang ditampilkan. Nomor membedakan folder akar bernama sama. Lihat [cakupan dan privasi](LOCAL-DATA.md).
+
+### Ulasan Tahunan
+
+Jalankan **Ulasan Tahunan** dari Palet Perintah. Jika fitur berbagi aktif,
+tombolnya juga ada di **Bagikan & bandingkan** untuk beberapa alat atau di
+**Ringkasan → Sepanjang Waktu** untuk satu alat.
+
+Pilih tahun, lalu baca atau lewati bagian tentang hari aktif dan keluarga
+model. Tahun berjalan mencakup hari ini sesuai zona waktu yang Anda atur.
+Buka bulan yang memiliki catatan untuk melihat tanggal aktif dan jumlah
+alat yang tercatat setiap hari. Setiap hari dihitung sekali. Catatan harian
+tidak menunjukkan apakah alat tersebut berjalan bersamaan.
+
+Saat meninjau kartu anonim, Anda dapat menyertakan nama bulan dengan hari
+aktif terbanyak. Pilihan ini hanya berlaku untuk pratinjau kali ini. Anda
+dapat menyimpan SVG di perangkat Anda. Ekstensi tidak pernah menerbitkan kartu.
+[Data pada kartu](LOCAL-DATA.md#annual-review)
+
+### Ringkasan rilis dan kredit penutup
+
+Di ruang kerja lokal tepercaya, jalankan **Ringkasan rilis dan kredit penutup** dari
+Palet Perintah. Pilih direktori utama repositori dan dua tag Git. Ringkasan
+menampilkan jumlah commit baru, hari dengan commit, dan hari penggunaan AI
+pada proyek secara terpisah. Penggunaan AI hanya dihitung untuk hari
+yang tercakup sepenuhnya dalam periode pilihan. Catatan ini tidak menunjukkan siapa penulis kode.
+
+Baca daftar kredit atau putar dan jeda tayangannya. Periksa
+[pratinjau yang secara default anonim](LOCAL-DATA.md#release-recap-and-credits)
+sebelum menyalin Markdown untuk GitHub Release atau menyimpan kartu statis
+dalam format SVG. Ekstensi tidak mengunggah apa pun.
+
 ## Yang baru di v2.5
 
 <details>

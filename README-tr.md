@@ -66,6 +66,50 @@ hazırlanmıştır.
 
 Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
 
+## Proje etkinliği ve özetler
+
+### Proje geçmişi
+
+**Çalışma alanları → Projeler** bölümünde geçmişi açın veya VS Code’da **Claude Code Usage: Proje geçmişi** komutunu çalıştırın. Tarih aralığını seçin, etkin bir günü genişletin ve oturum özetini açın. Esc ile aynı güne dönün. İlk ve son tarihler yerel dizindeki kayıtlara dayanır. Antigravity proje eşleşmeleri tahmini olarak işaretlenir. Ayrı listelenen Codex deposunu geçmiş panelinde seçebilirsiniz. Git gerekmez.
+
+Düğmeler, seçilen aralıktaki dönüm noktalarının ve etkin günlerin sayısını gösterir. Bir tarihe veya aralıktaki son etkinliğe gidebilirsiniz. Bazı oturum kimlikleri eksikse yalnızca bağlantılı oturumlar listelenir ve toplam sayı bilinmez. Claude önbelleğinden alınan klasör ipucu tek başına proje etkinliğini kanıtlamaz.
+
+### Zaman çizelgesinde proje etkinliği
+
+Kararlı zaman çizelgesi API’sini destekleyen VS Code 1.145 ve üzeri sürümlerde Komut Paleti’nden **Projedeki yapay zekâ etkinliğini zaman çizelgesinde göster veya gizle** komutunu çalıştırın. Varsayılan olarak kapalıdır. Yalnızca geçerli pencerede çalışır ve pencere yeniden yüklendiğinde kapanır.
+
+Gezgin’de çalışma alanındaki yerel bir kök klasöre sağ tıklayıp **Open Timeline** seçeneğini veya zaman çizelgesi menüsünden **Pin Workspace Timeline** seçeneğini seçin. O proje kopyasının oturumlarını listelemek için bir gün seçin. Bir oturum seçip **Enter** tuşuna basarak oturumun o güne ait kullanım özetini yerel olarak görüntüleyin. İncelemeyi bitirince **Oturum listesine dön** seçeneğini kullanın. Konuşma içeriği açılmaz. Yalnızca dizine eklenmiş bir oturumu ve kayıtlı etkinlik saati olan günler görünür. Aynı adlı kök klasörler numarayla ayırt edilir. [Kapsam ve gizlilik](LOCAL-DATA.md) bilgilerine bakın.
+
+### Yıllık Özet
+
+Komut Paleti’nden **Yıllık Özet** komutunu çalıştırın. Paylaşım açıksa
+düğmeyi birden fazla araç için **Paylaş ve karşılaştır** bölümünde, tek araç
+için **Genel bakış → Tüm zamanlar** altında da bulabilirsiniz.
+
+Yılı seçip etkin günler ve model aileleriyle ilgili bölümleri inceleyebilir
+veya atlayabilirsiniz. Bu yıl için seçili saat diliminde bugün de hesaba
+katılır. Kayıt olan bir ayı açarak etkin olduğunuz tarihleri ve her gün
+kaydedilen araç sayısını görebilirsiniz. Her gün bir kez sayılır. Günlük
+kayıtlar araçların aynı anda çalışıp çalışmadığını göstermez.
+
+Anonim kartı önizlerken en fazla etkin günün kaydedildiği ayların adlarını
+ekleyebilirsiniz. Seçiminiz yalnızca bu önizleme için geçerlidir. Kartı
+cihazınıza SVG olarak kaydedebilirsiniz. Eklenti kartı hiçbir zaman yayımlamaz.
+[Kartın içerdiği veriler](LOCAL-DATA.md#annual-review)
+
+### Sürüm özeti ve kapanış jeneriği
+
+Güvenilen bir yerel çalışma alanında Komut Paleti’nden **Sürüm özeti ve kapanış jeneriği**
+komutunu çalıştırın. Deponun kök dizinini ve iki Git etiketini seçin. Özette yeni
+commit sayısı, commit yapılan gün sayısı ve projede yapay zekâ kullanılan gün sayısı
+ayrı ayrı gösterilir. Yapay zekâ kullanımı için yalnızca seçilen dönemin tamamen
+kapsadığı günler sayılır. Bu kayıtlardan kodu kimin yazdığı anlaşılamaz.
+
+Jeneriği liste olarak okuyabilir, oynatabilir ve duraklatabilirsiniz. GitHub sürümü
+için Markdown metnini kopyalamadan veya statik kartı SVG olarak kaydetmeden önce
+[varsayılan olarak anonim olan önizlemeyi](LOCAL-DATA.md#release-recap-and-credits)
+inceleyin. Uzantı hiçbir veriyi karşıya yüklemez.
+
 ## v2.5 yenilikleri
 
 <details>

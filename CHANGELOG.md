@@ -13,6 +13,15 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
   and the localized extension manifest strings. ([@dasimon135](https://github.com/dasimon135))
   中文：新增法语界面、扩展说明和法语版 README。语言设为 `auto` 时可跟随 VS Code 的法语地区设置。
 
+- **Project history** — open a project in Workspaces or from the Command Palette, jump to an active date and inspect its session summaries. Inferred Antigravity activity is marked.
+  中文：在「工作区 → 项目」或命令面板打开项目成长史，定位活跃日期并查看会话摘要。Antigravity 的推定归属单独标示。
+- **Project activity in Timeline** — in VS Code 1.145 or later with the stable Timeline API, turn on local project activity for the current window. Select a day to review its sessions. Reloading turns it off.
+  中文：在支持正式时间线接口的 VS Code 1.145 及以上版本中，可为当前窗口开启项目 AI 活动，选择日期查看会话。默认关闭，重载后关闭。
+- **Annual Review** — browse local activity by year, month and day. Preview an anonymous SVG card and choose whether to include peak months before saving.
+  中文：按年、月、日回顾本地活动。保存匿名 SVG 卡片前可预览并选择是否显示最活跃的月份。
+- **Release Recap and Credits** — compare two Git tags in a trusted local workspace, view new commits and AI activity on fully covered days, then preview a summary for Markdown or SVG export. Requires Git with `--no-lazy-fetch` support.
+  中文：在受信任的本地工作区比较两个 Git 标签，分别查看新增提交和完整自然日内的 AI 活动。预览后可复制 Markdown 或保存 SVG。本机 Git 需支持 `--no-lazy-fetch`。
+
 ### Fixed
 
 - **Codex achievement pricing** — GPT-6.3 Astra now counts toward API-equivalent achievements and cost totals by reasoning effort. Previously earned badges keep their original price reference. ([@ramazansancar](https://github.com/ramazansancar))

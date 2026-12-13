@@ -8,6 +8,7 @@ export interface DashboardDelegationHandlers {
   refresh(): void;
   openSettings(): void;
   focusSharingTemplate(): void;
+  openAnnualReview(): void;
   focusComparison(): void;
   generateCombinedHeatmapPreview(): void;
   exportCombinedHeatmap(): void;
@@ -104,6 +105,9 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         break;
       case 'focusSharingTemplate':
         handlers.focusSharingTemplate();
+        break;
+      case 'openAnnualReview':
+        handlers.openAnnualReview();
         break;
       case 'focusComparison':
         handlers.focusComparison();

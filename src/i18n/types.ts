@@ -215,6 +215,54 @@ export interface ProviderTranslations {
   antigravity: AntigravityViewCopy;
 }
 
+export interface AnnualReviewCopy {
+  readonly rebuilding: string;
+  readonly removed: string;
+  readonly sourceChanged: string;
+  readonly cancelled: string;
+  readonly busy: string;
+  readonly explore: string;
+  readonly backToRhythm: string;
+  readonly observedDates: string;
+  readonly includePeaks: string;
+  readonly peakMonths: string;
+  readonly oneDay: string;
+  readonly allMonths: string;
+  readonly title: string;
+  readonly tagline: string;
+  readonly year: string;
+  readonly through: string;
+  readonly yearToDate: string;
+  readonly partial: string;
+  readonly local: string;
+  readonly empty: string;
+  readonly failed: string;
+  readonly retry: string;
+  readonly close: string;
+  readonly next: string;
+  readonly previous: string;
+  readonly preview: string;
+  readonly save: string;
+  readonly saving: string;
+  readonly saved: string;
+  readonly saveFailed: string;
+  readonly stale: string;
+  readonly privacy: string;
+  readonly opening: string;
+  readonly activeDays: string;
+  readonly activeMonths: string;
+  readonly tools: string;
+  readonly rhythm: string;
+  readonly change: string;
+  readonly firstHalf: string;
+  readonly secondHalf: string;
+  readonly byDays: string;
+  readonly sameDay: string;
+  readonly sameDayHint: string;
+  readonly union: string;
+  readonly progress: string;
+}
+
 export interface SharingWorkspaceTranslations {
   eyebrow: string;
   panelTitle: string;
@@ -367,6 +415,31 @@ export interface Translations {
     quotaRemaining: string;
     fiveHourEta: string;
   };
+  nativeTimeline: {
+    short: string;
+    source: string;
+    open: string;
+    root: string;
+    inferred: string;
+    partial: string;
+    observation: string;
+    session: string;
+    sessionsCount: string;
+    summary: string;
+    back: string;
+    unavailable: string;
+    models: string;
+    input: string;
+    claudeInput: string;
+    output: string;
+    time: string;
+    toolsKey: string;
+    sessionHint: string;
+    expired: string;
+    enabled: string;
+    disabled: string;
+    unsupported: string;
+  };
   sessionUx: {
     search: string;
     sort: string;
@@ -382,6 +455,44 @@ export interface Translations {
     removeFilter: string;
     openSessions: string;
     heatmapKeyboard: string;
+  };
+  projectHistory: {
+    title: string;
+    open: string;
+    close: string;
+    pick: string;
+    workspace: string;
+    earliest: string;
+    latest: string;
+    active: string;
+    first: string;
+    newModel: string;
+    partial: string;
+    inferred: string;
+    allDays: string;
+    milestones: string;
+    allDates: string;
+    unavailable: string;
+    chooseCodex: string;
+    automatic: string;
+    session: string;
+    view: string;
+    dated: string;
+    previous: string;
+    next: string;
+    noSessions: string;
+    overlap: string;
+    noProject: string;
+    oneSession: string;
+    sessions: string;
+    recent: string;
+    go: string;
+    gap: string;
+    unknownCount: string;
+    linked: string;
+    hint: string;
+    noActivity: string;
+    inRange: string;
   };
   sessionDrawer: {
     close: string;
@@ -489,6 +600,8 @@ export interface Translations {
     v231: string;
     v232: string;
     v252: string;
+    v261Summary: string;
+    v261: string;
     v260Summary: string;
     v260: string;
   };
@@ -856,6 +969,7 @@ export interface LocaleBundle {
   readonly achievementRecordInventory: AchievementRecordInventoryTranslations;
   readonly achievementEffort: AchievementEffortTranslations;
   readonly dashboardFeedback: DashboardFeedbackTranslations;
+  readonly annualReview: AnnualReviewCopy;
   readonly sharingWorkspace: SharingWorkspaceTranslations;
   readonly shareCardArtifact: ShareCardArtifactTranslations;
   readonly heatmapArtifact: HeatmapArtifactTranslations;

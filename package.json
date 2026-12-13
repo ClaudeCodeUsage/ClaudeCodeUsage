@@ -46,7 +46,8 @@
   ],
   "icon": "icon.png",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onView:timeline"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -111,6 +112,11 @@
     },
     "commands": [
       {
+        "command": "claudeCodeUsage.toggleNativeTimeline",
+        "title": "%ccu.command.toggleNativeTimeline%",
+        "category": "Claude Code Usage"
+      },
+      {
         "command": "claudeCodeUsage.recalibrateAchievements",
         "title": "Recalibrate Local Achievements",
         "category": "Claude Code Usage"
@@ -138,6 +144,11 @@
       {
         "command": "claudeCodeUsage.refreshAllQuotas",
         "title": "%ccu.command.refreshAllQuotas%",
+        "category": "Claude Code Usage"
+      },
+      {
+        "command": "claudeCodeUsage.showProjectHistory",
+        "title": "%ccu.command.showProjectHistory%",
         "category": "Claude Code Usage"
       },
       {
@@ -176,9 +187,20 @@
         "category": "Claude Code Usage"
       },
       {
+        "command": "claudeCodeUsage.annualReview",
+        "title": "%ccu.command.annualReview%",
+        "category": "Claude Code Usage"
+      },
+      {
         "command": "claudeCodeUsage.exportUsageData",
         "title": "%ccu.command.exportUsageData%",
         "category": "Claude Code Usage"
+      },
+      {
+        "command": "claudeCodeUsage.releaseRecap",
+        "title": "%ccu.command.releaseRecap%",
+        "category": "Claude Code Usage",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0 && !remoteName"
       },
       {
         "command": "claudeCodeUsage.publishHeatmapToGitHub",

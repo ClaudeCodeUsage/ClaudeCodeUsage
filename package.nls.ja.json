@@ -3,5 +3,9 @@
   "ccu.command.switchStatusBarProvider": "ステータスバーのプロバイダーを切り替え",
   "ccu.command.refreshAllQuotas": "すべてのクォータを更新",
   "ccu.command.openDashboardSettings": "ダッシュボード設定を開く",
-  "ccu.command.exportUsageData": "使用量データをエクスポート（CSV / JSON）"
+  "ccu.command.exportUsageData": "使用量データをエクスポート（CSV / JSON）",
+  "ccu.command.showProjectHistory": "プロジェクト履歴",
+  "ccu.command.toggleNativeTimeline": "タイムラインでプロジェクトの AI 活動の表示を切り替える",
+  "ccu.command.releaseRecap": "リリースの振り返りとエンドロール",
+  "ccu.command.annualReview": "年間レポート"
 }

@@ -20,6 +20,7 @@ import {
   type AchievementRecordInventoryTranslations,
   type AchievementRecordStatusTranslations,
   type AdviceEffectivenessTranslations,
+  type AnnualReviewCopy,
   type ApiHeatmapUiTranslations,
   type DashboardFeedbackTranslations,
   type HeatmapArtifactTranslations,
@@ -46,6 +47,7 @@ export {
   type AchievementRecordInventoryTranslations,
   type AchievementRecordStatusTranslations,
   type AdviceEffectivenessTranslations,
+  type AnnualReviewCopy,
   type ApiHeatmapUiTranslations,
   type DashboardFeedbackTranslations,
   type HeatmapArtifactTranslations,
@@ -278,6 +280,12 @@ export function achievementEffortCopyFor(
 }
 
 export class I18n {
+  static releaseRecap(): import('./releaseRecap/copy').ReleaseCopy {
+    // Load the optional credits catalog only on explicit invocation.
+    const { releaseCopy }: typeof import('./releaseRecap/copy') = require('./releaseRecap/copy');
+    return releaseCopy(this.currentLanguage);
+  }
+
   private static currentLanguage: SupportedLanguage = 'en';
   private static currentDecimalPlaces: number = 2;
   private static currencyDisplay = resolveCurrencyDisplay('USD');
@@ -400,6 +408,10 @@ export class I18n {
 
   static get achievementManagement(): AchievementManagementCopy {
     return loadLocaleBundle(this.currentLanguage).achievementManagement;
+  }
+
+  static get annualReview(): AnnualReviewCopy {
+    return loadLocaleBundle(this.currentLanguage).annualReview;
   }
 
   static get sharingWorkspace(): SharingWorkspaceTranslations {

@@ -1,6 +1,8 @@
+@import './annualReview.css';
 @import './compareRange.css';
 @import './settingsUx.css';
 @import './sessionDrawer.css';
+@import './projectHistory.css';
 @import './sessionFilters.css';
 
 :root {

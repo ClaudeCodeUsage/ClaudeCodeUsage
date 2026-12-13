@@ -17,6 +17,7 @@ interface ActiveDrawer {
   requestId: number;
   key: string;
   opener: HTMLElement;
+  history: boolean;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -97,7 +98,7 @@ function renderHighlightedText(node: HTMLElement, content: string, match?: RegEx
   node.replaceChildren(fragments);
 }
 
-export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
+export function attachSessionDrawer(options: DrawerOptions): { close(): void; reconcileHistory(): void } {
   const { copy, documentId, postMessage } = options;
   let drawer: ReturnType<typeof createDrawer> | undefined;
   let active: ActiveDrawer | undefined;
@@ -167,17 +168,20 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
     drawer.openInNewTab.removeAttribute('data-title');
     turnRows = [];
     matches = [];
-    if (closed.provider === 'claude') {
+    if (!closed.history && closed.provider === 'claude') {
       postMessage({ command: 'closeConversationDrawer', documentId, requestId: closed.requestId });
     }
     if (closed.opener.isConnected) {
       closed.opener.focus({ preventScroll: true });
+      if (closed.history) closed.opener.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } else {
       // A normal dashboard refresh may replace the session rows while open.
       const replacement = Array.from(document.querySelectorAll<HTMLElement>('[data-action="openSessionDrawer"]'))
         .find(node => node.dataset.drawerProvider === closed.provider && node.dataset.drawerKey === closed.key &&
           node.classList.contains('session-action') === closed.opener.classList.contains('session-action'));
-      (replacement ?? document.getElementById('tab-sessions'))?.focus({ preventScroll: true });
+      const fallback = closed.history ? document.querySelector<HTMLElement>('[data-history-day][aria-expanded="true"], #ph-pick')
+        : document.getElementById('tab-sessions');
+      (replacement ?? fallback)?.focus({ preventScroll: true });
     }
   }
 
@@ -235,7 +239,9 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
 
     finishClose();
     const shell = getDrawer();
-    active = { provider, key, opener, requestId: ++requestSequence };
+    const history = opener.hasAttribute('data-drawer-history');
+    const conversation = !history && provider === 'claude';
+    active = { provider, key, opener, history, requestId: ++requestSequence };
     const title = opener.dataset.title ?? opener.textContent ?? '';
     shell.title.textContent = title;
     try {
@@ -249,14 +255,14 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
         }
       }
     } catch { /* Session details still open if a metric is unavailable. */ }
-    shell.controls.hidden = provider !== 'claude';
-    shell.openInNewTab.dataset.sessionId = provider === 'claude' ? key : '';
+    shell.controls.hidden = !conversation;
+    shell.openInNewTab.dataset.sessionId = conversation ? key : '';
     shell.openInNewTab.dataset.title = title;
     shell.search.disabled = shell.next.disabled = true;
-    shell.status.textContent = provider === 'claude' ? copy.loading : copy.claudeOnly;
+    shell.status.textContent = history ? '' : conversation ? copy.loading : copy.claudeOnly;
     shell.dialog.showModal();
     shell.dialog.scrollTop = 0;
-    if (provider === 'claude') {
+    if (conversation) {
       postMessage({ command: 'openConversationDrawer', documentId, requestId: active.requestId, sessionId: key });
     }
   });
@@ -266,7 +272,7 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
   });
 
   window.addEventListener('message', ({ data }) => {
-    if (!drawer?.dialog.open || active?.provider !== 'claude' || data?.command !== 'conversationDrawerData' ||
+    if (!drawer?.dialog.open || active?.provider !== 'claude' || active.history || data?.command !== 'conversationDrawerData' ||
         data.documentId !== documentId || data.requestId !== active.requestId) return;
     if (data.error === true || !Array.isArray(data.turns)) {
       drawer.status.textContent = copy.unavailable;
@@ -313,5 +319,15 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void } {
     filterTurns();
   });
 
-  return { close: closeDrawer };
+  function reconcileHistory(): void {
+    const current = active;
+    if (!current?.history || current.opener.isConnected) return;
+    const replacement = Array.from(document.querySelectorAll<HTMLElement>('[data-drawer-history]'))
+      .find(node => node.dataset.drawerKey === current.key);
+    if (!replacement || replacement.dataset.drawerSummary !== current.opener.dataset.drawerSummary) {
+      closeDrawer();
+    } else current.opener = replacement;
+  }
+
+  return { close: closeDrawer, reconcileHistory };
 }
