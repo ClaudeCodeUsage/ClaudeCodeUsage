@@ -80,7 +80,8 @@
             "ko",
             "pt-BR",
             "id",
-            "tr"
+            "tr",
+            "fr"
           ],
           "default": "auto",
           "description": "Display language (auto-detection or manual selection). All other settings now live in the dashboard's ⚙ Settings tab (Show Usage Details)."

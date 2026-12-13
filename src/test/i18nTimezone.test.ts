@@ -26,7 +26,7 @@ test('isValidTimeZone distinguishes real zones from junk', () => {
 });
 
 test('every locale implements complete non-English Codex product copy', () => {
-  const languages = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'] as const;
+  const languages = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr', 'fr'] as const;
   const userFacingKeys = [
     'title', 'refresh', 'overview', 'explore', 'recommendations', 'noMonthlyData',
     'coverage', 'usageLimits', 'fiveHourWindow', 'weeklyWindow', 'used',

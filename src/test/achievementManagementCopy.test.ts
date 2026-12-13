@@ -11,6 +11,7 @@ const ranks: Record<SupportedLanguage, string[]> = {
   'zh-TW': ['銅', '銀', '金'], 'de-DE': ['Bronze', 'Silber', 'Gold'],
   ja: ['ブロンズ', 'シルバー', 'ゴールド'], ko: ['브론즈', '실버', '골드'],
   'pt-BR': ['Bronze', 'Prata', 'Ouro'], id: ['Perunggu', 'Perak', 'Emas'],
+  fr: ['Bronze', 'Argent', 'Or'],
 };
 const keys = ['expandAll', 'collapseAll', 'recalibrate', 'recalibrating', 'recalibrated',
   'recalibrationFailed', 'recalibratedPartial', 'currentValue', 'verifiedDay', 'firstRecorded', 'unknownDay',
@@ -25,6 +26,7 @@ const dateMarkers: Record<SupportedLanguage, RegExp[]> = {
   ko: [/가장 이른/, /로그/, /계정.*전체 기록.*아닙니다/],
   'pt-BR': [/mais antiga/, /logs/, /não.*histórico completo.*conta/],
   id: [/paling awal/, /log/, /bukan.*riwayat lengkap akun/],
+  fr: [/plus ancienne/, /journaux/, /historique complet.*compte/],
 };
 const calibrationMarkers: Record<SupportedLanguage, [RegExp, RegExp]> = {
   tr: [/Kazanılan rozetler korundu/, /koşulların doğrulanması gerekir/],
@@ -36,6 +38,7 @@ const calibrationMarkers: Record<SupportedLanguage, [RegExp, RegExp]> = {
   ko: [/획득한 배지는 유지/, /새 수여에는 계속 조건 검증이 필요/],
   'pt-BR': [/emblemas obtidos são mantidos/, /novas concessões ainda exigem condições verificadas/],
   id: [/Lencana yang diperoleh tetap disimpan/, /pemberian baru tetap memerlukan syarat yang terverifikasi/],
+  fr: [/badges obtenus sont conservés/, /nouvelles récompenses exigent toujours des conditions vérifiées/],
 };
 
 for (const locale of Object.keys(ranks) as SupportedLanguage[]) {

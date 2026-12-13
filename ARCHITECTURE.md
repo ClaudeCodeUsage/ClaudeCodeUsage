@@ -115,7 +115,7 @@ usage section independently of the Sharing Workspace.
 | `statusBar.ts` / `codexStatus.ts` | Provider-specific status presentation and generic Claude quota formatting; weekly-pace tooltip additions reuse shared I18n copy without changing bar text/custom formats. |
 | `webview.ts` | Single provider-aware Claude/Codex dashboard shell, shared render functions/client behavior, provider tabs, Compare and sharing. It also currently owns in-host achievement observation/receipt/notice state; it is not a presentation-only module. |
 | `dashboardRefreshClient.ts` | Shared live-patch anchor/focus restoration, including disabled-control rejection and stable summary fallbacks; no provider I/O. |
-| `i18n.ts` | All user-facing copy for all nine UI locales. |
+| `i18n.ts` | All user-facing copy for all ten UI locales. |
 | `types.ts` | Shared extension and Claude contracts. |
 
 Existing pure modules such as `quotaFormat.ts`, `dateKeys.ts`, `shareCard.ts`,
@@ -134,7 +134,7 @@ already been extracted or require an unrelated large refactor.
 `npm run compile` emits development CommonJS modules with TypeScript and builds
 the browser assets with esbuild. `npm run vscode:prepublish` type-checks both
 targets and uses esbuild to emit `out/extension.js` as a production CommonJS
-bundle with the VS Code API external. The nine locale chunks stay external to
+bundle with the VS Code API external. The ten locale chunks stay external to
 that bundle, and `i18n.ts` loads the selected locale on demand. Four separate
 CommonJS Worker entry points retain their paths under `out/`.
 `workerPath.ts` resolves Workers from the bundled output root or beside the
@@ -1777,7 +1777,7 @@ use an explicit opt-in account mapping rather than attaching prices by guess.
   names, and packaging depends on both Node and aggregated UI success. This
   configuration is not evidence that a particular CI run has passed.
 - User-visible strings cover `en`, `de-DE`, `zh-TW`, `zh-CN`, `ja`, `ko`,
-  `pt-BR`, `id`, and `tr`; all ten README files (the main page plus nine locale
+  `pt-BR`, `id`, `tr`, and `fr`; all eleven README files (the main page plus ten locale
   editions) move together.
 - Dormant preparation/experiment modules and review-only v2.3.1 documents stay
   unreachable from the production command graph and are excluded from VSIX.

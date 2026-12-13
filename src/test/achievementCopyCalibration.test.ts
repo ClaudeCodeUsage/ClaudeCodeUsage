@@ -30,6 +30,8 @@ const localeMarkers = {
     zero: /semanas zeradas/, first: /primeira semana com evento/, retention: /logs apagados\/rotacionados/i, gaps: /lacunas/ },
   id: { closed: /berakhir/, output: /keluaran positif/, each: /masing-masing|setiap/, monday: /Senin/,
     zero: /pekan nol/, first: /pekan event pertama/, retention: /log dihapus\/dirotasi/i, gaps: /celah/ },
+  fr: { closed: /clos/, output: /sortie positive/, each: /chacun/, monday: /lundi/,
+    zero: /semaines à zéro/, first: /semaine du premier événement/, retention: /journaux supprimés ou archivés/, gaps: /trous/ },
 } as const;
 
 const million = /1M\+|100\s*万|100萬|100만\+|1 milhão\+|1 juta\+|1 Mn/;
@@ -75,6 +77,10 @@ const conditionMarkers = {
     task: /tugas/, child: /subagen berbeda/, mainOutput: /sesi utama memiliki output/,
     model: /model dikenali yang berbeda/, effort: /tingkat upaya/, effortTasks: /hanya tugas dengan output pada tingkat itu/,
     family: /keluarga dikenali/, aliases: /Alias[^.]*dihitung sekali/, evidence: /terverifikasi dan dideduplikasi/, excluded: /peninjau persetujuan dikecualikan/ },
+  fr: { each: /[Pp]ar|[Cc]haque/, processed: /traités/, output: /sortie/, and: /\bet\b/,
+    task: /tâche/, child: /sous-agents? distincts?/, mainOutput: /session principale a une sortie/,
+    model: /modèles reconnus distincts/, effort: /niveau d’effort/, effortTasks: /tâches avec sortie à ce niveau/,
+    family: /famille reconnue/, aliases: /[Aa]lias[^.]*comptent une seule fois/, evidence: /vérifiée et dédupliquée/, excluded: /relecteurs d’approbation exclus/ },
 } as const;
 
 type Locale = keyof typeof localeMarkers;
@@ -85,7 +91,7 @@ function assertMinimum(text: string, quantity: string): void {
 
 function assertMetricMinimum(locale: Locale, text: string, quantity: string, metric: RegExp): void {
   const minimum = `≥\\s*${quantity}(?![\\dA-Za-z])`;
-  const quantityFirst = ['en', 'de-DE', 'pt-BR', 'id', 'tr'].includes(locale);
+  const quantityFirst = ['en', 'de-DE', 'pt-BR', 'id', 'tr', 'fr'].includes(locale);
   assert.match(text, new RegExp(quantityFirst
     ? `${minimum}[^≥.;；。]*${metric.source}`
     : `${metric.source}\\s*${minimum}`), `${quantity} must qualify ${metric.source}`);
@@ -110,9 +116,10 @@ const modelExperienceMarkers = {
   ko: [/한 작업의 모델/, /다중 모델 작업/, /같은 세션/],
   'pt-BR': [/Modelos por tarefa/, /Tarefas multimodelo/, /mesma sessão/],
   id: [/Model dalam satu tugas/, /Tugas multimodel/, /sesi yang sama/],
+  fr: [/Modèles dans une tâche/, /Tâches multi-modèles/, /même session/],
 } as const;
 
-test('copy covers exactly nine public locales and the current rule and artwork identities', () => {
+test('copy covers exactly ten public locales and the current rule and artwork identities', () => {
   assert.deepEqual(Object.keys(ACHIEVEMENT_COPY).sort(), Object.keys(localeMarkers).sort());
   const legacyIds = ACHIEVEMENT_DEFINITIONS.filter(row => isLegacyAchievementId(row.id)).map(row => row.id);
   const moneyIds = API_ACHIEVEMENT_DEFINITIONS.map(row => row.id);
@@ -278,6 +285,7 @@ for (const locale of Object.keys(localeMarkers) as Array<keyof typeof localeMark
     assert.match(copy.units.weeks, /4\+/);
     assert.match(copy.units.weeks, markers.closed);
     assert.match(copy.units.weeks, markers.each);
+    if (locale === 'fr') assert.match(copy.units.weeks, /jours, chacun avec/);
     assert.match(copy.units.weeks, million);
     assert.match(copy.units.weeks, markers.output);
     assert.match(copy.units.weeks, markers.monday);

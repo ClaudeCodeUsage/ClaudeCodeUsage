@@ -13,6 +13,7 @@ const meanings: Record<SupportedLanguage, readonly RegExp[]> = {
   tr: [/sıkıştırılmış Codex günlüklerini desteklemiyor/, /VS Code'u güncelleyin/, /Son doğrulanan veriler korunur/],
   'pt-BR': [/ambiente de execução.*não suporta logs compactados/i, /Atualize o VS Code/, /últimos dados verificados.*mantidos/],
   id: [/runtime.*tidak mendukung log Codex terkompresi/i, /Perbarui VS Code/, /Data terakhir yang terverifikasi.*dipertahankan/],
+  fr: [/runtime VS Code actuel ne prend pas en charge les journaux Codex compressés/, /mettre à jour VS Code/, /dernières données vérifiées sont conservées/],
 };
 
 for (const locale of Object.keys(meanings) as SupportedLanguage[]) {
@@ -37,15 +38,15 @@ for (const locale of Object.keys(meanings) as SupportedLanguage[]) {
   });
 }
 
-test('all nine compression notices have independent localized copy', () => {
+test('all ten compression notices have independent localized copy', () => {
   const previous = I18n.getCurrentLanguage();
   try {
     const copies = Object.keys(meanings).map(locale => {
       I18n.setLanguage(locale as SupportedLanguage);
       return I18n.codexCompressionRuntimeUnsupported;
     });
-    assert.equal(copies.length, 9);
-    assert.equal(new Set(copies).size, 9, 'no shared fallback text');
+    assert.equal(copies.length, 10);
+    assert.equal(new Set(copies).size, 10, 'no shared fallback text');
   } finally {
     I18n.setLanguage(previous);
   }

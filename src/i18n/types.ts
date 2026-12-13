@@ -19,6 +19,7 @@ export const SUPPORTED_LANGUAGES: readonly SupportedLanguage[] = [
   'pt-BR',
   'id',
   'tr',
+  'fr',
 ] as const;
 
 export const SHARE_BADGE_IDS: readonly string[] = [

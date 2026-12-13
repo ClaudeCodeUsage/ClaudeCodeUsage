@@ -92,7 +92,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `statusBar.ts` / `codexStatus.ts` | Provider-specific 状态展示和通用 Claude 配额格式化；周节奏提示复用共享 I18n 文案，不改变简短文字及自定义格式。 |
 | `webview.ts` | Claude/Codex 唯一一套 provider-aware dashboard shell、共享 render function／client 行为、provider tab、Compare 与分享；当前也拥有宿主成就观测／收据／提示状态，不是纯展示模块。 |
 | `dashboardRefreshClient.ts` | 共享实时补丁的滚动锚点／焦点恢复，拒绝禁用控件并回退到稳定摘要；不执行供应商 I/O。 |
-| `i18n.ts` | 九个 UI locale 的全部用户可见文案。 |
+| `i18n.ts` | 十个 UI locale 的全部用户可见文案。 |
 | `types.ts` | 共享 extension 和 Claude contract。 |
 
 `quotaFormat.ts`、`dateKeys.ts`、`shareCard.ts`、`heatmap.ts`、`conversationLog.ts`、
@@ -107,7 +107,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 
 `npm run compile` 用 TypeScript 生成开发用 CommonJS 模块，并用 esbuild 构建浏览器资源。
 `npm run vscode:prepublish` 检查两套目标的类型，用 esbuild 生成生产 CommonJS 包
-`out/extension.js`，并将 VS Code API 保留为外部依赖。九个语言文件独立打包，
+`out/extension.js`，并将 VS Code API 保留为外部依赖。十个语言文件独立打包，
 由 `i18n.ts` 按当前语言按需加载。四个 CommonJS 工作线程入口保留在 `out/` 下的
 既定路径。`workerPath.ts` 从打包输出根目录或未打包调用方旁解析工作线程路径。
 
@@ -1203,8 +1203,8 @@ v2.3.0 不推断 20、100 或 200 美元的订阅档位。本地 Codex 日志没
   `UI Test` 汇总以 `if: always()` 运行，仅在全部分片成功时通过；失败、取消或跳过
   任一分片均按失败处理。`Node Tests` 与 `Release Package` 检查名称不变，打包仍依赖
   Node 及汇总 UI 门禁成功。此配置本身不证明某次 CI 运行已通过。
-- 用户可见字符串覆盖 `en`、`de-DE`、`zh-TW`、`zh-CN`、`ja`、`ko`、`pt-BR`、`id`、`tr`；
-  十份 README（首页加九份语言版）同步。
+- 用户可见字符串覆盖 `en`、`de-DE`、`zh-TW`、`zh-CN`、`ja`、`ko`、`pt-BR`、`id`、`tr`、`fr`；
+  十一份 README（首页加十份语言版）同步。
 - dormant 的 preparation/experiment 模块与仅供评审的 v2.3.1 文档必须保持不可从生产 command graph 到达，并排除出 VSIX。
 - 不手工修改 `package.json` 版本。发布已审阅的 Release Drafter draft 后才创建 tag，
   publish workflow 再从 tag 写入包版本。

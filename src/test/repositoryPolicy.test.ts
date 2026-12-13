@@ -873,7 +873,7 @@ test('AGENTS is the canonical Codex repository policy', () => {
   assert.match(agents, /Codex Beta in v2\.3\.0/);
   assert.match(agents, /2\.4-GB-class history.*worker/is);
   assert.match(agents, /no new runtime dependencies/i);
-  assert.match(agents, /all nine UI locales/i);
+  assert.match(agents, /all ten UI locales/i);
   assert.match(agents, /push, open a pull request, merge, or publish a release/i);
   assert.match(agents, /Generated with \[OpenAI Codex\]/);
   assert.match(agents, /Co-authored-by: OpenAI Codex <215057067\+openai-codex\[bot\]@users\.noreply\.github\.com>/);
@@ -1508,7 +1508,7 @@ test('git and VSIX ignores exclude private and development-only material', () =>
   }
 });
 
-test('all ten README files credit both development tools', () => {
+test('all eleven README files credit both development tools', () => {
   const readmes = [
     'README.md',
     'README-en.md',
@@ -1520,6 +1520,7 @@ test('all ten README files credit both development tools', () => {
     'README-pt-BR.md',
     'README-id.md',
     'README-tr.md',
+    'README-fr.md',
   ];
   for (const readme of readmes) {
     const body = repoFile(readme);
@@ -1577,7 +1578,7 @@ test('repository homepage leads with core usage views before optional sharing', 
     'sharing should not be the homepage lead image');
 });
 
-test('all ten README files explain current Codex support without a Beta label', () => {
+test('all eleven README files explain current Codex support without a Beta label', () => {
   const expectations: Record<string, RegExp[]> = {
     'README.md': [/Codex/, /processed/i, /uncached usage/i, /cached/i, /last-observed/i],
     'README-en.md': [/Codex/, /processed/i, /uncached usage/i, /cached/i, /last-observed/i],
@@ -1589,6 +1590,7 @@ test('all ten README files explain current Codex support without a Beta label', 
     'README-pt-BR.md': [/Codex/, /processado/i, /uso sem cache/i, /cache/i, /última observação local/i],
     'README-tr.md': [/Codex/, /işlenen/i, /önbelleksiz kullanım/i, /önbelleğ/i, /son gözlemlenen/i],
     'README-id.md': [/Codex/, /diproses/i, /penggunaan tanpa cache/i, /cache/i, /terakhir diamati/i],
+    'README-fr.md': [/Codex/, /traités/i, /utilisation hors cache/i, /cache/i, /dernière observation/i],
   };
 
   for (const [readme, patterns] of Object.entries(expectations)) {
@@ -1602,14 +1604,14 @@ test('all ten README files explain current Codex support without a Beta label', 
 });
 
 test('all provider tabs and settings present Codex without a Beta badge', () => {
-  const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
+  const locales = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr', 'fr'];
   const i18n = [
     repoFile('src/i18n.ts'),
     ...locales.map((locale) => repoFile(`src/i18n/locales/${locale}.ts`)),
   ].join('\n');
   const settings = repoFile('src/settings.ts');
 
-  assert.equal((i18n.match(/codexBeta: 'Codex'/g) ?? []).length, 9);
+  assert.equal((i18n.match(/codexBeta: 'Codex'/g) ?? []).length, 10);
   assert.doesNotMatch(i18n, /codexBeta: 'Codex Beta'/);
   assert.match(settings, /label: 'Enable Codex'/);
   assert.doesNotMatch(settings, /label: 'Enable Codex Beta'/);
@@ -1793,7 +1795,7 @@ test('every supported UI locale has a discoverable README edition', () => {
   };
   const locales = packageJson.contributes.configuration.properties['claudeCodeUsage.language'].enum
     ?.filter((value) => value !== 'auto') ?? [];
-  assert.equal(locales.length, 9);
+  assert.equal(locales.length, 10);
   const home = repoFile('README.md');
   for (const locale of locales) {
     const filename = `README-${locale}.md`;
@@ -1816,17 +1818,17 @@ test('every supported UI locale has a discoverable README edition', () => {
   assert.ok(repoFile('README-zh-CN.md').split('\n').length > repoFile('README-pt-BR.md').split('\n').length);
 });
 
-test('pull request checklist names the actual nine UI locales', () => {
+test('pull request checklist names the actual ten UI locales', () => {
   const packageJson = JSON.parse(repoFile('package.json')) as {
     contributes: { configuration: { properties: Record<string, { enum?: string[] }> } };
   };
   const languageValues = packageJson.contributes.configuration.properties['claudeCodeUsage.language'].enum ?? [];
-  assert.equal(languageValues.filter((value) => value !== 'auto').length, 9);
+  assert.equal(languageValues.filter((value) => value !== 'auto').length, 10);
 
   const template = repoFile('.github/PULL_REQUEST_TEMPLATE.md');
-  assert.match(template, /all nine UI locales/);
+  assert.match(template, /all ten UI locales/);
   assert.doesNotMatch(template, /all seven languages/);
-  assert.match(template, /all ten README files/);
+  assert.match(template, /all eleven README files/);
 });
 
 test('issue templates route Claude and Codex reports with privacy-safe evidence', () => {

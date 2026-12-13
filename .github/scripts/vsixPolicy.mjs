@@ -13,6 +13,7 @@ const LOCALE_ENTRIES = [
   'pt-BR',
   'id',
   'tr',
+  'fr',
 ].map((locale) => `extension/out/i18n/locales/${locale}.js`);
 
 const WORKER_ENTRIES = [

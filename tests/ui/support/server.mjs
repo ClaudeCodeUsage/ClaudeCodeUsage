@@ -23,7 +23,7 @@ const webviewAssets = new Map([...webviewAssetFiles].map(([route, filename]) => 
   return [route, { body: readFileSync(filename), contentType }];
 }));
 const { normalizeGlobalTimeRange } = require('../../../out/timeRangeProjection.js');
-const locales = new Set(['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr']);
+const locales = new Set(['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr', 'fr']);
 const uiTestPort = Number(process.env.CCU_UI_TEST_PORT ?? 4173);
 const pricingCatalogDemo = process.env.CCU_UI_TEST_DEMO === 'pricing-catalog';
 

@@ -11,7 +11,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 const esbuild = require('esbuild');
 
-const LOCALES = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr'];
+const LOCALES = ['en', 'de-DE', 'zh-TW', 'zh-CN', 'ja', 'ko', 'pt-BR', 'id', 'tr', 'fr'];
 
 const WORKER_ENTRIES = [
   ['src/claudeIndexWorker.ts', 'out/claudeIndexWorker.js'],

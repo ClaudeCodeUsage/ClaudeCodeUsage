@@ -14,6 +14,7 @@ const editions = {
   'README-pt-BR.md': 'Novidades da v2.6',
   'README-id.md': 'Yang baru di v2.6',
   'README-tr.md': 'v2.6 yenilikleri',
+  'README-fr.md': 'Nouveautés de la v2.6',
 };
 
 for (const [file, heading] of Object.entries(editions)) {
@@ -42,7 +43,7 @@ for (const [file, heading] of Object.entries(editions)) {
 }
 
 const currentReleaseLabel =
-  /Current release|当前版本|目前版本|當前版本|最新リリース|최신 릴리스|rilis terbaru|aktuelle (?:Version|Veröffentlichung)|versão atual/i;
+  /Current release|当前版本|目前版本|當前版本|最新リリース|최신 릴리스|rilis terbaru|aktuelle (?:Version|Veröffentlichung)|versão atual|version actuelle/i;
 
 for (const file of Object.keys(editions)) {
   for (const minor of ['5', '4']) {

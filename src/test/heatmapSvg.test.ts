@@ -10,6 +10,13 @@ import { renderCombinedHeatmapSvg } from '../combinedHeatmapSvg';
 
 const day = (tokens: number): DayUsage => ({ tokens, cost: tokens / 1000, sessions: 1 });
 
+test('French empty heatmap cells describe each metric without gender agreement errors', () => {
+  for (const [metric, noun] of [['tokens', 'tokens'], ['sessions', 'sessions'], ['cost', 'consommation']] as const) {
+    const svg = renderHeatmapSvg({}, { locale: 'fr', metric, weeks: 1, endDateISO: '2026-06-30' });
+    assert.ok(svg.includes(`<title>Pas de ${noun} le `), metric);
+  }
+});
+
 test('legacy default SVG stays byte-identical when no cell style hook is supplied', () => {
   const svg = renderHeatmapSvg({ '2026-06-20': { tokens: 1000, cost: 9, sessions: 1 } }, { endDateISO: '2026-06-30' });
   assert.equal(createHash('sha256').update(svg).digest('hex'), '58a3232ee084fd44e29474cf3e37c9dbb48c3b05e64e6ecd52cc514cb70dd9ca');
