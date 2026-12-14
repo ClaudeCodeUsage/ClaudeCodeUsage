@@ -79,12 +79,24 @@ export const NEUTRAL_CODEX_PROJECT_KEY = pseudonymousIdentityKey(
  * in webview DOM and client state. Callers must pass an existing local HMAC
  * identity, never a raw session ID, path, or repository URL.
  */
+const MAX_VIEW_KEY_CACHE = 4096;
+const viewKeyCache = new Map<string, string>();
+
 export function stableCodexViewKey(value: PseudonymousIdentityKey): string {
+  const cached = viewKeyCache.get(value);
+  if (cached !== undefined) {
+    return cached;
+  }
   const parsed = parsePseudonymousIdentityKey(value);
   if (!parsed) {
     throw new TypeError('Expected an existing pseudonymous identity key');
   }
-  return createHash('sha256').update(parsed).digest('hex').slice(0, 16);
+  const digest = createHash('sha256').update(parsed).digest('hex').slice(0, 16);
+  if (viewKeyCache.size >= MAX_VIEW_KEY_CACHE) {
+    viewKeyCache.clear();
+  }
+  viewKeyCache.set(value, digest);
+  return digest;
 }
 
 function cleanLabel(value: string, maxLength: number): string | undefined {

@@ -85,7 +85,43 @@
             "fr"
           ],
           "default": "auto",
-          "description": "Display language (auto-detection or manual selection). All other settings now live in the dashboard's ⚙ Settings tab (Show Usage Details)."
+          "description": "Display language (auto-detection or manual selection). All other settings live in the dashboard's ⚙ Settings tab (Show Usage Details)."
+        },
+        "claudeCodeUsage.refreshInterval": {
+          "type": "number",
+          "default": 60,
+          "minimum": 30,
+          "maximum": 3600,
+          "description": "Background polling interval in seconds (30–3600). Also editable in the dashboard's ⚙ Settings tab."
+        },
+        "claudeCodeUsage.fileWatchSeconds": {
+          "type": "string",
+          "enum": [
+            "0",
+            "1",
+            "2",
+            "5",
+            "10",
+            "20",
+            "30",
+            "60",
+            "120",
+            "300"
+          ],
+          "enumDescriptions": [
+            "Off (rely on Refresh Interval polling only)",
+            "1 second quiet debounce",
+            "2 seconds quiet debounce (default)",
+            "5 seconds quiet debounce",
+            "10 seconds quiet debounce",
+            "20 seconds quiet debounce",
+            "30 seconds quiet debounce",
+            "60 seconds quiet debounce (low CPU for large histories)",
+            "120 seconds quiet debounce (low CPU for large histories)",
+            "300 seconds quiet debounce (lowest CPU for large histories)"
+          ],
+          "default": "2",
+          "description": "Live refresh quiet-debounce delay after Claude JSONL file changes (\"0\" disables watching; 60–300s is lowest CPU for large histories). Also editable in the dashboard's ⚙ Settings tab."
         }
       }
     },

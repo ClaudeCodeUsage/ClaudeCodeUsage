@@ -44,7 +44,61 @@ function copyFrozenData(value: unknown, copies: Map<object, unknown>): unknown {
  * Worker-owned aggregates and previously published snapshots stay untouched. */
 export function immutableCodexAchievementFiles(files: CodexFileAggregate[],
   previous?: CodexFileAggregate[]): CodexFileAggregate[] {
-  if (previous && immutableFiles.has(previous) && isDeepStrictEqual(files, previous)) return previous;
+  const prevFrozen =
+    Array.isArray(files) &&
+    Object.getPrototypeOf(files) === Array.prototype &&
+    Object.getOwnPropertySymbols(files).length === 0 &&
+    previous &&
+    immutableFiles.has(previous)
+      ? previous
+      : undefined;
+  if (prevFrozen) {
+    let prevPool: Map<string, CodexFileAggregate[]> | undefined;
+    const findReusable = (file: CodexFileAggregate, index: number): CodexFileAggregate | undefined => {
+      const direct = prevFrozen[index];
+      if (direct && isDeepStrictEqual(file, direct)) return direct;
+      if (!prevPool) {
+        prevPool = new Map();
+        for (const item of prevFrozen) {
+          const key = item?.session?.sessionKey;
+          if (typeof key !== 'string') continue;
+          const list = prevPool.get(key);
+          if (list) list.push(item);
+          else prevPool.set(key, [item]);
+        }
+      }
+      const key = file?.session?.sessionKey;
+      const candidates = typeof key === 'string' ? prevPool.get(key) : undefined;
+      if (!candidates) return undefined;
+      for (const candidate of candidates) {
+        if (isDeepStrictEqual(file, candidate)) return candidate;
+      }
+      return undefined;
+    };
+    try {
+      let allSamePosition = files.length === prevFrozen.length;
+      const result = new Array<CodexFileAggregate>(files.length);
+      for (let i = 0; i < files.length; i += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(files, i);
+        if (!descriptor || !('value' in descriptor)) throw new TypeError('Accessor input');
+        const reused = findReusable(descriptor.value, i);
+        if (reused) {
+          result[i] = reused;
+          if (reused !== prevFrozen[i]) allSamePosition = false;
+        } else {
+          allSamePosition = false;
+          result[i] = copyFrozenData(descriptor.value, new Map()) as CodexFileAggregate;
+        }
+      }
+      if (allSamePosition) return prevFrozen;
+      const frozen = Object.freeze(result) as CodexFileAggregate[];
+      immutableFiles.add(frozen);
+      return frozen;
+    } catch {
+      // Non-worker / malformed input receives the ordinary noncached validation.
+      return files;
+    }
+  }
   try {
     const copy = copyFrozenData(files, new Map()) as CodexFileAggregate[];
     immutableFiles.add(copy);

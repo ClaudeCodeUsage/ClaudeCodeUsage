@@ -4374,7 +4374,19 @@ export class UsageWebviewProvider {
       }
     } catch { /* Provenance failure never blocks ordinary usage refresh. */ }
     if (!admit()) return undefined;
-    const before = this.achievementResults(), through = Date.now(), after = this.claudeAchievementObservedThrough;
+    let through = Date.now();
+    const after = this.claudeAchievementObservedThrough;
+    if (
+      state &&
+      this.acceptedClaudeAchievement &&
+      !this.revokedAchievementEvidence.has('claude') &&
+      through === after
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (!admit()) return undefined;
+      through = Date.now();
+    }
+    const before = this.achievementResults();
     const window = state && this.acceptedClaudeAchievement && !this.revokedAchievementEvidence.has('claude') &&
       after !== undefined && Number.isSafeInteger(after) && after >= 0 &&
       Number.isSafeInteger(through) && through <= 8.64e15 && through > after
@@ -4447,11 +4459,16 @@ export class UsageWebviewProvider {
       }
     } catch { /* Ordinary refresh continues, with no live origin. */ }
     if (!admit()) return undefined;
-    const before = this.achievementResults();
-    const through = Date.now();
+    let through = Date.now();
     const accepted = this.acceptedCodexAchievement?.view;
     const currentProof = accepted?.currentManifestVerified === true && !this.revokedAchievementEvidence.has('codex') &&
       accepted.periodCoverage.timeZone === timeZone;
+    if (state && currentProof && through === this.codexAchievementObservedThrough) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (!admit()) return undefined;
+      through = Date.now();
+    }
+    const before = this.achievementResults();
     const window = state && currentProof
       ? copyCodexUsageWindow({ after: this.codexAchievementObservedThrough, through }) : undefined;
     // An adopted checkpoint cannot supply the local witnesses for a missing

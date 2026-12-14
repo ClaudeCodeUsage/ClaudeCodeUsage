@@ -13,6 +13,7 @@ export interface AntigravityWorkerLike {
   postMessage(request: AntigravityWorkerRequest): void;
   on(event: 'message', listener: (message: AntigravityWorkerMessage) => void): this;
   on(event: 'error', listener: (error: Error) => void): this;
+  on(event: 'exit', listener: (code: number) => void): this;
   terminate(): Promise<number> | number;
 }
 
@@ -42,15 +43,27 @@ function defaultWorkerFactory(): AntigravityWorkerLike {
   return new Worker(resolveWorkerScript(__dirname, path.join('providers', 'antigravity', 'antigravityIndexWorker.js')));
 }
 
+const DEFAULT_WORKER_IDLE_TIMEOUT_MS = 15_000;
+
+export interface AntigravityIndexClientOptions {
+  idleTimeoutMs?: number;
+}
+
 export class AntigravityIndexClient {
   private worker: AntigravityWorkerLike | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private active: ActiveRefresh | null = null;
   private disposed = false;
   private disposal: Promise<void> | null = null;
+  private readonly idleTimeoutMs: number;
 
   constructor(
     private readonly workerFactory: AntigravityWorkerFactory = defaultWorkerFactory,
-  ) {}
+    options: AntigravityIndexClientOptions = {},
+  ) {
+    const timeout = options.idleTimeoutMs ?? DEFAULT_WORKER_IDLE_TIMEOUT_MS;
+    this.idleTimeoutMs = Number.isFinite(timeout) && timeout > 0 ? Math.floor(timeout) : 0;
+  }
 
   refresh(
     input: AntigravityWorkerRefreshInput,
@@ -74,6 +87,7 @@ export class AntigravityIndexClient {
       return this.active.promise;
     }
 
+    this.clearIdleTimer();
     const worker = this.ensureWorker();
     const requestId = `antigravity-index-${Date.now()}-${++requestSequence}`;
     let resolve!: (result: AntigravityWorkerResult) => void;
@@ -92,14 +106,22 @@ export class AntigravityIndexClient {
       projectCatalogRevision: input.projectCatalog?.revision,
       profile: input.profile ?? 'background',
     };
-    worker.postMessage({ type: 'refresh', requestId, ...input });
+    try {
+      worker.postMessage({ type: 'refresh', requestId, ...input });
+    } catch {
+      this.handleWorkerFailure(worker);
+    }
     return promise;
   }
 
   cancel(): void {
     if (!this.active || this.active.cancelSent || !this.worker) return;
     this.active.cancelSent = true;
-    this.worker.postMessage({ type: 'cancel', requestId: this.active.requestId });
+    try {
+      this.worker.postMessage({ type: 'cancel', requestId: this.active.requestId });
+    } catch {
+      this.handleWorkerFailure(this.worker);
+    }
   }
 
   async whenIdle(): Promise<void> {
@@ -115,6 +137,7 @@ export class AntigravityIndexClient {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposed = true;
+    this.clearIdleTimer();
     const active = this.active;
     if (active) {
       active.reject(
@@ -130,22 +153,47 @@ export class AntigravityIndexClient {
     return this.disposal;
   }
 
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private scheduleIdleTermination(): void {
+    this.clearIdleTimer();
+    if (this.disposed || this.active || !this.worker || this.idleTimeoutMs <= 0) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.disposed || this.active || !this.worker) return;
+      const worker = this.worker;
+      this.worker = null;
+      void Promise.resolve(worker.terminate()).catch(() => undefined);
+    }, this.idleTimeoutMs);
+    this.idleTimer.unref();
+  }
+
   private ensureWorker(): AntigravityWorkerLike {
     if (this.worker) return this.worker;
     const worker = this.workerFactory();
     worker.on('message', (message) => this.handleMessage(message));
-    worker.on('error', () => {
-      const active = this.active;
-      this.active = null;
-      this.worker = null;
-      if (active) {
-        active.reject(
-          new AntigravityWorkerError('worker-failed', 'Antigravity index worker failed'),
-        );
-      }
-    });
+    worker.on('error', () => this.handleWorkerFailure(worker));
+    worker.on('exit', () => this.handleWorkerFailure(worker));
     this.worker = worker;
     return worker;
+  }
+
+  private handleWorkerFailure(worker: AntigravityWorkerLike): void {
+    if (this.worker !== worker) return;
+    this.clearIdleTimer();
+    const active = this.active;
+    this.active = null;
+    this.worker = null;
+    if (active) {
+      active.reject(
+        new AntigravityWorkerError('worker-failed', 'Antigravity index worker failed'),
+      );
+    }
   }
 
   private handleMessage(message: AntigravityWorkerMessage): void {
@@ -163,5 +211,6 @@ export class AntigravityIndexClient {
     } else {
       active.reject(new AntigravityWorkerError(message.error.code, message.error.message));
     }
+    this.scheduleIdleTermination();
   }
 }

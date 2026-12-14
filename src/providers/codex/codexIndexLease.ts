@@ -287,6 +287,7 @@ export async function acquireCodexIndexLease(
     const pendingOwnerPath = path.join(pendingPath, owner.token);
     let ownerHandle: Awaited<ReturnType<typeof open>> | undefined;
     let acquired = false;
+    let waitForRelease = false;
     try {
       // Build a complete, non-empty lease directory before publishing it.
       // rename() then exposes the directory atomically, so no contender can
@@ -364,11 +365,33 @@ export async function acquireCodexIndexLease(
       if (now() - startedAt >= timeoutMs) {
         throw new CodexIndexLeaseBusyError();
       }
-      await sleep(retryDelayMs);
+      waitForRelease = true;
     } finally {
       if (!acquired) {
         await rm(pendingPath, { recursive: true, force: true })
           .catch(() => undefined);
+      }
+    }
+    if (waitForRelease) {
+      // Poll the live holder without recreating and fsyncing a pending dir on
+      // every retry; atomic rename() remains the sole mutual-exclusion gate.
+      while (true) {
+        await sleep(retryDelayMs);
+        if (shouldCancel()) {
+          throw new CodexIndexLeaseCancelledError();
+        }
+        const stillHeld = await observeLease(
+          lockPath,
+          now(),
+          staleMs,
+          isProcessAlive,
+        );
+        if (!stillHeld || (await reapObservedLease(lockPath, stillHeld))) {
+          break;
+        }
+        if (now() - startedAt >= timeoutMs) {
+          throw new CodexIndexLeaseBusyError();
+        }
       }
     }
   }

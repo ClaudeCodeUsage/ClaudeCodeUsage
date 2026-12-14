@@ -148,8 +148,8 @@ export class CodexFilePassPool {
       slot.worker.on('error', () => {
         this.failActive(new Error('Codex file pass worker failed'));
       });
-      slot.worker.on('exit', (code) => {
-        if (!this.disposed && code !== 0 && slot.sequence !== undefined) {
+      slot.worker.on('exit', () => {
+        if (!this.disposed && slot.sequence !== undefined) {
           this.failActive(new Error('Codex file pass worker stopped'));
         }
       });

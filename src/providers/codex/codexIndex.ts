@@ -1,7 +1,7 @@
 import {
+  lstat,
   mkdir,
   open,
-  readFile,
   rename,
   unlink,
 } from 'node:fs/promises';
@@ -1916,9 +1916,11 @@ async function backfillIdentity(
     { offset: 0, discardingOversizedLine: false },
     end,
     (line) => {
+      if (result !== undefined) {
+        return;
+      }
       const entryObject = parseJsonObject(line);
       if (
-        result === undefined &&
         entryObject &&
         stringField(entryObject, 'type') === 'session_meta'
       ) {
@@ -1930,7 +1932,10 @@ async function backfillIdentity(
           ).state,
           pageKey,
         );
-        const aggregate = cloneContribution(contribution).aggregate;
+        const aggregate: CodexFileAggregate = {
+          ...contribution.aggregate,
+          session: { ...contribution.aggregate.session },
+        };
         syncSession(aggregate, parserState);
         result = {
           ...contribution,
@@ -2137,7 +2142,6 @@ function reconcileLineageContributions(
     if (!contribution.lineage || (contribution.compression === 'zstd' && !contribution.compressionVerified)) {
       continue;
     }
-    const childTrace = traceFor(contribution);
     const parentKey = contribution.aggregate.session.parentSessionKey;
     const candidates = parentKey
       ? (parentCandidates.get(parentKey) ?? []).filter((parent) =>
@@ -2147,11 +2151,14 @@ function reconcileLineageContributions(
         )
       : [];
     let prefixEvents = 0;
-    for (const parent of candidates) {
-      prefixEvents = Math.max(
-        prefixEvents,
-        longestLineagePrefix(childTrace, traceFor(parent)),
-      );
+    if (candidates.length > 0) {
+      const childTrace = traceFor(contribution);
+      for (const parent of candidates) {
+        prefixEvents = Math.max(
+          prefixEvents,
+          longestLineagePrefix(childTrace, traceFor(parent)),
+        );
+      }
     }
     contribution.lineage.desiredPrefixEvents = prefixEvents;
     contribution.qualityFlags = uniqueFlags(
@@ -2161,6 +2168,9 @@ function reconcileLineageContributions(
   }
 
   for (const sameSession of parentCandidates.values()) {
+    if (sameSession.length < 2) {
+      continue;
+    }
     for (const contribution of sameSession) {
       const lineage = contribution.lineage;
       if (!lineage || !contribution.sourceArea) {
@@ -2206,6 +2216,9 @@ function reconcileLineageContributions(
   });
 
   for (const tree of treeCandidates.values()) {
+    if (tree.length < 2) {
+      continue;
+    }
     const ordered = [...tree].sort((left, right) =>
       depthFor(left) - depthFor(right) ||
       (left.aggregate.session.endedAt ?? Number.MAX_SAFE_INTEGER) -
@@ -2605,15 +2618,14 @@ function recomputeDerivedIndex(
   reconcileLineage = true,
   requireCalendarProof = false,
 ): void {
-  const initialDeduplication = classifyCodexSessionDuplicates(index.files);
+  const deduplication = classifyCodexSessionDuplicates(index.files);
   if (reconcileLineage) {
     reconcileLineageContributions(
       index.files,
-      initialDeduplication.canonicalFileKeys,
+      deduplication.canonicalFileKeys,
     );
   }
   mergeCodexQuotaHistory(index);
-  const deduplication = classifyCodexSessionDuplicates(index.files);
   index.aggregate = recomputeAggregate(index.files, deduplication);
   index.coverage = coverageFor(
     index.files,
@@ -2950,12 +2962,15 @@ export async function updateCodexIndex(
     if (hasCurrentCompressionFailure(contribution, entry)) continue;
     if (
       contribution &&
-      (contribution.offset < entry.size ||
+      (contribution.offset !== entry.size ||
         contribution.discardingOversizedLine ||
         contribution.qualityFlags.includes('stale-file') ||
         contribution.qualityFlags.includes('stale-reset-required') ||
         compressedDraftNeedsRestart(contribution))
     ) {
+      if (contribution.offset > entry.size && !resetFlags.has(entry.fileKey)) {
+        resetFlags.set(entry.fileKey, 'truncated-jsonl');
+      }
       changedKeys.add(entry.fileKey);
     }
   }
@@ -5068,6 +5083,8 @@ export function normalizeCodexIndex(parsed: unknown): CodexIndexV3 | null {
   return null;
 }
 
+const MAX_CODEX_INDEX_BYTES = 256 * 1024 * 1024;
+
 export async function loadCodexIndex(
   indexPath: string,
   timeZone = 'UTC',
@@ -5075,7 +5092,27 @@ export async function loadCodexIndex(
 ): Promise<CodexIndexV3> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(indexPath, 'utf8'));
+    const stat = await lstat(indexPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_CODEX_INDEX_BYTES) {
+      throw new Error('Refusing to load non-regular or oversized Codex index');
+    }
+    const handle = await open(indexPath, 'r');
+    let raw: string;
+    try {
+      const opened = await handle.stat();
+      if (
+        !opened.isFile() ||
+        opened.dev !== stat.dev ||
+        opened.ino !== stat.ino ||
+        opened.size > MAX_CODEX_INDEX_BYTES
+      ) {
+        throw new Error('Refusing to load replaced or oversized Codex index');
+      }
+      raw = await handle.readFile('utf8');
+    } finally {
+      await handle.close();
+    }
+    parsed = JSON.parse(raw);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return createEmptyCodexIndex(timeZone);
     if (error instanceof SyntaxError) {
@@ -5100,7 +5137,7 @@ export async function saveCodexIndexAtomic(
   const temporaryPath = `${indexPath}.tmp-${process.pid}-${randomUUID()}`;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    handle = await open(temporaryPath, 'w', 0o600);
+    handle = await open(temporaryPath, 'wx', 0o600);
     await handle.writeFile(JSON.stringify(sanitizeIndexV2(index, true)), 'utf8');
     await handle.sync();
     await handle.close();

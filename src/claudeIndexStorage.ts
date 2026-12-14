@@ -1,12 +1,17 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
 
 import {
   ClaudeUsageFileContribution,
   ClaudeUsageIndex,
   IndexedRecord,
   hydrateClaudeUsageIndex,
+  inFileUsageKey,
+  internClaudeLabel,
+  isBetterCandidate,
   setObservedClaudeCwd,
   type ClaudeUsageIndexDiagnostics,
   stableFileId,
@@ -23,16 +28,79 @@ import {
   normalizeClaudeSpeed,
   tagClaudeSessionEvidence,
 } from './dataLoader';
+import { touchIndexFreshness } from './multiWindowCoordinator';
 import { sweepOrphanedStorageArtifacts } from './storageCleanup';
 import { ClaudeCompactEvent, ClaudeSessionCostState, ClaudeUsageRecord } from './types';
 
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+
 export const CLAUDE_INDEX_SCHEMA_VERSION = 1;
 const MAX_CLAUDE_INDEX_BYTES = 128 * 1024 * 1024;
+const MAX_CLAUDE_INDEX_DECOMPRESSED_BYTES = 256 * 1024 * 1024;
+const MAX_CLAUDE_DELTA_READ_BYTES = 16 * 1024 * 1024;
+const DEFAULT_MAX_DELTA_BYTES = 2 * 1024 * 1024;
+const DEFAULT_MAX_DELTA_FILES = 32;
 const CWD_HEAD_PROBE_BYTES = 16 * 1024;
 const TITLE_TAIL_PROBE_BYTES = 32 * 1024;
 const TITLE_TAIL_MAX_FILES = 60;
 const AGENT_TASK_HEAD_PROBE_BYTES = 8 * 1024;
 const AGENT_TASK_MAX_FILES = 60;
+
+interface CachedBaseHeader {
+  baseId: string;
+  salt: string;
+  timeZone: string;
+  analyzeContent: boolean;
+  windowDays: number;
+}
+
+const MAX_BASE_HEADER_CACHE = 32;
+const baseHeaderCache = new Map<string, CachedBaseHeader>();
+
+function baseHeaderCacheKey(indexPath: string, ino: number, size: number): string {
+  return `${path.resolve(indexPath)}\0${ino}\0${size}`;
+}
+
+function rememberBaseHeader(
+  indexPath: string,
+  ino: number,
+  size: number,
+  header: CachedBaseHeader,
+): void {
+  const key = baseHeaderCacheKey(indexPath, ino, size);
+  baseHeaderCache.delete(key);
+  baseHeaderCache.set(key, header);
+  if (baseHeaderCache.size > MAX_BASE_HEADER_CACHE) {
+    const oldest = baseHeaderCache.keys().next().value;
+    if (oldest !== undefined) baseHeaderCache.delete(oldest);
+  }
+}
+
+/**
+ * Seed the host-thread base header cache after a worker thread loaded or saved
+ * the base snapshot under the shared index lease, avoiding a cold-miss base
+ * rewrite on the first live delta flush.
+ */
+export async function seedClaudeBaseHeader(
+  indexPath: string,
+  persisted: Pick<ClaudePersistedIndexV1, 'baseId' | 'salt' | 'timeZone' | 'analyzeContent' | 'windowDays'>,
+): Promise<void> {
+  if (!persisted.baseId) return;
+  try {
+    const stat = await lstat(indexPath);
+    if (!stat.isFile() || stat.isSymbolicLink()) return;
+    rememberBaseHeader(indexPath, stat.ino, stat.size, {
+      baseId: persisted.baseId,
+      salt: persisted.salt,
+      timeZone: persisted.timeZone,
+      analyzeContent: persisted.analyzeContent,
+      windowDays: persisted.windowDays,
+    });
+  } catch {
+    // Missing or unreadable base snapshot simply falls back to a full base write.
+  }
+}
 
 export interface ClaudePersistedUsageEntry {
   o: number;
@@ -86,14 +154,14 @@ export interface ClaudePersistedFileV1 {
   analysis: {
     cat: AnalysisAcc['cat'];
     tools: AnalysisAcc['tools'];
-    toolIdToName: AnalysisAcc['toolIdToName'];
+    toolIdToName?: AnalysisAcc['toolIdToName'];
     seenUuids?: string[];
     cutoffMs: number;
     thinkingBySession: AnalysisAcc['thinkingBySession'];
     thinkingByDay: AnalysisAcc['thinkingByDay'];
     skillUses: AnalysisAcc['skillUses'];
     skillPreambleCounts: number[];
-    skillByToolId: AnalysisAcc['skillByToolId'];
+    skillByToolId?: AnalysisAcc['skillByToolId'];
     frameworkOverhead: AnalysisAcc['frameworkOverhead'];
     observedInputEstimatedTokens: number;
     userAuthoredEstimatedTokens: number;
@@ -110,12 +178,36 @@ export interface ClaudePersistedFileV1 {
 
 export interface ClaudePersistedIndexV1 {
   schemaVersion: 1;
+  baseId?: string;
   salt: string;
   timeZone: string;
   analyzeContent: boolean;
   windowDays: number;
   analysisCutoffMs: number;
   files: Record<string, ClaudePersistedFileV1>;
+}
+
+export interface ClaudeIndexDeltaChanges {
+  upsertedPaths: readonly string[];
+  removedPaths: readonly string[];
+  removedKeys?: readonly string[];
+}
+
+export interface AppendClaudeIndexDeltaOptions {
+  maxDeltaBytes?: number;
+  maxChangedFiles?: number;
+}
+
+interface ClaudePersistedDeltaRecordV1 {
+  schemaVersion: 1;
+  baseId: string;
+  salt: string;
+  timeZone: string;
+  analyzeContent: boolean;
+  windowDays: number;
+  analysisCutoffMs: number;
+  upserts?: Record<string, ClaudePersistedFileV1>;
+  deletes?: string[];
 }
 
 /** Deterministic, path-free filename for the Claude derived index. */
@@ -130,10 +222,14 @@ export function claudeIndexStoragePath(
   return path.join(storageDirectory, `claude-index-v1-${fingerprint}.json`);
 }
 
+export function claudeIndexDeltaPath(indexPath: string): string {
+  return `${indexPath}.delta`;
+}
+
 /** Exact extension-owned filenames eligible for local data inventory and clearing. */
 export function claudeIndexCanonicalName(name: string): string | null {
   const match =
-    /^(claude-index-v1(?:-[a-f0-9]{64})?)(?:\.json(?:\.tmp-\d+-[a-f0-9-]{36})?)$/.exec(
+    /^(claude-index-v1(?:-[a-f0-9]{64})?)(?:\.json(?:\.delta)?(?:\.tmp-\d+-[a-f0-9-]{36})?)$/.exec(
       name,
     );
   return match ? `${match[1]}.json` : null;
@@ -210,6 +306,109 @@ function sanitizeUsageEntry(entry: IndexedRecord): ClaudePersistedUsageEntry {
   };
 }
 
+/** Strict whitelist serialization for one file: NEVER writes raw paths, cwd, prompts, or titles. */
+export function serializeClaudeFileV1(
+  file: ClaudeUsageFileContribution,
+  archiveCutoff: number = analysisWindowCutoffMs(Date.now(), 35),
+): ClaudePersistedFileV1 {
+  const lastActivity = file.analysisLastTimestampMs;
+  const archived = lastActivity !== undefined && !file.analysisHasUnboundedTimestamp &&
+    lastActivity < Math.min(archiveCutoff, file.analysis?.cutoffMs ?? Infinity) &&
+    file.fingerprint.mtimeMs < archiveCutoff && !file.analysis?.seenUuids.size;
+  const firstUsage = file.usage.values().next().value as IndexedRecord | undefined;
+  const agentType = sanitizeLabel(firstUsage?.record._agentType, 80);
+  const workflowName = sanitizeLabel(firstUsage?.record._workflowName, 120);
+  let analysisAllUuids: string[] | undefined;
+  if (!archived) {
+    if (file.analysis) {
+      // Avoid duplicating every owned UUID that is already persisted in seenUuids;
+      // restoreClaudeIndexFromDisk unions seenUuids back into analysisAllUuids.
+      const extraUuids: string[] = [];
+      for (const uuid of file.analysisAllUuids) {
+        if (!file.analysis.seenUuids.has(uuid)) extraUuids.push(uuid);
+      }
+      analysisAllUuids = extraUuids;
+    } else {
+      analysisAllUuids = [...file.analysisAllUuids];
+    }
+  }
+  return {
+    size: file.fingerprint.size,
+    mtimeMs: file.fingerprint.mtimeMs,
+    ...(file.fingerprint.dev !== undefined ? { dev: file.fingerprint.dev } : {}),
+    ...(file.fingerprint.ino !== undefined ? { ino: file.fingerprint.ino } : {}),
+    offset: file.offset,
+    tailSignature: file.tailSignature,
+    acceptedValidEof: file.acceptedValidEof,
+    firstTimestampMs: file.firstTimestampMs,
+    ...(agentType ? { agentType } : {}),
+    ...(workflowName ? { workflowName } : {}),
+    ...(file.costState ? { costState: { ...file.costState } } : {}),
+    ...(file.compacts && file.compacts.length > 0
+      ? { compacts: file.compacts.map((c) => ({ ...c })) }
+      : {}),
+    ...(file.pendingAfterCompact ? { pendingAfterCompact: true as const } : {}),
+    usage: [...file.usage.values()].map(sanitizeUsageEntry),
+    prompts: [...file.prompts.values()].map((entry) => {
+      const gb = sanitizeLabel(entry.record._gitBranch, 120);
+      return {
+        o: entry.endOffset,
+        t: entry.record.timestamp,
+        ...(gb ? { gb } : {}),
+      };
+    }),
+    analysis: file.analysis
+      ? {
+          cat: Object.fromEntries(
+            Object.entries(file.analysis.cat).map(([k, v]) => [k, { ...v }]),
+          ),
+          tools: Object.fromEntries(
+            Object.entries(file.analysis.tools).map(([k, v]) => [k, { ...v }]),
+          ),
+          ...(archived ? {} : { seenUuids: [...file.analysis.seenUuids] }),
+          cutoffMs: file.analysis.cutoffMs,
+          thinkingBySession: Object.fromEntries(
+            Object.entries(file.analysis.thinkingBySession).map(([k, v]) => [k, { ...v }]),
+          ),
+          thinkingByDay: Object.fromEntries(
+            Object.entries(file.analysis.thinkingByDay).map(([k, v]) => [k, { ...v }]),
+          ),
+          skillUses: file.analysis.skillUses.map((s) => ({ ...s })),
+          skillPreambleCounts: [...file.analysis.skillPreambleCounts],
+          frameworkOverhead: Object.fromEntries(
+            Object.entries(file.analysis.frameworkOverhead).map(([k, v]) => [k, { ...v }]),
+          ),
+          observedInputEstimatedTokens: file.analysis.observedInputEstimatedTokens,
+          userAuthoredEstimatedTokens: file.analysis.userAuthoredEstimatedTokens,
+          toolResultEstimatedTokens: file.analysis.toolResultEstimatedTokens,
+          ...(file.analysis.structuralEvents
+            ? {
+                structuralEvents: file.analysis.structuralEvents.map((ev) =>
+                  ev.kind === 'tool-use'
+                    ? { ...ev, ...(ev.skillUse ? { skillUse: { ...ev.skillUse } } : {}) }
+                    : ev.kind === 'command'
+                      ? { ...ev, skillUse: { ...ev.skillUse } }
+                      : { ...ev },
+                ),
+              }
+            : {}),
+        }
+      : null,
+    ...(analysisAllUuids !== undefined ? { analysisAllUuids } : {}),
+    analysisRangeComplete: file.analysisRangeComplete,
+    ...(file.analysisFirstTimestampMs !== undefined
+      ? { analysisFirstTimestampMs: file.analysisFirstTimestampMs }
+      : {}),
+    ...(file.analysisLastTimestampMs !== undefined
+      ? { analysisLastTimestampMs: file.analysisLastTimestampMs }
+      : {}),
+    ...(file.analysisOldestIncludedTimestampMs !== undefined
+      ? { analysisOldestIncludedTimestampMs: file.analysisOldestIncludedTimestampMs }
+      : {}),
+    analysisHasUnboundedTimestamp: file.analysisHasUnboundedTimestamp,
+  };
+}
+
 /** Strict whitelist serialization: NEVER writes raw file paths, cwd, prompt bodies, or titles. */
 export function serializeClaudeIndexV1(
   index: ClaudeUsageIndex,
@@ -218,91 +417,8 @@ export function serializeClaudeIndexV1(
   const files: Record<string, ClaudePersistedFileV1> = Object.create(null);
   const archiveCutoff = analysisWindowCutoffMs(Date.now(), 35);
   for (const file of index.files.values()) {
-    const lastActivity = file.analysisLastTimestampMs;
-    const archived = lastActivity !== undefined && !file.analysisHasUnboundedTimestamp &&
-      lastActivity < Math.min(archiveCutoff, file.analysis?.cutoffMs ?? Infinity) &&
-      file.fingerprint.mtimeMs < archiveCutoff && !file.analysis?.seenUuids.size;
     const fileKey = claudeFileStorageKey(file.path, salt);
-    const firstUsage = file.usage.values().next().value as IndexedRecord | undefined;
-    const agentType = sanitizeLabel(firstUsage?.record._agentType, 80);
-    const workflowName = sanitizeLabel(firstUsage?.record._workflowName, 120);
-    files[fileKey] = {
-      size: file.fingerprint.size,
-      mtimeMs: file.fingerprint.mtimeMs,
-      ...(file.fingerprint.dev !== undefined ? { dev: file.fingerprint.dev } : {}),
-      ...(file.fingerprint.ino !== undefined ? { ino: file.fingerprint.ino } : {}),
-      offset: file.offset,
-      tailSignature: file.tailSignature,
-      acceptedValidEof: file.acceptedValidEof,
-      firstTimestampMs: file.firstTimestampMs,
-      ...(agentType ? { agentType } : {}),
-      ...(workflowName ? { workflowName } : {}),
-      ...(file.costState ? { costState: { ...file.costState } } : {}),
-      ...(file.compacts && file.compacts.length > 0
-        ? { compacts: file.compacts.map((c) => ({ ...c })) }
-        : {}),
-      ...(file.pendingAfterCompact ? { pendingAfterCompact: true as const } : {}),
-      usage: [...file.usage.values()].map(sanitizeUsageEntry),
-      prompts: [...file.prompts.values()].map((entry) => {
-        const gb = sanitizeLabel(entry.record._gitBranch, 120);
-        return {
-          o: entry.endOffset,
-          t: entry.record.timestamp,
-          ...(gb ? { gb } : {}),
-        };
-      }),
-      analysis: file.analysis
-        ? {
-            cat: Object.fromEntries(
-              Object.entries(file.analysis.cat).map(([k, v]) => [k, { ...v }]),
-            ),
-            tools: Object.fromEntries(
-              Object.entries(file.analysis.tools).map(([k, v]) => [k, { ...v }]),
-            ),
-            toolIdToName: { ...file.analysis.toolIdToName },
-            ...(archived ? {} : { seenUuids: [...file.analysis.seenUuids] }),
-            cutoffMs: file.analysis.cutoffMs,
-            thinkingBySession: Object.fromEntries(
-              Object.entries(file.analysis.thinkingBySession).map(([k, v]) => [k, { ...v }]),
-            ),
-            thinkingByDay: Object.fromEntries(
-              Object.entries(file.analysis.thinkingByDay).map(([k, v]) => [k, { ...v }]),
-            ),
-            skillUses: file.analysis.skillUses.map((s) => ({ ...s })),
-            skillPreambleCounts: [...file.analysis.skillPreambleCounts],
-            skillByToolId: { ...file.analysis.skillByToolId },
-            frameworkOverhead: Object.fromEntries(
-              Object.entries(file.analysis.frameworkOverhead).map(([k, v]) => [k, { ...v }]),
-            ),
-            observedInputEstimatedTokens: file.analysis.observedInputEstimatedTokens,
-            userAuthoredEstimatedTokens: file.analysis.userAuthoredEstimatedTokens,
-            toolResultEstimatedTokens: file.analysis.toolResultEstimatedTokens,
-            ...(file.analysis.structuralEvents
-              ? {
-                  structuralEvents: file.analysis.structuralEvents.map((ev) =>
-                    ev.kind === 'tool-use'
-                      ? { ...ev, ...(ev.skillUse ? { skillUse: { ...ev.skillUse } } : {}) }
-                      : ev.kind === 'command'
-                        ? { ...ev, skillUse: { ...ev.skillUse } }
-                        : { ...ev },
-                  ),
-                }
-              : {}),
-          }
-        : null,
-      ...(archived ? {} : { analysisAllUuids: [...file.analysisAllUuids] }),
-      analysisRangeComplete: file.analysisRangeComplete,
-      ...(file.analysisFirstTimestampMs !== undefined
-        ? { analysisFirstTimestampMs: file.analysisFirstTimestampMs }
-        : {}),
-      ...(file.analysisLastTimestampMs !== undefined
-        ? { analysisLastTimestampMs: file.analysisLastTimestampMs }
-        : {}),
-      ...(file.analysisOldestIncludedTimestampMs !== undefined
-        ? { analysisOldestIncludedTimestampMs: file.analysisOldestIncludedTimestampMs }
-        : {}),
-      analysisHasUnboundedTimestamp: file.analysisHasUnboundedTimestamp,
-    };
+    files[fileKey] = serializeClaudeFileV1(file, archiveCutoff);
   }
   return {
     schemaVersion: CLAUDE_INDEX_SCHEMA_VERSION,
@@ -315,11 +431,32 @@ export function serializeClaudeIndexV1(
   };
 }
 
+function validateClaudePersistedFile(value: unknown): ClaudePersistedFileV1 | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const item = value as Record<string, unknown>;
+  if (
+    typeof item.size !== 'number' ||
+    typeof item.mtimeMs !== 'number' ||
+    typeof item.offset !== 'number' ||
+    typeof item.tailSignature !== 'string' ||
+    typeof item.acceptedValidEof !== 'boolean' ||
+    typeof item.firstTimestampMs !== 'number' ||
+    !Array.isArray(item.usage) ||
+    !Array.isArray(item.prompts) ||
+    (item.analysis !== null && (typeof item.analysis !== 'object' || Array.isArray(item.analysis))) ||
+    (item.analysisAllUuids !== undefined && !Array.isArray(item.analysisAllUuids))
+  ) {
+    return null;
+  }
+  return value as ClaudePersistedFileV1;
+}
+
 export function validateClaudePersistedIndex(raw: unknown): ClaudePersistedIndexV1 | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const candidate = raw as Record<string, unknown>;
   if (
     candidate.schemaVersion !== CLAUDE_INDEX_SCHEMA_VERSION ||
+    (candidate.baseId !== undefined && typeof candidate.baseId !== 'string') ||
     typeof candidate.salt !== 'string' ||
     typeof candidate.timeZone !== 'string' ||
     typeof candidate.analyzeContent !== 'boolean' ||
@@ -334,25 +471,13 @@ export function validateClaudePersistedIndex(raw: unknown): ClaudePersistedIndex
   const files: Record<string, ClaudePersistedFileV1> = Object.create(null);
   for (const [key, value] of Object.entries(candidate.files as Record<string, unknown>)) {
     if (!/^[a-f0-9]{64}$/.test(key)) return null;
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const item = value as Record<string, unknown>;
-    if (
-      typeof item.size !== 'number' ||
-      typeof item.mtimeMs !== 'number' ||
-      typeof item.offset !== 'number' ||
-      typeof item.tailSignature !== 'string' ||
-      typeof item.acceptedValidEof !== 'boolean' ||
-      typeof item.firstTimestampMs !== 'number' ||
-      !Array.isArray(item.usage) ||
-      !Array.isArray(item.prompts) ||
-      (item.analysisAllUuids !== undefined && !Array.isArray(item.analysisAllUuids))
-    ) {
-      return null;
-    }
-    files[key] = value as ClaudePersistedFileV1;
+    const validFile = validateClaudePersistedFile(value);
+    if (!validFile) return null;
+    files[key] = validFile;
   }
   return {
     schemaVersion: CLAUDE_INDEX_SCHEMA_VERSION,
+    ...(typeof candidate.baseId === 'string' ? { baseId: candidate.baseId } : {}),
     salt: candidate.salt,
     timeZone: candidate.timeZone,
     analyzeContent: candidate.analyzeContent,
@@ -362,6 +487,99 @@ export function validateClaudePersistedIndex(raw: unknown): ClaudePersistedIndex
   };
 }
 
+function applyDeltaLines(base: ClaudePersistedIndexV1, deltaText: string): void {
+  if (!base.baseId) return;
+  const lines = deltaText.split('\n');
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      // A truncated final line after an abrupt crash stops replay without invalidating earlier durable lines.
+      break;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) break;
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      candidate.schemaVersion !== CLAUDE_INDEX_SCHEMA_VERSION ||
+      candidate.baseId !== base.baseId ||
+      candidate.salt !== base.salt ||
+      candidate.timeZone !== base.timeZone ||
+      candidate.analyzeContent !== base.analyzeContent ||
+      candidate.windowDays !== base.windowDays ||
+      typeof candidate.analysisCutoffMs !== 'number'
+    ) {
+      // Stale delta from an older base generation (or incompatible metadata) is ignored safely.
+      continue;
+    }
+    const deletes: string[] = [];
+    if (candidate.deletes !== undefined) {
+      if (!Array.isArray(candidate.deletes)) break;
+      let validDeletes = true;
+      for (const key of candidate.deletes) {
+        if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) {
+          validDeletes = false;
+          break;
+        }
+        deletes.push(key);
+      }
+      if (!validDeletes) break;
+    }
+    const upserts: Array<[string, ClaudePersistedFileV1]> = [];
+    if (candidate.upserts !== undefined) {
+      if (!candidate.upserts || typeof candidate.upserts !== 'object' || Array.isArray(candidate.upserts)) {
+        break;
+      }
+      let validUpserts = true;
+      for (const [key, value] of Object.entries(candidate.upserts as Record<string, unknown>)) {
+        if (!/^[a-f0-9]{64}$/.test(key)) {
+          validUpserts = false;
+          break;
+        }
+        const validFile = validateClaudePersistedFile(value);
+        if (!validFile) {
+          validUpserts = false;
+          break;
+        }
+        upserts.push([key, validFile]);
+      }
+      if (!validUpserts) break;
+    }
+    base.analysisCutoffMs = candidate.analysisCutoffMs;
+    for (const key of deletes) delete base.files[key];
+    for (const [key, file] of upserts) base.files[key] = file;
+  }
+}
+
+async function replayDeltaIfPresent(
+  indexPath: string,
+  base: ClaudePersistedIndexV1,
+): Promise<void> {
+  if (!base.baseId) return;
+  const deltaPath = claudeIndexDeltaPath(indexPath);
+  try {
+    const stat = await lstat(deltaPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0 || stat.size > MAX_CLAUDE_DELTA_READ_BYTES) {
+      return;
+    }
+    const handle = await open(deltaPath, 'r');
+    let text = '';
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.ino !== stat.ino || opened.size > MAX_CLAUDE_DELTA_READ_BYTES) {
+        return;
+      }
+      text = await handle.readFile('utf8');
+    } finally {
+      await handle.close();
+    }
+    applyDeltaLines(base, text);
+  } catch {
+    // Missing or unreadable sibling delta is non-fatal; base snapshot still loads cleanly.
+  }
+}
+
 export async function loadClaudeIndex(indexPath: string): Promise<ClaudePersistedIndexV1 | null> {
   try {
     const stat = await lstat(indexPath);
@@ -369,17 +587,38 @@ export async function loadClaudeIndex(indexPath: string): Promise<ClaudePersiste
       return null;
     }
     const handle = await open(indexPath, 'r');
-    let parsed: unknown;
+    let rawBytes: Buffer;
+    let openedIno = stat.ino;
+    let openedSize = stat.size;
     try {
       const opened = await handle.stat();
       if (!opened.isFile() || opened.ino !== stat.ino || opened.size > MAX_CLAUDE_INDEX_BYTES) {
         return null;
       }
-      parsed = JSON.parse(await handle.readFile('utf8'));
+      openedIno = opened.ino;
+      openedSize = opened.size;
+      rawBytes = await handle.readFile();
     } finally {
       await handle.close();
     }
-    return validateClaudePersistedIndex(parsed);
+    const isGzip = rawBytes.length >= 2 && rawBytes[0] === 0x1f && rawBytes[1] === 0x8b;
+    const jsonBytes = isGzip
+      ? await gunzipAsync(rawBytes, { maxOutputLength: MAX_CLAUDE_INDEX_DECOMPRESSED_BYTES })
+      : rawBytes;
+    const parsed: unknown = JSON.parse(jsonBytes.toString('utf8'));
+    const validated = validateClaudePersistedIndex(parsed);
+    if (!validated) return null;
+    if (validated.baseId) {
+      rememberBaseHeader(indexPath, openedIno, openedSize, {
+        baseId: validated.baseId,
+        salt: validated.salt,
+        timeZone: validated.timeZone,
+        analyzeContent: validated.analyzeContent,
+        windowDays: validated.windowDays,
+      });
+      await replayDeltaIfPresent(indexPath, validated);
+    }
+    return validated;
   } catch (error) {
     if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT') {
       return null;
@@ -394,20 +633,148 @@ export async function saveClaudeIndexAtomic(
 ): Promise<void> {
   const dir = path.dirname(indexPath);
   await mkdir(dir, { recursive: true });
+  const baseId = index.baseId ?? randomUUID();
+  const stamped: ClaudePersistedIndexV1 = index.baseId ? index : { ...index, baseId };
   const tmpPath = `${indexPath}.tmp-${process.pid}-${randomUUID()}`;
-  const payload = JSON.stringify(index);
-  const handle = await open(tmpPath, 'w', 0o600);
+  const jsonBytes = Buffer.from(JSON.stringify(stamped), 'utf8');
+  const compressed = await gzipAsync(jsonBytes, { level: 1 });
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  let writtenIno = 0;
+  let writtenSize = compressed.length;
+  let renamed = false;
   try {
-    await handle.writeFile(payload, 'utf8');
+    handle = await open(tmpPath, 'wx', 0o600);
+    await handle.writeFile(compressed);
     await handle.sync();
-  } catch (error) {
-    await handle.close().catch(() => undefined);
-    await unlink(tmpPath).catch(() => undefined);
-    throw error;
+    const info = await handle.stat();
+    writtenIno = info.ino;
+    writtenSize = info.size;
+    await handle.close();
+    handle = undefined;
+    await rename(tmpPath, indexPath);
+    renamed = true;
+  } finally {
+    await handle?.close().catch(() => undefined);
+    if (!renamed) {
+      await unlink(tmpPath).catch(() => undefined);
+    }
   }
-  await handle.close();
-  await rename(tmpPath, indexPath);
+  rememberBaseHeader(indexPath, writtenIno, writtenSize, {
+    baseId,
+    salt: stamped.salt,
+    timeZone: stamped.timeZone,
+    analyzeContent: stamped.analyzeContent,
+    windowDays: stamped.windowDays,
+  });
+  await unlink(claudeIndexDeltaPath(indexPath)).catch(() => undefined);
   void sweepOrphanedStorageArtifacts(dir).catch(() => undefined);
+}
+
+/**
+ * Append only changed file entries to the sibling `.delta` log instead of
+ * rewriting the full base snapshot. Returns `'needs-compaction'` whenever the
+ * base snapshot is absent, incompatible, or the delta log would exceed bounds.
+ */
+export async function appendClaudeIndexDelta(
+  indexPath: string,
+  index: ClaudeUsageIndex,
+  salt: string,
+  changes: ClaudeIndexDeltaChanges,
+  options: AppendClaudeIndexDeltaOptions = {},
+): Promise<'appended' | 'needs-compaction'> {
+  const maxDeltaBytes = options.maxDeltaBytes ?? DEFAULT_MAX_DELTA_BYTES;
+  const maxChangedFiles = options.maxChangedFiles ?? DEFAULT_MAX_DELTA_FILES;
+  const totalChanged =
+    changes.upsertedPaths.length +
+    changes.removedPaths.length +
+    (changes.removedKeys?.length ?? 0);
+  if (totalChanged === 0) {
+    await touchIndexFreshness(indexPath, Date.now());
+    return 'appended';
+  }
+  if (totalChanged > maxChangedFiles) return 'needs-compaction';
+
+  let baseStat;
+  try {
+    baseStat = await lstat(indexPath);
+  } catch {
+    return 'needs-compaction';
+  }
+  if (!baseStat.isFile() || baseStat.isSymbolicLink()) return 'needs-compaction';
+  const header = baseHeaderCache.get(baseHeaderCacheKey(indexPath, baseStat.ino, baseStat.size));
+  if (
+    !header ||
+    header.salt !== salt ||
+    header.timeZone !== index.timeZone ||
+    header.analyzeContent !== index.analyzeContent ||
+    header.windowDays !== index.windowDays
+  ) {
+    return 'needs-compaction';
+  }
+
+  const deltaPath = claudeIndexDeltaPath(indexPath);
+  let existingDeltaSize = 0;
+  try {
+    const deltaStat = await lstat(deltaPath);
+    if (!deltaStat.isFile() || deltaStat.isSymbolicLink()) return 'needs-compaction';
+    existingDeltaSize = deltaStat.size;
+    if (existingDeltaSize >= maxDeltaBytes) return 'needs-compaction';
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return 'needs-compaction';
+  }
+
+  const upsertedPathSet = new Set(changes.upsertedPaths);
+  const upserts: Record<string, ClaudePersistedFileV1> = Object.create(null);
+  let upsertCount = 0;
+  if (upsertedPathSet.size > 0) {
+    const archiveCutoff = analysisWindowCutoffMs(Date.now(), 35);
+    for (const file of index.files.values()) {
+      if (!upsertedPathSet.has(file.path)) continue;
+      upserts[claudeFileStorageKey(file.path, salt)] = serializeClaudeFileV1(file, archiveCutoff);
+      upsertCount += 1;
+    }
+  }
+  const deleteKeySet = new Set<string>();
+  for (const removedPath of changes.removedPaths) {
+    deleteKeySet.add(claudeFileStorageKey(removedPath, salt));
+  }
+  for (const key of changes.removedKeys ?? []) {
+    if (/^[a-f0-9]{64}$/.test(key)) deleteKeySet.add(key);
+  }
+  for (const key of Object.keys(upserts)) deleteKeySet.delete(key);
+
+  if (upsertCount === 0 && deleteKeySet.size === 0) {
+    await touchIndexFreshness(indexPath, Date.now());
+    return 'appended';
+  }
+
+  const deltaRecord: ClaudePersistedDeltaRecordV1 = {
+    schemaVersion: CLAUDE_INDEX_SCHEMA_VERSION,
+    baseId: header.baseId,
+    salt,
+    timeZone: index.timeZone,
+    analyzeContent: index.analyzeContent,
+    windowDays: index.windowDays,
+    analysisCutoffMs: index.analysisCutoffMs,
+    ...(upsertCount > 0 ? { upserts } : {}),
+    ...(deleteKeySet.size > 0 ? { deletes: [...deleteKeySet] } : {}),
+  };
+  const line = `${JSON.stringify(deltaRecord)}\n`;
+  if (existingDeltaSize + Buffer.byteLength(line, 'utf8') > maxDeltaBytes) {
+    return 'needs-compaction';
+  }
+
+  const handle = await open(deltaPath, 'a', 0o600);
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile()) return 'needs-compaction';
+    await handle.writeFile(line, 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await touchIndexFreshness(indexPath, Date.now());
+  return 'appended';
 }
 
 async function readHeadSlice(filePath: string, maxBytes: number): Promise<string> {
@@ -655,10 +1022,18 @@ export async function restoreClaudeIndexFromDisk(
       ? entry.path.match(/[\\/]subagents[\\/]workflows[\\/](wf_[^\\/]+)[\\/]/)
       : null;
     const agentId = isSubagentFile ? path.basename(entry.path, '.jsonl') : undefined;
-    const runtimeProjectPath = cwdByEncodedDir.get(sessionInfo.projectPath) ?? sessionInfo.projectPath;
-    const runtimeProjectName = cwdByEncodedDir.has(sessionInfo.projectPath)
-      ? ClaudeDataLoader.lastPathSegment(runtimeProjectPath)
-      : sessionInfo.projectName;
+    const runtimeProjectPath = internClaudeLabel(
+      cwdByEncodedDir.get(sessionInfo.projectPath) ?? sessionInfo.projectPath,
+    );
+    const runtimeProjectName = internClaudeLabel(
+      cwdByEncodedDir.has(sessionInfo.projectPath)
+        ? ClaudeDataLoader.lastPathSegment(runtimeProjectPath)
+        : sessionInfo.projectName,
+    );
+    const internedProjectDirEncoded = internClaudeLabel(sessionInfo.projectPath);
+    const internedAgentType = isSubagentFile ? internClaudeLabel(saved.agentType ?? 'unknown') : undefined;
+    const internedWorkflowId = wfMatch ? internClaudeLabel(wfMatch[1]) : undefined;
+    const internedWorkflowName = wfMatch ? internClaudeLabel(saved.workflowName ?? wfMatch[1]) : undefined;
 
     // Only the same worker result carries changes at exact usage offsets. No
     // folder-wide fallback: a restored prefix remains unverified on append.
@@ -677,7 +1052,7 @@ export async function restoreClaudeIndexFromDisk(
           : undefined;
       const record: ClaudeUsageRecord = {
         timestamp: u.t,
-        ...(u.v ? { version: u.v } : {}),
+        ...(u.v ? { version: internClaudeLabel(u.v) } : {}),
         message: {
           usage: {
             input_tokens: u.in,
@@ -686,30 +1061,30 @@ export async function restoreClaudeIndexFromDisk(
             ...(u.cr !== undefined ? { cache_read_input_tokens: u.cr } : {}),
             ...(cacheCreation ? { cache_creation: cacheCreation } : {}),
             ...(u.th !== undefined ? { output_tokens_details: { thinking_tokens: u.th } } : {}),
-            ...(u.sp ? { speed: u.sp } : {}),
-            ...(u.geo ? { inference_geo: u.geo } : {}),
+            ...(u.sp ? { speed: internClaudeLabel(u.sp) } : {}),
+            ...(u.geo ? { inference_geo: internClaudeLabel(u.geo) } : {}),
           },
-          ...(u.m ? { model: u.m } : {}),
+          ...(u.m ? { model: internClaudeLabel(u.m) } : {}),
           ...(u.mid ? { id: u.mid } : {}),
         },
         ...(u.rid ? { requestId: u.rid } : {}),
         ...(u.err ? { isApiErrorMessage: true } : {}),
-        ...(u.ef ? { _effort: u.ef } : {}),
-        ...(u.adv ? { _advisorModel: u.adv } : {}),
+        ...(u.ef ? { _effort: internClaudeLabel(u.ef) } : {}),
+        ...(u.adv ? { _advisorModel: internClaudeLabel(u.adv) } : {}),
         ...(u.td !== undefined ? { _thinkingDurationMs: u.td } : {}),
         ...(u.ac === 1 ? { _afterCompact: true } : {}),
         _sessionId: sessionInfo.sessionId,
-        _projectDirEncoded: sessionInfo.projectPath,
+        _projectDirEncoded: internedProjectDirEncoded,
         _projectPath: runtimeProjectPath,
         _projectName: runtimeProjectName,
-        ...(u.gb ? { _gitBranch: u.gb } : {}),
-        ...(u.sk ? { _skill: u.sk } : {}),
-        ...(u.pl ? { _plugin: u.pl } : {}),
+        ...(u.gb ? { _gitBranch: internClaudeLabel(u.gb) } : {}),
+        ...(u.sk ? { _skill: internClaudeLabel(u.sk) } : {}),
+        ...(u.pl ? { _plugin: internClaudeLabel(u.pl) } : {}),
         ...(isSubagentFile && agentId
           ? {
               _agentId: agentId,
-              _agentType: saved.agentType ?? 'unknown',
-              ...(wfMatch ? { _workflowId: wfMatch[1], _workflowName: saved.workflowName ?? wfMatch[1] } : {}),
+              _agentType: internedAgentType ?? 'unknown',
+              ...(internedWorkflowId ? { _workflowId: internedWorkflowId, _workflowName: internedWorkflowName } : {}),
               ...(taskByPath.has(entry.path) ? { _agentTask: taskByPath.get(entry.path) } : {}),
             }
           : {}),
@@ -720,14 +1095,19 @@ export async function restoreClaudeIndexFromDisk(
       }
       setObservedClaudeCwd(record, observedCwd);
       const localKey = `${fileId}:${u.o}:usage`;
-      usageMap.set(localKey, {
+      const candidate: IndexedRecord = {
         localKey,
         fileId,
         endOffset: u.o,
         fileTimestampMs: saved.firstTimestampMs,
         discoveryIndex: entry.discoveryIndex,
         record,
-      });
+      };
+      const usageKey = inFileUsageKey(record, localKey);
+      const existing = usageMap.get(usageKey);
+      if (!existing || isBetterCandidate(candidate, existing)) {
+        usageMap.set(usageKey, candidate);
+      }
     }
 
     const promptMap = new Map<string, IndexedRecord>();
@@ -737,10 +1117,10 @@ export async function restoreClaudeIndexFromDisk(
         message: { usage: { input_tokens: 0, output_tokens: 0 } },
         _isUserPrompt: true,
         _sessionId: sessionInfo.sessionId,
-        _projectDirEncoded: sessionInfo.projectPath,
+        _projectDirEncoded: internedProjectDirEncoded,
         _projectPath: runtimeProjectPath,
         _projectName: runtimeProjectName,
-        ...(p.gb ? { _gitBranch: p.gb } : {}),
+        ...(p.gb ? { _gitBranch: internClaudeLabel(p.gb) } : {}),
       };
       tagClaudeSessionEvidence(record, entry.path);
       const localKey = `${fileId}:${p.o}:prompt`;
@@ -755,6 +1135,11 @@ export async function restoreClaudeIndexFromDisk(
     }
 
     const titles = titlesByPath.get(entry.path);
+    const restoredSeenUuids = saved.analysis ? new Set(saved.analysis.seenUuids ?? []) : undefined;
+    const restoredAllUuids = new Set(saved.analysisAllUuids ?? []);
+    if (restoredSeenUuids) {
+      for (const uuid of restoredSeenUuids) restoredAllUuids.add(uuid);
+    }
     contributions.push({
       fileId,
       path: entry.path,
@@ -777,15 +1162,15 @@ export async function restoreClaudeIndexFromDisk(
         ? {
             cat: saved.analysis.cat,
             tools: saved.analysis.tools,
-            toolIdToName: saved.analysis.toolIdToName,
-            seenUuids: new Set(saved.analysis.seenUuids ?? []),
+            toolIdToName: saved.analysis.toolIdToName ?? {},
+            seenUuids: restoredSeenUuids!,
             cutoffMs: saved.analysis.cutoffMs,
             prompts: [],
             thinkingBySession: saved.analysis.thinkingBySession,
             thinkingByDay: saved.analysis.thinkingByDay,
             skillUses: saved.analysis.skillUses,
             skillPreambleCounts: saved.analysis.skillPreambleCounts,
-            skillByToolId: saved.analysis.skillByToolId,
+            skillByToolId: saved.analysis.skillByToolId ?? {},
             frameworkOverhead: saved.analysis.frameworkOverhead,
             observedInputEstimatedTokens: saved.analysis.observedInputEstimatedTokens,
             userAuthoredEstimatedTokens: saved.analysis.userAuthoredEstimatedTokens,
@@ -795,7 +1180,7 @@ export async function restoreClaudeIndexFromDisk(
               : {}),
           }
         : null,
-      analysisAllUuids: new Set(saved.analysisAllUuids ?? []),
+      analysisAllUuids: restoredAllUuids,
       analysisRangeComplete: saved.analysisRangeComplete,
       ...(saved.analysisFirstTimestampMs !== undefined
         ? { analysisFirstTimestampMs: saved.analysisFirstTimestampMs }

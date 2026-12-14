@@ -343,6 +343,13 @@ export async function updateAntigravityIndex(
   const maxFiles = options.maxFiles ?? ANTIGRAVITY_BACKFILL_MAX_FILES;
 
   const nextFiles: Record<string, AntigravityFileAggregate> = {};
+  let indexedBytes = 0;
+  const setNextFile = (fileKey: string, aggregate: AntigravityFileAggregate): void => {
+    const existing = nextFiles[fileKey];
+    if (existing) indexedBytes -= existing.size;
+    nextFiles[fileKey] = aggregate;
+    indexedBytes += aggregate.size;
+  };
   let indexChanged = false;
   let bodyReads = 0;
   let failedFiles = 0;
@@ -376,7 +383,7 @@ export async function updateAntigravityIndex(
     const sameCatalog = prev?.projectCatalogRevision === projectCatalog?.revision;
     const unchanged = prev && prev.size === file.size && prev.mtimeMs === file.mtimeMs && prev.ino === file.ino;
     if (unchanged && sameCatalog) {
-      nextFiles[file.fileKey] = prev;
+      setNextFile(file.fileKey, prev);
       continue;
     }
 
@@ -396,7 +403,7 @@ export async function updateAntigravityIndex(
     ) {
       if (!options.yieldBetweenBatches) {
         incompleteDueToBudget = true;
-        if (prev) nextFiles[file.fileKey] = unchanged ? prev : markStale(prev);
+        if (prev) setNextFile(file.fileKey, unchanged ? prev : markStale(prev));
         continue;
       }
       // Stay on the same file so newer writes cannot starve the oldest logs.
@@ -412,32 +419,34 @@ export async function updateAntigravityIndex(
         const tailRead = await readAntigravityByteRange(file.fsPath, prev.byteOffset);
         bodyReads += 1;
         budgetBytesUsed += tailRead.buffer.length;
-        const tailParsed = parseAntigravityBytes(tailRead.buffer, {
-          projectCatalog,
-          initialState: {
-            sawUserInput: prev.role === 'root',
-            sawSystemHeader: prev.role === 'subagent',
-            seenAnyLine: true,
-          },
-        });
-        if (canSafelyMergeTail(prev, tailParsed)) {
-          const merged = cloneAggregate(prev);
-          merged.size = tailRead.size;
-          merged.mtimeMs = tailRead.mtimeMs;
-          merged.ino = tailRead.ino;
-          merged.byteOffset = prev.byteOffset + tailParsed.byteOffset;
-          merged.hadTruncation = tailParsed.truncatedTrailingLine;
-          if (tailParsed.maxStepIndex > merged.maxStepIndex) {
-            merged.maxStepIndex = tailParsed.maxStepIndex;
+        if (tailRead.ino === prev.ino && tailRead.size >= prev.byteOffset) {
+          const tailParsed = parseAntigravityBytes(tailRead.buffer, {
+            projectCatalog,
+            initialState: {
+              sawUserInput: prev.role === 'root',
+              sawSystemHeader: prev.role === 'subagent',
+              seenAnyLine: true,
+            },
+          });
+          if (canSafelyMergeTail(prev, tailParsed)) {
+            const merged = cloneAggregate(prev);
+            merged.size = tailRead.size;
+            merged.mtimeMs = tailRead.mtimeMs;
+            merged.ino = tailRead.ino;
+            merged.byteOffset = prev.byteOffset + tailParsed.byteOffset;
+            merged.hadTruncation = tailParsed.truncatedTrailingLine;
+            if (tailParsed.maxStepIndex > merged.maxStepIndex) {
+              merged.maxStepIndex = tailParsed.maxStepIndex;
+            }
+            if (tailParsed.sawUserInput) {
+              merged.role = 'root';
+            } else if (merged.role === 'unknown' && tailParsed.sawSystemHeader) {
+              merged.role = 'subagent';
+            }
+            delete merged.qualityFlags['stale-file'];
+            applyParsedSteps(merged, tailParsed);
+            updated = merged;
           }
-          if (tailParsed.sawUserInput) {
-            merged.role = 'root';
-          } else if (merged.role === 'unknown' && tailParsed.sawSystemHeader) {
-            merged.role = 'subagent';
-          }
-          delete merged.qualityFlags['stale-file'];
-          applyParsedSteps(merged, tailParsed);
-          updated = merged;
         }
       }
 
@@ -456,16 +465,15 @@ export async function updateAntigravityIndex(
         if (projectCatalog) updated.projectCatalogRevision = projectCatalog.revision;
       }
 
-      nextFiles[file.fileKey] = updated;
+      setNextFile(file.fileKey, updated);
       indexChanged = true;
       budgetFilesUsed += 1;
     } catch {
       failedFiles += 1;
-      if (prev) nextFiles[file.fileKey] = unchanged ? prev : markStale(prev);
+      if (prev) setNextFile(file.fileKey, unchanged ? prev : markStale(prev));
     }
 
     if (options.onProgress && (i === manifest.files.length - 1 || i % 10 === 0)) {
-      const indexedBytes = Object.values(nextFiles).reduce((sum, f) => sum + f.size, 0);
       options.onProgress({
         phase: 'indexing',
         processedFiles: i + 1,
@@ -477,12 +485,11 @@ export async function updateAntigravityIndex(
   }
 
   const indexedFiles = Object.keys(nextFiles).length;
-  const indexedBytes = Object.values(nextFiles).reduce((sum, f) => sum + f.size, 0);
   const complete = !incompleteDueToBudget && failedFiles === 0 && indexedFiles === totalFiles;
 
   const index: AntigravityIndexV1 = {
     schemaVersion: 1,
-    salt: manifest.files.length > 0 || !previous.salt ? previous.salt : previous.salt,
+    salt: previous.salt,
     files: nextFiles,
     coverage: {
       totalFiles,

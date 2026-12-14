@@ -76,6 +76,47 @@ const TAIL_SIGNATURE_BYTES = 64;
 const ANALYSIS_PROMPT_ACC_LIMIT = 600;
 const ANALYSIS_SKILL_USE_LIMIT = 5_000;
 const ANALYSIS_UUID_LAYER_LIMIT = 64;
+const MAX_INTERNED_LABELS = 8_192;
+
+const internedLabels = new Map<string, string>();
+
+/** Share repeated short metadata strings across usage records without unbounded growth. */
+export function internClaudeLabel(value: string): string {
+  const existing = internedLabels.get(value);
+  if (existing !== undefined) return existing;
+  if (internedLabels.size >= MAX_INTERNED_LABELS) return value;
+  internedLabels.set(value, value);
+  return value;
+}
+
+function internOptionalLabel(value: string | undefined): string | undefined {
+  return value === undefined ? undefined : internClaudeLabel(value);
+}
+
+/** Per-file deduplication key for streaming assistant chunks sharing (messageId, requestId). */
+export function inFileUsageKey(record: ClaudeUsageRecord, localKey: string): string {
+  const mid = record.message.id;
+  if (mid) return `m:${String(mid)}:${record.requestId ? String(record.requestId) : ''}`;
+  const rid = record.requestId;
+  if (rid) return `r:${String(rid)}`;
+  return localKey;
+}
+
+export function isBetterCandidate(candidate: IndexedRecord, existing: IndexedRecord): boolean {
+  const cSum = tokenSum(candidate);
+  const eSum = tokenSum(existing);
+  return cSum > eSum || (cSum === eSum && orderedBefore(candidate, existing));
+}
+
+export type CandidateBucket = IndexedRecord | Map<string, IndexedRecord>;
+export type IdentitySet = string | Set<string>;
+
+type ToolEventEntry = TaggedAnalysisToolEvent | TaggedAnalysisToolEvent[];
+interface SingleToolBucket {
+  readonly name: string;
+  readonly resolved: ResolvedToolBucket;
+}
+type ToolBucketEntry = SingleToolBucket | Map<string, ResolvedToolBucket>;
 
 type AnalysisPrompt = AnalysisAcc['prompts'][number];
 type AnalysisSkillUse = AnalysisAcc['skillUses'][number];
@@ -108,11 +149,6 @@ interface ResolvedToolBucket {
   firstEvent: TaggedAnalysisToolEvent;
 }
 
-interface ToolBucketContributor {
-  toolId: string;
-  firstEvent: TaggedAnalysisToolEvent;
-}
-
 interface AnalysisCalibration {
   realOutputTokens: number;
   realInputSideTokens: number;
@@ -133,12 +169,11 @@ interface AnalysisRuntimeState {
   skillHead: TaggedAnalysisSkillUse[];
   calibration: AnalysisCalibration;
   calibrationOldestTimestampMs?: number;
-  uuidLayers: ReadonlySet<string>[];
-  firstUuidFileByUuid: ReadonlyMap<string, string>;
-  toolEventsById: ReadonlyMap<string, readonly TaggedAnalysisToolEvent[]>;
-  toolBucketsById: ReadonlyMap<string, ReadonlyMap<string, ResolvedToolBucket>>;
-  firstToolResultByName: ReadonlyMap<string, TaggedAnalysisToolEvent>;
-  toolContributorsByName: ReadonlyMap<string, readonly ToolBucketContributor[]>;
+  uuidLayers: Set<string>[];
+  firstUuidFileByUuid: Map<string, string>;
+  toolEventsById: Map<string, ToolEventEntry>;
+  toolBucketsById: Map<string, ToolBucketEntry>;
+  firstToolResultByName: Map<string, TaggedAnalysisToolEvent>;
 }
 
 const analysisRuntimeByIndex = new WeakMap<ClaudeUsageIndex, AnalysisRuntimeState>();
@@ -206,6 +241,7 @@ interface UsageAggregates {
   byProjectDay: Map<string, UsageData>;
   bySession: Map<string, UsageData>;
   byProject: Map<string, UsageData>;
+  byNormalizedProject: Map<string, UsageData>;
   byBranch: Map<string, UsageData>;
   byWorkflow: Map<string, UsageData>;
 }
@@ -218,6 +254,8 @@ interface DirtyGroups {
 }
 
 interface CopyOnWriteKeys {
+  inPlace: boolean;
+  undoLog?: MapUndoLog;
   aggregateBuckets: WeakSet<UsageData>;
   candidateMessages: Set<string>;
   candidateDirect: Set<string>;
@@ -227,6 +265,73 @@ interface CopyOnWriteKeys {
   visibleBranches: Set<string>;
   visibleWorkflows: Set<string>;
   visibleLocalDays: Set<string>;
+  sessionFiles: Set<string>;
+}
+
+class MapUndoLog {
+  private readonly recordedMaps = new Map<Map<unknown, unknown>, Set<unknown>>();
+  private readonly actions: Array<() => void> = [];
+
+  recordMap<K, V>(map: Map<K, V>, key: K): void {
+    const raw = map as unknown as Map<unknown, unknown>;
+    let seen = this.recordedMaps.get(raw);
+    if (!seen) {
+      seen = new Set<unknown>();
+      this.recordedMaps.set(raw, seen);
+    } else if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    const had = map.has(key);
+    const prior = map.get(key);
+    this.actions.push(() => {
+      if (had) map.set(key, prior as V);
+      else map.delete(key);
+    });
+  }
+
+  recordSetAdd<T>(set: Set<T>, value: T): void {
+    if (!set.has(value)) {
+      this.actions.push(() => {
+        set.delete(value);
+      });
+    }
+  }
+
+  recordSetDelete<T>(set: Set<T>, value: T): void {
+    if (set.has(value)) {
+      this.actions.push(() => {
+        set.add(value);
+      });
+    }
+  }
+
+  recordAction(fn: () => void): void {
+    this.actions.push(fn);
+  }
+
+  rollback(): void {
+    for (let i = this.actions.length - 1; i >= 0; i -= 1) {
+      this.actions[i]();
+    }
+    this.actions.length = 0;
+    this.recordedMaps.clear();
+  }
+}
+
+const pendingInPlaceRollbacks = new WeakMap<ClaudeUsageIndex, MapUndoLog>();
+
+/** Finalize an in-place update once the caller has committed the resulting index. */
+export function commitInPlaceClaudeIndex(previous: ClaudeUsageIndex): void {
+  pendingInPlaceRollbacks.delete(previous);
+}
+
+/** Restore the prior index's shared maps if a caller aborts before committing. */
+export function rollbackInPlaceClaudeIndex(previous: ClaudeUsageIndex): void {
+  const undoLog = pendingInPlaceRollbacks.get(previous);
+  if (!undoLog) return;
+  pendingInPlaceRollbacks.delete(previous);
+  undoLog.rollback();
 }
 
 interface ConfiguredTimeKeyers {
@@ -239,11 +344,12 @@ export interface ClaudeUsageIndex {
   /** Canonical configured zone used by every materialized calendar bucket. */
   timeZone: string;
   files: Map<string, ClaudeUsageFileContribution>;
+  filesBySession: Map<string, Set<string>>;
   manifest: UsageManifest | null;
-  candidatesByMessage: Map<string, Map<string, IndexedRecord>>;
-  candidatesByDirectIdentity: Map<string, Map<string, IndexedRecord>>;
+  candidatesByMessage: Map<string, CandidateBucket>;
+  candidatesByDirectIdentity: Map<string, CandidateBucket>;
   canonicalByIdentity: Map<string, IndexedRecord>;
-  canonicalIdentitiesByMessage: Map<string, Set<string>>;
+  canonicalIdentitiesByMessage: Map<string, IdentitySet>;
   visibleRecords: Map<string, ClaudeUsageRecord>;
   visibleKeysBySession: Map<string, Set<string>>;
   visibleKeysByProject: Map<string, Set<string>>;
@@ -294,6 +400,10 @@ export interface ClaudeUsageIndexUpdateOptions {
   /** Accepted host baseline → current observation. Runtime-only, never persisted.
    * A refresh trigger or file mtime alone cannot establish this window. */
   achievementUsageWindow?: { after: number; through: number };
+  /** Reuse the previous index's internal maps in place after parsing succeeds.
+   * Safe for exclusive runtime owners (extension host / worker); defaults false
+   * so pure callers keep an immutable prior snapshot. */
+  mutateInPlace?: boolean;
 }
 
 /** Lower bound from newly accepted, deduplicated tail records only. Not an award
@@ -312,12 +422,18 @@ export interface ClaudeAchievementUsageDelta {
   money?: AchievementMoneyProofs;
 }
 
+export interface ClaudeUsageIndexPersistedChanges {
+  upsertedPaths: string[];
+  removedPaths: string[];
+}
+
 export interface ClaudeUsageIndexUpdateResult {
   index: ClaudeUsageIndex;
   records: ClaudeUsageRecord[];
   contentAnalysis: ContentAnalysis | null;
   diagnostics: ClaudeUsageIndexDiagnostics;
   achievementUsageDelta?: ClaudeAchievementUsageDelta;
+  persistedChanges?: ClaudeUsageIndexPersistedChanges;
 }
 
 export interface ClaudeUsageAggregateSnapshot {
@@ -396,8 +512,52 @@ interface ParsedPlan extends FilePlan {
   linesParsed: number;
 }
 
-function acceptedTailUsageDelta(
+interface PriorCommitSnapshot {
+  timeZone: string;
+  identitiesByMessage: ReadonlyMap<string, readonly string[]>;
+  canonicalByIdentity: ReadonlyMap<string, IndexedRecord>;
+  visibleRecords: ReadonlyMap<string, ClaudeUsageRecord>;
+}
+
+function identitySetToArray(value: IdentitySet | undefined): readonly string[] {
+  if (value === undefined) return [];
+  return typeof value === 'string' ? [value] : [...value];
+}
+
+function capturePriorCommitSnapshot(
   previous: ClaudeUsageIndex,
+  affectedMessages: ReadonlySet<string>,
+  affectedDirect: ReadonlySet<string>,
+): PriorCommitSnapshot {
+  const identitiesByMessage = new Map<string, readonly string[]>();
+  const canonicalByIdentity = new Map<string, IndexedRecord>();
+  const visibleRecords = new Map<string, ClaudeUsageRecord>();
+  for (const messageId of affectedMessages) {
+    const ids = identitySetToArray(previous.canonicalIdentitiesByMessage.get(messageId));
+    if (ids.length > 0) identitiesByMessage.set(messageId, ids);
+    for (const identity of ids) {
+      const canonical = previous.canonicalByIdentity.get(identity);
+      if (canonical) canonicalByIdentity.set(identity, canonical);
+      const visible = previous.visibleRecords.get(`usage:${identity}`);
+      if (visible) visibleRecords.set(`usage:${identity}`, visible);
+    }
+  }
+  for (const identity of affectedDirect) {
+    const canonical = previous.canonicalByIdentity.get(identity);
+    if (canonical) canonicalByIdentity.set(identity, canonical);
+    const visible = previous.visibleRecords.get(`usage:${identity}`);
+    if (visible) visibleRecords.set(`usage:${identity}`, visible);
+  }
+  return {
+    timeZone: previous.timeZone,
+    identitiesByMessage,
+    canonicalByIdentity,
+    visibleRecords,
+  };
+}
+
+function acceptedTailUsageDelta(
+  prior: ClaudeUsageIndex | PriorCommitSnapshot,
   next: ClaudeUsageIndex,
   verifiedTails: ReadonlyMap<string, number>,
   affectedMessages: ReadonlySet<string>,
@@ -405,12 +565,16 @@ function acceptedTailUsageDelta(
   window: ClaudeUsageIndexUpdateOptions['achievementUsageWindow'],
   completeBaseline: boolean,
 ): ClaudeAchievementUsageDelta | undefined {
-  if (!window || !completeBaseline || previous.timeZone !== next.timeZone ||
+  if (!window || !completeBaseline || prior.timeZone !== next.timeZone ||
       !Number.isSafeInteger(window.after) || !Number.isSafeInteger(window.through) ||
       window.after < 0 || window.through > 8.64e15 || window.through <= window.after) return undefined;
   // Capture verified source appends before content-analysis plans may expand
   // into a full parse. No second fingerprint/body read or raw candidate copy.
   if (!verifiedTails.size) return undefined;
+  const priorIdentitiesOf = (messageId: string): readonly string[] =>
+    'identitiesByMessage' in prior
+      ? (prior.identitiesByMessage.get(messageId) ?? [])
+      : identitySetToArray(prior.canonicalIdentitiesByMessage.get(messageId));
   const delta: ClaudeAchievementUsageDelta = {
     provider: 'claude', after: window.after, through: window.through,
     processed: 0, output: 0, cacheRead: 0, cacheCreation: 0,
@@ -418,7 +582,7 @@ function acceptedTailUsageDelta(
   };
   let overflow = false;
   const add = (identity: string): void => {
-    if (previous.canonicalByIdentity.has(identity)) return;
+    if (prior.canonicalByIdentity.has(identity)) return;
     const winner = next.canonicalByIdentity.get(identity);
     if (!winner) return;
     const offset = verifiedTails.get(winner.fileId);
@@ -461,11 +625,11 @@ function acceptedTailUsageDelta(
     // Request-less identities may be re-keyed when a later request ID appears.
     // Preserve every prior winner before classifying an additional one as new.
     let stable = true;
-    for (const identity of previous.canonicalIdentitiesByMessage.get(message) ?? []) {
-      if (previous.canonicalByIdentity.get(identity)?.record !==
+    for (const identity of priorIdentitiesOf(message)) {
+      if (prior.canonicalByIdentity.get(identity)?.record !==
           next.canonicalByIdentity.get(identity)?.record) { stable = false; break; }
     }
-    if (stable) for (const identity of next.canonicalIdentitiesByMessage.get(message) ?? []) add(identity);
+    if (stable) for (const identity of identitySetToArray(next.canonicalIdentitiesByMessage.get(message))) add(identity);
   }
   for (const identity of affectedDirect) add(identity);
   if (delta.money && !Object.keys(delta.money).length) delete delta.money;
@@ -495,6 +659,7 @@ function emptyAggregates(): UsageAggregates {
     byProjectDay: new Map(),
     bySession: new Map(),
     byProject: new Map(),
+    byNormalizedProject: new Map(),
     byBranch: new Map(),
     byWorkflow: new Map(),
   };
@@ -509,8 +674,10 @@ function emptyDirtyGroups(): DirtyGroups {
   };
 }
 
-function emptyCopyOnWriteKeys(): CopyOnWriteKeys {
+function emptyCopyOnWriteKeys(inPlace = false, undoLog?: MapUndoLog): CopyOnWriteKeys {
   return {
+    inPlace,
+    undoLog,
     aggregateBuckets: new WeakSet(),
     candidateMessages: new Set(),
     candidateDirect: new Set(),
@@ -520,6 +687,7 @@ function emptyCopyOnWriteKeys(): CopyOnWriteKeys {
     visibleBranches: new Set(),
     visibleWorkflows: new Set(),
     visibleLocalDays: new Set(),
+    sessionFiles: new Set(),
   };
 }
 
@@ -544,6 +712,7 @@ export function createClaudeUsageIndex(): ClaudeUsageIndex {
   return {
     timeZone,
     files: new Map(),
+    filesBySession: new Map(),
     manifest: null,
     candidatesByMessage: new Map(),
     candidatesByDirectIdentity: new Map(),
@@ -740,7 +909,34 @@ function bestCandidate(values: Iterable<IndexedRecord>): IndexedRecord | undefin
   return best;
 }
 
+function rebuildParserToolLookups(analysis: AnalysisAcc): void {
+  const events = analysis.structuralEvents;
+  if (!events || events.length === 0) return;
+  if (Object.keys(analysis.toolIdToName).length === 0) {
+    for (const event of events) {
+      if (event.kind === 'tool-use') {
+        setRecordValue(analysis.toolIdToName, event.toolId, event.toolName);
+      }
+    }
+  }
+  if (Object.keys(analysis.skillByToolId).length === 0 && analysis.skillUses.length > 0) {
+    let skillIdx = 0;
+    for (const event of events) {
+      if (event.kind === 'command') {
+        skillIdx += 1;
+      } else if (event.kind === 'tool-use' && event.skillUse) {
+        if (skillIdx < analysis.skillUses.length) {
+          setRecordValue(analysis.skillByToolId, event.toolId, skillIdx);
+        }
+        skillIdx += 1;
+      }
+    }
+  }
+}
+
 function cloneFile(prior: ClaudeUsageFileContribution, entry: UsageFileFingerprint): ClaudeUsageFileContribution {
+  const analysis = prior.analysis ? cloneAnalysisAcc(prior.analysis) : null;
+  if (analysis) rebuildParserToolLookups(analysis);
   return {
     ...prior,
     path: entry.path,
@@ -751,7 +947,7 @@ function cloneFile(prior: ClaudeUsageFileContribution, entry: UsageFileFingerpri
     prompts: new Map(prior.prompts),
     ...(prior.costState ? { costState: { ...prior.costState } } : {}),
     ...(prior.compacts ? { compacts: prior.compacts.map((c) => ({ ...c })) } : {}),
-    analysis: prior.analysis ? cloneAnalysisAcc(prior.analysis) : null,
+    analysis,
     analysisAllUuids: new Set(prior.analysisAllUuids),
   };
 }
@@ -798,12 +994,14 @@ class LayeredAnalysisSeenUuids extends Set<string> {
   constructor(
     private readonly layers: readonly ReadonlySet<string>[],
     readonly additions: Set<string>,
+    private readonly excluded?: ReadonlySet<string>,
   ) {
     super();
   }
 
   has(value: string): boolean {
     if (this.additions.has(value)) return true;
+    if (this.excluded?.has(value)) return false;
     for (let index = this.layers.length - 1; index >= 0; index -= 1) {
       if (this.layers[index].has(value)) return true;
     }
@@ -874,10 +1072,29 @@ function skillCandidates(
   return candidates;
 }
 
+function toolEventsAsArray(entry: ToolEventEntry | undefined): readonly TaggedAnalysisToolEvent[] {
+  if (!entry) return [];
+  return Array.isArray(entry) ? entry : [entry];
+}
+
+function forEachToolBucket(
+  entry: ToolBucketEntry | undefined,
+  visit: (name: string, resolved: ResolvedToolBucket) => void,
+): void {
+  if (!entry) return;
+  if (entry instanceof Map) {
+    for (const [name, resolved] of entry) visit(name, resolved);
+  } else {
+    visit(entry.name, entry.resolved);
+  }
+}
+
 function resolveToolBuckets(
   events: readonly TaggedAnalysisToolEvent[],
-): Map<string, ResolvedToolBucket> {
-  const resolved = new Map<string, ResolvedToolBucket>();
+): ToolBucketEntry | undefined {
+  let singleName: string | undefined;
+  let singleResolved: ResolvedToolBucket | undefined;
+  let multi: Map<string, ResolvedToolBucket> | undefined;
   let toolName = 'unknown';
   for (const event of events) {
     if (event.value.kind === 'tool-use') {
@@ -885,61 +1102,74 @@ function resolveToolBuckets(
       continue;
     }
     if (event.value.count === 0) continue;
-    const current = resolved.get(toolName) ?? {
-      bucket: { tokens: 0, chars: 0, count: 0 },
-      firstEvent: event,
-    };
-    current.bucket.tokens += event.value.tokens;
-    current.bucket.chars += event.value.chars;
-    current.bucket.count += event.value.count;
-    resolved.set(toolName, current);
+    if (multi) {
+      let current = multi.get(toolName);
+      if (!current) {
+        current = { bucket: { tokens: 0, chars: 0, count: 0 }, firstEvent: event };
+        multi.set(toolName, current);
+      }
+      current.bucket.tokens += event.value.tokens;
+      current.bucket.chars += event.value.chars;
+      current.bucket.count += event.value.count;
+    } else if (singleName === undefined) {
+      singleName = toolName;
+      singleResolved = {
+        bucket: { tokens: event.value.tokens, chars: event.value.chars, count: event.value.count },
+        firstEvent: event,
+      };
+    } else if (singleName === toolName) {
+      singleResolved!.bucket.tokens += event.value.tokens;
+      singleResolved!.bucket.chars += event.value.chars;
+      singleResolved!.bucket.count += event.value.count;
+    } else {
+      multi = new Map([[singleName, singleResolved!]]);
+      multi.set(toolName, {
+        bucket: { tokens: event.value.tokens, chars: event.value.chars, count: event.value.count },
+        firstEvent: event,
+      });
+      singleName = undefined;
+      singleResolved = undefined;
+    }
   }
-  return resolved;
+  if (multi) return multi;
+  return singleName !== undefined && singleResolved ? { name: singleName, resolved: singleResolved } : undefined;
 }
 
 function materializeToolBuckets(
   target: AnalysisAcc,
-  bucketsById: ReadonlyMap<string, ReadonlyMap<string, ResolvedToolBucket>>,
+  bucketsById: ReadonlyMap<string, ToolBucketEntry>,
   orderedFileIds: readonly string[],
-): {
-  firstByName: Map<string, TaggedAnalysisToolEvent>;
-  contributorsByName: Map<string, readonly ToolBucketContributor[]>;
-} {
+): Map<string, TaggedAnalysisToolEvent> {
   const totals = new Map<string, AnalysisBucket>();
   const firstByName = new Map<string, TaggedAnalysisToolEvent>();
-  const contributorsByName = new Map<string, ToolBucketContributor[]>();
   const compare = taggedOrder(orderedFileIds);
-  for (const [toolId, buckets] of bucketsById) {
-    for (const [name, resolved] of buckets) {
-      const total = totals.get(name) ?? { tokens: 0, chars: 0, count: 0 };
+  for (const entry of bucketsById.values()) {
+    forEachToolBucket(entry, (name, resolved) => {
+      let total = totals.get(name);
+      if (!total) {
+        total = { tokens: 0, chars: 0, count: 0 };
+        totals.set(name, total);
+      }
       total.tokens += resolved.bucket.tokens;
       total.chars += resolved.bucket.chars;
       total.count += resolved.bucket.count;
-      totals.set(name, total);
       const first = firstByName.get(name);
       if (!first || compare(resolved.firstEvent, first) < 0) {
         firstByName.set(name, resolved.firstEvent);
       }
-      const contributors = contributorsByName.get(name) ?? [];
-      contributors.push({ toolId, firstEvent: resolved.firstEvent });
-      contributorsByName.set(name, contributors);
-    }
+    });
   }
   target.tools = {};
   for (const [name, bucket] of [...totals].sort((left, right) =>
     compare(firstByName.get(left[0])!, firstByName.get(right[0])!))) {
     setRecordValue(target.tools, name, bucket);
   }
-  for (const contributors of contributorsByName.values()) {
-    contributors.sort((left, right) =>
-      compare(left.firstEvent, right.firstEvent) || left.toolId.localeCompare(right.toolId));
-  }
-  return { firstByName, contributorsByName };
+  return firstByName;
 }
 
 function resolveSkillPreambles(
   skillHead: TaggedAnalysisSkillUse[],
-  eventsById: ReadonlyMap<string, readonly TaggedAnalysisToolEvent[]>,
+  eventsById: ReadonlyMap<string, ToolEventEntry>,
   onlyToolIds?: ReadonlySet<string>,
 ): void {
   const selected = new Map(skillHead.map((entry) => [skillKey(entry), entry]));
@@ -950,7 +1180,7 @@ function resolveSkillPreambles(
   }
   const toolIds: Iterable<string> = onlyToolIds ?? eventsById.keys();
   for (const toolId of toolIds) {
-    const events = eventsById.get(toolId) ?? [];
+    const events = toolEventsAsArray(eventsById.get(toolId));
     let active: TaggedAnalysisSkillUse | undefined;
     for (const event of events) {
       if (event.value.kind === 'tool-use') {
@@ -983,22 +1213,67 @@ function calibrationContribution(
   };
 }
 
-function calibrationFromRecords(
-  records: Iterable<ClaudeUsageRecord>,
+/** O(active days + 1-3 boundary days) calibration matching a full scan of visibleRecords. */
+function calibrationFromIndex(
+  index: ClaudeUsageIndex,
   cutoffMs: number,
 ): { calibration: AnalysisCalibration; oldestTimestampMs?: number } {
+  if (cutoffMs <= 0) {
+    const calibration = { realOutputTokens: 0, realInputSideTokens: 0 };
+    let oldestTimestampMs: number | undefined;
+    for (const record of index.visibleRecords.values()) {
+      const contribution = calibrationContribution(record, cutoffMs);
+      calibration.realOutputTokens += contribution.realOutputTokens;
+      calibration.realInputSideTokens += contribution.realInputSideTokens;
+      if (contribution.realOutputTokens > 0 || contribution.realInputSideTokens > 0) {
+        const ts = Date.parse(record.timestamp);
+        if (Number.isFinite(ts)) {
+          oldestTimestampMs = oldestTimestampMs === undefined ? ts : Math.min(oldestTimestampMs, ts);
+        }
+      }
+    }
+    return { calibration, oldestTimestampMs };
+  }
+  const lowerBoundaryDay = dayKeyInZone(new Date(cutoffMs - 86_400_000), index.timeZone);
+  const upperBoundaryDay = dayKeyInZone(new Date(cutoffMs + 86_400_000), index.timeZone);
   const calibration = { realOutputTokens: 0, realInputSideTokens: 0 };
   let oldestTimestampMs: number | undefined;
-  for (const record of records) {
-    const contribution = calibrationContribution(record, cutoffMs);
-    calibration.realOutputTokens += contribution.realOutputTokens;
-    calibration.realInputSideTokens += contribution.realInputSideTokens;
-    if (contribution.realOutputTokens > 0 || contribution.realInputSideTokens > 0) {
-      const timestampMs = Date.parse(record.timestamp);
-      if (Number.isFinite(timestampMs)) {
-        oldestTimestampMs = oldestTimestampMs === undefined
-          ? timestampMs
-          : Math.min(oldestTimestampMs, timestampMs);
+  let earliestInteriorDay: string | undefined;
+
+  for (const [day, bucket] of index.aggregates.byLocalDay) {
+    if (!day || day <= upperBoundaryDay) continue;
+    const out = bucket.totalOutputTokens;
+    const inp = bucket.totalInputTokens + bucket.totalCacheCreationTokens;
+    calibration.realOutputTokens += out;
+    calibration.realInputSideTokens += inp;
+    if ((out > 0 || inp > 0) && (earliestInteriorDay === undefined || day < earliestInteriorDay)) {
+      earliestInteriorDay = day;
+    }
+  }
+
+  for (const [day, keys] of index.visibleKeysByLocalDay) {
+    if (!day || day < lowerBoundaryDay || day > upperBoundaryDay) continue;
+    for (const key of keys) {
+      const record = index.visibleRecords.get(key);
+      const contribution = calibrationContribution(record, cutoffMs);
+      if (contribution.realOutputTokens === 0 && contribution.realInputSideTokens === 0) continue;
+      calibration.realOutputTokens += contribution.realOutputTokens;
+      calibration.realInputSideTokens += contribution.realInputSideTokens;
+      const ts = Date.parse(record!.timestamp);
+      if (Number.isFinite(ts)) {
+        oldestTimestampMs = oldestTimestampMs === undefined ? ts : Math.min(oldestTimestampMs, ts);
+      }
+    }
+  }
+
+  if (oldestTimestampMs === undefined && earliestInteriorDay !== undefined) {
+    for (const key of index.visibleKeysByLocalDay.get(earliestInteriorDay) ?? []) {
+      const record = index.visibleRecords.get(key);
+      const contribution = calibrationContribution(record, cutoffMs);
+      if (contribution.realOutputTokens === 0 && contribution.realInputSideTokens === 0) continue;
+      const ts = Date.parse(record!.timestamp);
+      if (Number.isFinite(ts)) {
+        oldestTimestampMs = oldestTimestampMs === undefined ? ts : Math.min(oldestTimestampMs, ts);
       }
     }
   }
@@ -1034,7 +1309,7 @@ function buildAnalysisRuntimeState(
   const orderedFileIds = orderedFiles.map((file) => file.fileId);
   const filePositionById = new Map(orderedFileIds.map((fileId, position) => [fileId, position]));
   const firstUuidFileByUuid = new Map<string, string>();
-  const toolEventsById = new Map<string, TaggedAnalysisToolEvent[]>();
+  const toolEventsById = new Map<string, ToolEventEntry>();
   for (const file of orderedFiles) {
     if (!file.analysis) continue;
     mergeAnalysisWithoutUuids(merged, file.analysis);
@@ -1048,9 +1323,14 @@ function buildAnalysisRuntimeState(
     for (const [position, event] of (file.analysis.structuralEvents ?? []).entries()) {
       if (event.kind === 'command') continue;
       const tagged: TaggedAnalysisToolEvent = { fileId: file.fileId, position, value: event };
-      const events = toolEventsById.get(event.toolId) ?? [];
-      events.push(tagged);
-      toolEventsById.set(event.toolId, events);
+      const existing = toolEventsById.get(event.toolId);
+      if (!existing) {
+        toolEventsById.set(event.toolId, tagged);
+      } else if (Array.isArray(existing)) {
+        existing.push(tagged);
+      } else {
+        toolEventsById.set(event.toolId, [existing, tagged]);
+      }
     }
     if (skillHead.length < ANALYSIS_SKILL_USE_LIMIT) {
       skillHead.push(...skillCandidates(file.fileId, file.analysis)
@@ -1058,11 +1338,12 @@ function buildAnalysisRuntimeState(
     }
     for (const uuid of file.analysis.seenUuids) seenUuids.add(uuid);
   }
-  const toolBucketsById = new Map<string, ReadonlyMap<string, ResolvedToolBucket>>();
+  const toolBucketsById = new Map<string, ToolBucketEntry>();
   for (const [toolId, events] of toolEventsById) {
-    toolBucketsById.set(toolId, resolveToolBuckets(events));
+    const resolved = resolveToolBuckets(toolEventsAsArray(events));
+    if (resolved) toolBucketsById.set(toolId, resolved);
   }
-  const toolMaterialization = materializeToolBuckets(
+  const firstToolResultByName = materializeToolBuckets(
     merged,
     toolBucketsById,
     orderedFileIds,
@@ -1071,7 +1352,7 @@ function buildAnalysisRuntimeState(
   merged.seenUuids = new Set<string>();
   merged.prompts = promptTail.map((entry) => ({ ...entry.value }));
   applySkillHead(merged, skillHead);
-  const calibrationState = calibrationFromRecords(index.visibleRecords.values(), cutoffMs);
+  const calibrationState = calibrationFromIndex(index, cutoffMs);
   return {
     asOfDay,
     cutoffMs,
@@ -1086,8 +1367,7 @@ function buildAnalysisRuntimeState(
     firstUuidFileByUuid,
     toolEventsById,
     toolBucketsById,
-    firstToolResultByName: toolMaterialization.firstByName,
-    toolContributorsByName: toolMaterialization.contributorsByName,
+    firstToolResultByName,
   };
 }
 
@@ -1158,6 +1438,33 @@ function applySkillHead(
   }
 }
 
+function reorderCategoryBuckets(
+  index: ClaudeUsageIndex,
+  orderedFileIds: readonly string[],
+  target: AnalysisAcc,
+): void {
+  const keys = Object.keys(target.cat);
+  if (keys.length <= 1) return;
+  const remaining = new Set(keys);
+  const ordered: Record<string, AnalysisBucket> = {};
+  for (const fileId of orderedFileIds) {
+    if (remaining.size === 0) break;
+    const cat = index.files.get(fileId)?.analysis?.cat;
+    if (!cat) continue;
+    for (const key of Object.keys(cat)) {
+      if (!remaining.delete(key)) continue;
+      const bucket = ownRecordValue(target.cat, key);
+      if (bucket) setRecordValue(ordered, key, bucket);
+      if (remaining.size === 0) break;
+    }
+  }
+  for (const key of remaining) {
+    const bucket = ownRecordValue(target.cat, key);
+    if (bucket) setRecordValue(ordered, key, bucket);
+  }
+  target.cat = ordered;
+}
+
 function addAppendAnalysisDelta(
   target: AnalysisAcc,
   before: AnalysisAcc,
@@ -1213,27 +1520,28 @@ function refreshedSkillHead(
   return candidates.slice(0, ANALYSIS_SKILL_USE_LIMIT);
 }
 
-function resolvedBucketRecord(
-  buckets: ReadonlyMap<string, ResolvedToolBucket> | undefined,
-): Record<string, AnalysisBucket> {
-  return Object.fromEntries(
-    [...(buckets ?? [])].map(([name, value]) => [name, value.bucket]),
-  );
+function addToolBucketDelta(
+  target: Record<string, AnalysisBucket>,
+  prior: ToolBucketEntry | undefined,
+  next: ToolBucketEntry | undefined,
+): void {
+  const apply = (name: string, bucket: AnalysisBucket, sign: 1 | -1): void => {
+    const current = ownRecordValue(target, name) ?? { tokens: 0, chars: 0, count: 0 };
+    current.tokens += sign * bucket.tokens;
+    current.chars += sign * bucket.chars;
+    current.count += sign * bucket.count;
+    if (current.tokens === 0 && current.chars === 0 && current.count === 0) delete target[name];
+    else setRecordValue(target, name, current);
+  };
+  forEachToolBucket(prior, (name, value) => apply(name, value.bucket, -1));
+  forEachToolBucket(next, (name, value) => apply(name, value.bucket, 1));
 }
 
-function lowerBoundContributor(
-  values: readonly ToolBucketContributor[],
-  target: ToolBucketContributor,
-  compare: (left: ToolBucketContributor, right: ToolBucketContributor) => number,
-): number {
-  let low = 0;
-  let high = values.length;
-  while (low < high) {
-    const middle = low + Math.floor((high - low) / 2);
-    if (compare(values[middle], target) < 0) low = middle + 1;
-    else high = middle;
-  }
-  return low;
+function sameTaggedEvent(
+  left: TaggedAnalysisToolEvent | undefined,
+  right: TaggedAnalysisToolEvent | undefined,
+): boolean {
+  return Boolean(left && right && left.fileId === right.fileId && left.position === right.position);
 }
 
 function reorderToolBuckets(
@@ -1258,81 +1566,79 @@ function refreshedStructuralRuntime(
   merged: AnalysisAcc,
   appended: ReadonlyMap<string, AnalysisAcc>,
   touchedToolIds: ReadonlySet<string>,
+  mutateInPlace = false,
+  undoLog?: MapUndoLog,
 ): Pick<
   AnalysisRuntimeState,
-  'skillHead' | 'toolEventsById' | 'toolBucketsById' |
-  'firstToolResultByName' | 'toolContributorsByName'
+  'skillHead' | 'toolEventsById' | 'toolBucketsById' | 'firstToolResultByName'
 > {
   const changedFileIds = new Set(appended.keys());
   const compare = taggedOrder(state.orderedFileIds);
-  const compareContributor = (left: ToolBucketContributor, right: ToolBucketContributor): number =>
-    compare(left.firstEvent, right.firstEvent) || left.toolId.localeCompare(right.toolId);
-  const toolEventsById = new Map(state.toolEventsById);
-  const toolBucketsById = new Map(state.toolBucketsById);
-  const toolContributorsByName = new Map(state.toolContributorsByName);
-  const copiedContributorNames = new Set<string>();
-  const affectedToolNames = new Set<string>();
+  const toolEventsById = mutateInPlace ? state.toolEventsById : new Map(state.toolEventsById);
+  const toolBucketsById = mutateInPlace ? state.toolBucketsById : new Map(state.toolBucketsById);
+  const firstToolResultByName = new Map(state.firstToolResultByName);
+  const namesNeedingFirstScan = new Set<string>();
   const appendedEventsById = new Map<string, TaggedAnalysisToolEvent[]>();
   for (const [fileId, analysis] of appended) {
     for (const [position, event] of (analysis.structuralEvents ?? []).entries()) {
       if (event.kind === 'command' || !touchedToolIds.has(event.toolId)) continue;
-      const events = appendedEventsById.get(event.toolId) ?? [];
+      let events = appendedEventsById.get(event.toolId);
+      if (!events) {
+        events = [];
+        appendedEventsById.set(event.toolId, events);
+      }
       events.push({ fileId, position, value: event });
-      appendedEventsById.set(event.toolId, events);
     }
   }
-  const writableContributors = (name: string): ToolBucketContributor[] => {
-    const existing = toolContributorsByName.get(name);
-    if (copiedContributorNames.has(name) && existing) {
-      return existing as ToolBucketContributor[];
-    }
-    const copied = [...(existing ?? [])];
-    toolContributorsByName.set(name, copied);
-    copiedContributorNames.add(name);
-    return copied;
-  };
-  const removeContributor = (name: string, contributor: ToolBucketContributor): void => {
-    const values = writableContributors(name);
-    const index = lowerBoundContributor(values, contributor, compareContributor);
-    if (index < values.length && compareContributor(values[index], contributor) === 0) {
-      values.splice(index, 1);
-    }
-    if (values.length === 0) toolContributorsByName.delete(name);
-    affectedToolNames.add(name);
-  };
-  const addContributor = (name: string, contributor: ToolBucketContributor): void => {
-    const values = writableContributors(name);
-    const index = lowerBoundContributor(values, contributor, compareContributor);
-    values.splice(index, 0, contributor);
-    affectedToolNames.add(name);
-  };
   for (const toolId of touchedToolIds) {
     const priorBuckets = state.toolBucketsById.get(toolId);
-    const events = (state.toolEventsById.get(toolId) ?? [])
-      .filter((event) => !changedFileIds.has(event.fileId))
-      .map((event) => ({ ...event, value: { ...event.value } } as TaggedAnalysisToolEvent));
-    // One tool ID can have arbitrarily many result envelopes. Passing them
-    // as function arguments hits V8's stack ceiling before analysis completes.
-    for (const event of appendedEventsById.get(toolId) ?? []) events.push(event);
-    events.sort(compare);
-    const nextBuckets = resolveToolBuckets(events);
-    addBucketDelta(
-      merged.tools,
-      resolvedBucketRecord(priorBuckets),
-      resolvedBucketRecord(nextBuckets),
-    );
-    for (const [name, value] of priorBuckets ?? []) {
-      removeContributor(name, { toolId, firstEvent: value.firstEvent });
+    const priorEvents = toolEventsAsArray(state.toolEventsById.get(toolId));
+    const events: TaggedAnalysisToolEvent[] = [];
+    for (const event of priorEvents) {
+      if (changedFileIds.has(event.fileId)) continue;
+      events.push(mutateInPlace ? event : ({ ...event, value: { ...event.value } } as TaggedAnalysisToolEvent));
     }
-    for (const [name, value] of nextBuckets) {
-      addContributor(name, { toolId, firstEvent: value.firstEvent });
+    for (const event of appendedEventsById.get(toolId) ?? []) events.push(event);
+    if (events.length > 1) events.sort(compare);
+    const nextBuckets = resolveToolBuckets(events);
+    addToolBucketDelta(merged.tools, priorBuckets, nextBuckets);
+    forEachToolBucket(priorBuckets, (name, value) => {
+      if (sameTaggedEvent(firstToolResultByName.get(name), value.firstEvent)) {
+        namesNeedingFirstScan.add(name);
+      }
+    });
+    forEachToolBucket(nextBuckets, (name, value) => {
+      if (namesNeedingFirstScan.has(name)) return;
+      const existing = firstToolResultByName.get(name);
+      if (!existing || compare(value.firstEvent, existing) < 0) {
+        firstToolResultByName.set(name, value.firstEvent);
+      }
+    });
+    if (mutateInPlace) {
+      undoLog?.recordMap(toolEventsById, toolId);
+      undoLog?.recordMap(toolBucketsById, toolId);
     }
     if (events.length > 0) {
-      toolEventsById.set(toolId, events);
-      toolBucketsById.set(toolId, nextBuckets);
+      toolEventsById.set(toolId, events.length === 1 ? events[0] : events);
     } else {
       toolEventsById.delete(toolId);
+    }
+    if (nextBuckets) {
+      toolBucketsById.set(toolId, nextBuckets);
+    } else {
       toolBucketsById.delete(toolId);
+    }
+  }
+  if (namesNeedingFirstScan.size > 0) {
+    for (const name of namesNeedingFirstScan) firstToolResultByName.delete(name);
+    for (const entry of toolBucketsById.values()) {
+      forEachToolBucket(entry, (name, value) => {
+        if (!namesNeedingFirstScan.has(name)) return;
+        const existing = firstToolResultByName.get(name);
+        if (!existing || compare(value.firstEvent, existing) < 0) {
+          firstToolResultByName.set(name, value.firstEvent);
+        }
+      });
     }
   }
 
@@ -1369,24 +1675,17 @@ function refreshedStructuralRuntime(
   }
   resolveSkillPreambles(skillHead, toolEventsById, affectedSkillToolIds);
 
-  const firstToolResultByName = new Map(state.firstToolResultByName);
-  for (const name of affectedToolNames) {
-    const first = toolContributorsByName.get(name)?.[0]?.firstEvent;
-    if (first) firstToolResultByName.set(name, first);
-    else firstToolResultByName.delete(name);
-  }
   reorderToolBuckets(merged, firstToolResultByName, state.orderedFileIds);
   return {
     skillHead,
     toolEventsById,
     toolBucketsById,
     firstToolResultByName,
-    toolContributorsByName,
   };
 }
 
 function appendCalibration(
-  previous: ClaudeUsageIndex,
+  priorIndex: ClaudeUsageIndex | PriorCommitSnapshot,
   next: ClaudeUsageIndex,
   prior: AnalysisCalibration,
   priorOldestTimestampMs: number | undefined,
@@ -1394,12 +1693,16 @@ function appendCalibration(
   affectedDirect: ReadonlySet<string>,
   cutoffMs: number,
 ): { calibration: AnalysisCalibration; oldestTimestampMs?: number } {
+  const priorIdentitiesOf = (messageId: string): readonly string[] =>
+    'identitiesByMessage' in priorIndex
+      ? (priorIndex.identitiesByMessage.get(messageId) ?? [])
+      : identitySetToArray(priorIndex.canonicalIdentitiesByMessage.get(messageId));
   const keys = new Set<string>();
   for (const messageId of affectedMessages) {
-    for (const identity of previous.canonicalIdentitiesByMessage.get(messageId) ?? []) {
+    for (const identity of priorIdentitiesOf(messageId)) {
       keys.add(`usage:${identity}`);
     }
-    for (const identity of next.canonicalIdentitiesByMessage.get(messageId) ?? []) {
+    for (const identity of identitySetToArray(next.canonicalIdentitiesByMessage.get(messageId))) {
       keys.add(`usage:${identity}`);
     }
   }
@@ -1407,7 +1710,7 @@ function appendCalibration(
   const calibration = { ...prior };
   let oldestTimestampMs = priorOldestTimestampMs;
   for (const key of keys) {
-    const before = calibrationContribution(previous.visibleRecords.get(key), cutoffMs);
+    const before = calibrationContribution(priorIndex.visibleRecords.get(key), cutoffMs);
     const afterRecord = next.visibleRecords.get(key);
     const after = calibrationContribution(afterRecord, cutoffMs);
     calibration.realOutputTokens += after.realOutputTokens - before.realOutputTokens;
@@ -1424,7 +1727,7 @@ function appendCalibration(
   return { calibration, oldestTimestampMs };
 }
 
-function compactUuidLayers(layers: readonly ReadonlySet<string>[]): ReadonlySet<string>[] {
+function compactUuidLayers(layers: readonly Set<string>[]): Set<string>[] {
   if (layers.length <= ANALYSIS_UUID_LAYER_LIMIT) return [...layers];
   // This occasional O(U) compaction bounds duplicate checks to 64 immutable
   // layers. It replaces the former O(U) Set rebuild on every small append.
@@ -1435,19 +1738,89 @@ function compactUuidLayers(layers: readonly ReadonlySet<string>[]): ReadonlySet<
   return [compacted];
 }
 
+function classifyAnalysisCutoffRebase(
+  prior: ClaudeUsageFileContribution,
+  cutoffMs: number,
+): 'same' | 'metadata-only' | 'empty-payload' | 'needs-rebuild' {
+  if (!prior.analysis || !prior.analysisRangeComplete) return 'needs-rebuild';
+  if (prior.analysis.cutoffMs === cutoffMs) return 'same';
+  const first = prior.analysisFirstTimestampMs;
+  const last = prior.analysisLastTimestampMs;
+  if (cutoffMs < prior.analysis.cutoffMs) {
+    if (first !== undefined && first < prior.analysis.cutoffMs) return 'needs-rebuild';
+    return 'metadata-only';
+  }
+  if (last !== undefined && last < cutoffMs && last >= prior.analysis.cutoffMs &&
+    !prior.analysisHasUnboundedTimestamp) {
+    return 'empty-payload';
+  }
+  if (prior.analysisOldestIncludedTimestampMs !== undefined &&
+    prior.analysisOldestIncludedTimestampMs < cutoffMs) {
+    return 'needs-rebuild';
+  }
+  return 'metadata-only';
+}
+
+function isEmptyPriorOrderTransition(plan: ParsedPlan): boolean {
+  if (!plan.prior) return false;
+  if (plan.prior.firstTimestampMs !== 0 || plan.contribution.firstTimestampMs <= 0) return false;
+  const priorAnalysis = plan.prior.analysis;
+  if (!priorAnalysis) return true;
+  return priorAnalysis.seenUuids.size === 0 &&
+    (priorAnalysis.structuralEvents?.length ?? 0) === 0 &&
+    priorAnalysis.prompts.length === 0 &&
+    priorAnalysis.skillUses.length === 0 &&
+    plan.prior.analysisAllUuids.size === 0;
+}
+
+function lostHiddenThinkingMap(
+  before: AnalysisAcc['thinkingBySession'] | undefined,
+  after: AnalysisAcc['thinkingBySession'] | undefined,
+): boolean {
+  if (!before) return false;
+  for (const [key, value] of Object.entries(before)) {
+    if (value.hiddenThinking && !ownRecordValue(after ?? {}, key)?.hiddenThinking) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function lostHiddenThinkingInTransition(
+  before: AnalysisAcc | null | undefined,
+  after: AnalysisAcc | null | undefined,
+): boolean {
+  if (!before) return false;
+  return lostHiddenThinkingMap(before.thinkingBySession, after?.thinkingBySession) ||
+    lostHiddenThinkingMap(before.thinkingByDay, after?.thinkingByDay);
+}
+
+function refillPromptTailFromFiles(
+  index: ClaudeUsageIndex,
+  orderedFileIds: readonly string[],
+): TaggedAnalysisPrompt[] {
+  const collected: TaggedAnalysisPrompt[] = [];
+  for (let i = orderedFileIds.length - 1; i >= 0 && collected.length < ANALYSIS_PROMPT_ACC_LIMIT; i -= 1) {
+    const file = index.files.get(orderedFileIds[i]);
+    const prompts = file?.analysis?.prompts;
+    if (!prompts || prompts.length === 0) continue;
+    for (let pos = prompts.length - 1; pos >= 0 && collected.length < ANALYSIS_PROMPT_ACC_LIMIT; pos -= 1) {
+      collected.push({ fileId: file.fileId, position: pos, value: { ...prompts[pos] } });
+    }
+  }
+  collected.reverse();
+  return collected;
+}
+
 function rebaseFileAnalysisCutoff(
   prior: ClaudeUsageFileContribution,
   entry: UsageFileFingerprint,
   cutoffMs: number,
 ): ClaudeUsageFileContribution | null {
-  if (!prior.analysis || !prior.analysisRangeComplete) return null;
-  if (prior.analysis.cutoffMs === cutoffMs) return prior;
-  const first = prior.analysisFirstTimestampMs;
-  const last = prior.analysisLastTimestampMs;
-  if (cutoffMs < prior.analysis.cutoffMs) {
-    if (first !== undefined && first < prior.analysis.cutoffMs) return null;
-  } else if (last !== undefined && last < cutoffMs && last >= prior.analysis.cutoffMs &&
-    !prior.analysisHasUnboundedTimestamp) {
+  const kind = classifyAnalysisCutoffRebase(prior, cutoffMs);
+  if (kind === 'needs-rebuild') return null;
+  if (kind === 'same') return prior;
+  if (kind === 'empty-payload') {
     // The last event has just left the window, so the contribution empties.
     // A file whose last event was already outside the previous cutoff is empty
     // already and falls through to the metadata-only rebase below: handing it
@@ -1461,15 +1834,12 @@ function rebaseFileAnalysisCutoff(
       analysis: newAnalysisAcc(cutoffMs, true),
       analysisOldestIncludedTimestampMs: undefined,
     };
-  } else if (prior.analysisOldestIncludedTimestampMs !== undefined &&
-    prior.analysisOldestIncludedTimestampMs < cutoffMs) {
-    return null;
   }
   return {
     ...prior,
     path: entry.path,
     fingerprint: entry,
-    analysis: { ...prior.analysis, cutoffMs },
+    analysis: { ...prior.analysis!, cutoffMs },
   };
 }
 
@@ -1633,19 +2003,19 @@ async function parsePlan(
               _isUserPrompt: true,
               _promptText: detachedPromptPrefix(text.trim(), 4000),
               _sessionId: sessionInfo.sessionId,
-              _projectDirEncoded: sessionInfo.projectPath,
+              _projectDirEncoded: internClaudeLabel(sessionInfo.projectPath),
             };
             tagClaudeSessionEvidence(record, plan.entry.path);
             const cwd = parsed.cwd;
             if (typeof cwd === 'string' && cwd.trim()) {
-              record._projectPath = cwd;
-              record._projectName = ClaudeDataLoader.lastPathSegment(cwd);
+              record._projectPath = internClaudeLabel(cwd);
+              record._projectName = internClaudeLabel(ClaudeDataLoader.lastPathSegment(cwd));
             } else {
-              record._projectPath = sessionInfo.projectPath;
-              record._projectName = sessionInfo.projectName;
+              record._projectPath = internClaudeLabel(sessionInfo.projectPath);
+              record._projectName = internClaudeLabel(sessionInfo.projectName);
             }
             const branch = parsed.gitBranch;
-            record._gitBranch = typeof branch === 'string' && branch.trim() ? branch : undefined;
+            record._gitBranch = typeof branch === 'string' && branch.trim() ? internClaudeLabel(branch) : undefined;
             const localKey = `${plan.fileId}:${endOffset}:prompt`;
             base.prompts.set(localKey, {
               localKey,
@@ -1661,15 +2031,23 @@ async function parsePlan(
 
         if (!validateUsageRecord(parsed)) return;
         const record = compactUsageRecord(parsed as unknown as ClaudeUsageRecord);
+        if (record.version) record.version = internClaudeLabel(record.version);
+        if (record.message.model) record.message.model = internClaudeLabel(record.message.model);
+        if (record.message.usage.speed) record.message.usage.speed = internClaudeLabel(record.message.usage.speed);
+        if (record.message.usage.inference_geo) {
+          record.message.usage.inference_geo = internClaudeLabel(record.message.usage.inference_geo);
+        }
+        if (record._effort) record._effort = internClaudeLabel(record._effort);
+        if (record._advisorModel) record._advisorModel = internClaudeLabel(record._advisorModel);
         if (base.pendingAfterCompact) {
           record._afterCompact = true;
           base.pendingAfterCompact = false;
         }
         record._sessionId = sessionInfo.sessionId;
         tagClaudeSessionEvidence(record, plan.entry.path);
-        record._projectDirEncoded = sessionInfo.projectPath;
+        record._projectDirEncoded = internClaudeLabel(sessionInfo.projectPath);
         const cwd = parsed.cwd;
-        const observed = typeof cwd === 'string' && cwd.trim() ? cwd : undefined;
+        const observed = typeof cwd === 'string' && cwd.trim() ? internClaudeLabel(cwd) : undefined;
         const changes = base.observedCwdChanges;
         if (observed !== changes?.[changes.length - 1]?.[1]) {
           (base.observedCwdChanges ??= []).push([endOffset, observed]);
@@ -1677,33 +2055,38 @@ async function parsePlan(
         if (observed) {
           setObservedClaudeCwd(record, observed);
           record._projectPath = observed;
-          record._projectName = ClaudeDataLoader.lastPathSegment(observed);
+          record._projectName = internClaudeLabel(ClaudeDataLoader.lastPathSegment(observed));
         } else {
-          record._projectPath = sessionInfo.projectPath;
-          record._projectName = sessionInfo.projectName;
+          record._projectPath = internClaudeLabel(sessionInfo.projectPath);
+          record._projectName = internClaudeLabel(sessionInfo.projectName);
         }
         const branch = parsed.gitBranch;
-        record._gitBranch = typeof branch === 'string' && branch.trim() ? branch : undefined;
+        record._gitBranch = typeof branch === 'string' && branch.trim() ? internClaudeLabel(branch) : undefined;
         const skill = parsed.attributionSkill;
         const plugin = parsed.attributionPlugin;
-        record._skill = typeof skill === 'string' && skill.trim() ? skill : undefined;
-        record._plugin = typeof plugin === 'string' && plugin.trim() ? plugin : undefined;
+        record._skill = typeof skill === 'string' && skill.trim() ? internClaudeLabel(skill) : undefined;
+        record._plugin = typeof plugin === 'string' && plugin.trim() ? internClaudeLabel(plugin) : undefined;
         if (agentInfo) {
           record._agentId = agentInfo.agentId;
-          record._agentType = agentInfo.agentType;
-          record._workflowId = agentInfo.workflowId;
-          record._workflowName = agentInfo.workflowName;
+          record._agentType = internClaudeLabel(agentInfo.agentType);
+          record._workflowId = internOptionalLabel(agentInfo.workflowId);
+          record._workflowName = internOptionalLabel(agentInfo.workflowName);
           record._agentTask = base.agentTask;
         }
         const localKey = `${plan.fileId}:${endOffset}:usage`;
-        base.usage.set(localKey, {
+        const candidate: IndexedRecord = {
           localKey,
           fileId: plan.fileId,
           endOffset,
           fileTimestampMs: base.firstTimestampMs,
           discoveryIndex: rankDiscoveryIndex,
           record,
-        });
+        };
+        const usageKey = inFileUsageKey(record, localKey);
+        const existing = base.usage.get(usageKey);
+        if (!existing || isBetterCandidate(candidate, existing)) {
+          base.usage.set(usageKey, candidate);
+        }
       } catch {
         // The established loader treats an invalid JSON line as local damage,
         // not a reason to discard every verified record in the file. This
@@ -1721,7 +2104,13 @@ async function parsePlan(
   base.fingerprint = plan.entry;
   base.path = plan.entry.path;
   base.tailSignature = await tailSignature(plan.entry.path, base.offset);
-  if (base.analysis) base.analysis.seenUuids = ownedAnalysisUuids;
+  if (base.analysis) {
+    base.analysis.seenUuids = ownedAnalysisUuids;
+    // Parser-only lookup tables are redundant with structuralEvents and rebuilt
+    // lazily by cloneFile only when a file is appended to.
+    base.analysis.toolIdToName = {};
+    base.analysis.skillByToolId = {};
+  }
   if (plan.kind === 'rebuild' || priorOrderTimestampMs !== orderTimestampMs ||
     plan.prior?.fingerprint.discoveryIndex !== rankDiscoveryIndex) {
     base.usage = new Map([...base.usage].map(([key, value]) => [key, {
@@ -1927,15 +2316,16 @@ function applyBucket(
   contribution: UsageData,
   sign: 1 | -1,
   owned: WeakSet<UsageData>,
+  inPlace = false,
 ): void {
   if (!key) return;
   const previous = buckets.get(key);
   // An aggregate belongs to this transaction after its first copy. Copying
   // every model map again per record makes model-label churn quadratic; this
   // keeps the old published snapshot immutable and copies each bucket once.
-  const value = previous && owned.has(previous) ? previous
+  const value = previous && (inPlace || owned.has(previous)) ? previous
     : previous ? cloneUsageData(previous) : emptyUsageData();
-  owned.add(value);
+  if (!inPlace) owned.add(value);
   addUsageData(value, contribution, sign);
   if (usageIsZero(value)) buckets.delete(key);
   else buckets.set(key, value);
@@ -1953,16 +2343,17 @@ function applyConfiguredTimeAggregate(
     ? `${day}\0${hour}`
     : '';
   const owned = index.copyOnWrite.aggregateBuckets;
-  applyBucket(index.aggregates.byDay, day, contribution, sign, owned);
-  applyBucket(index.aggregates.byMonth, month, contribution, sign, owned);
-  applyBucket(index.aggregates.byLocalDay, day, contribution, sign, owned);
+  const inPlace = index.copyOnWrite.inPlace;
+  applyBucket(index.aggregates.byDay, day, contribution, sign, owned, inPlace);
+  applyBucket(index.aggregates.byMonth, month, contribution, sign, owned, inPlace);
+  applyBucket(index.aggregates.byLocalDay, day, contribution, sign, owned, inPlace);
   if (day >= index.timeKeyers.hourWindowStartDay) {
-    applyBucket(index.aggregates.byLocalHour, dayHour, contribution, sign, owned);
+    applyBucket(index.aggregates.byLocalHour, dayHour, contribution, sign, owned, inPlace);
   }
   if (day >= index.timeKeyers.projectWindowStartDay) {
     const rawProject = record._projectPath || record._projectName || 'unknown';
     const project = ClaudeDataLoader.normalizePath(rawProject) || 'unknown';
-    applyBucket(index.aggregates.byProjectDay, `${project}\0${day}`, contribution, sign, owned);
+    applyBucket(index.aggregates.byProjectDay, `${project}\0${day}`, contribution, sign, owned, inPlace);
   }
 }
 
@@ -1973,10 +2364,12 @@ function applyAggregate(index: ClaudeUsageIndex, record: ClaudeUsageRecord, sign
   const project = record._projectPath || record._projectName || 'unknown';
   const branch = record._gitBranch && record._gitBranch.trim() ? record._gitBranch : '-';
   const owned = index.copyOnWrite.aggregateBuckets;
-  applyBucket(index.aggregates.bySession, record._sessionId || 'unknown', contribution, sign, owned);
-  applyBucket(index.aggregates.byProject, project.toLowerCase(), contribution, sign, owned);
-  applyBucket(index.aggregates.byBranch, `${record._projectName || 'unknown'}\0${branch}`, contribution, sign, owned);
-  applyBucket(index.aggregates.byWorkflow, record._workflowId, contribution, sign, owned);
+  const inPlace = index.copyOnWrite.inPlace;
+  applyBucket(index.aggregates.bySession, record._sessionId || 'unknown', contribution, sign, owned, inPlace);
+  applyBucket(index.aggregates.byProject, project.toLowerCase(), contribution, sign, owned, inPlace);
+  applyBucket(index.aggregates.byNormalizedProject, ClaudeDataLoader.normalizePath(project), contribution, sign, owned, inPlace);
+  applyBucket(index.aggregates.byBranch, `${record._projectName || 'unknown'}\0${branch}`, contribution, sign, owned, inPlace);
+  applyBucket(index.aggregates.byWorkflow, record._workflowId, contribution, sign, owned, inPlace);
 }
 
 function membershipKeys(index: ClaudeUsageIndex, record: ClaudeUsageRecord): {
@@ -2005,13 +2398,14 @@ function writableSet(
   map: Map<string, Set<string>>,
   key: string,
   copied: Set<string>,
+  inPlace = false,
 ): Set<string> {
   let keys = map.get(key);
   if (!keys) {
     keys = new Set();
     map.set(key, keys);
-    copied.add(key);
-  } else if (!copied.has(key)) {
+    if (!inPlace) copied.add(key);
+  } else if (!inPlace && !copied.has(key)) {
     keys = new Set(keys);
     map.set(key, keys);
     copied.add(key);
@@ -2024,9 +2418,10 @@ function addMembership(
   key: string | undefined,
   visibleKey: string,
   copied: Set<string>,
+  inPlace = false,
 ): void {
   if (!key) return;
-  writableSet(map, key, copied).add(visibleKey);
+  writableSet(map, key, copied, inPlace).add(visibleKey);
 }
 
 function removeMembership(
@@ -2034,12 +2429,37 @@ function removeMembership(
   key: string | undefined,
   visibleKey: string,
   copied: Set<string>,
+  inPlace = false,
 ): void {
   if (!key) return;
   if (!map.has(key)) return;
-  const keys = writableSet(map, key, copied);
+  const keys = writableSet(map, key, copied, inPlace);
   keys?.delete(visibleKey);
   if (keys?.size === 0) map.delete(key);
+}
+
+function addSessionFile(index: ClaudeUsageIndex, file: ClaudeUsageFileContribution): string {
+  const sessionId = ClaudeDataLoader.parseSessionInfo(file.path).sessionId;
+  addMembership(
+    index.filesBySession,
+    sessionId,
+    file.fileId,
+    index.copyOnWrite.sessionFiles,
+    index.copyOnWrite.inPlace,
+  );
+  return sessionId;
+}
+
+function removeSessionFile(index: ClaudeUsageIndex, file: ClaudeUsageFileContribution): string {
+  const sessionId = ClaudeDataLoader.parseSessionInfo(file.path).sessionId;
+  removeMembership(
+    index.filesBySession,
+    sessionId,
+    file.fileId,
+    index.copyOnWrite.sessionFiles,
+    index.copyOnWrite.inPlace,
+  );
+  return sessionId;
 }
 
 function markDirty(index: ClaudeUsageIndex, record: ClaudeUsageRecord): void {
@@ -2060,23 +2480,25 @@ function alternateCwd(record: ClaudeUsageRecord, projectKey: string): string | u
 
 function addVisibleMembership(index: ClaudeUsageIndex, visibleKey: string, record: ClaudeUsageRecord): void {
   const keys = membershipKeys(index, record);
-  addMembership(index.visibleKeysBySession, keys.session, visibleKey, index.copyOnWrite.visibleSessions);
-  addMembership(index.visibleKeysByProject, keys.project, visibleKey, index.copyOnWrite.visibleProjects);
-  addMembership(index.visibleKeysByAlternateCwd, alternateCwd(record, keys.project), visibleKey, index.copyOnWrite.visibleAlternateCwds);
-  addMembership(index.visibleKeysByBranch, keys.branch, visibleKey, index.copyOnWrite.visibleBranches);
-  addMembership(index.visibleKeysByWorkflow, keys.workflow, visibleKey, index.copyOnWrite.visibleWorkflows);
-  addMembership(index.visibleKeysByLocalDay, keys.localDay, visibleKey, index.copyOnWrite.visibleLocalDays);
+  const inPlace = index.copyOnWrite.inPlace;
+  addMembership(index.visibleKeysBySession, keys.session, visibleKey, index.copyOnWrite.visibleSessions, inPlace);
+  addMembership(index.visibleKeysByProject, keys.project, visibleKey, index.copyOnWrite.visibleProjects, inPlace);
+  addMembership(index.visibleKeysByAlternateCwd, alternateCwd(record, keys.project), visibleKey, index.copyOnWrite.visibleAlternateCwds, inPlace);
+  addMembership(index.visibleKeysByBranch, keys.branch, visibleKey, index.copyOnWrite.visibleBranches, inPlace);
+  addMembership(index.visibleKeysByWorkflow, keys.workflow, visibleKey, index.copyOnWrite.visibleWorkflows, inPlace);
+  addMembership(index.visibleKeysByLocalDay, keys.localDay, visibleKey, index.copyOnWrite.visibleLocalDays, inPlace);
   markDirty(index, record);
 }
 
 function removeVisibleMembership(index: ClaudeUsageIndex, visibleKey: string, record: ClaudeUsageRecord): void {
   const keys = membershipKeys(index, record);
-  removeMembership(index.visibleKeysBySession, keys.session, visibleKey, index.copyOnWrite.visibleSessions);
-  removeMembership(index.visibleKeysByProject, keys.project, visibleKey, index.copyOnWrite.visibleProjects);
-  removeMembership(index.visibleKeysByAlternateCwd, alternateCwd(record, keys.project), visibleKey, index.copyOnWrite.visibleAlternateCwds);
-  removeMembership(index.visibleKeysByBranch, keys.branch, visibleKey, index.copyOnWrite.visibleBranches);
-  removeMembership(index.visibleKeysByWorkflow, keys.workflow, visibleKey, index.copyOnWrite.visibleWorkflows);
-  removeMembership(index.visibleKeysByLocalDay, keys.localDay, visibleKey, index.copyOnWrite.visibleLocalDays);
+  const inPlace = index.copyOnWrite.inPlace;
+  removeMembership(index.visibleKeysBySession, keys.session, visibleKey, index.copyOnWrite.visibleSessions, inPlace);
+  removeMembership(index.visibleKeysByProject, keys.project, visibleKey, index.copyOnWrite.visibleProjects, inPlace);
+  removeMembership(index.visibleKeysByAlternateCwd, alternateCwd(record, keys.project), visibleKey, index.copyOnWrite.visibleAlternateCwds, inPlace);
+  removeMembership(index.visibleKeysByBranch, keys.branch, visibleKey, index.copyOnWrite.visibleBranches, inPlace);
+  removeMembership(index.visibleKeysByWorkflow, keys.workflow, visibleKey, index.copyOnWrite.visibleWorkflows, inPlace);
+  removeMembership(index.visibleKeysByLocalDay, keys.localDay, visibleKey, index.copyOnWrite.visibleLocalDays, inPlace);
   markDirty(index, record);
 }
 
@@ -2087,6 +2509,7 @@ function setVisible(
 ): number {
   const previous = index.visibleRecords.get(visibleKey);
   if (previous === next) return 0;
+  index.copyOnWrite.undoLog?.recordMap(index.visibleRecords, visibleKey);
   if (previous) {
     applyAggregate(index, previous, -1);
     removeVisibleMembership(index, visibleKey, previous);
@@ -2115,7 +2538,13 @@ function rebuildConfiguredTimeAggregates(index: ClaudeUsageIndex): void {
     const contribution = ClaudeDataLoader.calculateUsageData([record]);
     applyConfiguredTimeAggregate(index, record, contribution, 1);
     const day = dayKeyInZone(new Date(record.timestamp), index.timeZone);
-    addMembership(index.visibleKeysByLocalDay, day, visibleKey, index.copyOnWrite.visibleLocalDays);
+    addMembership(
+      index.visibleKeysByLocalDay,
+      day,
+      visibleKey,
+      index.copyOnWrite.visibleLocalDays,
+      true,
+    );
     if (day) {
       const sessionId = record._sessionId || 'unknown';
       const dates = daysBySession.get(sessionId) ?? new Set<string>();
@@ -2134,98 +2563,207 @@ function candidateMessageId(value: IndexedRecord): string | null {
   return messageId ? String(messageId) : null;
 }
 
+function addToCandidateMap(
+  map: Map<string, CandidateBucket>,
+  key: string,
+  value: IndexedRecord,
+  copied: Set<string>,
+  inPlace: boolean,
+  undoLog?: MapUndoLog,
+): void {
+  undoLog?.recordMap(map, key);
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, value);
+    return;
+  }
+  if (!(existing instanceof Map)) {
+    if (existing.localKey === value.localKey) {
+      map.set(key, value);
+      return;
+    }
+    const bucket = new Map<string, IndexedRecord>();
+    bucket.set(existing.localKey, existing);
+    bucket.set(value.localKey, value);
+    map.set(key, bucket);
+    if (!inPlace) copied.add(key);
+    return;
+  }
+  let bucket = existing;
+  if (!inPlace && !copied.has(key)) {
+    bucket = new Map(existing);
+    map.set(key, bucket);
+    copied.add(key);
+  }
+  bucket.set(value.localKey, value);
+}
+
+function removeFromCandidateMap(
+  map: Map<string, CandidateBucket>,
+  key: string,
+  localKey: string,
+  copied: Set<string>,
+  inPlace: boolean,
+  undoLog?: MapUndoLog,
+): void {
+  const existing = map.get(key);
+  if (!existing) return;
+  undoLog?.recordMap(map, key);
+  if (!(existing instanceof Map)) {
+    if (existing.localKey === localKey) map.delete(key);
+    return;
+  }
+  let bucket = existing;
+  if (!inPlace && !copied.has(key)) {
+    bucket = new Map(existing);
+    map.set(key, bucket);
+    copied.add(key);
+  }
+  bucket.delete(localKey);
+  if (bucket.size === 0) {
+    map.delete(key);
+    copied.delete(key);
+  } else if (bucket.size === 1) {
+    const only = bucket.values().next().value!;
+    map.set(key, only);
+    copied.delete(key);
+  }
+}
+
 function addCandidate(index: ClaudeUsageIndex, value: IndexedRecord): void {
   const messageId = candidateMessageId(value);
   if (messageId) {
-    let values = index.candidatesByMessage.get(messageId);
-    if (!values) {
-      values = new Map();
-      index.candidatesByMessage.set(messageId, values);
-      index.copyOnWrite.candidateMessages.add(messageId);
-    } else if (!index.copyOnWrite.candidateMessages.has(messageId)) {
-      values = new Map(values);
-      index.candidatesByMessage.set(messageId, values);
-      index.copyOnWrite.candidateMessages.add(messageId);
-    }
-    values.set(value.localKey, value);
+    addToCandidateMap(
+      index.candidatesByMessage,
+      messageId,
+      value,
+      index.copyOnWrite.candidateMessages,
+      index.copyOnWrite.inPlace,
+      index.copyOnWrite.undoLog,
+    );
     return;
   }
   const identity = directIdentity(value)!;
-  let values = index.candidatesByDirectIdentity.get(identity);
-  if (!values) {
-    values = new Map();
-    index.candidatesByDirectIdentity.set(identity, values);
-    index.copyOnWrite.candidateDirect.add(identity);
-  } else if (!index.copyOnWrite.candidateDirect.has(identity)) {
-    values = new Map(values);
-    index.candidatesByDirectIdentity.set(identity, values);
-    index.copyOnWrite.candidateDirect.add(identity);
-  }
-  values.set(value.localKey, value);
+  addToCandidateMap(
+    index.candidatesByDirectIdentity,
+    identity,
+    value,
+    index.copyOnWrite.candidateDirect,
+    index.copyOnWrite.inPlace,
+    index.copyOnWrite.undoLog,
+  );
 }
 
 function removeCandidate(index: ClaudeUsageIndex, value: IndexedRecord): void {
   const messageId = candidateMessageId(value);
   if (messageId) {
-    let values = index.candidatesByMessage.get(messageId);
-    if (values && !index.copyOnWrite.candidateMessages.has(messageId)) {
-      values = new Map(values);
-      index.candidatesByMessage.set(messageId, values);
-      index.copyOnWrite.candidateMessages.add(messageId);
-    }
-    values?.delete(value.localKey);
-    if (values?.size === 0) index.candidatesByMessage.delete(messageId);
+    removeFromCandidateMap(
+      index.candidatesByMessage,
+      messageId,
+      value.localKey,
+      index.copyOnWrite.candidateMessages,
+      index.copyOnWrite.inPlace,
+      index.copyOnWrite.undoLog,
+    );
     return;
   }
   const identity = directIdentity(value)!;
-  let values = index.candidatesByDirectIdentity.get(identity);
-  if (values && !index.copyOnWrite.candidateDirect.has(identity)) {
-    values = new Map(values);
-    index.candidatesByDirectIdentity.set(identity, values);
-    index.copyOnWrite.candidateDirect.add(identity);
-  }
-  values?.delete(value.localKey);
-  if (values?.size === 0) index.candidatesByDirectIdentity.delete(identity);
+  removeFromCandidateMap(
+    index.candidatesByDirectIdentity,
+    identity,
+    value.localKey,
+    index.copyOnWrite.candidateDirect,
+    index.copyOnWrite.inPlace,
+    index.copyOnWrite.undoLog,
+  );
 }
 
 function recomputeMessage(index: ClaudeUsageIndex, messageId: string): number {
   let mutations = 0;
-  const priorIdentities = index.canonicalIdentitiesByMessage.get(messageId) ?? new Set<string>();
-  for (const identity of priorIdentities) {
-    index.canonicalByIdentity.delete(identity);
-    mutations += setVisible(index, `usage:${identity}`, undefined);
-  }
-  const values = index.candidatesByMessage.get(messageId);
-  if (!values || values.size === 0) {
+  const undoLog = index.copyOnWrite.undoLog;
+  const prior = index.canonicalIdentitiesByMessage.get(messageId);
+  const bucket = index.candidatesByMessage.get(messageId);
+  if (!bucket || (bucket instanceof Map && bucket.size === 0)) {
+    for (const identity of identitySetToArray(prior)) {
+      undoLog?.recordMap(index.canonicalByIdentity, identity);
+      index.canonicalByIdentity.delete(identity);
+      mutations += setVisible(index, `usage:${identity}`, undefined);
+    }
+    undoLog?.recordMap(index.canonicalIdentitiesByMessage, messageId);
     index.canonicalIdentitiesByMessage.delete(messageId);
     return mutations;
   }
+  if (!(bucket instanceof Map)) {
+    const requestId = bucket.record.requestId ? String(bucket.record.requestId) : '';
+    const identity = `message:${messageId}:${requestId || 'no-req'}`;
+    if (prior !== identity) {
+      for (const oldIdentity of identitySetToArray(prior)) {
+        if (oldIdentity === identity) continue;
+        undoLog?.recordMap(index.canonicalByIdentity, oldIdentity);
+        index.canonicalByIdentity.delete(oldIdentity);
+        mutations += setVisible(index, `usage:${oldIdentity}`, undefined);
+      }
+      undoLog?.recordMap(index.canonicalIdentitiesByMessage, messageId);
+      index.canonicalIdentitiesByMessage.set(messageId, identity);
+    }
+    if (index.canonicalByIdentity.get(identity) !== bucket) {
+      undoLog?.recordMap(index.canonicalByIdentity, identity);
+      index.canonicalByIdentity.set(identity, bucket);
+      mutations += setVisible(index, `usage:${identity}`, bucket.record);
+    }
+    return mutations;
+  }
   const requestIds = new Set<string>();
-  for (const value of values.values()) {
+  for (const value of bucket.values()) {
     if (value.record.requestId) requestIds.add(String(value.record.requestId));
   }
-  const groups = new Map<string, IndexedRecord[]>();
-  for (const value of values.values()) {
+  const groups = new Map<string, IndexedRecord>();
+  for (const value of bucket.values()) {
     const identity = resolvedMessageIdentity(value, requestIds);
-    const group = groups.get(identity) ?? [];
-    group.push(value);
-    groups.set(identity, group);
+    const current = groups.get(identity);
+    if (!current || isBetterCandidate(value, current)) {
+      groups.set(identity, value);
+    }
+  }
+  for (const oldIdentity of identitySetToArray(prior)) {
+    if (groups.has(oldIdentity)) continue;
+    undoLog?.recordMap(index.canonicalByIdentity, oldIdentity);
+    index.canonicalByIdentity.delete(oldIdentity);
+    mutations += setVisible(index, `usage:${oldIdentity}`, undefined);
+  }
+  if (groups.size === 1) {
+    const [[identity, winner]] = groups;
+    undoLog?.recordMap(index.canonicalIdentitiesByMessage, messageId);
+    index.canonicalIdentitiesByMessage.set(messageId, identity);
+    if (index.canonicalByIdentity.get(identity) !== winner) {
+      undoLog?.recordMap(index.canonicalByIdentity, identity);
+      index.canonicalByIdentity.set(identity, winner);
+      mutations += setVisible(index, `usage:${identity}`, winner.record);
+    }
+    return mutations;
   }
   const nextIdentities = new Set<string>();
-  for (const [identity, group] of groups) {
-    const winner = bestCandidate(group)!;
-    index.canonicalByIdentity.set(identity, winner);
+  for (const [identity, winner] of groups) {
     nextIdentities.add(identity);
-    mutations += setVisible(index, `usage:${identity}`, winner.record);
+    if (index.canonicalByIdentity.get(identity) !== winner) {
+      undoLog?.recordMap(index.canonicalByIdentity, identity);
+      index.canonicalByIdentity.set(identity, winner);
+      mutations += setVisible(index, `usage:${identity}`, winner.record);
+    }
   }
+  undoLog?.recordMap(index.canonicalIdentitiesByMessage, messageId);
   index.canonicalIdentitiesByMessage.set(messageId, nextIdentities);
   return mutations;
 }
 
 function recomputeDirectIdentity(index: ClaudeUsageIndex, identity: string): number {
   const previous = index.canonicalByIdentity.get(identity);
-  const next = bestCandidate(index.candidatesByDirectIdentity.get(identity)?.values() ?? []);
+  const bucket = index.candidatesByDirectIdentity.get(identity);
+  const next = !bucket ? undefined
+    : bucket instanceof Map ? bestCandidate(bucket.values())
+    : bucket;
   if (previous === next) return 0;
+  index.copyOnWrite.undoLog?.recordMap(index.canonicalByIdentity, identity);
   if (next) index.canonicalByIdentity.set(identity, next);
   else index.canonicalByIdentity.delete(identity);
   return setVisible(index, `usage:${identity}`, next?.record);
@@ -2288,8 +2826,11 @@ function titleForSession(index: ClaudeUsageIndex, sessionId: string): string | u
     }
     return right.value.endOffset > left.value.endOffset ? right : left;
   };
-  for (const file of index.files.values()) {
-    if (ClaudeDataLoader.parseSessionInfo(file.path).sessionId !== sessionId) continue;
+  const fileIds = index.filesBySession.get(sessionId);
+  if (!fileIds) return undefined;
+  for (const fileId of fileIds) {
+    const file = index.files.get(fileId);
+    if (!file) continue;
     if (file.aiTitle) ai = later(ai, { value: file.aiTitle, file });
     if (file.customTitle) custom = later(custom, { value: file.customTitle, file });
   }
@@ -2306,6 +2847,7 @@ function refreshSessionTitle(index: ClaudeUsageIndex, sessionId: string): void {
     setObservedClaudeCwd(next, record._observedCwd);
     if (title) next._sessionTitle = title;
     else delete next._sessionTitle;
+    index.copyOnWrite.undoLog?.recordMap(index.visibleRecords, key);
     index.visibleRecords.set(key, next);
   }
 }
@@ -2314,6 +2856,7 @@ function cloneIndexForCommit(previous: ClaudeUsageIndex): ClaudeUsageIndex {
   return {
     ...previous,
     files: new Map(previous.files),
+    filesBySession: new Map(previous.filesBySession),
     candidatesByMessage: new Map(previous.candidatesByMessage),
     candidatesByDirectIdentity: new Map(previous.candidatesByDirectIdentity),
     canonicalByIdentity: new Map(previous.canonicalByIdentity),
@@ -2344,6 +2887,53 @@ function cloneIndexForCommit(previous: ClaudeUsageIndex): ClaudeUsageIndex {
       byProjectDay: new Map(previous.aggregates.byProjectDay),
       bySession: new Map(previous.aggregates.bySession),
       byProject: new Map(previous.aggregates.byProject),
+      byNormalizedProject: new Map(previous.aggregates.byNormalizedProject),
+      byBranch: new Map(previous.aggregates.byBranch),
+      byWorkflow: new Map(previous.aggregates.byWorkflow),
+    },
+  };
+}
+
+function prepareIndexForCommit(
+  previous: ClaudeUsageIndex,
+  mutateInPlace: boolean,
+  undoLog?: MapUndoLog,
+): ClaudeUsageIndex {
+  if (!mutateInPlace) return cloneIndexForCommit(previous);
+  // Reuse the O(N_records) flat maps in place (protected by undoLog for atomic
+  // rollback if the caller aborts before commit), while keeping the small
+  // O(N_files/N_sessions) maps copy-on-write so `previous` never suffers
+  // unrecoverable nested mutations.
+  return {
+    ...previous,
+    files: new Map(previous.files),
+    filesBySession: new Map(previous.filesBySession),
+    visibleKeysBySession: new Map(previous.visibleKeysBySession),
+    visibleKeysByProject: new Map(previous.visibleKeysByProject),
+    visibleKeysByAlternateCwd: new Map(previous.visibleKeysByAlternateCwd),
+    visibleKeysByBranch: new Map(previous.visibleKeysByBranch),
+    visibleKeysByWorkflow: new Map(previous.visibleKeysByWorkflow),
+    visibleKeysByLocalDay: new Map(previous.visibleKeysByLocalDay),
+    sessionRows: new Map(previous.sessionRows),
+    projectRows: new Map(previous.projectRows),
+    projectSessionIds: new Map(previous.projectSessionIds),
+    branchRows: new Map(previous.branchRows),
+    workflowRows: new Map(previous.workflowRows),
+    costliestBySession: new Map(previous.costliestBySession),
+    latestContextBySession: new Map(previous.latestContextBySession),
+    sessionWorkspaceKeys: new Map(previous.sessionWorkspaceKeys),
+    dirtyGroups: emptyDirtyGroups(),
+    copyOnWrite: emptyCopyOnWriteKeys(false, undoLog),
+    aggregates: {
+      allTime: cloneUsageData(previous.aggregates.allTime),
+      byDay: new Map(previous.aggregates.byDay),
+      byMonth: new Map(previous.aggregates.byMonth),
+      byLocalDay: new Map(previous.aggregates.byLocalDay),
+      byLocalHour: new Map(previous.aggregates.byLocalHour),
+      byProjectDay: new Map(previous.aggregates.byProjectDay),
+      bySession: new Map(previous.aggregates.bySession),
+      byProject: new Map(previous.aggregates.byProject),
+      byNormalizedProject: new Map(previous.aggregates.byNormalizedProject),
       byBranch: new Map(previous.aggregates.byBranch),
       byWorkflow: new Map(previous.aggregates.byWorkflow),
     },
@@ -2396,12 +2986,16 @@ function sessionTelemetryFromFiles(
   const costStates: ClaudeSessionCostState[] = [];
   let compactCount = 0;
   let compactDroppedTokens = 0;
-  for (const file of index.files.values()) {
-    if (ClaudeDataLoader.parseSessionInfo(file.path).sessionId !== sessionId) continue;
-    if (file.costState) costStates.push(file.costState);
-    if (file.compacts && file.compacts.length > 0) {
-      compactCount += file.compacts.length;
-      for (const c of file.compacts) compactDroppedTokens += c.droppedTokens ?? 0;
+  const fileIds = index.filesBySession.get(sessionId);
+  if (fileIds) {
+    for (const fileId of fileIds) {
+      const file = index.files.get(fileId);
+      if (!file) continue;
+      if (file.costState) costStates.push(file.costState);
+      if (file.compacts && file.compacts.length > 0) {
+        compactCount += file.compacts.length;
+        for (const c of file.compacts) compactDroppedTokens += c.droppedTokens ?? 0;
+      }
     }
   }
   const costState = mergeSessionCostStates(costStates);
@@ -2472,37 +3066,85 @@ export function recomputeDerivedRows(index: ClaudeUsageIndex): void {
   }
 
   for (const projectKey of index.dirtyGroups.projects) {
-    const records = recordsForKeys(index, index.visibleKeysByProject.get(projectKey));
-    if (records.length === 0) {
+    const keys = index.visibleKeysByProject.get(projectKey);
+    if (!keys || keys.size === 0) {
       index.projectRows.delete(projectKey);
       index.projectSessionIds.delete(projectKey);
       continue;
     }
-    const timestamps = recordTimestampBounds(records);
-    const first = records[0];
-    const sessions = new Set(records.map((record) => record._sessionId || 'unknown'));
+    let first: ClaudeUsageRecord | undefined;
+    let firstTs = Infinity;
+    let lastTs = -Infinity;
+    const sessions = new Set<string>();
+    for (const key of keys) {
+      const record = index.visibleRecords.get(key);
+      if (!record) continue;
+      if (!first) first = record;
+      sessions.add(record._sessionId || 'unknown');
+      const ts = Date.parse(record.timestamp);
+      if (Number.isFinite(ts)) {
+        if (ts < firstTs) firstTs = ts;
+        if (ts > lastTs) lastTs = ts;
+      }
+    }
+    if (!first) {
+      index.projectRows.delete(projectKey);
+      index.projectSessionIds.delete(projectKey);
+      continue;
+    }
     const projectCostState = mergeSessionCostStates(
       [...sessions]
         .map((sid) => index.sessionRows.get(sid)?.costState)
         .filter((s): s is ClaudeSessionCostState => Boolean(s)),
     );
+    const projectBucket = index.aggregates.byNormalizedProject.get(projectKey);
     index.projectSessionIds.set(projectKey, sessions);
     index.projectRows.set(projectKey, {
       projectName: first._projectName || 'unknown',
       projectPath: first._projectPath || first._projectName || 'unknown',
       sessionCount: sessions.size,
-      firstSeen: new Date(timestamps.first),
-      lastSeen: new Date(timestamps.last),
-      data: ClaudeDataLoader.calculateUsageData(records),
+      firstSeen: new Date(firstTs === Infinity ? 0 : firstTs),
+      lastSeen: new Date(firstTs === Infinity ? 0 : lastTs),
+      data: projectBucket ? cloneUsageData(projectBucket) : emptyUsageData(),
       ...(projectCostState ? { costState: projectCostState } : {}),
     });
   }
 
   for (const branchKey of index.dirtyGroups.branches) {
-    const records = recordsForKeys(index, index.visibleKeysByBranch.get(branchKey));
-    const row = ClaudeDataLoader.getBranchBreakdown(records, 1)[0];
-    if (row) index.branchRows.set(branchKey, row);
-    else index.branchRows.delete(branchKey);
+    const keys = index.visibleKeysByBranch.get(branchKey);
+    const branchBucket = index.aggregates.byBranch.get(branchKey);
+    if (!keys || keys.size === 0 || !branchBucket || branchBucket.messageCount <= 0) {
+      index.branchRows.delete(branchKey);
+      continue;
+    }
+    let first: ClaudeUsageRecord | undefined;
+    let firstTs = Infinity;
+    let lastTs = -Infinity;
+    const sessions = new Set<string>();
+    for (const key of keys) {
+      const record = index.visibleRecords.get(key);
+      if (!record) continue;
+      if (!first) first = record;
+      sessions.add(record._sessionId || 'unknown');
+      const ts = Date.parse(record.timestamp);
+      if (Number.isFinite(ts)) {
+        if (ts < firstTs) firstTs = ts;
+        if (ts > lastTs) lastTs = ts;
+      }
+    }
+    if (!first) {
+      index.branchRows.delete(branchKey);
+      continue;
+    }
+    const branch = first._gitBranch && first._gitBranch.trim() !== '' ? first._gitBranch : '-';
+    index.branchRows.set(branchKey, {
+      branch,
+      projectName: first._projectName || 'unknown',
+      projectPath: first._projectPath || '',
+      sessionCount: sessions.size,
+      lastSeen: new Date(firstTs === Infinity ? 0 : lastTs),
+      data: cloneUsageData(branchBucket),
+    });
   }
 
   for (const workflowKey of index.dirtyGroups.workflows) {
@@ -2877,6 +3519,7 @@ export function hydrateClaudeUsageIndex(
 ): ClaudeUsageIndex {
   const configuredTimeZone = resolveTimeZone(options.timeZone);
   const index = createClaudeUsageIndex();
+  index.copyOnWrite = emptyCopyOnWriteKeys(true);
   index.timeZone = configuredTimeZone;
   index.timeKeyers = createConfiguredTimeKeyers(configuredTimeZone);
   index.analyzeContent = options.analyzeContent;
@@ -2893,7 +3536,7 @@ export function hydrateClaudeUsageIndex(
   const affectedSessions = new Set<string>();
   for (const file of files) {
     index.files.set(file.fileId, file);
-    const sessionId = ClaudeDataLoader.parseSessionInfo(file.path).sessionId;
+    const sessionId = addSessionFile(index, file);
     affectedSessions.add(sessionId);
     for (const value of file.usage.values()) {
       const messageId = candidateMessageId(value);
@@ -2918,6 +3561,7 @@ export function hydrateClaudeUsageIndex(
   recomputeDerivedRows(index);
   pruneHourlyBuckets(index);
   pruneProjectDayBuckets(index);
+  index.copyOnWrite = emptyCopyOnWriteKeys(false);
   if (options.analyzeContent) {
     const asOfDay = dayKeyInZone(new Date(), configuredTimeZone);
     const runtime = buildAnalysisRuntimeState(index, asOfDay, options.analysisCutoffMs);
@@ -2933,6 +3577,7 @@ export async function updateClaudeUsageIndex(
   options: ClaudeUsageIndexUpdateOptions = {},
 ): Promise<ClaudeUsageIndexUpdateResult> {
   const started = performance.now();
+  const mutateInPlace = Boolean(options.mutateInPlace);
   const achievementUsageWindow = options.achievementUsageWindow ? {
     after: options.achievementUsageWindow.after, through: options.achievementUsageWindow.through,
   } : undefined;
@@ -2967,6 +3612,7 @@ export async function updateClaudeUsageIndex(
       verifiedUsageTails.set(file.fileId, file.offset);
     }
   };
+  const metadataOnlyRebases = new Map<string, UsageFileFingerprint>();
   const analysisRebases = new Map<string, ClaudeUsageFileContribution>();
   const analysisPayloadRebases = new Set<string>();
   const moves: Array<{ prior: ClaudeUsageFileContribution; entry: UsageFileFingerprint }> = [];
@@ -2990,20 +3636,31 @@ export async function updateClaudeUsageIndex(
       const canRebaseAnalysis = sameIdentity.path === entry.path &&
         analyzeContent && !timeZoneChanged && sameIdentity.analysis &&
         sameIdentity.analysis.cutoffMs !== analysisCutoffMs;
+      const rebaseClass = canRebaseAnalysis
+        ? classifyAnalysisCutoffRebase(sameIdentity, analysisCutoffMs)
+        : 'same';
       let rebasedAnalysis: ClaudeUsageFileContribution | undefined;
       if (canRebaseAnalysis) {
-        const rebased = rebaseFileAnalysisCutoff(sameIdentity, entry, analysisCutoffMs);
-        if (rebased) {
-          rebasedAnalysis = rebased;
+        if (rebaseClass === 'metadata-only') {
           if (bodyUnchanged) {
-            analysisRebases.set(fileId, rebased);
-            if (!sameAnalysisPayload(sameIdentity, rebased)) analysisPayloadRebases.add(fileId);
+            metadataOnlyRebases.set(fileId, entry);
+          } else {
+            rebasedAnalysis = rebaseFileAnalysisCutoff(sameIdentity, entry, analysisCutoffMs) ?? undefined;
+          }
+        } else if (rebaseClass === 'empty-payload') {
+          const rebased = rebaseFileAnalysisCutoff(sameIdentity, entry, analysisCutoffMs);
+          if (rebased) {
+            rebasedAnalysis = rebased;
+            if (bodyUnchanged) {
+              analysisRebases.set(fileId, rebased);
+              analysisPayloadRebases.add(fileId);
+            }
           }
         }
       }
       const needsAnalysisBody = analyzeContent &&
         (timeZoneChanged || !previous.analyzeContent || !sameIdentity.analysis ||
-          (sameIdentity.analysis.cutoffMs !== analysisCutoffMs && !rebasedAnalysis));
+          (sameIdentity.analysis.cutoffMs !== analysisCutoffMs && rebaseClass === 'needs-rebuild'));
       if (bodyUnchanged && !needsAnalysisBody) {
         if (sameIdentity.path === entry.path &&
           sameIdentity.fingerprint.discoveryIndex !== entry.discoveryIndex) {
@@ -3024,6 +3681,7 @@ export async function updateClaudeUsageIndex(
           await appendPrefixStillMatches(sameIdentity, entry) &&
           await appendBoundaryStillMatches(sameIdentity, entry);
         if (grewOnly) retainVerifiedTail(sameIdentity, entry);
+        metadataOnlyRebases.delete(fileId);
         analysisRebases.delete(fileId);
         analysisPayloadRebases.delete(fileId);
         plans.push({
@@ -3042,7 +3700,7 @@ export async function updateClaudeUsageIndex(
         await appendPrefixStillMatches(sameIdentity, entry) &&
         await appendBoundaryStillMatches(sameIdentity, entry);
       if (append) retainVerifiedTail(sameIdentity, entry);
-      const rebaseChangedPayload = Boolean(
+      const rebaseChangedPayload = rebaseClass === 'empty-payload' || Boolean(
         rebasedAnalysis && !sameAnalysisPayload(sameIdentity, rebasedAnalysis),
       );
       const plannedKind: FilePlan['kind'] = append && !rebaseChangedPayload
@@ -3111,6 +3769,7 @@ export async function updateClaudeUsageIndex(
 
   const replaceWithFullAnalysisPlans = (): void => {
     plans.length = 0;
+    metadataOnlyRebases.clear();
     analysisRebases.clear();
     analysisPayloadRebases.clear();
     for (const entry of currentEntries) {
@@ -3135,23 +3794,6 @@ export async function updateClaudeUsageIndex(
       (previous.analyzeContent ? previous.analysisCutoffMs : undefined);
     const cutoffMovedBackward = priorAnalysisCutoffMs !== undefined &&
       analysisCutoffMs < priorAnalysisCutoffMs;
-    // A mid-file rewrite ('source' rebuild with a prior) stays bounded: the
-    // file itself is re-read in full, UUIDs it used to own are handed to the
-    // ownership restoration pass below, and two post-parse probes guard the
-    // rest — a moved first event changes the canonical order, and a newly
-    // claimed UUID owned by a later file changes first-owner dedup; either one
-    // falls back to the full rebuild. Measured on a 976-file, 1.58 GB
-    // history: one truncation cost 19.3 s of CPU and 976 body re-reads, and
-    // such rewrites happen many times a day; now it is 0.8 s and one read.
-    // A deletion needs no body re-reads: removeFile below drops the file's
-    // records and its stored contribution, UUIDs it owned are handed to the
-    // ownership restoration pass (a surviving twin that also carries them is
-    // re-read there, and only that twin), and the analysis leaves the append
-    // fast path — deletions.length === 0 is part of its condition — to be
-    // rebuilt in memory from the retained per-file contributions. Measured on
-    // a 976-file, 1.58 GB history: one delete cost 30.0 s of CPU and 975 body
-    // re-reads; now it is 1.0 s and re-reads only twins sharing its UUIDs,
-    // usually nothing.
     const unsafeSourceMutation = moves.length > 0;
     forcedFullAnalysisRebuild = cutoffMovedBackward || unsafeSourceMutation ||
       canonicalOrderChanged;
@@ -3183,8 +3825,13 @@ export async function updateClaudeUsageIndex(
         if (deletedIds.has(fileId)) continue;
         const prior = previous.files.get(fileId);
         if (!prior) continue;
-        const canRestoreOwnership = [...prior.analysisAllUuids]
-          .some((uuid) => removedOwnedUuids.has(uuid));
+        let canRestoreOwnership = false;
+        for (const uuid of prior.analysisAllUuids) {
+          if (removedOwnedUuids.has(uuid)) {
+            canRestoreOwnership = true;
+            break;
+          }
+        }
         if (!canRestoreOwnership) continue;
         const plannedIndex = plans.findIndex((plan) => plan.fileId === fileId);
         if (plannedIndex >= 0) {
@@ -3193,7 +3840,9 @@ export async function updateClaudeUsageIndex(
           // prefix. Promote that append so the claimant is replayed in full;
           // a plan that already re-reads the body needs nothing more.
           if (planned.kind !== 'append') continue;
+          metadataOnlyRebases.delete(fileId);
           analysisRebases.delete(fileId);
+          analysisPayloadRebases.delete(fileId);
           plans[plannedIndex] = {
             kind: 'rebuild',
             analysisReason: 'ownership',
@@ -3210,7 +3859,9 @@ export async function updateClaudeUsageIndex(
           !candidate.analysisHasUnboundedTimestamp) {
           continue;
         }
+        metadataOnlyRebases.delete(fileId);
         analysisRebases.delete(fileId);
+        analysisPayloadRebases.delete(fileId);
         plans.push({ kind: 'rebuild', analysisReason: 'ownership', entry, fileId, prior });
         changed.rebuild += 1;
       }
@@ -3241,7 +3892,7 @@ export async function updateClaudeUsageIndex(
   try {
     const agentTypeCache = new Map<string, string>();
     const workflowNameCache = new Map<string, string>();
-    const parseSelectedPlans = async (useFastUuidLayers: boolean): Promise<void> => {
+    const parseSelectedPlans = async (useLayeredUuids: boolean): Promise<void> => {
       const orderProbePlans = plans.filter((plan) =>
         plan.kind === 'rebuild' || (plan.prior?.firstTimestampMs ?? 0) === 0);
       let probedOrder: Awaited<ReturnType<typeof sortUsageFilesByEarliestTimestamp>> | undefined;
@@ -3256,14 +3907,39 @@ export async function updateClaudeUsageIndex(
           ? plan.prior!.firstTimestampMs
           : probedOrder?.timestampMsByPath.get(plan.entry.path) ?? 0;
       }
-      const analysisSeenUuids: Set<string> = useFastUuidLayers && previousAnalysisRuntime
-        ? new LayeredAnalysisSeenUuids(
-            previousAnalysisRuntime.uuidLayers,
-            analysisUuidAdditions,
-          )
-        : new Set<string>();
+      let analysisSeenUuids: Set<string>;
+      if (useLayeredUuids && previousAnalysisRuntime) {
+        let excludedUuids: Set<string> | undefined;
+        const excludeAll = (uuids: ReadonlySet<string> | undefined): void => {
+          if (!uuids || uuids.size === 0) return;
+          if (!excludedUuids) excludedUuids = new Set<string>();
+          for (const uuid of uuids) excludedUuids.add(uuid);
+        };
+        for (const file of deletions) excludeAll(file.analysis?.seenUuids);
+        for (const plan of plans) {
+          if (plan.kind === 'rebuild' && plan.prior) excludeAll(plan.prior.analysis?.seenUuids);
+        }
+        for (const fileId of analysisPayloadRebases) {
+          const prior = previous.files.get(fileId);
+          const rebased = analysisRebases.get(fileId);
+          if (!prior?.analysis) continue;
+          for (const uuid of prior.analysis.seenUuids) {
+            if (!rebased?.analysis?.seenUuids.has(uuid)) {
+              if (!excludedUuids) excludedUuids = new Set<string>();
+              excludedUuids.add(uuid);
+            }
+          }
+        }
+        analysisSeenUuids = new LayeredAnalysisSeenUuids(
+          previousAnalysisRuntime.uuidLayers,
+          analysisUuidAdditions,
+          excludedUuids,
+        );
+      } else {
+        analysisSeenUuids = new Set<string>();
+      }
       if (analyzeContent) {
-        if (!useFastUuidLayers) {
+        if (!useLayeredUuids || !previousAnalysisRuntime) {
           const excluded = new Set<string>([
             ...deletions.map((file) => file.fileId),
             ...plans.flatMap((plan) => plan.kind === 'rebuild' && plan.prior ? [plan.prior.fileId] : []),
@@ -3301,52 +3977,46 @@ export async function updateClaudeUsageIndex(
       }
     };
 
-    await parseSelectedPlans(fastAppendAnalysis);
+    const canUseLayeredUuids = Boolean(
+      analyzeContent && previousAnalysisRuntime && !forcedFullAnalysisRebuild,
+    );
+    await parseSelectedPlans(canUseLayeredUuids);
 
     // A lone append can stay incremental anywhere in the established file
     // order unless one of its new raw UUIDs also occurs in a later file. Such a
     // collision changes the full loader's first owner, so retry the analysis as
     // one globally ordered rebuild. The first tail read remains bounded and is
     // the evidence used to choose the safe path.
-    //
-    // A 'window' plan is an append too — the file only grew, it is re-read in
-    // full solely because its stored aggregate still counts an event that has
-    // since left the window. Its appended lines can carry UUIDs owned by a
-    // later file exactly like a plain append, so it is probed here as well;
-    // that probe is what allows it to skip the full rebuild in the first place.
     const windowRebasedAppends = parsedPlans.some(
       (plan) => plan.analysisReason === 'window',
     );
-    // A mid-file rewrite is probed like a 'window' append. Two order hazards
-    // decide: its first event moved, so its place in the canonical order may
-    // be wrong; or it now claims a UUID a later file owns, which the full
-    // loader resolves by scan order. Either one retries as a full rebuild.
     const sourceRebasedRebuilds = parsedPlans.some(
       (plan) => plan.analysisReason === 'source' && Boolean(plan.prior),
     );
-    // Ownership restoration can promote an append to a rebuild and replace
-    // its reason. Its first dated event can still move it past another owner,
-    // so check every prior file and let an order shift trigger the probe itself.
+    const ownershipRebuilds = parsedPlans.some(
+      (plan) => plan.analysisReason === 'ownership',
+    );
+    // An undated prefix (e.g. file-history-snapshot on line 1 of a brand-new
+    // Claude session) had zero analysis contribution at firstTimestampMs === 0;
+    // transitioning to its first dated event acts like a newly entered file
+    // rather than an unsafe order shift, so probe its UUIDs instead of forcing
+    // a full-corpus re-read.
     const orderShiftedPlan = !forcedFullAnalysisRebuild && parsedPlans.some(
       (plan) => plan.prior &&
-        plan.contribution.firstTimestampMs !== plan.prior.firstTimestampMs,
+        plan.contribution.firstTimestampMs !== plan.prior.firstTimestampMs &&
+        !isEmptyPriorOrderTransition(plan),
     );
-    // A deletion stays off the append fast path, which used to be the only
-    // place this probe ran. An earlier file can still append a UUID a later
-    // file owns; the in-memory rebuild cannot see that preemption.
     const deletionMixedWithBodyPlans = deletions.length > 0 && !forcedFullAnalysisRebuild;
     if ((fastAppendAnalysis || windowRebasedAppends || sourceRebasedRebuilds ||
-        orderShiftedPlan || deletionMixedWithBodyPlans) &&
+        ownershipRebuilds || orderShiftedPlan || deletionMixedWithBodyPlans) &&
       previousAnalysisRuntime && parsedPlans.length > 0) {
-      // Seeding with the order shift short-circuits the loop on purpose: the
-      // fallback it selects is the same full rebuild a later-owner collision
-      // would pick, so no distinct outcome is masked, only the scan.
       let laterOwnerCollision = orderShiftedPlan;
       for (const appended of parsedPlans) {
         if (laterOwnerCollision) break;
-        if (appended.kind === 'rebuild' && !appended.prior) {
-          // A brand-new file owns only UUIDs nobody else has: anything else can
-          // move ownership, which the full loader resolves by scan order.
+        if ((appended.kind === 'rebuild' && !appended.prior) ||
+          isEmptyPriorOrderTransition(appended)) {
+          // A brand-new file (or previously empty undated file) owns only UUIDs
+          // nobody else has: any collision can move ownership by scan order.
           for (const uuid of appended.analysisTouchedUuids) {
             if (previousAnalysisRuntime.firstUuidFileByUuid.has(uuid)) {
               laterOwnerCollision = true;
@@ -3409,7 +4079,61 @@ export async function updateClaudeUsageIndex(
     filesFailed: 0, bytesRead, linesParsed, bodyReads,
     readParseMs: performance.now() - started,
   });
-  const next = cloneIndexForCommit(previous);
+
+  const plannedFileIds = new Set(plans.map((plan) => plan.fileId));
+  const movedFileIds = new Set(moves.map((move) => move.prior.fileId));
+
+  // Capture prior values for only the records being modified when mutating in place
+  // so acceptedTailUsageDelta and appendCalibration stay exact without cloning Maps.
+  let priorSnapshot: ClaudeUsageIndex | PriorCommitSnapshot = previous;
+  if (mutateInPlace) {
+    const preMessages = new Set<string>();
+    const preDirect = new Set<string>();
+    const noteUsage = (value: IndexedRecord): void => {
+      const messageId = candidateMessageId(value);
+      if (messageId) preMessages.add(messageId);
+      else preDirect.add(directIdentity(value)!);
+    };
+    for (const metadata of metadataRetags) {
+      if (plannedFileIds.has(metadata.prior.fileId) || movedFileIds.has(metadata.prior.fileId)) {
+        continue;
+      }
+      for (const value of metadata.prior.usage.values()) noteUsage(value);
+    }
+    for (const deletion of deletions) {
+      for (const value of deletion.usage.values()) noteUsage(value);
+    }
+    for (const move of moves) {
+      if (plannedFileIds.has(move.prior.fileId)) continue;
+      for (const value of move.prior.usage.values()) noteUsage(value);
+    }
+    for (const plan of parsedPlans) {
+      if (plan.kind === 'append' && plan.prior) {
+        for (const [key, value] of plan.contribution.usage) {
+          const priorValue = plan.prior.usage.get(key);
+          if (priorValue === value) continue;
+          if (priorValue) noteUsage(priorValue);
+          noteUsage(value);
+        }
+      } else {
+        if (plan.prior) {
+          for (const value of plan.prior.usage.values()) noteUsage(value);
+        }
+        for (const value of plan.contribution.usage.values()) noteUsage(value);
+      }
+    }
+    priorSnapshot = capturePriorCommitSnapshot(previous, preMessages, preDirect);
+  }
+
+  // Snapshot pre-commit prior files for analysisPayloadRebases before mutating next.files.
+  const payloadRebasePriors = new Map<string, ClaudeUsageFileContribution>();
+  for (const fileId of analysisPayloadRebases) {
+    const prior = previous.files.get(fileId);
+    if (prior) payloadRebasePriors.set(fileId, prior);
+  }
+
+  const undoLog = mutateInPlace ? new MapUndoLog() : undefined;
+  const next = prepareIndexForCommit(previous, mutateInPlace, undoLog);
   next.timeZone = configuredTimeZone;
   next.timeKeyers = timeKeyers;
   pruneHourlyBuckets(next);
@@ -3427,7 +4151,7 @@ export async function updateClaudeUsageIndex(
   let aggregateMutations = timeZoneChanged ? next.visibleRecords.size : 0;
   const removeFile = (file: ClaudeUsageFileContribution): void => {
     next.files.delete(file.fileId);
-    affectedSessions.add(ClaudeDataLoader.parseSessionInfo(file.path).sessionId);
+    affectedSessions.add(removeSessionFile(next, file));
     for (const value of file.usage.values()) {
       const messageId = candidateMessageId(value);
       if (messageId) affectedMessages.add(messageId);
@@ -3440,7 +4164,7 @@ export async function updateClaudeUsageIndex(
   };
   const addFile = (file: ClaudeUsageFileContribution): void => {
     next.files.set(file.fileId, file);
-    affectedSessions.add(ClaudeDataLoader.parseSessionInfo(file.path).sessionId);
+    affectedSessions.add(addSessionFile(next, file));
     for (const value of file.usage.values()) {
       const messageId = candidateMessageId(value);
       if (messageId) affectedMessages.add(messageId);
@@ -3452,38 +4176,76 @@ export async function updateClaudeUsageIndex(
     }
   };
 
+  if (mutateInPlace && metadataOnlyRebases.size > 0) {
+    const savedCutoffs: Array<[ClaudeUsageFileContribution, UsageFileFingerprint, number]> = [];
+    for (const [fileId, entry] of metadataOnlyRebases) {
+      const existing = next.files.get(fileId);
+      if (!existing || !existing.analysis) continue;
+      savedCutoffs.push([existing, existing.fingerprint, existing.analysis.cutoffMs]);
+      existing.fingerprint = entry;
+      existing.analysis.cutoffMs = analysisCutoffMs;
+    }
+    if (savedCutoffs.length > 0) {
+      undoLog?.recordAction(() => {
+        for (const [file, fp, cutoff] of savedCutoffs) {
+          file.fingerprint = fp;
+          if (file.analysis) file.analysis.cutoffMs = cutoff;
+        }
+      });
+    }
+  } else {
+    for (const [fileId, entry] of metadataOnlyRebases) {
+      const existing = next.files.get(fileId);
+      if (!existing || !existing.analysis) continue;
+      next.files.set(fileId, {
+        ...existing,
+        path: entry.path,
+        fingerprint: entry,
+        analysis: { ...existing.analysis, cutoffMs: analysisCutoffMs },
+      });
+    }
+  }
   for (const [fileId, rebased] of analysisRebases) {
     next.files.set(fileId, rebased);
   }
-  const plannedFileIds = new Set(plans.map((plan) => plan.fileId));
-  const movedFileIds = new Set(moves.map((move) => move.prior.fileId));
   for (const metadata of metadataRetags) {
     if (plannedFileIds.has(metadata.prior.fileId) || movedFileIds.has(metadata.prior.fileId)) {
       continue;
     }
-    const rebased = analysisRebases.get(metadata.prior.fileId) ?? metadata.prior;
+    const rebased = next.files.get(metadata.prior.fileId) ?? metadata.prior;
     removeFile(metadata.prior);
     addFile(retagFileOrdering(rebased, metadata.entry));
   }
   for (const deletion of deletions) removeFile(deletion);
   for (const move of moves) {
-    if (plans.some((plan) => plan.fileId === move.prior.fileId)) continue;
+    if (plannedFileIds.has(move.prior.fileId)) continue;
     removeFile(move.prior);
     addFile(retagMovedFile(move.prior, move.entry));
   }
   for (const plan of parsedPlans) {
     if (plan.kind === 'append' && plan.prior) {
+      if (plan.prior.path !== plan.contribution.path) {
+        removeSessionFile(next, plan.prior);
+        addSessionFile(next, plan.contribution);
+      }
       next.files.set(plan.fileId, plan.contribution);
       affectedSessions.add(ClaudeDataLoader.parseSessionInfo(plan.contribution.path).sessionId);
       for (const [key, value] of plan.contribution.usage) {
-        if (plan.prior.usage.has(key)) continue;
+        const priorValue = plan.prior.usage.get(key);
+        if (priorValue === value) continue;
+        if (priorValue) {
+          const priorMessageId = candidateMessageId(priorValue);
+          if (priorMessageId) affectedMessages.add(priorMessageId);
+          else affectedDirect.add(directIdentity(priorValue)!);
+          removeCandidate(next, priorValue);
+        }
         const messageId = candidateMessageId(value);
         if (messageId) affectedMessages.add(messageId);
         else affectedDirect.add(directIdentity(value)!);
         addCandidate(next, value);
       }
       for (const [key, value] of plan.contribution.prompts) {
-        if (plan.prior.prompts.has(key)) continue;
+        if (plan.prior.prompts.get(key) === value) continue;
         aggregateMutations += setVisible(next, `prompt:${value.localKey}`, value.record);
       }
     } else {
@@ -3496,7 +4258,7 @@ export async function updateClaudeUsageIndex(
   }
   for (const messageId of affectedMessages) aggregateMutations += recomputeMessage(next, messageId);
   for (const identity of affectedDirect) aggregateMutations += recomputeDirectIdentity(next, identity);
-  const achievementUsageDelta = acceptedTailUsageDelta(previous, next, verifiedUsageTails,
+  const achievementUsageDelta = acceptedTailUsageDelta(priorSnapshot, next, verifiedUsageTails,
     affectedMessages, affectedDirect, achievementUsageWindow, completeUsageBaseline);
   for (const sessionId of affectedSessions) {
     refreshSessionTitle(next, sessionId);
@@ -3507,44 +4269,148 @@ export async function updateClaudeUsageIndex(
     }
   }
   recomputeDerivedRows(next);
+  if (mutateInPlace) next.copyOnWrite = emptyCopyOnWriteKeys(false);
   options.onStage?.('content-analysis', { aggregateMutations });
+
+  const hasAnalysisFileChanges = parsedPlans.length > 0 ||
+    analysisPayloadRebases.size > 0 || deletions.length > 0;
+  let canIncrementalAnalysis = Boolean(
+    analyzeContent && previousAnalysisRuntime && previous.contentAnalysis &&
+    !forcedFullAnalysisRebuild && !timeZoneChanged && previous.analyzeContent &&
+    moves.length === 0,
+  );
+  let skillHeadShrank = false;
+  let promptTailMayNeedRefill = false;
+  if (canIncrementalAnalysis && previousAnalysisRuntime && hasAnalysisFileChanges) {
+    const emptyAcc = newAnalysisAcc(analysisCutoffMs);
+    const checkTransition = (
+      fileId: string,
+      before: AnalysisAcc | null | undefined,
+      after: AnalysisAcc | null | undefined,
+      isPureAppend: boolean,
+    ): void => {
+      if (lostHiddenThinkingInTransition(before, after)) {
+        canIncrementalAnalysis = false;
+      }
+      if (!isPureAppend && before) {
+        if ((before.skillUses.length > 0) &&
+          previousAnalysisRuntime.skillHead.length >= ANALYSIS_SKILL_USE_LIMIT) {
+          skillHeadShrank = true;
+        }
+        if ((before.prompts.length > 0) &&
+          previousAnalysisRuntime.promptTail.length >= ANALYSIS_PROMPT_ACC_LIMIT &&
+          previousAnalysisRuntime.promptTail.some((entry) => entry.fileId === fileId)) {
+          promptTailMayNeedRefill = true;
+        }
+      }
+    };
+    for (const deletion of deletions) {
+      checkTransition(deletion.fileId, deletion.analysis, emptyAcc, false);
+    }
+    for (const [fileId, prior] of payloadRebasePriors) {
+      checkTransition(fileId, prior.analysis, analysisRebases.get(fileId)?.analysis ?? emptyAcc, false);
+    }
+    for (const plan of parsedPlans) {
+      const isPureAppend = plan.kind === 'append' && Boolean(plan.prior);
+      checkTransition(
+        plan.prior?.fileId ?? plan.fileId,
+        plan.prior?.analysis,
+        plan.contribution.analysis,
+        isPureAppend,
+      );
+    }
+    if (skillHeadShrank) canIncrementalAnalysis = false;
+  }
 
   if (!analyzeContent) {
     next.contentAnalysis = null;
-  } else if (fastAppendAnalysis && previousAnalysisRuntime && parsedPlans.length === 0) {
-    analysisRuntimeByIndex.set(next, {
-      ...previousAnalysisRuntime,
-      asOfDay: analysisAsOfDay,
-      cutoffMs: analysisCutoffMs,
-      merged: { ...previousAnalysisRuntime.merged, cutoffMs: analysisCutoffMs },
-    });
-    next.contentAnalysis = previous.contentAnalysis;
-  } else if (fastAppendAnalysis && previousAnalysisRuntime) {
-    // Ordinary appends touch only changed per-file contributions, affected
-    // calibration identities, and the already-bounded prompt/skill samples.
+  } else if (canIncrementalAnalysis && previousAnalysisRuntime && !hasAnalysisFileChanges) {
+    if (calibrationCutoffIsStable) {
+      analysisRuntimeByIndex.set(next, {
+        ...previousAnalysisRuntime,
+        asOfDay: analysisAsOfDay,
+        cutoffMs: analysisCutoffMs,
+        merged: { ...previousAnalysisRuntime.merged, cutoffMs: analysisCutoffMs },
+      });
+      next.contentAnalysis = previous.contentAnalysis;
+    } else {
+      const calibrationState = calibrationFromIndex(next, analysisCutoffMs);
+      const merged = { ...previousAnalysisRuntime.merged, cutoffMs: analysisCutoffMs };
+      const runtime: AnalysisRuntimeState = {
+        ...previousAnalysisRuntime,
+        asOfDay: analysisAsOfDay,
+        cutoffMs: analysisCutoffMs,
+        merged,
+        calibration: calibrationState.calibration,
+        calibrationOldestTimestampMs: calibrationState.oldestTimestampMs,
+      };
+      analysisRuntimeByIndex.set(next, runtime);
+      next.contentAnalysis = finalizeMaterializedAnalysis(runtime);
+    }
+  } else if (canIncrementalAnalysis && previousAnalysisRuntime) {
+    // Ordinary appends, new files, empty-prior order transitions, cutoff/window
+    // single-file expiries, and deletions touch only changed per-file
+    // contributions instead of rescanning the entire history.
+    const emptyAcc = newAnalysisAcc(analysisCutoffMs);
     const merged = cloneAnalysisAcc(previousAnalysisRuntime.merged);
-    const appended = new Map<string, AnalysisAcc>();
-    const addedFileIds: string[] = [];
+    const changedAnalyses = new Map<string, AnalysisAcc>();
+    const touchedToolIds = new Set<string>();
+    const removedOwnedUuids = new Set<string>();
+    let orderChangedInRuntime = deletions.length > 0;
+
+    const noteRemovedToolsAndUuids = (analysis: AnalysisAcc | null | undefined): void => {
+      if (!analysis) return;
+      for (const uuid of analysis.seenUuids) removedOwnedUuids.add(uuid);
+      for (const event of analysis.structuralEvents ?? []) {
+        if (event.kind !== 'command') touchedToolIds.add(event.toolId);
+      }
+    };
+
+    for (const deletion of deletions) {
+      if (deletion.analysis) {
+        addAppendAnalysisDelta(merged, deletion.analysis, emptyAcc);
+        noteRemovedToolsAndUuids(deletion.analysis);
+        changedAnalyses.set(deletion.fileId, emptyAcc);
+      }
+    }
+    for (const [fileId, prior] of payloadRebasePriors) {
+      const rebased = analysisRebases.get(fileId)?.analysis ?? emptyAcc;
+      if (prior.analysis) {
+        addAppendAnalysisDelta(merged, prior.analysis, rebased);
+        noteRemovedToolsAndUuids(prior.analysis);
+      }
+      for (const event of rebased.structuralEvents ?? []) {
+        if (event.kind !== 'command') touchedToolIds.add(event.toolId);
+      }
+      changedAnalyses.set(fileId, rebased);
+    }
     for (const plan of parsedPlans) {
       if (!plan.contribution.analysis) continue;
-      if (plan.prior?.analysis) {
+      if (plan.kind === 'append' && plan.prior?.analysis) {
         addAppendAnalysisDelta(merged, plan.prior.analysis, plan.contribution.analysis);
+        if (plan.contribution.firstTimestampMs !== plan.prior.firstTimestampMs) {
+          orderChangedInRuntime = true;
+        }
       } else {
-        // A file that just appeared has no prior contribution: its whole
-        // analysis is the delta.
-        addAppendAnalysisDelta(
-          merged,
-          newAnalysisAcc(analysisCutoffMs),
-          plan.contribution.analysis,
-        );
-        addedFileIds.push(plan.fileId);
+        if (plan.prior?.analysis) {
+          addAppendAnalysisDelta(merged, plan.prior.analysis, plan.contribution.analysis);
+          noteRemovedToolsAndUuids(plan.prior.analysis);
+          if (plan.replacedFileId && plan.replacedFileId !== plan.fileId) {
+            changedAnalyses.set(plan.replacedFileId, emptyAcc);
+            orderChangedInRuntime = true;
+          } else if (plan.contribution.firstTimestampMs !== plan.prior.firstTimestampMs) {
+            orderChangedInRuntime = true;
+          }
+        } else {
+          addAppendAnalysisDelta(merged, emptyAcc, plan.contribution.analysis);
+          orderChangedInRuntime = true;
+        }
       }
-      appended.set(plan.fileId, plan.contribution.analysis);
+      changedAnalyses.set(plan.fileId, plan.contribution.analysis);
+      for (const toolId of plan.analysisTouchedToolIds) touchedToolIds.add(toolId);
     }
-    // Ordering state is reused as is for pure appends — recomputing it would
-    // touch every historical file. New files have to take their place in the
-    // order, and that is metadata-only work: no body is re-read.
-    const orderedState: AnalysisRuntimeState = addedFileIds.length === 0
+
+    const orderedState: AnalysisRuntimeState = !orderChangedInRuntime
       ? previousAnalysisRuntime
       : (() => {
         const orderedFileIds = analysisFilesInOrder(next).map((file) => file.fileId);
@@ -3554,58 +4420,123 @@ export async function updateClaudeUsageIndex(
           filePositionById: new Map(orderedFileIds.map((fileId, at) => [fileId, at])),
         };
       })();
-    const promptTail = refreshedPromptTail(orderedState, appended);
-    const touchedToolIds = new Set<string>();
-    for (const plan of parsedPlans) {
-      for (const toolId of plan.analysisTouchedToolIds) touchedToolIds.add(toolId);
+
+    const hasNonAppendAnalysisChange = deletions.length > 0 ||
+      payloadRebasePriors.size > 0 ||
+      parsedPlans.some((plan) => plan.kind !== 'append' || !plan.prior);
+    if (hasNonAppendAnalysisChange) {
+      reorderCategoryBuckets(next, orderedState.orderedFileIds, merged);
     }
+
+    const promptTail = promptTailMayNeedRefill
+      ? refillPromptTailFromFiles(next, orderedState.orderedFileIds)
+      : refreshedPromptTail(orderedState, changedAnalyses);
     const structural = refreshedStructuralRuntime(
       orderedState,
       merged,
-      appended,
+      changedAnalyses,
       touchedToolIds,
+      mutateInPlace,
+      undoLog,
     );
     const skillHead = structural.skillHead;
     merged.prompts = promptTail.map((entry) => ({ ...entry.value }));
     applySkillHead(merged, skillHead);
     merged.seenUuids = new Set<string>();
     merged.cutoffMs = analysisCutoffMs;
-    const uuidLayers = compactUuidLayers([
-      ...previousAnalysisRuntime.uuidLayers,
-      ...(analysisUuidAdditions.size > 0 ? [analysisUuidAdditions] : []),
-    ]);
-    const firstUuidFileByUuid = analysisUuidAdditions.size > 0
-      ? new Map(previousAnalysisRuntime.firstUuidFileByUuid)
-      : previousAnalysisRuntime.firstUuidFileByUuid;
-    if (firstUuidFileByUuid instanceof Map) {
-      // With more than one appended file, ownership belongs to the file that
-      // comes first in the established order — not to whichever plan happened
-      // to be parsed first.
-      const appendedByOrder = [...parsedPlans].sort((left, right) =>
-        (orderedState.filePositionById.get(left.fileId) ?? 0) -
-        (orderedState.filePositionById.get(right.fileId) ?? 0));
-      const unassigned = new Set(analysisUuidAdditions);
-      for (const plan of appendedByOrder) {
-        if (unassigned.size === 0) break;
-        for (const uuid of plan.analysisTouchedUuids) {
-          if (!unassigned.delete(uuid)) continue;
-          firstUuidFileByUuid.set(uuid, plan.fileId);
+
+    // Remove UUIDs no longer owned by any changed/deleted file and add newly claimed ones.
+    const droppedUuids: string[] = [];
+    for (const uuid of removedOwnedUuids) {
+      if (!analysisUuidAdditions.has(uuid)) droppedUuids.push(uuid);
+    }
+
+    let uuidLayers: Set<string>[];
+    if (mutateInPlace) {
+      uuidLayers = previousAnalysisRuntime.uuidLayers;
+      if (droppedUuids.length > 0) {
+        for (const layer of uuidLayers) {
+          for (const uuid of droppedUuids) {
+            undoLog?.recordSetDelete(layer, uuid);
+            layer.delete(uuid);
+          }
         }
       }
-      // A UUID no appended file claims still needs an owner, as before.
-      for (const uuid of unassigned) {
-        firstUuidFileByUuid.set(uuid, parsedPlans[0]?.fileId ?? '');
+      if (analysisUuidAdditions.size > 0) {
+        if (uuidLayers.length === 1) {
+          for (const uuid of analysisUuidAdditions) {
+            undoLog?.recordSetAdd(uuidLayers[0], uuid);
+            uuidLayers[0].add(uuid);
+          }
+        } else {
+          uuidLayers = compactUuidLayers([...uuidLayers, analysisUuidAdditions]);
+        }
+      }
+    } else if (droppedUuids.length > 0) {
+      const droppedSet = new Set(droppedUuids);
+      const rebuilt = new Set<string>();
+      for (const layer of previousAnalysisRuntime.uuidLayers) {
+        for (const uuid of layer) {
+          if (!droppedSet.has(uuid)) rebuilt.add(uuid);
+        }
+      }
+      for (const uuid of analysisUuidAdditions) rebuilt.add(uuid);
+      uuidLayers = [rebuilt];
+    } else {
+      uuidLayers = compactUuidLayers([
+        ...previousAnalysisRuntime.uuidLayers,
+        ...(analysisUuidAdditions.size > 0 ? [analysisUuidAdditions] : []),
+      ]);
+    }
+
+    const needFirstUuidUpdate = droppedUuids.length > 0 || analysisUuidAdditions.size > 0;
+    const firstUuidFileByUuid = !needFirstUuidUpdate
+      ? previousAnalysisRuntime.firstUuidFileByUuid
+      : mutateInPlace
+        ? previousAnalysisRuntime.firstUuidFileByUuid
+        : new Map(previousAnalysisRuntime.firstUuidFileByUuid);
+    if (needFirstUuidUpdate) {
+      for (const uuid of droppedUuids) {
+        if (mutateInPlace) undoLog?.recordMap(firstUuidFileByUuid, uuid);
+        firstUuidFileByUuid.delete(uuid);
+      }
+      if (analysisUuidAdditions.size > 0) {
+        const plansByOrder = [...parsedPlans].sort((left, right) =>
+          (orderedState.filePositionById.get(left.fileId) ?? 0) -
+          (orderedState.filePositionById.get(right.fileId) ?? 0));
+        const unassigned = new Set(analysisUuidAdditions);
+        for (const plan of plansByOrder) {
+          if (unassigned.size === 0) break;
+          for (const uuid of plan.analysisTouchedUuids) {
+            if (!unassigned.delete(uuid)) continue;
+            if (mutateInPlace) undoLog?.recordMap(firstUuidFileByUuid, uuid);
+            firstUuidFileByUuid.set(uuid, plan.fileId);
+          }
+        }
+        for (const uuid of unassigned) {
+          if (mutateInPlace) undoLog?.recordMap(firstUuidFileByUuid, uuid);
+          firstUuidFileByUuid.set(uuid, parsedPlans[0]?.fileId ?? '');
+        }
       }
     }
-    const calibrationState = appendCalibration(
-      previous,
-      next,
-      previousAnalysisRuntime.calibration,
-      previousAnalysisRuntime.calibrationOldestTimestampMs,
-      affectedMessages,
-      affectedDirect,
-      analysisCutoffMs,
-    );
+
+    const canAppendCalibration = calibrationCutoffIsStable &&
+      deletions.length === 0 &&
+      parsedPlans.every((plan) =>
+        (plan.kind === 'append' && Boolean(plan.prior)) ||
+        (plan.kind === 'rebuild' && !plan.prior && !plan.replacedFileId));
+    const calibrationState = canAppendCalibration
+      ? appendCalibration(
+          priorSnapshot,
+          next,
+          previousAnalysisRuntime.calibration,
+          previousAnalysisRuntime.calibrationOldestTimestampMs,
+          affectedMessages,
+          affectedDirect,
+          analysisCutoffMs,
+        )
+      : calibrationFromIndex(next, analysisCutoffMs);
+
     const runtime: AnalysisRuntimeState = {
       asOfDay: analysisAsOfDay,
       cutoffMs: analysisCutoffMs,
@@ -3621,19 +4552,36 @@ export async function updateClaudeUsageIndex(
       toolEventsById: structural.toolEventsById,
       toolBucketsById: structural.toolBucketsById,
       firstToolResultByName: structural.firstToolResultByName,
-      toolContributorsByName: structural.toolContributorsByName,
     };
     analysisRuntimeByIndex.set(next, runtime);
     next.contentAnalysis = finalizeMaterializedAnalysis(runtime);
   } else {
     // Cold starts, unsafe source-order changes, explicit timezone changes, and
-    // cutoff crossings rebuild the materialized in-memory view. Timestamp
-    // frontiers keep refreshes between crossings on the append fast path.
+    // rare capped-skill/hidden-thinking regressions rebuild the materialized view.
     const runtime = buildAnalysisRuntimeState(next, analysisAsOfDay, analysisCutoffMs);
     analysisRuntimeByIndex.set(next, runtime);
     next.contentAnalysis = finalizeMaterializedAnalysis(runtime);
   }
 
+  // Record only files whose persisted representation actually changed (excluding
+  // metadata-only cutoffMs rebases) so callers can append compact deltas.
+  const upsertedPathSet = new Set<string>();
+  const removedPathSet = new Set<string>();
+  for (const plan of parsedPlans) upsertedPathSet.add(plan.contribution.path);
+  for (const fileId of analysisPayloadRebases) {
+    const file = next.files.get(fileId);
+    if (file) upsertedPathSet.add(file.path);
+  }
+  for (const move of moves) {
+    upsertedPathSet.add(move.entry.path);
+    if (move.prior.path !== move.entry.path) removedPathSet.add(move.prior.path);
+  }
+  for (const deletion of deletions) removedPathSet.add(deletion.path);
+  for (const upserted of upsertedPathSet) removedPathSet.delete(upserted);
+
+  if (undoLog) {
+    pendingInPlaceRollbacks.set(previous, undoLog);
+  }
   options.log?.(
     `incremental loader: bodies=${bodyReads}, bytes=${bytesRead}, ` +
     `lines=${linesParsed}, aggregate-mutations=${aggregateMutations}`,
@@ -3647,6 +4595,10 @@ export async function updateClaudeUsageIndex(
     records: returnedRecords,
     contentAnalysis: next.contentAnalysis,
     ...(achievementUsageDelta ? { achievementUsageDelta } : {}),
+    persistedChanges: {
+      upsertedPaths: [...upsertedPathSet],
+      removedPaths: [...removedPathSet],
+    },
     diagnostics: {
       filesDiscovered: manifest.entries.size,
       filesFailed: 0,

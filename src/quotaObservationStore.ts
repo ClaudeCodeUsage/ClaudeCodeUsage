@@ -1,14 +1,15 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import {
+  lstat,
   mkdir,
   open,
   readFile,
   readdir,
   rename,
-  stat,
   unlink,
 } from 'node:fs/promises';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import type { ProviderLimitSnapshot, UsageProvider } from './providers/providerTypes';
 import { acquireCodexIndexLease } from './providers/codex/codexIndexLease';
@@ -386,35 +387,49 @@ function latestBefore(
   capture: QuotaCapture,
   stableFingerprint: string,
 ): QuotaObservationV2 | undefined {
-  const eligible = observations
-    .filter((item) =>
-      item.provider === capture.provider &&
-      item.periodType === capture.periodType &&
-      item.observedAt <= capture.observedAt &&
-      item.accountFingerprint === stableFingerprint,
-    )
-    .sort((left, right) =>
-      left.observedAt - right.observedAt ||
-      left.windowId.localeCompare(right.windowId),
-    );
-  return eligible[eligible.length - 1];
+  let best: QuotaObservationV2 | undefined;
+  for (const item of observations) {
+    if (
+      item.provider !== capture.provider ||
+      item.periodType !== capture.periodType ||
+      item.observedAt > capture.observedAt ||
+      item.accountFingerprint !== stableFingerprint
+    ) {
+      continue;
+    }
+    if (
+      !best ||
+      item.observedAt > best.observedAt ||
+      (item.observedAt === best.observedAt && item.windowId.localeCompare(best.windowId) >= 0)
+    ) {
+      best = item;
+    }
+  }
+  return best;
 }
 
 function latestProviderPeriodBefore(
   observations: readonly QuotaObservationV2[],
   capture: QuotaCapture,
 ): QuotaObservationV2 | undefined {
-  const eligible = observations
-    .filter((item) =>
-      item.provider === capture.provider &&
-      item.periodType === capture.periodType &&
-      item.observedAt <= capture.observedAt,
-    )
-    .sort((left, right) =>
-      left.observedAt - right.observedAt ||
-      left.windowId.localeCompare(right.windowId),
-    );
-  return eligible[eligible.length - 1];
+  let best: QuotaObservationV2 | undefined;
+  for (const item of observations) {
+    if (
+      item.provider !== capture.provider ||
+      item.periodType !== capture.periodType ||
+      item.observedAt > capture.observedAt
+    ) {
+      continue;
+    }
+    if (
+      !best ||
+      item.observedAt > best.observedAt ||
+      (item.observedAt === best.observedAt && item.windowId.localeCompare(best.windowId) >= 0)
+    ) {
+      best = item;
+    }
+  }
+  return best;
 }
 
 function boundaryEvidence(
@@ -1101,8 +1116,9 @@ async function saveScopeLabelsAtomic(filePath: string, labels: readonly string[]
  * means the file was not rewritten since it was last read. */
 async function fileIdentity(filePath: string): Promise<string | null> {
   try {
-    const stats = await stat(filePath);
-    return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}`;
+    const stats = await lstat(filePath, { bigint: true });
+    if (stats.isSymbolicLink() || !stats.isFile()) return null;
+    return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
   } catch {
     return null;
   }
@@ -1198,8 +1214,11 @@ export class QuotaObservationRepository {
           now: this.now(),
         });
         if (compacted.observations.length < loaded.store.observations.length) {
+          this.snapshot = undefined;
           await saveQuotaObservationStoreAtomic(this.filePath, compacted);
         }
+        const identity = await fileIdentity(this.filePath);
+        this.snapshot = identity === null ? undefined : { identity, store: compacted };
         this.state = compacted;
         return cloneStore(compacted);
       } finally {
@@ -1230,6 +1249,22 @@ export class QuotaObservationRepository {
   ): Promise<QuotaObservationStoreV2> {
     return this.serialized(async () => {
       const shouldPersist = options.shouldPersist ?? (() => true);
+      if (!shouldPersist()) return cloneStore(this.state ?? createEmptyQuotaObservationStore());
+      const scopeLabels = options.scopeLabels ?? [];
+      if (scopeLabels.length === 0 && this.snapshot) {
+        const identity = await fileIdentity(this.filePath);
+        if (!shouldPersist()) return cloneStore(this.state ?? createEmptyQuotaObservationStore());
+        if (identity !== null && this.snapshot.identity === identity) {
+          const preview = mergeQuotaCaptures(this.snapshot.store, captures, {
+            salt: this.salt,
+            now: this.now(),
+          });
+          if (isDeepStrictEqual(preview, this.snapshot.store)) {
+            this.state = this.snapshot.store;
+            return cloneStore(this.snapshot.store);
+          }
+        }
+      }
       const lease = await acquireCodexIndexLease(this.filePath);
       try {
         if (!shouldPersist()) return cloneStore(this.state ?? createEmptyQuotaObservationStore());
@@ -1243,16 +1278,19 @@ export class QuotaObservationRepository {
           salt: this.salt,
           now: this.now(),
         });
-        if (JSON.stringify(next) !== JSON.stringify(current)) {
+        if (!isDeepStrictEqual(next, current)) {
+          this.snapshot = undefined;
           await saveQuotaObservationStoreAtomic(this.filePath, next);
         }
         // Labels belong to this successful response, not a later independent
         // write that could recreate a file removed by clear().
         try {
-          await this.writeScopeLabels(options.scopeLabels ?? [], shouldPersist);
+          await this.writeScopeLabels(scopeLabels, shouldPersist);
         } catch {
           // Naming shared scoped caps is best effort; observations remain valid.
         }
+        const identity = await fileIdentity(this.filePath);
+        this.snapshot = identity === null ? undefined : { identity, store: next };
         this.state = next;
         return cloneStore(next);
       } finally {
@@ -1293,6 +1331,7 @@ export class QuotaObservationRepository {
           observations,
         };
         if (clearAll || observations.length !== current.observations.length) {
+          this.snapshot = undefined;
           await saveQuotaObservationStoreAtomic(this.filePath, next);
         }
         if (clearAll) {
@@ -1301,13 +1340,15 @@ export class QuotaObservationRepository {
           // of having its new write deleted by a second lease acquisition.
           await purgeQuotaObservationAuxiliaries(this.filePath);
         }
-        if (scope.provider !== 'codex') {
+        if (scope.provider === undefined || scope.provider === 'claude') {
           // Scope names come only from Claude responses.
           await unlink(this.scopeLabelPath()).catch((error) => {
             if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
           });
           await purgeQuotaObservationAuxiliaries(this.scopeLabelPath());
         }
+        const identity = await fileIdentity(this.filePath);
+        this.snapshot = identity === null ? undefined : { identity, store: next };
         this.state = next;
         return cloneStore(next);
       } finally {

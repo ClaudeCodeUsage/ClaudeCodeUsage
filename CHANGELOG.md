@@ -6,6 +6,8 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-14
+
 ### Added
 
 - **French language support** — select `fr` or follow the VS Code display
@@ -24,6 +26,15 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- **Claude large-history memory, allocation churn, and disk I/O** — substantially reduces extension-host memory, per-refresh allocations, and disk writes on large Claude Code transcript histories:
+  - Compacts the persisted `claude-index-v1-<hmac>.json` base snapshot with gzip compression, in-file streaming deduplication, deduplicated UUID arrays, and omitted redundant lookup tables (reading older uncompressed checkpoints seamlessly), and appends only changed files to a sibling `.json.delta` log on live flushes instead of rewriting the full base file.
+  - Updates large internal index maps in place with transactional rollback protection, reuses incremental project/branch aggregates, keeps 30-day analysis cutoff expiries incremental, and stops new sessions that begin with `file-history-snapshot` from triggering full-corpus re-reads.
+  - Uses targeted single-path manifest refreshes on watcher events, coalesces focus-triggered saves, auto-terminates the idle Claude Worker thread after 15 seconds, and exposes `claudeCodeUsage.refreshInterval` and `claudeCodeUsage.fileWatchSeconds` directly in VS Code Settings (synchronized with the dashboard's Settings tab).
+  中文：全面优化大型 Claude Code 对话历史下的内存占用、刷新分配抖动与磁盘重写问题：压缩持久化基线索引（兼容旧版未压缩索引）并在实时刷新时仅向同级 `.json.delta` 增量日志追加变更文件而不再重写整份基线；主索引大映射改用可原子回滚的原地更新并复用增量项目/分支聚合，保持 30 天分析窗口过期增量更新，修复以 `file-history-snapshot` 开头的新会话触发全量重读的问题；文件监听改用定向单文件 stat、合并窗口聚焦落盘、空闲 15 秒后自动销毁 Claude 后台 Worker，并在 VS Code 原生设置中直接暴露 `claudeCodeUsage.refreshInterval` 与 `claudeCodeUsage.fileWatchSeconds`（与仪表盘设置双向同步）。
+- **Shared stores, Codex, and Antigravity I/O and worker reliability** — eliminates unnecessary background lock/fsync cycles and tightens multi-provider indexing safety:
+  - Caches unchanged `lstat` file identities in the achievement and quota observation stores (skipping no-op lease locks and fsyncs on 2-second watch ticks and 60-second warm polls), stops contended leases from recreating and fsyncing temp directories on every retry, preserves Claude scope labels when clearing Antigravity-only quota history, and replaces quadratic hot loops in quota matching and Codex 30-day hourly view aggregation.
+  - Auto-terminates idle Antigravity Worker threads after 15 seconds, fails closed on unexpected Worker exits across Claude/Codex/Antigravity, hardens atomic saves (`wx` + cleanup) and symlink/truncation guards, parallelizes Codex and Antigravity manifest probing, and applies `codex.fileWatchSeconds` and `antigravity.fileWatchSeconds` in place without reloading other providers.
+  中文：同步修复共享存储、Codex 与 Antigravity 中的同类高开销 I/O 与后台 Worker 可靠性问题：成就与额度存储新增未变更文件的 `lstat` 快速路径（消除 2 秒监听与 60 秒轮询中的无效加锁与 `fsync`），锁竞争等待不再反复创建并 `fsync` 临时目录，清理 Antigravity 额度历史时保留 Claude 共享作用域标签，并优化额度匹配与 Codex 30 天小时视图的聚合复杂度；Antigravity 空闲 Worker 15 秒后自动回收，补齐三端 Worker 异常退出处理与并发截断/符号链接防护，并将 Codex/Antigravity 监听间隔修改改为就地生效。
 - **Codex achievement pricing** — GPT-6.3 Astra now counts toward API-equivalent achievements and cost totals by reasoning effort. Previously earned badges keep their original price reference. ([@ramazansancar](https://github.com/ramazansancar))
   中文：Codex 的 API 等值金额成就及各推理档位的费用统计已包含 GPT-6.3 Astra。已获得的徽章保留原参考价版本。
 

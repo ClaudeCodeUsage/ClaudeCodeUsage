@@ -93,6 +93,7 @@ export class AntigravityProvider {
   private lastLimits: ProviderLimitSnapshot[] = [];
   private lastPrimaryLimit: ProviderLimitSnapshot | null = null;
   private lastQuotaErrorCode: string | undefined;
+  private lastPersistedQuotaObservedAt: number | undefined;
 
   constructor(
     private readonly options: AntigravityProviderOptions,
@@ -159,7 +160,7 @@ export class AntigravityProvider {
       if (quotaResult.limits.length > 0) {
         this.lastLimits = quotaResult.limits;
         this.lastPrimaryLimit = quotaResult.primary;
-        this.lastQuotaErrorCode = undefined;
+        this.lastQuotaErrorCode = quotaResult.errorCode;
       } else if (quotaResult.errorCode) {
         this.lastQuotaErrorCode = quotaResult.errorCode;
       }
@@ -170,8 +171,16 @@ export class AntigravityProvider {
         manual,
         cliPath: options.quotaCliPath ?? this.options.quotaCliPath,
       });
-      if (quotaResult.limits.length > 0 && sharing?.onQuotaFetched) {
-        await sharing.onQuotaFetched(quotaResult.limits).catch(() => undefined);
+      if (quotaResult.limits.length > 0 && !quotaResult.errorCode && sharing?.onQuotaFetched) {
+        const observedAt = quotaResult.limits.reduce((max, item) => Math.max(max, item.observedAt), 0);
+        if (observedAt !== this.lastPersistedQuotaObservedAt) {
+          try {
+            await sharing.onQuotaFetched(quotaResult.limits);
+            this.lastPersistedQuotaObservedAt = observedAt;
+          } catch {
+            // Quota history persistence is best effort.
+          }
+        }
       }
       return quotaResult;
     };
