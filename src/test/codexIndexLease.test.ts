@@ -8,6 +8,7 @@ import {
   rmdir,
   symlink,
   unlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -19,7 +20,10 @@ import {
   CodexIndexLeaseBusyError,
   CodexIndexLeaseCancelledError,
   acquireCodexIndexLease,
+  observeLease,
+  reapObservedLease,
 } from '../providers/codex/codexIndexLease';
+import { sweepOrphanedStorageArtifacts } from '../storageCleanup';
 
 async function writeLeaseOwner(
   lockPath: string,
@@ -311,6 +315,85 @@ test('release can be retried after a transient lock read failure', async () => {
     await rm(owner.path, { recursive: true, force: true });
     await rename(heldOwnerPath, owner.path);
     await lease.release();
+    await assert.rejects(readdir(lockPath), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an empty stale lock directory left by an interrupted release is reclaimed (#159)', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-codex-lease-empty-'));
+  try {
+    const targetPath = path.join(root, 'quota-observations-v2.json.coord');
+    const lockPath = `${targetPath}.lock`;
+    await mkdir(lockPath, { recursive: true });
+
+    // On Windows rename() onto an existing empty directory fails and falls
+    // through to observeLease/reapObservedLease (while POSIX rename() already
+    // replaces empty directories atomically). Verify both the grace-window
+    // protection and stale reaping directly across all platforms.
+    const now = Date.now();
+    const fresh = await observeLease(lockPath, now, 45_000, () => true);
+    assert.deepEqual(fresh, { emptyDir: true, stale: false });
+    assert.equal(await reapObservedLease(lockPath, fresh!), false);
+
+    // Once past the empty-dir grace window, the empty directory is judged stale
+    // and reaped via rmdir, unblocking lease acquisition.
+    const oldTime = new Date(now - 60_000);
+    await utimes(lockPath, oldTime, oldTime);
+    const stale = await observeLease(lockPath, now, 45_000, () => true);
+    assert.deepEqual(stale, { emptyDir: true, stale: true });
+    assert.equal(await reapObservedLease(lockPath, stale!), true);
+    await assert.rejects(readdir(lockPath), { code: 'ENOENT' });
+
+    // End-to-end acquisition over an old empty lock directory also succeeds cleanly.
+    await mkdir(lockPath, { recursive: true });
+    await utimes(lockPath, oldTime, oldTime);
+    const lease = await acquireCodexIndexLease(targetPath, {
+      now: () => now,
+      staleMs: 45_000,
+      timeoutMs: 0,
+    });
+    const owner = await readOnlyLeaseOwner(lockPath);
+    assert.ok(owner.contents.includes(String(process.pid)));
+    await lease.release();
+    await assert.rejects(readdir(lockPath), { code: 'ENOENT' });
+
+    // An old directory containing an unknown file is still never destroyed.
+    await mkdir(lockPath, { recursive: true });
+    await writeFile(path.join(lockPath, 'unknown'), 'keep', 'utf8');
+    await utimes(lockPath, oldTime, oldTime);
+    const unknownObserved = await observeLease(lockPath, now, 45_000, () => true);
+    assert.deepEqual(unknownObserved, { stale: false });
+    await assert.rejects(
+      acquireCodexIndexLease(targetPath, {
+        now: () => now,
+        staleMs: 45_000,
+        timeoutMs: 0,
+      }),
+      CodexIndexLeaseBusyError,
+    );
+    assert.equal(await readFile(path.join(lockPath, 'unknown'), 'utf8'), 'keep');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('storage cleanup reaps old empty coordination lock directories (#159)', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-sweep-empty-coord-'));
+  try {
+    const lockPath = path.join(root, 'quota-observations-v2.json.coord.lock');
+    await mkdir(lockPath, { recursive: true });
+    const now = Date.now();
+    const oldTime = new Date(now - 10 * 60_000);
+    await utimes(lockPath, oldTime, oldTime);
+
+    const swept = await sweepOrphanedStorageArtifacts(root, {
+      now,
+      minAgeMs: 5 * 60_000,
+      throttleMs: 0,
+    });
+    assert.equal(swept.removedDirs, 1);
     await assert.rejects(readdir(lockPath), { code: 'ENOENT' });
   } finally {
     await rm(root, { recursive: true, force: true });

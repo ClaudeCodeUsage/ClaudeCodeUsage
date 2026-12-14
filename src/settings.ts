@@ -59,6 +59,10 @@ export interface SettingDef {
   visible?: boolean;
   // An opt-in boolean is enabled only by an explicit true.
   optIn?: true;
+  // Also contributed in package.json so users can edit it in VS Code Settings
+  // while keeping globalState (`ccu.setting.<key>`) synchronized for dashboard
+  // settings and existing installations.
+  mirrorConfig?: true;
   // Dashboard visibility. Omitted settings are Claude-only; explicitly list
   // both providers for truly shared controls.
   providers?: SettingProvider[];
@@ -835,6 +839,7 @@ export const SETTINGS: SettingDef[] = [
     type: 'number',
     default: 60,
     storage: 'state',
+    mirrorConfig: true,
     group: 'data',
     label: 'Refresh interval (s)',
     min: 30,
@@ -845,6 +850,7 @@ export const SETTINGS: SettingDef[] = [
     type: 'enum',
     default: '2',
     storage: 'state',
+    mirrorConfig: true,
     group: 'data',
     label: 'Live refresh delay',
     help: 'Wait after the last local JSONL change before refreshing (quiet debounce; each new event restarts the delay). No API call is made; quota fetches are throttled separately. Off disables watching, and 60–300s is the lowest-CPU option for large histories.',
@@ -996,7 +1002,7 @@ export const OWNED_SETTING_GLOBAL_STATE_KEYS: readonly string[] = [
 
 /** Only these still-registered configuration keys may be updated through VS Code. */
 export const REGISTERED_CONFIGURATION_SETTING_KEYS: readonly string[] = SETTINGS
-  .filter((definition) => definition.storage === 'config')
+  .filter((definition) => definition.storage === 'config' || definition.mirrorConfig)
   .map((definition) => definition.key);
 
 /** Current and released keys inspected before a local-data clear. */
@@ -1199,6 +1205,39 @@ export class SettingsStore {
     return vscode.workspace.getConfiguration('claudeCodeUsage');
   }
 
+  private explicitMirroredConfigValue(def: SettingDef): boolean | number | string | undefined {
+    if (!def.mirrorConfig) return undefined;
+    const cfg = this.cfg();
+    const inspected = typeof cfg?.inspect === 'function' ? cfg.inspect<unknown>(def.key) : undefined;
+    const raw = inspected?.workspaceFolderValue ?? inspected?.workspaceValue ?? inspected?.globalValue;
+    if (raw === undefined) return undefined;
+    if (def.type === 'number') {
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+      return this.coerce(def, raw);
+    }
+    if (def.type === 'enum') {
+      if (typeof raw !== 'string') return undefined;
+      const allowed = def.enumValues ?? [];
+      return allowed.includes(raw) ? raw : undefined;
+    }
+    if (def.type === 'boolean') {
+      return typeof raw === 'boolean' ? raw : undefined;
+    }
+    return typeof raw === 'string' ? this.coerce(def, raw) : undefined;
+  }
+
+  /** Sync an external VS Code Settings edit for a mirrored key into globalState. Returns true if the effective value changed. */
+  async syncMirroredConfigurationChange(key: string): Promise<boolean> {
+    const def = BY_KEY.get(key);
+    if (!def || !def.mirrorConfig || def.storage !== 'state') return false;
+    const stateKey = STATE_PREFIX + def.key;
+    const current = this.context.globalState.get<unknown>(stateKey);
+    const next = this.explicitMirroredConfigValue(def);
+    if (current === next) return false;
+    await this.context.globalState.update(stateKey, next);
+    return true;
+  }
+
   /** Current value for a key (typed by the caller), with the catalog default. */
   get<T>(key: string): T {
     const def = BY_KEY.get(key);
@@ -1210,6 +1249,10 @@ export class SettingsStore {
     }
     if (def.storage === 'secret') {
       return (this.secretValues.get(def.key) ?? def.default) as unknown as T;
+    }
+    if (def.mirrorConfig) {
+      const mirrored = this.explicitMirroredConfigValue(def);
+      if (mirrored !== undefined) return mirrored as T;
     }
     const compatibleFormat = def.key === 'advice.apiFormat'
       ? this.context.globalState.get<unknown>(ADVICE_FORMAT_MIGRATION_KEY) : undefined;
@@ -1250,8 +1293,15 @@ export class SettingsStore {
         } else {
           const state = this.context.globalState;
           const before = state.get(STATE_PREFIX + key);
+          const cfg = def.mirrorConfig ? this.cfg() : undefined;
+          const beforeConfig = typeof cfg?.inspect === 'function' ? cfg.inspect(key)?.globalValue : undefined;
           await this.set(key, to);
-          undo.push(() => state.update(STATE_PREFIX + key, before));
+          undo.push(async () => {
+            await state.update(STATE_PREFIX + key, before);
+            if (cfg && typeof cfg.update === 'function') {
+              await cfg.update(key, beforeConfig, vscode.ConfigurationTarget.Global);
+            }
+          });
         }
       }
       return changes.length;
@@ -1293,6 +1343,12 @@ export class SettingsStore {
       }
     } else {
       await this.context.globalState.update(STATE_PREFIX + def.key, coerced);
+      if (def.mirrorConfig) {
+        const cfg = this.cfg();
+        if (typeof cfg?.update === 'function') {
+          await cfg.update(def.key, coerced, vscode.ConfigurationTarget.Global);
+        }
+      }
     }
   }
 
@@ -1309,6 +1365,13 @@ export class SettingsStore {
       this.secretValues.delete(def.key);
     } else {
       await this.context.globalState.update(STATE_PREFIX + def.key, undefined);
+      if (def.mirrorConfig) {
+        const cfg = this.cfg();
+        if (typeof cfg?.inspect === 'function' && typeof cfg?.update === 'function' &&
+            cfg.inspect(def.key)?.globalValue !== undefined) {
+          await cfg.update(def.key, undefined, vscode.ConfigurationTarget.Global);
+        }
+      }
     }
   }
 
@@ -1371,7 +1434,7 @@ export class SettingsStore {
       // plaintext migration source. Remove only this exact key.
       await this.context.globalState.update(STATE_PREFIX + def.key, undefined);
     }
-    if (def.storage === 'config') {
+    if (def.storage === 'config' || def.mirrorConfig) {
       await this.clearRegisteredConfigurationScopes(def.key);
     }
   }
@@ -1391,7 +1454,7 @@ export class SettingsStore {
         throw new Error('settings-local-data-clear:secret-postcondition-failed');
       }
       if (
-        definition.storage === 'config' &&
+        (definition.storage === 'config' || definition.mirrorConfig) &&
         this.explicitConfigurationScopes(definition.key).length > 0
       ) {
         throw new Error('settings-local-data-clear:configuration-postcondition-failed');

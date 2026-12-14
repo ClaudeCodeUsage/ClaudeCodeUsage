@@ -10,7 +10,7 @@ const DEFAULT_PENDING_LOCK_STALE_MS = 30 * 60_000;
 const PID_TEMP_PATTERNS: readonly RegExp[] = [
   /^codex-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
   /^antigravity-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
-  /^claude-index-v1(?:-[a-f0-9]+)?\.json\.tmp-(\d+)-[a-f0-9-]+$/,
+  /^claude-index-v1(?:-[a-f0-9]+)?\.json(?:\.delta)?\.tmp-(\d+)-[a-f0-9-]+$/,
   /^\.(?:quota-observations-v2|quota-scope-labels-v1)\.json\.(\d+)\.[a-f0-9]{12}\.tmp$/,
 ];
 const LOCK_PENDING_PATTERN = /^.*\.lock\.pending-[a-f0-9-]+$/;
@@ -89,7 +89,11 @@ async function reapDeadCoordinationLock(
 ): Promise<boolean> {
   try {
     const [owner, ...others] = await readdir(lockPath, { withFileTypes: true });
-    if (!owner?.isFile() || others.length !== 0 || !/^[a-f0-9-]{36}$/.test(owner.name)) return false;
+    if (!owner) {
+      await rmdir(lockPath);
+      return true;
+    }
+    if (!owner.isFile() || others.length !== 0 || !/^[a-f0-9-]{36}$/.test(owner.name)) return false;
     const ownerPath = path.join(lockPath, owner.name);
     const record = JSON.parse(await readFile(ownerPath, 'utf8')) as { pid: number; token: string };
     if (record.token !== owner.name || !Number.isInteger(record.pid) ||

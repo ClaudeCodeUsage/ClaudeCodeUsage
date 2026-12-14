@@ -51,7 +51,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `releaseRecap/` | 读取本地 Git 元数据，用纯函数计算版本范围和同期活动，管理命令流程、片尾预览与本地导出。 |
 | `claudeApiClient.ts` | 既有 Claude OAuth／额度请求及最近成功请求所用凭证的运行期单向身份信号；周节奏只读取该信号，不新增请求或凭证查询。另以只读方式为所选 Claude profile 当前持有的凭证派生同一信号，用于匹配其他窗口已核验的观测。 |
 | `dataLoader.ts` | 为精确兼容保留的 Claude 解析、校验、归因和内容分析 primitive。 |
-| `claudeIncrementalIndex.ts`、`claudeIndexStorage.ts`、`claudeIndexWorker.ts`、`claudeIndexClient.ts` | 生产环境 Claude per-file 增量索引（`P1c`）：append-tail 解析、精确跨文件 response 去重、受影响 group 聚合、原生 thinking／effort／`cost-state`／1h 缓存／subagent 提取、脱敏磁盘持久化（`claude-index-v1-<hmac>.json`）及独立 Worker 后台冷启动。 |
+| `claudeIncrementalIndex.ts`、`claudeIndexStorage.ts`、`claudeIndexWorker.ts`、`claudeIndexClient.ts` | 生产环境 Claude per-file 增量索引（`P1c`）：append-tail 解析、单文件流式预去重与精确跨文件 response 去重、可原子回滚的原地大映射更新、增量 30 天分析窗口过期、原生 thinking／effort／`cost-state`／1h 缓存／subagent 提取、gzip 压缩基线与 `.json.delta` 增量脱敏磁盘持久化（`claude-index-v1-<hmac>.json`）及空闲自动销毁的独立 Worker 后台冷启动。 |
 | `claudeQuotaBurn.ts`、`claudeUiCopy.ts` | 纯内存 5 小时窗口燃烧速率／撞墙倒计时估算与 Claude 诊断／官方额度 9 语言本地化文案。 |
 | `achievements.ts`、`achievementSnapshot.ts`、`achievementCalendar.ts`、`achievementHours.ts` | 带版本的规则与数值 Token／日／周／小时证据；`codexAchievementCalendarProjection` 先解析全清单祖先关系，再选择有见证的日期，区分正向子集与全清单完整性。 |
 | `achievementActivity.ts`、`achievementIcons.ts`、`achievementShare.ts` | 白名单内的主动本地行为枚举、随插件打包的徽章查找与明确触发的自包含 SVG 导出。 |

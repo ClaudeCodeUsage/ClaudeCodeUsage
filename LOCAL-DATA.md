@@ -107,19 +107,22 @@ you select. The extension does not upload them or remove them when clearing loca
 ## Claude index, dashboard restore, and session drawer (2.6.0)
 
 Claude stores a rebuildable schema-1 checkpoint in VS Code extension global
-storage as `claude-index-v1-<hmac>.json`. The filename binds the resolved source
-directory to a machine-local salt. Within the checkpoint, per-file HMAC keys
+storage as `claude-index-v1-<hmac>.json` (gzip-compressed, with backward-compatible
+reading of earlier uncompressed checkpoints) and appends incremental file updates
+to a sibling `claude-index-v1-<hmac>.json.delta` NDJSON log before compacting
+back into the base checkpoint. The filename binds the resolved source
+directory to a machine-local salt. Within the checkpoint and delta log, per-file HMAC keys
 identify source contributions. The serializer retains filesystem fingerprints,
 byte offsets, numeric usage and timing, structural analysis, and selected
 sanitized labels such as model and branch names. Prompt markers retain offsets,
 timestamps, and optional branch labels. Raw file paths, working directories,
-conversation titles, and prompt and response bodies stay out of this file.
+conversation titles, and prompt and response bodies stay out of both files.
 Archived logs older than 35 days omit analysis UUID arrays when their events
 are outside the active analysis window. Live appends update in memory and
-checkpoint at most once per 30 seconds, with a final flush on host shutdown.
+checkpoint incrementally at most once per 30 seconds, with a final flush on host shutdown.
 The Worker checks the checkpoint against the live source manifest and analysis
-configuration before reuse. Rebuild and Clear All operate on extension-owned
-derived data and leave the provider logs in place.
+configuration before reuse, and terminates after 15 seconds of idle time. Rebuild and Clear All operate on extension-owned
+derived data (including sibling `.json.delta` and interrupted `.tmp-*` files) and leave the provider logs in place.
 
 The host's in-memory `uiStateMirror` accepts the current provider and tab,
 a validated global date range, the Workspaces subview, constrained session

@@ -156,8 +156,8 @@ export const LEGACY_ADVICE_LOCAL_STATE_KEYS: readonly string[] = [
 
 export const LOCAL_DATA_ACTION_TARGETS: Record<LocalDataAction, readonly string[]> = {
   'rebuild-claude-index': [
-    'globalStorageUri/claude-index-v1-<fingerprint>.json',
-    'exact claude-index-v1-*.json.tmp-<pid>-<uuid> interrupted-write files',
+    'globalStorageUri/claude-index-v1-<fingerprint>.json (and sibling .json.delta incremental log)',
+    'exact claude-index-v1-*.json(.delta).tmp-<pid>-<uuid> interrupted-write files',
     'runtime Claude derived views (then rebuilt from read-only source logs)',
   ],
   'rebuild-codex-index': [

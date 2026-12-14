@@ -14,6 +14,7 @@ import { formatHourLabel, rollingDayKeysFromDayKey } from '../../dateKeys';
 import {
   CODEX_ROLLING_HOURLY_DAYS,
   CodexDailySlice,
+  CodexHourlySlice,
   CODEX_PERIOD_LINEAGE_VERSION,
   codexPeriodFitsAggregate,
 } from './codexPeriodIndex';
@@ -423,23 +424,40 @@ function fallbackPeriodSlice(total: ProviderTokenCounts): CodexDailySlice {
  * a conservative temporary fallback until the zone-aware sidecar is rebuilt;
  * it preserves totals without pretending to know model/day attribution.
  */
+let activePeriodSliceCache: {
+  timeZone: string;
+  entries: Map<CodexFileAggregate, Array<[string, CodexDailySlice]>>;
+} | null = null;
+
 function periodSlicesForFile(
   file: CodexFileAggregate,
   timeZone: string,
   configuredZoneOnly = false,
 ): Array<[string, CodexDailySlice]> {
+  const cache = !configuredZoneOnly && activePeriodSliceCache?.timeZone === timeZone
+    ? activePeriodSliceCache.entries
+    : null;
+  if (cache) {
+    const cached = cache.get(file);
+    if (cached) return cached;
+  }
+  let result: Array<[string, CodexDailySlice]>;
   if (
     file.period?.timeZone === timeZone &&
     (file.period.lineageVersion === undefined ||
       file.period.lineageVersion === CODEX_PERIOD_LINEAGE_VERSION) &&
     codexPeriodFitsAggregate(file.period, file.total)
   ) {
-    return Object.entries(file.period.days);
+    result = Object.entries(file.period.days);
+  } else if (configuredZoneOnly && timeZone !== 'UTC') {
+    result = [];
+  } else {
+    result = Object.entries(file.byDay)
+      .filter(([day]) => /^\d{4}-\d{2}-\d{2}$/.test(day))
+      .map(([day, total]) => [day, fallbackPeriodSlice(total)]);
   }
-  if (configuredZoneOnly && timeZone !== 'UTC') return [];
-  return Object.entries(file.byDay)
-    .filter(([day]) => /^\d{4}-\d{2}-\d{2}$/.test(day))
-    .map(([day, total]) => [day, fallbackPeriodSlice(total)]);
+  cache?.set(file, result);
+  return result;
 }
 
 function ratio(numerator: number, denominator: number): number {
@@ -783,56 +801,85 @@ function monthlyRows(
     });
 }
 
-function hourlyRows(
+function hourlyRowsByDay(
   files: CodexFileAggregate[],
-  day: string,
+  days: readonly string[],
   timeZone: string,
-): CodexHourlyUsageView[] {
-  const hours = new Map<
+): Map<string, CodexHourlyUsageView[]> {
+  const allowedDays = new Set(days);
+  const byDay = new Map<
     string,
-    {
-      tokens: ProviderTokenCounts;
-      models: Map<string, ProviderTokenCounts>;
-      threads: Set<string>;
-    }
+    Map<
+      string,
+      {
+        tokens: ProviderTokenCounts;
+        models: Map<string, ProviderTokenCounts>;
+        threads: Set<string>;
+      }
+    >
   >();
-  for (const file of files) {
-    if (!file.today || file.today.timeZone !== timeZone) {
-      continue;
-    }
-    const slices =
-      file.today.windowDays === CODEX_ROLLING_HOURLY_DAYS && file.today.days
-        ? file.today.days[day] ?? {}
-        : file.today.day === day
-          ? file.today.hours
-          : {};
+  const addDaySlices = (
+    day: string,
+    slices: Record<string, CodexHourlySlice>,
+    sessionKey: string,
+  ): void => {
+    let hours = byDay.get(day);
     for (const [hour, slice] of Object.entries(slices)) {
       if (!/^(?:[01]\d|2[0-3])$/.test(hour)) {
         continue;
       }
-      const row = hours.get(hour) ?? {
-        tokens: zeroTokens(),
-        models: new Map<string, ProviderTokenCounts>(),
-        threads: new Set<string>(),
-      };
+      if (!hours) {
+        hours = new Map();
+        byDay.set(day, hours);
+      }
+      let row = hours.get(hour);
+      if (!row) {
+        row = {
+          tokens: zeroTokens(),
+          models: new Map<string, ProviderTokenCounts>(),
+          threads: new Set<string>(),
+        };
+        hours.set(hour, row);
+      }
       addTokens(row.tokens, slice.total);
       addBuckets(row.models, slice.byModel, slice.total);
-      row.threads.add(file.session.sessionKey);
-      hours.set(hour, row);
+      row.threads.add(sessionKey);
+    }
+  };
+  for (const file of files) {
+    if (!file.today || file.today.timeZone !== timeZone) {
+      continue;
+    }
+    const sessionKey = file.session.sessionKey;
+    if (file.today.windowDays === CODEX_ROLLING_HOURLY_DAYS && file.today.days) {
+      for (const [day, slices] of Object.entries(file.today.days)) {
+        if (allowedDays.has(day) && slices) {
+          addDaySlices(day, slices, sessionKey);
+        }
+      }
+    } else if (allowedDays.has(file.today.day)) {
+      addDaySlices(file.today.day, file.today.hours, sessionKey);
     }
   }
-  return [...hours.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([hour, row]) => {
-      const total = metrics(row.tokens);
-      return {
-        hour,
-        label: formatHourLabel(hour),
-        total,
-        apiEquivalent: apiEquivalentForBuckets(row.models, total.processed),
-        threads: row.threads.size,
-      };
-    });
+  const result = new Map<string, CodexHourlyUsageView[]>();
+  for (const [day, hours] of byDay.entries()) {
+    result.set(
+      day,
+      [...hours.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([hour, row]) => {
+          const total = metrics(row.tokens);
+          return {
+            hour,
+            label: formatHourLabel(hour),
+            total,
+            apiEquivalent: apiEquivalentForBuckets(row.models, total.processed),
+            threads: row.threads.size,
+          };
+        }),
+    );
+  }
+  return result;
 }
 
 function rollingDailyRows(
@@ -1199,8 +1246,14 @@ export function buildCodexUsageView(
   snapshot: CodexProviderSnapshot,
   now: number = Date.now(),
 ): CodexUsageView {
-  const recent = recentTaskFiles(snapshot.files);
   const periodCoverage = snapshot.coverage.period;
+  const previousPeriodSliceCache = activePeriodSliceCache;
+  activePeriodSliceCache = {
+    timeZone: periodCoverage.timeZone,
+    entries: new Map(),
+  };
+  try {
+  const recent = recentTaskFiles(snapshot.files);
   const last7DayKeys = rollingDayKeysFromDayKey(periodCoverage.asOfDay, 7);
   const last30DayKeys = rollingDayKeysFromDayKey(periodCoverage.asOfDay, 30);
   const hourlyCoverage = snapshot.hourlyCoverage ??
@@ -1306,9 +1359,14 @@ export function buildCodexUsageView(
   const allTime = scope(snapshot.files, aggregateIndexIncomplete);
   const allTimeDaily = dailyRows(snapshot.files, periodCoverage.timeZone);
   const daily = allTimeDaily.slice(0, MAX_DAILY_ROWS);
+  const hourlyByDay = hourlyRowsByDay(
+    snapshot.files,
+    [...last30DayKeys, periodCoverage.asOfDay],
+    periodCoverage.timeZone,
+  );
   const last30DaysHourlyByDay = Object.fromEntries(
     last30DayKeys.flatMap((day) => {
-      const rows = hourlyRows(snapshot.files, day, periodCoverage.timeZone);
+      const rows = hourlyByDay.get(day) ?? [];
       return rows.length > 0 || (hourlyCoverage.days[day]?.totalFiles ?? 0) > 0
         ? [[day, rows]]
         : [];
@@ -1353,11 +1411,7 @@ export function buildCodexUsageView(
   const view:CodexUsageView = {
     today: todayScope,
     currentManifestVerified: snapshot.currentManifestVerified === true,
-    todayHourly: hourlyRows(
-      snapshot.files,
-      periodCoverage.asOfDay,
-      periodCoverage.timeZone,
-    ),
+    todayHourly: hourlyByDay.get(periodCoverage.asOfDay) ?? [],
     todayCoverage: snapshot.coverage.today,
     last30DaysHourlyByDay,
     hourlyCoverage,
@@ -1489,4 +1543,7 @@ export function buildCodexUsageView(
   const { files, coverage, currentManifestVerified } = snapshot;
   historySources.set(view, { files, coverage, currentManifestVerified });
   return view;
+  } finally {
+    activePeriodSliceCache = previousPeriodSliceCache;
+  }
 }

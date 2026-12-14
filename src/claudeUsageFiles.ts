@@ -101,6 +101,57 @@ export async function scanUsageManifest(
   };
 }
 
+/**
+ * Targeted manifest refresh for file-watcher batches: stats only the reported
+ * `.jsonl` paths instead of walking and statting the entire history tree.
+ */
+export async function refreshManifestForPaths(
+  previous: UsageManifest,
+  changedPaths: ReadonlySet<string>,
+  io: UsageFileSystem = DEFAULT_USAGE_FILE_SYSTEM,
+): Promise<UsageManifest> {
+  const started = performance.now();
+  const entries = new Map<string, UsageFileFingerprint>(previous.entries);
+  let nextDiscoveryIndex = 0;
+  for (const entry of entries.values()) {
+    if (entry.discoveryIndex >= nextDiscoveryIndex) {
+      nextDiscoveryIndex = entry.discoveryIndex + 1;
+    }
+  }
+  const paths = [...changedPaths].filter((filePath) => filePath.endsWith('.jsonl'));
+  const results = await mapWithConcurrency(paths, 8, async (filePath) => {
+    try {
+      const fileStat = await io.stat(filePath);
+      if (!fileStat.isFile()) return { filePath, fingerprint: null };
+      const hasStableIdentity = fileStat.dev > 0 && fileStat.ino > 0;
+      const existing = entries.get(filePath);
+      return {
+        filePath,
+        fingerprint: {
+          path: filePath,
+          size: fileStat.size,
+          mtimeMs: fileStat.mtimeMs,
+          discoveryIndex: existing ? existing.discoveryIndex : nextDiscoveryIndex++,
+          dev: hasStableIdentity ? fileStat.dev : undefined,
+          ino: hasStableIdentity ? fileStat.ino : undefined,
+        } satisfies UsageFileFingerprint,
+      };
+    } catch (error) {
+      if (isMissingPathError(error)) return { filePath, fingerprint: null };
+      throw error;
+    }
+  });
+  for (const { filePath, fingerprint } of results) {
+    if (fingerprint) entries.set(filePath, fingerprint);
+    else entries.delete(filePath);
+  }
+  return {
+    entries,
+    scannedAtMs: Date.now(),
+    scanDurationMs: performance.now() - started,
+  };
+}
+
 export function sameFingerprint(
   a: UsageFileFingerprint,
   b: UsageFileFingerprint,

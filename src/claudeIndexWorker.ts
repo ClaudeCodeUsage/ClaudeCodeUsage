@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { parentPort } from 'node:worker_threads';
 
 import {
+  appendClaudeIndexDelta,
+  claudeFileStorageKey,
   collectClaudeRuntimeHints,
   loadClaudeIndex,
   restoreClaudeIndexFromDisk,
@@ -89,6 +92,7 @@ export async function runClaudeWorkerRefresh(
       analyzeContent: request.analyzeContent,
       windowDays: request.windowDays,
       manifest,
+      mutateInPlace: true,
       achievementUsageWindow: request.achievementUsageWindow,
       beforeBodyReads: async () => {
         if (runtime.isCancelled()) {
@@ -107,6 +111,13 @@ export async function runClaudeWorkerRefresh(
     }
 
     const persistedIndex = serializeClaudeIndexV1(updated.index, request.salt);
+    const loadedHeaderCompatible = Boolean(
+      loaded &&
+        loaded.salt === request.salt &&
+        loaded.timeZone === updated.index.timeZone &&
+        loaded.analyzeContent === updated.index.analyzeContent &&
+        loaded.windowDays === updated.index.windowDays,
+    );
     const shouldSave =
       updated.diagnostics.filesFailed === 0 &&
       (!loaded ||
@@ -117,8 +128,34 @@ export async function runClaudeWorkerRefresh(
         matchedFromDisk !== manifest.entries.size);
     let savedToDisk = false;
     if (shouldSave) {
-      await saveClaudeIndexAtomic(request.indexPath, persistedIndex);
-      savedToDisk = true;
+      if (loaded && loadedHeaderCompatible && updated.persistedChanges) {
+        const manifestKeys = new Set<string>();
+        for (const filePath of manifest.entries.keys()) {
+          manifestKeys.add(claudeFileStorageKey(filePath, request.salt));
+        }
+        const removedKeys = Object.keys(loaded.files).filter((key) => !manifestKeys.has(key));
+        const deltaStatus = await appendClaudeIndexDelta(
+          request.indexPath,
+          updated.index,
+          request.salt,
+          {
+            upsertedPaths: updated.persistedChanges.upsertedPaths,
+            removedPaths: updated.persistedChanges.removedPaths,
+            removedKeys,
+          },
+        );
+        if (deltaStatus === 'appended') {
+          if (loaded.baseId) persistedIndex.baseId = loaded.baseId;
+          savedToDisk = true;
+        }
+      }
+      if (!savedToDisk) {
+        if (!persistedIndex.baseId) persistedIndex.baseId = randomUUID();
+        await saveClaudeIndexAtomic(request.indexPath, persistedIndex);
+        savedToDisk = true;
+      }
+    } else if (loadedHeaderCompatible && loaded?.baseId) {
+      persistedIndex.baseId = loaded.baseId;
     }
 
     const result: ClaudeWorkerResult = {

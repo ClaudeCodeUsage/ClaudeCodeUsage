@@ -19,6 +19,7 @@ export interface CodexWorkerLike {
     listener: (message: CodexWorkerMessage) => void,
   ): this;
   on(event: 'error', listener: (error: Error) => void): this;
+  on(event: 'exit', listener: (code: number) => void): this;
   terminate(): Promise<number> | number;
 }
 
@@ -104,7 +105,11 @@ export class CodexIndexClient {
       finishing: false,
       profile: input.profile ?? 'background',
     };
-    worker.postMessage({ type: 'refresh', requestId, ...input });
+    try {
+      worker.postMessage({ type: 'refresh', requestId, ...input });
+    } catch {
+      this.handleWorkerFailure(worker);
+    }
     return promise;
   }
 
@@ -113,10 +118,14 @@ export class CodexIndexClient {
       return;
     }
     this.active.cancelSent = true;
-    this.worker.postMessage({
-      type: 'cancel',
-      requestId: this.active.requestId,
-    });
+    try {
+      this.worker.postMessage({
+        type: 'cancel',
+        requestId: this.active.requestId,
+      });
+    } catch {
+      this.handleWorkerFailure(this.worker);
+    }
   }
 
   async whenIdle(): Promise<void> {
@@ -172,7 +181,8 @@ export class CodexIndexClient {
     }
     const worker = this.workerFactory();
     worker.on('message', (message) => this.handleMessage(message));
-    worker.on('error', () => this.handleWorkerFailure());
+    worker.on('error', () => this.handleWorkerFailure(worker));
+    worker.on('exit', () => this.handleWorkerFailure(worker));
     this.worker = worker;
     return worker;
   }
@@ -230,7 +240,8 @@ export class CodexIndexClient {
     }
   }
 
-  private handleWorkerFailure(): void {
+  private handleWorkerFailure(worker?: CodexWorkerLike): void {
+    if (worker && this.worker !== worker) return;
     const active = this.active;
     if (!active || active.finishing) return;
     active.finishing = true;

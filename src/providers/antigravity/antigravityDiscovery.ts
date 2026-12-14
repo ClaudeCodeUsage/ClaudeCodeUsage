@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { mapWithConcurrency } from '../../claudeUsageFiles';
 
 export interface AntigravityDiscoveredFile {
   /** Pseudonymous HMAC file key persisted in index (never contains fs paths). */
@@ -97,36 +98,41 @@ export async function scanAntigravityManifest(
       continue;
     }
 
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-      if (entry.name.startsWith('.')) continue;
-
+    const candidates = entries.filter(
+      (entry) => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.'),
+    );
+    const probed = await mapWithConcurrency(candidates, 8, async (entry) => {
       const convDir = path.join(rootReal, entry.name);
       const transcriptPath = path.join(convDir, ...TRANSCRIPT_RELATIVE_SEGMENTS);
       try {
         const fileStat = await lstat(transcriptPath);
-        if (!fileStat.isFile() || fileStat.isSymbolicLink()) continue;
+        if (!fileStat.isFile() || fileStat.isSymbolicLink()) return null;
         const fileReal = await realpath(transcriptPath);
-        if (!isInsideRoot(fileReal, rootReal)) continue;
-        if (seenRealPaths.has(fileReal)) continue;
-        seenRealPaths.add(fileReal);
-
-        const sessionKey = hmacKey(salt, ['antigravity-session-v1', entry.name]);
-        const fileKey = hmacKey(salt, ['antigravity-file-v1', rootReal, entry.name]);
-        persistable[fileKey] = true;
-        files.push({
-          fileKey,
-          sessionKey,
-          shortId: sessionKey.slice(0, 8),
-          fsPath: fileReal,
-          size: fileStat.size,
-          mtimeMs: fileStat.mtimeMs,
-          ino: fileStat.ino,
-          dev: fileStat.dev,
-        });
+        if (!isInsideRoot(fileReal, rootReal)) return null;
+        return { name: entry.name, fileReal, fileStat };
       } catch {
         // Missing or unreadable transcript directory/file is skipped gracefully.
+        return null;
       }
+    });
+
+    for (const item of probed) {
+      if (!item || seenRealPaths.has(item.fileReal)) continue;
+      seenRealPaths.add(item.fileReal);
+
+      const sessionKey = hmacKey(salt, ['antigravity-session-v1', item.name]);
+      const fileKey = hmacKey(salt, ['antigravity-file-v1', rootReal, item.name]);
+      persistable[fileKey] = true;
+      files.push({
+        fileKey,
+        sessionKey,
+        shortId: sessionKey.slice(0, 8),
+        fsPath: item.fileReal,
+        size: item.fileStat.size,
+        mtimeMs: item.fileStat.mtimeMs,
+        ino: item.fileStat.ino,
+        dev: item.fileStat.dev,
+      });
     }
   }
 

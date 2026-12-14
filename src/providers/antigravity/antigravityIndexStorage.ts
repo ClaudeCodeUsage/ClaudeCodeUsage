@@ -50,11 +50,24 @@ export function validateAntigravityIndex(raw: unknown): AntigravityIndexV1 | nul
         (agg.projectKey !== null && !isProjectDigest(agg.projectKey)))) ||
       typeof agg.sessionKey !== 'string' ||
       typeof agg.size !== 'number' ||
+      typeof agg.mtimeMs !== 'number' ||
+      typeof agg.ino !== 'number' ||
       typeof agg.byteOffset !== 'number' ||
       !agg.total ||
       typeof agg.total !== 'object' ||
+      Array.isArray(agg.total) ||
+      !agg.models ||
+      typeof agg.models !== 'object' ||
+      Array.isArray(agg.models) ||
+      !agg.efforts ||
+      typeof agg.efforts !== 'object' ||
+      Array.isArray(agg.efforts) ||
+      !agg.qualityFlags ||
+      typeof agg.qualityFlags !== 'object' ||
+      Array.isArray(agg.qualityFlags) ||
       !agg.utcHours ||
-      typeof agg.utcHours !== 'object'
+      typeof agg.utcHours !== 'object' ||
+      Array.isArray(agg.utcHours)
     ) {
       return null;
     }
@@ -78,7 +91,12 @@ export async function loadAntigravityIndex(indexPath: string): Promise<Antigravi
     let parsed: unknown;
     try {
       const opened = await handle.stat();
-      if (!opened.isFile() || opened.ino !== stat.ino || opened.size > MAX_ANTIGRAVITY_INDEX_BYTES) {
+      if (
+        !opened.isFile() ||
+        opened.dev !== stat.dev ||
+        opened.ino !== stat.ino ||
+        opened.size > MAX_ANTIGRAVITY_INDEX_BYTES
+      ) {
         return null;
       }
       parsed = JSON.parse(await handle.readFile('utf8'));
@@ -102,16 +120,21 @@ export async function saveAntigravityIndexAtomic(
   await mkdir(dir, { recursive: true });
   const tmpPath = `${indexPath}.tmp-${process.pid}-${randomUUID()}`;
   const payload = JSON.stringify(index);
-  const handle = await open(tmpPath, 'w', 0o600);
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  let renamed = false;
   try {
+    handle = await open(tmpPath, 'wx', 0o600);
     await handle.writeFile(payload, 'utf8');
     await handle.sync();
-  } catch (error) {
-    await handle.close().catch(() => undefined);
-    await unlink(tmpPath).catch(() => undefined);
-    throw error;
+    await handle.close();
+    handle = undefined;
+    await rename(tmpPath, indexPath);
+    renamed = true;
+  } finally {
+    await handle?.close().catch(() => undefined);
+    if (!renamed) {
+      await unlink(tmpPath).catch(() => undefined);
+    }
   }
-  await handle.close();
-  await rename(tmpPath, indexPath);
   void sweepOrphanedStorageArtifacts(dir).catch(() => undefined);
 }

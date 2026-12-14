@@ -16,6 +16,7 @@ export interface ClaudeWorkerLike {
   postMessage(request: ClaudeWorkerRequest): void;
   on(event: 'message', listener: (message: ClaudeWorkerMessage) => void): this;
   on(event: 'error', listener: (error: Error) => void): this;
+  on(event: 'exit', listener: (code: number) => void): this;
   terminate(): Promise<number> | number;
 }
 
@@ -42,18 +43,30 @@ function defaultWorkerFactory(): ClaudeWorkerLike {
   return new Worker(resolveWorkerScript(__dirname, 'claudeIndexWorker.js'));
 }
 
+const DEFAULT_WORKER_IDLE_TIMEOUT_MS = 15_000;
+
+export interface ClaudeIndexClientOptions {
+  idleTimeoutMs?: number;
+}
+
 export class ClaudeIndexClient {
   private worker: ClaudeWorkerLike | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private active: ActiveRefresh | null = null;
   private activeOperation: Promise<ClaudeWorkerResult> | null = null;
   private activeCancelled = false;
   private disposed = false;
   private disposal: Promise<void> | null = null;
   private readonly coordinator = new MultiWindowCoordinator();
+  private readonly idleTimeoutMs: number;
 
   constructor(
     private readonly workerFactory: ClaudeWorkerFactory = defaultWorkerFactory,
-  ) {}
+    options: ClaudeIndexClientOptions = {},
+  ) {
+    const timeout = options.idleTimeoutMs ?? DEFAULT_WORKER_IDLE_TIMEOUT_MS;
+    this.idleTimeoutMs = Number.isFinite(timeout) && timeout > 0 ? Math.floor(timeout) : 0;
+  }
 
   refresh(input: ClaudeWorkerRefreshInput): Promise<ClaudeWorkerResult> {
     const shouldCoordinate = input.indexPath && !input.forceReload && !input.achievementUsageWindow;
@@ -134,6 +147,7 @@ export class ClaudeIndexClient {
       return this.active.promise;
     }
 
+    this.clearIdleTimer();
     const worker = this.ensureWorker();
     const requestId = `claude-index-${Date.now()}-${++requestSequence}`;
     let resolve!: (result: ClaudeWorkerResult) => void;
@@ -149,7 +163,11 @@ export class ClaudeIndexClient {
       reject,
       cancelSent: false,
     };
-    worker.postMessage({ type: 'refresh', requestId, ...input });
+    try {
+      worker.postMessage({ type: 'refresh', requestId, ...input });
+    } catch {
+      this.handleWorkerFailure(worker);
+    }
     return promise;
   }
 
@@ -157,7 +175,11 @@ export class ClaudeIndexClient {
     this.activeCancelled = true;
     if (!this.active || this.active.cancelSent || !this.worker) return;
     this.active.cancelSent = true;
-    this.worker.postMessage({ type: 'cancel', requestId: this.active.requestId });
+    try {
+      this.worker.postMessage({ type: 'cancel', requestId: this.active.requestId });
+    } catch {
+      this.handleWorkerFailure(this.worker);
+    }
   }
 
   async whenIdle(): Promise<void> {
@@ -174,6 +196,7 @@ export class ClaudeIndexClient {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposed = true;
+    this.clearIdleTimer();
     const active = this.active;
     if (active) {
       active.reject(
@@ -189,22 +212,47 @@ export class ClaudeIndexClient {
     return this.disposal;
   }
 
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private scheduleIdleTermination(): void {
+    this.clearIdleTimer();
+    if (this.disposed || this.active || !this.worker || this.idleTimeoutMs <= 0) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.disposed || this.active || !this.worker) return;
+      const worker = this.worker;
+      this.worker = null;
+      void Promise.resolve(worker.terminate()).catch(() => undefined);
+    }, this.idleTimeoutMs);
+    this.idleTimer.unref();
+  }
+
   private ensureWorker(): ClaudeWorkerLike {
     if (this.worker) return this.worker;
     const worker = this.workerFactory();
     worker.on('message', (message) => this.handleMessage(message));
-    worker.on('error', () => {
-      const active = this.active;
-      this.active = null;
-      this.worker = null;
-      if (active) {
-        active.reject(
-          new ClaudeWorkerError('worker-failed', 'Claude index worker failed'),
-        );
-      }
-    });
+    worker.on('error', () => this.handleWorkerFailure(worker));
+    worker.on('exit', () => this.handleWorkerFailure(worker));
     this.worker = worker;
     return worker;
+  }
+
+  private handleWorkerFailure(worker: ClaudeWorkerLike): void {
+    if (this.worker !== worker) return;
+    this.clearIdleTimer();
+    const active = this.active;
+    this.active = null;
+    this.worker = null;
+    if (active) {
+      active.reject(
+        new ClaudeWorkerError('worker-failed', 'Claude index worker failed'),
+      );
+    }
   }
 
   private handleMessage(message: ClaudeWorkerMessage): void {
@@ -216,5 +264,6 @@ export class ClaudeIndexClient {
     } else {
       active.reject(new ClaudeWorkerError(message.error.code, message.error.message));
     }
+    this.scheduleIdleTermination();
   }
 }
