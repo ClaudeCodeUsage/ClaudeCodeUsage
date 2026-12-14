@@ -1,5 +1,6 @@
 import { compareSessionRows, isSessionSort, matchesSessionDrilldown, sanitizeSessionDrilldown } from '../../sessionDrilldown';
 import { createSettingsUx } from './settingsUx';
+import { attachAnnualReview } from './annualReview';
 import { attachSessionDrawer } from './sessionDrawer';
 import { resolveDashboardRoute, isWorkspaceTab } from '../../dashboardNavigation';
 import { dayKeyInRange, normalizeGlobalTimeRange, resolveGlobalTimeRange } from '../../globalTimeRange';
@@ -11,7 +12,8 @@ const __boot = readDashboardBootstrap();
 const __chartLabels = __boot.chartLabels;
 const vscode = acquireDashboardVsCodeApi();
 const settingsUx = createSettingsUx((message) => vscode.postMessage(message), setSetting);
-attachSessionDrawer({
+const resetAnnualReview = attachAnnualReview(__boot.documentId, vscode);
+const sessionDrawer = attachSessionDrawer({
   documentId: __boot.documentId,
   postMessage: (message) => vscode.postMessage(message),
   locale: __boot.locale,
@@ -281,6 +283,117 @@ function ccuApplyProjectMatrixState(root, state) {
       : (expand.getAttribute('data-show-more') || '');
   }
 }
+// Host markup is authoritative, including after date changes and a fresh document.
+// Only the scoped selection travels in VS Code state. No paths or session IDs.
+let historyJumpDay;
+function ccuFocusHistory(target) {
+  __ccuUiReady = true;
+  if (!target.isConnected || !target.getClientRects().length) return;
+  target.focus({ preventScroll: true });
+  const block = target.matches('[data-history-day]') ? 'center' : target.matches('[data-project-history]') ? 'start' : 'nearest';
+  target.scrollIntoView({ block, inline: 'nearest' });
+}
+
+function ccuRestoreProjectHistory(scope) {
+  sessionDrawer.reconcileHistory();
+  const jumpDay = historyJumpDay;
+  historyJumpDay = undefined;
+  const root = scope || document;
+  if (!root.querySelector('[data-history-pick]')) return;
+  const section = root.querySelector('[data-project-history]');
+  const previous = ccuReadUiState().projectHistory;
+  const state = section ? JSON.parse(section.dataset.historyState) : undefined;
+  ccuWriteUiState('projectHistory', state);
+  if (!section) {
+    if (previous && scope) return document.getElementById('ph-' + previous.project) || document.getElementById('ph-pick');
+    return;
+  }
+  const row = document.getElementById('ph-' + state.project)?.closest('tr');
+  if (row && !section.closest('.ph-row')) {
+    const detail = document.createElement('tr');
+    detail.className = 'ph-row';
+    detail.setAttribute('data-sort-child', '');
+    if (row.classList.contains('project-child-row')) {
+      detail.classList.add('project-child-row');
+      detail.dataset.group = row.dataset.group;
+      if (row.style.display === 'none') toggleProjectGroup(row.dataset.group);
+    }
+    const cell = detail.insertCell();
+    cell.colSpan = row.cells.length;
+    cell.appendChild(section);
+    row.after(detail);
+    row.closest('.daily-table-container')?.classList.add('ph-container');
+  }
+  if (!section.getClientRects().length) return;
+  const expanded = section.querySelector('[data-history-day][aria-expanded="true"]');
+  const jump = section.querySelector('#ph-target');
+  if (state.day && (!scope || jumpDay === state.day || previous?.day !== state.day)) return expanded || jump || section;
+  if (previous?.project !== state.project || previous?.codex !== state.codex || (!scope && __requestedActiveTab === 'workspaces')) {
+    return section;
+  }
+  if (previous?.day !== state.day) {
+    return expanded || document.getElementById('ph-day-' + previous.day) || section.querySelector('[data-history-day]') || section;
+  }
+  if (previous?.offset !== state.offset) return section.querySelector('[data-drawer-history]') || expanded;
+  if (previous?.showAll !== state.showAll) return section.querySelector('[data-history-mode][aria-pressed="true"]');
+  if (previous?.page !== state.page) return section.querySelector('[data-history-day]') || section;
+}
+
+document.addEventListener('keydown', function(event) {
+  if (event.key !== 'Enter' || event.isComposing || event.target.id !== 'ph-target') return;
+  event.preventDefault();
+  event.target.closest('[data-project-history]')?.querySelector('[data-history-go]')?.click();
+});
+
+document.addEventListener('click', function(event) {
+  const button = event.target.closest?.('button');
+  if (!button) return;
+  const data = button.dataset;
+  const section = button.closest('[data-project-history]');
+  if (data.historyPick === undefined && data.historyProject === undefined && !section) return;
+  const message = { command: 'setProjectHistory', documentId: __ccuDocumentId, provider: ccuProviderName() };
+  if (data.historyPick !== undefined) message.action = 'pick';
+  else if (data.historyCodex !== undefined) message.action = 'codex';
+  else if (data.historyProject) {
+    message.state = button.getAttribute('aria-expanded') === 'true' ? null : { project: data.historyProject };
+  } else if (data.historyClose !== undefined) message.state = null;
+  else if (data.historyAll !== undefined) { ccuSetTimeRange('all'); return; }
+  else {
+    const state = JSON.parse(section.dataset.historyState);
+    if (data.historyLatest || data.historyGo !== undefined) {
+      const input = section.querySelector('#ph-target');
+      if (!data.historyLatest && !input.reportValidity()) return;
+      const day = data.historyLatest || input.value;
+      if (day === state.day && state.showAll && !state.offset) {
+        ccuFocusHistory(document.getElementById('ph-day-' + day) || input);
+        return;
+      }
+      historyJumpDay = day;
+      state.day = day;
+      state.showAll = true;
+      delete state.offset;
+    } else if (data.historyDay) {
+      state.day = state.day === data.historyDay ? undefined : data.historyDay;
+      delete state.offset;
+    } else if (data.historyPage !== undefined) {
+      state.page = Number(data.historyPage);
+      delete state.day;
+      delete state.offset;
+    } else if (data.historyOffset !== undefined) state.offset = Number(data.historyOffset);
+    else if (data.historyToggle !== undefined) {
+      state.showAll = !state.showAll;
+      if (!section.querySelector('[data-history-milestone]')) {
+        delete state.day;
+        delete state.offset;
+        delete state.page;
+      }
+    }
+    else return;
+    message.state = state;
+  }
+  vscode.postMessage(message);
+});
+
 function restoreProjectMatrixState(scope) {
   var root = scope || document;
   var matrices = [];
@@ -696,12 +809,15 @@ function restoreUi() {
   restoreCombinedHeatmapConfig();
   restoreShareCardDraft();
   restoreProjectMatrixState();
+  const historyFocus = ccuRestoreProjectHistory();
   requestLocalDataInventoryForVisibleSettings();
   settingsUx.restore();
   ccuInitializeHeatmapDrilldowns();
   if (ccuSharingCommandPending() && document.getElementById('sharingTemplate')) {
     __ccuUiReady = true;
     focusSharingTemplate();
+  } else if (historyFocus) {
+    ccuFocusHistory(historyFocus);
   } else {
     restoreScrollPosition();
   }
@@ -1915,6 +2031,9 @@ function ccuApplyDefaultSharingControls() {
 
 function ccuApplyLocalDataClientAction(action) {
   var ok = true;
+  if (action === 'reset-sharing-preferences' || action === 'reset-ui-state' || action === 'clear-all-client-state') {
+    resetAnnualReview();
+  }
   if (action === 'reset-ui-state' || action === 'clear-all-client-state') {
     ok = ccuResetLocalStorageKeys(__ccuUiPreferenceKeys) && ok;
     try {
@@ -5002,6 +5121,7 @@ attachDashboardDelegation({
   exportSettingsJson,
   importSettingsJson,
   focusSharingTemplate,
+  openAnnualReview: () => vscode.postMessage({ command: 'annualReviewOpen', documentId: __boot.documentId }),
   focusComparison,
   generateCombinedHeatmapPreview,
   exportCombinedHeatmap,

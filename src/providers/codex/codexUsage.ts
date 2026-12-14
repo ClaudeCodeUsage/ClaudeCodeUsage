@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { CodexProviderSnapshot } from './codexProvider';
 import {isImmutableCodexAchievementFiles} from '../../codexAchievementRevision';
 import {
@@ -1145,6 +1146,13 @@ function currentLimit(
   return windows.length > 0 ? { ...limit, windows } : null;
 }
 
+type HistorySource = Pick<CodexProviderSnapshot, 'files' | 'coverage' | 'currentManifestVerified'>;
+// Keep canonical project evidence out of view serialization and equality checks.
+const historySources = new WeakMap<CodexUsageView, HistorySource>();
+export function projectHistorySource(view: CodexUsageView): HistorySource | undefined {
+  return historySources.get(view);
+}
+
 type CodexDiagnosticReader = NonNullable<CodexUsageView['diagnosticDays']>;
 // Current-source authority is captured separately from immutable numeric data.
 // Weak keys neither retain a second corpus nor make a shallow freeze trusted.
@@ -1166,6 +1174,16 @@ function codexDiagnosticReader(snapshot:CodexProviderSnapshot, coverage:CodexPer
  * still receive new source evidence, including changes invisible to its charts. */
 export function adoptCodexDiagnosticSource(target:CodexUsageView,source:CodexUsageView):void {
   if (target === source) return;
+  const history = historySources.get(source);
+  const previous = historySources.get(target);
+  if (!history) {
+    historySources.delete(target);
+  } else if (!previous || previous.files !== history.files || !isImmutableCodexAchievementFiles(history.files) ||
+      previous.currentManifestVerified !== history.currentManifestVerified ||
+      !isDeepStrictEqual(previous.coverage, history.coverage)) {
+    // Preserve the panel's catalog only for the same verified immutable file set.
+    historySources.set(target, history);
+  }
   if (target.diagnosticDays !== source.diagnosticDays) {
     Object.defineProperty(target, 'diagnosticDays', { value: source.diagnosticDays, enumerable: false, configurable: true });
   }
@@ -1468,5 +1486,7 @@ export function buildCodexUsageView(
       : [],
     enumerable: false, configurable: true,
   });
+  const { files, coverage, currentManifestVerified } = snapshot;
+  historySources.set(view, { files, coverage, currentManifestVerified });
   return view;
 }

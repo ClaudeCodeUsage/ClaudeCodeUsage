@@ -13,6 +13,7 @@
     "allowJs": false
   },
   "include": [
+    "src/webview/client/annualReview.ts",
     "src/webview/client/bootstrap.ts",
     "src/webview/client/companion.ts",
     "src/webview/client/delegation.ts",

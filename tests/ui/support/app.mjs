@@ -132,6 +132,9 @@ export const test = base.extend({
             syncNavigation(value.activeTab, value.timeRange, value.workspaceTab);
             hydrateHarnessTabIfNeeded(value.activeTab, value.documentId,
               value.needsHydration === true || rangeChanged || workspaceChanged);
+          } else if (value?.command === 'setProjectHistory') {
+            writeCookie('ccu_harness_history', JSON.stringify(value.state));
+            hydrateHarnessTabIfNeeded('workspaces', value.documentId, true);
           } else if (value?.command === 'openConversationDrawer' &&
               new URLSearchParams(window.location.search).get('fixture') === 'phase5-drilldown') {
             queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', {

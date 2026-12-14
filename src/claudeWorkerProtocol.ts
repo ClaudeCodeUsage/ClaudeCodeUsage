@@ -1,9 +1,10 @@
 import { ClaudePersistedIndexV1 } from './claudeIndexStorage';
-import { ClaudeUsageIndexDiagnostics, ClaudeAchievementUsageDelta } from './claudeIncrementalIndex';
+import { ClaudeUsageIndexDiagnostics, ClaudeAchievementUsageDelta, type ClaudeUsageFileContribution } from './claudeIncrementalIndex';
 import { UsageFileFingerprint } from './claudeUsageFiles';
 
 export interface ClaudeWorkerRuntimeHints {
   cwdByEncodedDir: Array<[string, string]>;
+  observedCwdByPath?: Map<string, NonNullable<ClaudeUsageFileContribution['observedCwdChanges']>>;
   titlesByPath: Array<[
     string,
     { aiTitle?: { text: string; endOffset: number }; customTitle?: { text: string; endOffset: number } },

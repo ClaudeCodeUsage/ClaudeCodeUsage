@@ -388,6 +388,8 @@ export interface ClaudeAchievementSnapshot {
 
 /** Typed host contract for domain panel renderers bound to `UsageWebviewProvider`. */
 export interface WebviewHost {
+  projectHistoryScope?: string;
+  projectHistoryState?: import('../projectHistory/catalog').HistoryState;
   context: vscode.ExtensionContext;
   panel: vscode.WebviewPanel | undefined;
   dashboardDocumentId: string;

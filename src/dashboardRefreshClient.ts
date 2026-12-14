@@ -522,6 +522,7 @@ function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds,
   restoreCombinedHeatmapConfig();
   restoreShareCardDraft();
   restoreProjectMatrixState(panel);
+  var historyFocus = typeof ccuRestoreProjectHistory === 'function' ? ccuRestoreProjectHistory(panel) : null;
   ccuRestoreTransientControls(context, panel);
   if (typeof settingsUx !== 'undefined') settingsUx.restore();
   if (typeof ccuRestorePortabilityStatus === 'function') ccuRestorePortabilityStatus();
@@ -540,6 +541,7 @@ function ccuRestoreDashboardUiAfterPatch(context, panel, tab, adviceSnapshotIds,
     ? ccuApplyPostHydrationActions(tab)
     : false;
   if (handledPostHydration) __ccuUiReady = true;
+  else if (historyFocus && typeof ccuFocusHistory === 'function') ccuFocusHistory(historyFocus);
   else ccuRestoreRefreshPosition(context, panel, isHydration);
 }
 

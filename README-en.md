@@ -84,6 +84,47 @@ These five v2.3 captures use the production renderer, synthetic fixtures, and VS
 
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md).
 
+## Project activity and reviews
+
+### Project history
+
+In **Workspaces → Projects**, open a project's history or run **Claude Code Usage: Project history** in VS Code. Pick a date range, expand an active day and open a session summary. Escape returns to the same day. The first and latest dates cover locally indexed records. Antigravity project matches are inferred. If a Codex repository is listed separately, choose it in the history panel. Git is optional.
+
+The buttons show how many milestones and active days fall in the selected range. Jump to a date or to the latest activity in that range. When some session links are missing, only the linked subset is listed and the total stays unknown. A restored Claude folder hint alone cannot establish project activity.
+
+### Project activity in Timeline
+
+On VS Code 1.145 or later with the stable Timeline API, run **Toggle Project AI Activity in Timeline** in the Command Palette. Activity starts hidden, applies only to this window and turns off on reload.
+
+Right-click a local workspace root in Explorer and choose **Open Timeline**, or choose **Pin Workspace Timeline** from the Timeline menu. Select a day to list that checkout’s sessions. Press **Enter** on a session to view its local usage summary for that day. Choose **Back to sessions** to return to the list. Conversations stay closed. A day appears only with an indexed session and a recorded activity time. Root numbers distinguish folders with the same name. See [coverage and privacy](LOCAL-DATA.md).
+
+### Annual Review
+
+Run **Annual Review** from the Command Palette. With sharing enabled, the
+same button appears in **Share & compare** for multiple tools or under
+**Overview → All Time** for one tool.
+
+Choose a year and browse or skip stories about your activity and model
+families. The current year runs through today in your configured time zone.
+Open a month to see active dates and how many tools were recorded each day.
+Each day counts once across tools. Daily records cannot show concurrency.
+
+Preview the anonymous card before saving a local SVG. You can opt in to
+include the names of the months with the most active days for that preview
+only. The extension never publishes the card.
+[What the card contains](LOCAL-DATA.md#annual-review)
+
+### Release Recap and Credits
+
+In a trusted local workspace, run **Release Recap and Credits** from the Command Palette.
+Choose a repository root and two Git tags. The recap shows new commits and days with
+commits separately from days with recorded AI use on the project. AI activity counts only
+calendar days fully covered by the selected time interval. These records cannot establish authorship.
+
+Read the credits at your own pace or play and pause them. Review the
+[anonymous preview](LOCAL-DATA.md#release-recap-and-credits) before copying Markdown
+for a GitHub Release or saving a static SVG card. Nothing is uploaded.
+
 ## What's new in v2.5
 
 <details>

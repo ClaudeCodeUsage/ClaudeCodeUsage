@@ -3,5 +3,9 @@
   "ccu.command.switchStatusBarProvider": "Ganti penyedia bilah status",
   "ccu.command.refreshAllQuotas": "Perbarui semua kuota",
   "ccu.command.openDashboardSettings": "Buka pengaturan dasbor",
-  "ccu.command.exportUsageData": "Ekspor data penggunaan (CSV / JSON)"
+  "ccu.command.exportUsageData": "Ekspor data penggunaan (CSV / JSON)",
+  "ccu.command.showProjectHistory": "Riwayat proyek",
+  "ccu.command.toggleNativeTimeline": "Tampilkan atau sembunyikan aktivitas AI proyek di linimasa",
+  "ccu.command.releaseRecap": "Ringkasan rilis dan kredit penutup",
+  "ccu.command.annualReview": "Ulasan Tahunan"
 }

@@ -334,6 +334,148 @@ test('achievements, settings, and Content panels hit cache on repeat renders and
   }
 });
 
+test('history and analysis disclosures coexist, caches expire on refresh, errors and cleanup', async () => {
+  const { provider, restore } = createHarness();
+  const folders = vscodeStub.workspace.workspaceFolders as unknown[];
+  folders.push({ uri: { scheme: 'file', fsPath: '/demo/Atlas' } });
+  try {
+    const openDetails = ['analysis:claude:tools', 'analysis:codex:models', 'analysis:codex:behavior',
+      'analysis:antigravity:behavior', 'analysis:antigravity:models', 'project-history-coverage'];
+    assert.deepEqual(provider.sanitizeUiStateMirror({ openDetails: [...openDetails,
+      'analysis:claude:models', 'project-history-coverage:path', 'analysis:codex:unknown'] }).openDetails, openDetails);
+    provider.providerAvailability = { claude: true, codex: false, antigravity: false };
+    provider.globalTimeRange = 'all';
+    const row = { _projectPath: '/demo/Atlas', timestamp: '2024-03-01T08:00:00Z', _sessionId: 'private-1',
+      message: { model: 'one', usage: { input_tokens: 1, output_tokens: 2 } } };
+    provider.allRecords = [row];
+    provider.projectHistoryState = await provider.chooseHistoryProject(true);
+    assert.match(provider.renderHistory(), /2024-03-01/);
+    const cache = provider.historyCache;
+    provider.projectHistoryState.day = '2024-03-01';
+    assert.match(provider.renderHistory(), /data-drawer-history/);
+    assert.equal(provider.historyCache.history, cache.history);
+    provider.allRecords = [{ ...row, timestamp: '2024-03-03T08:00:00Z' }];
+    assert.doesNotMatch(provider.renderHistory(), /data-history-day="2024-03-01"|data-drawer-history/);
+    assert.notEqual(provider.historyCache, cache);
+    provider.error = 'synthetic-private-error';
+    assert.match(provider.renderHistory(), /project-history-coverage/);
+    assert.doesNotMatch(provider.renderHistory(), /private-|\/demo/);
+    provider.error = null;
+    assert.doesNotMatch(provider.renderHistory(), /project-history-coverage/);
+    provider.clearProjectChartRuntime(true, 'claude');
+    assert.equal(provider.historyCache, undefined);
+    assert.equal(provider.renderHistory(), '');
+  } finally {
+    folders.length = 0;
+    restore();
+  }
+});
+
+test('a large project opening yields and cannot revive a retired snapshot', async () => {
+  const { provider, restore } = createHarness();
+  const folders = vscodeStub.workspace.workspaceFolders as unknown[];
+  folders.push({ uri: { scheme: 'file', fsPath: '/demo/Atlas' } });
+  try {
+    provider.providerAvailability = { claude: true, codex: false, antigravity: false };
+    provider.allRecords = Array(5000).fill({ _projectPath: '/demo/Atlas', timestamp: '2024-03-01T08:00:00Z',
+      message: { model: 'one', usage: { input_tokens: 1, output_tokens: 2 } } });
+    const state = await provider.chooseHistoryProject(true);
+    const pending = provider.prepareHistory(state, () => provider.historyCache !== undefined);
+    assert.equal(provider.historyCache.history, undefined);
+    provider.clearProjectChartRuntime(true, 'claude');
+    assert.equal(await pending, false);
+    assert.equal(provider.historyCache, undefined);
+    const next = await provider.chooseHistoryProject(true);
+    const stale = provider.prepareHistory(next, () => true);
+    provider.allRecords = [];
+    assert.equal(await stale, false);
+    assert.equal(provider.historyCache.history, undefined);
+    assert.equal(await provider.prepareHistory(next, () => true), true);
+    assert.equal(provider.historyCache.history.activeDays, null);
+  } finally {
+    folders.length = 0;
+    restore();
+  }
+});
+
+test('history picker distinguishes same-name roots and only native selection may associate a repository', async () => {
+  const { provider, capture, restore } = createHarness();
+  const folders = vscodeStub.workspace.workspaceFolders as unknown[];
+  const window = vscodeStub.window as any;
+  const paths = ['/one/Atlas', '/two/Atlas'];
+  folders.push(...paths.map(fsPath => ({ uri: { scheme: 'file', fsPath } })));
+  try {
+    provider.currentProvider = 'claude';
+    provider.codexView = buildCodexUsageView(codexWebviewFixture(), CODEX_WEBVIEW_NOW);
+    window.showQuickPick = async (choices: any[]) => {
+      assert.deepEqual(choices.map(c => c.detail), paths);
+      return choices[1];
+    };
+    await provider.showProjectHistory();
+    const { project } = provider.projectHistoryState;
+    assert.equal(provider.workspaceHistoryPath(project), paths[1]);
+    const catalog = provider.historyCache.catalog;
+    const codex = catalog.codexChoices[0].handle;
+    const cap = capture();
+    const message = { command: 'setProjectHistory', documentId: provider.dashboardDocumentId, provider: 'claude' };
+    await cap.receiveMessage({ ...message, state: { project, codex } });
+    assert.equal(provider.projectHistoryState.codex, undefined);
+    window.showQuickPick = async (choices: any[]) => choices[1];
+    await cap.receiveMessage({ ...message, action: 'codex' });
+    assert.equal(provider.projectHistoryState.codex, codex);
+    assert.equal(provider.historyCache.history.sources[0].provider, 'codex');
+    window.showQuickPick = async () => { cap.fireDispose(); return { handle: codex }; };
+    await cap.receiveMessage({ ...message, documentId: provider.dashboardDocumentId, action: 'codex' });
+    assert.equal(provider.projectHistoryState, undefined);
+  } finally {
+    delete window.showQuickPick;
+    folders.length = 0;
+    restore();
+  }
+});
+
+test('project history command opens an exact local folder, guards patches and retires handles', async () => {
+  const { provider, capture, restore } = createHarness();
+  const folders = vscodeStub.workspace.workspaceFolders as unknown[];
+  folders.push({ uri: { scheme: 'file', fsPath: '/demo/Atlas' } },
+    { uri: { scheme: 'vscode-remote', fsPath: '/other/Atlas' } });
+  try {
+    provider.currentProvider = 'compare';
+    provider.providerAvailability = { claude: true, codex: false, antigravity: false };
+    provider.globalTimeRange = { kind: 'custom', startDate: '2024-02-29', endDate: '2024-02-29' };
+    provider.allRecords = ['/demo/Atlas', '/other/Atlas'].map((path, index) => ({
+      _projectPath: path, _sessionId: 'private-id-' + index, timestamp: '2024-02-29T08:00:00Z',
+      message: { model: 'fixture-' + index, usage: { input_tokens: 1, output_tokens: 2 } },
+    }));
+    await provider.showProjectHistory();
+    const cap = capture();
+    const documentId = provider.dashboardDocumentId;
+    assert.equal(provider.currentTab, 'workspaces');
+    assert.equal(provider.workspaceTab, 'projects');
+    assert.equal(provider.globalTimeRange.startDate, '2024-02-29');
+    assert.match(cap.panel.webview.html, /data-project-history/);
+    assert.match(provider.renderProjectData(), /fixture-0/);
+    assert.doesNotMatch(provider.renderProjectData(), /fixture-1|private-id-/);
+    const state = provider.projectHistoryState;
+    const msg = { command: 'setProjectHistory', provider: 'claude', documentId, state: { ...state, day: '2024-02-29' } };
+    await cap.receiveMessage({ ...msg, documentId: 'stale' });
+    await cap.receiveMessage({ ...msg, provider: 'codex' });
+    await cap.receiveMessage({ ...msg, state: { project: 'h-' + '0'.repeat(32) } });
+    assert.equal(provider.projectHistoryState, state);
+    await cap.receiveMessage({ command: 'localDataClientReady', provider: 'claude', activeTab: 'workspaces', documentId });
+    await cap.receiveMessage(msg);
+    assert.equal(provider.projectHistoryState.day, '2024-02-29');
+    assert.match(provider.renderProjectData(), /data-drawer-history/);
+    provider.clearProjectChartRuntime(true, 'claude');
+    await cap.receiveMessage(msg);
+    assert.equal(provider.projectHistoryState, undefined);
+    cap.fireDispose();
+  } finally {
+    folders.length = 0;
+    restore();
+  }
+});
+
 test('shell-bypass fast path patches only active panel without rebuilding full HTML document', async () => {
   const { provider, capture, restore } = createHarness({ initialVisible: true });
   try {

@@ -95,6 +95,26 @@ async function waitForSettingReadback(api, key, expected, timeoutMs = 5000) {
   }
   throw new Error('native-test-runner:setting-readback-timeout');
 }
+// A newly launched background window can briefly receive focus. Blurring
+// cancels a running Codex read. Start the sample after that transition, and
+// never retry a missing observation or discard any I/O from the measured run.
+async function waitForStableFocus(window, activity, stableMs = 1000, timeoutMs = 5000) {
+  const start = performance.now();
+  let last, since;
+  while (performance.now() - start < timeoutMs) {
+    const focused = window.state.focused;
+    if (typeof focused !== 'boolean' || focused !== activity.focused) {
+      since = undefined;
+    } else if (since === undefined || last !== focused) {
+      since = performance.now();
+    } else if (performance.now() - since >= stableMs) {
+      return;
+    }
+    last = focused;
+    await delay(25);
+  }
+  throw new Error('native-test-runner:focus-stability-timeout');
+}
 async function settle(instance) {
   await bounded(instance.initializationWrites, 60_000, 'initialization-timeout');
   const deadline = Date.now() + 60_000;
@@ -157,6 +177,9 @@ async function run() {
     assert.equal(api.instance.codexHasData, true);
     sample('cold-ready');
     assertions.push('real production Claude and Codex indexes loaded the six synthetic files');
+    stage = 'focus-stability';
+    await waitForStableFocus(vscode.window, api.instance.windowActivity);
+    await settle(api.instance);
     stage = 'warm-refresh';
     const ioProbe = createRefreshIoProbe();
     outputAppend = api.instance.outputChannel.appendLine;
@@ -172,8 +195,25 @@ async function run() {
     assertZeroBodyWarmRefreshes(warmIo, 20);
     sample('twenty-warm-refreshes');
     assertions.push('twenty actual host refreshes observe known zero Claude/Codex body reads and Claude body bytes, without owned network or watcher');
-    stage = 'panel-lifecycle';
+    stage = 'project-history-command';
     const view = api.instance.webviewProvider;
+    await bounded(vscode.commands.executeCommand('claudeCodeUsage.showProjectHistory'), 15_000, 'history-command');
+    await waitForPanelReady(view);
+    assert.equal(view.currentTab, 'workspaces');
+    assert.equal(view.workspaceTab, 'projects');
+    assert.match(view.panel.webview.html, /data-project-history/);
+    const history = view.historyCache?.history;
+    assert.ok(history && history.activeDays === 1);
+    assert.deepEqual(history.sources.map(row => row.provider), ['claude', 'codex']);
+    const selected = history.select({ startDayKey: null, endDayKey: history.asOfDay });
+    assert.equal(selected.sessionsOn(history.firstDay).total, 6);
+    sample('project-history-ready');
+    await disposePanelAndWait(view);
+    assert.equal(view.historyCache, undefined);
+    assert.equal(view.projectHistoryState, undefined);
+    assertNativePanelCachesCleared(view);
+    assertions.push('project history command opened the local workspace and matched six synthetic sessions on one day');
+    stage = 'panel-lifecycle';
     for (let cycle = 1; cycle <= 20; cycle++) {
       view.show('achievements');
       assert.ok(view.panel, 'actual panel created');
@@ -262,5 +302,5 @@ async function run() {
   }
   if (failureStage) throw new Error('native-test-runner:failed-' + failureStage);
 }
-module.exports = { run, waitForSettingReadback, waitForPanelReady, disposePanelAndWait, assertNativePanelCachesCleared, settle,
+module.exports = { run, waitForStableFocus, waitForSettingReadback, waitForPanelReady, disposePanelAndWait, assertNativePanelCachesCleared, settle,
   createRefreshIoProbe, assertZeroBodyWarmRefreshes };

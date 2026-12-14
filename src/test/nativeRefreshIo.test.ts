@@ -124,3 +124,12 @@ test('native settle includes scheduled Codex work before a provider starts readi
   await native().settle(instance);
   assert.equal(instance.codexRefreshDrain, null);
 });
+
+test('warm refresh measurement waits for host and extension focus to settle before counting', async () => {
+  let reads = 0;
+  const extension = { get focused() { return ++reads <= 2; } };
+  await native().waitForStableFocus({ state: { focused: false } }, extension, 50, 1500);
+  assert.ok(reads >= 4);
+  await assert.rejects(native().waitForStableFocus({ state: { focused: true } }, { focused: false }, 50, 100),
+    /focus-stability-timeout/);
+});

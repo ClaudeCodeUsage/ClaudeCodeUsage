@@ -1,3 +1,4 @@
+import { renderHistoryToggle } from './projectHistoryPanel';
 import { renderSessionDrilldownButton } from '../sessionDrilldownMarkup';
 import { renderExportButtons } from './exportButtons';
 import { projectChartProjection as computeProjectChartProjection, ProjectChartScale } from '../../projectChartProjection';
@@ -301,7 +302,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           'data-sort-processed="' + project.scope.total.processed + '" data-sort-fresh="' + project.scope.total.fresh + '" ' +
           'data-sort-output="' + project.scope.total.output + '" data-sort-reasoning="' + project.scope.total.reasoning + '">' +
           '<td class="project-cell"><div class="project-name"><span class="project-name-text">' + this.escapeHtml(name) + '</span>' +
-          renderSessionDrilldownButton(this, 'project', project.viewKey, name) + '</div>' + directory + '</td>' +
+          renderSessionDrilldownButton(this, 'project', project.viewKey, name) +
+            renderHistoryToggle(this, 'codex', project.projectKey) + '</div>' + directory + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.threadCount) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.scope.total.processed) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(project.scope.total.fresh) + '</td>' +
@@ -367,7 +369,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
         rows +=
           '<tr class="sort-row"' + sortAttrs + '>' +
           this.renderProjectCell(name, path, this.renderProjectTelemetryLine(only?.costState ?? group.costState),
-            renderSessionDrilldownButton(this, 'project', path, name)) +
+            renderSessionDrilldownButton(this, 'project', path, name) +
+            renderHistoryToggle(this, 'claude', path)) +
           '<td class="number-cell">' + I18n.formatNumber(group.sessionCount) + '</td>' +
           usageCells(group.data) +
           '<td class="date-cell">' + this.escapeHtml(this.formatDateTime(group.lastSeen)) + '</td>' +
@@ -396,7 +399,8 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
             '<tr class="sort-child project-child-row" data-group="' + groupId + '" style="display:none;">' +
             '<td class="project-cell project-child-cell">' +
             '<div class="project-name"><span class="project-name-text">&nbsp;&nbsp;' + this.escapeHtml(child.projectName) + '</span>' +
-            renderSessionDrilldownButton(this, 'project', child.projectPath, child.projectName) + '</div>' +
+            renderSessionDrilldownButton(this, 'project', child.projectPath, child.projectName) +
+            renderHistoryToggle(this, 'claude', child.projectPath) + '</div>' +
             this.projectPathLine(child.projectPath, 2) +
             this.renderProjectTelemetryLine(child.costState) +
             '</td>' +

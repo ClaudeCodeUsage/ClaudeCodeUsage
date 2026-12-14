@@ -25,6 +25,7 @@ import type { WebviewHost } from '../types';
 import { shareCardConfig } from '../types';
 import { combinedHeatmapUiCopy } from '../sharingCopy';
 import { renderExportButtons } from './exportButtons';
+import { annualReviewButton } from '../../annualReview/presentation';
 import { sessionDrilldownKey } from '../sessionDrilldownMarkup';
 
 export function renderSharingWorkspace(this: WebviewHost): string {
@@ -209,6 +210,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       (achievementsAvailable ? '<option value="achievements"' + selectedOption('achievements') + '>' +
         this.escapeHtml(achievementCopyFor(I18n.getLocale()).shareTitle) + '</option>' : '') +
       '</select></label>' +
+      annualReviewButton(I18n.annualReview) +
       (this.currentProvider === 'compare'
         ? '<button type="button" class="btn-secondary btn-small" data-action="focusComparison">↑ ' +
           this.escapeHtml(I18n.t.providers.codex.compareTitle) + '</button>' : '') +

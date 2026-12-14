@@ -15,6 +15,7 @@ const catalog = {
   '2.3.1': { version: '2.3.1' },
   '2.5.2': { version: '2.5.2' },
   '2.6.0': { version: '2.6.0' },
+  '2.6.1': { version: '2.6.1' },
 };
 
 test('upgrade resolves only the exact current version', () => {
@@ -34,7 +35,8 @@ test('upgrade resolves only the exact current version', () => {
     announcementForUpgrade('2.6.0', '2.5.2', true, catalog),
     catalog['2.6.0'],
   );
-  assert.equal(announcementForUpgrade('2.6.1', '2.5.2', true, catalog), null);
+  assert.equal(announcementForUpgrade('2.6.1', '2.6.0', true, catalog), catalog['2.6.1']);
+  assert.equal(announcementForUpgrade('2.6.2', '2.6.1', true, catalog), null);
   assert.equal(announcementForUpgrade('2.2.9', '2.1.0', true, catalog), null);
 });
 
@@ -102,6 +104,28 @@ test('2.6.0 release copy has concise single-line toast summary and structured mu
     assert.equal(summaries.size, SUPPORTED_LANGUAGES.length);
     assert.equal(bodies.size, SUPPORTED_LANGUAGES.length);
     assert.ok(viewButtons.size >= SUPPORTED_LANGUAGES.length - 1);
+  } finally {
+    I18n.setLanguage(previous);
+  }
+});
+
+test('2.6.1 helps users find the four commands using the active locale', () => {
+  const previous = I18n.getCurrentLanguage();
+  const summaries = new Set<string>();
+  try {
+    for (const locale of SUPPORTED_LANGUAGES) {
+      I18n.setLanguage(locale);
+      const { v261Summary, v261 } = I18n.t.releaseAnnouncement;
+      assert.ok(v261Summary?.trim() && v261Summary.length <= 180, locale);
+      assert.doesNotMatch(v261Summary, /[\r\n]/);
+      summaries.add(v261Summary);
+      const bullets = v261.split('\n');
+      assert.ok(bullets.length >= 4 && bullets.every(item => item.startsWith('• ')), locale);
+      assert.match(v261, /GPT-6\.3 Astra/);
+      assert.match(v261, /1\.145/);
+      assert.match(v261, /Git/);
+    }
+    assert.equal(summaries.size, SUPPORTED_LANGUAGES.length);
   } finally {
     I18n.setLanguage(previous);
   }

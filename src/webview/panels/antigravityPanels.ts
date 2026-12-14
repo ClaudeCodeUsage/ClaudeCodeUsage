@@ -1,3 +1,4 @@
+import { renderHistoryToggle } from './projectHistoryPanel';
 import { I18n } from '../../i18n';
 import { MAX_EXPORT_NAME_LENGTH } from '../../usageExport';
 import {
@@ -633,6 +634,7 @@ export function renderAntigravityProjectData(this: WebviewHost): string {
       return '<tr class="sort-row"><td class="project-cell"><div class="project-name"><span class="project-name-text">' +
         this.escapeHtml(projectLabel) + '</span>' +
         renderSessionDrilldownButton(this, 'project', project.projectKey ?? 'unattributed', projectLabel) +
+        (project.attributed ? renderHistoryToggle(this, 'antigravity', project.projectKey) : '') +
         '</div></td>' +
         '<td class="cost-cell" title="' + this.escapeHtml(this.antigravityCostHelp(project.apiEquivalent)) + '">' +
         this.antigravityCostLabel(project.apiEquivalent, project.totals.processed) + '</td>' +

@@ -79,6 +79,50 @@ imagens e detalhes na [página principal completa em inglês](README.md).
 
 Consulte o [histórico de alterações](CHANGELOG.md) e [dados locais e privacidade](LOCAL-DATA.md).
 
+## Atividade do projeto e retrospectivas
+
+### Histórico do projeto
+
+Abra o histórico em **Espaços de trabalho → Projetos** ou execute **Claude Code Usage: Histórico do projeto** no VS Code. Selecione um intervalo de datas, expanda um dia ativo e abra o resumo da sessão. Pressione Esc para voltar ao mesmo dia. A primeira e a última data vêm do índice local. A associação do Antigravity ao projeto é inferida. Se o repositório do Codex aparecer separado, selecione-o no histórico. Git é opcional.
+
+Os botões mostram a quantidade de marcos e de dias ativos no período escolhido. Vá a uma data ou à atividade mais recente do período. Se faltarem identificadores de sessão, só as sessões vinculadas serão listadas e o total ficará desconhecido. Uma indicação de pasta recuperada do cache do Claude não basta para atribuir atividade ao projeto.
+
+### Atividade do projeto na linha do tempo
+
+No VS Code 1.145 ou posterior com a API estável de linha do tempo, execute **Mostrar ou ocultar a atividade de IA no projeto na linha do tempo** na Paleta de Comandos. A opção vem desativada, vale apenas na janela atual e é desativada ao recarregar.
+
+No Explorador, clique com o botão direito em uma pasta raiz local do espaço de trabalho e escolha **Open Timeline** ou use **Pin Workspace Timeline** no menu da linha do tempo. Escolha uma data para listar as sessões daquela cópia do projeto. Selecione uma sessão e pressione **Enter** para ver localmente o resumo de uso da sessão naquele dia. Ao terminar, escolha **Voltar à lista de sessões**. As conversas permanecem fechadas. Só aparecem dias com sessão indexada e horário de atividade registrado. Números distinguem raízes com o mesmo nome. Veja [cobertura e privacidade](LOCAL-DATA.md).
+
+### Retrospectiva anual
+
+Na Paleta de Comandos, execute **Retrospectiva anual**. Com o compartilhamento
+ativado, o botão também aparece em **Compartilhar e comparar** para várias
+ferramentas ou em **Visão geral → Todo o período** para uma só.
+
+Escolha o ano e percorra ou pule as seções sobre dias ativos e famílias de
+modelos. O ano atual inclui hoje no fuso horário configurado. Abra um mês
+para ver os dias ativos e quantas ferramentas foram registradas em cada dia.
+Cada dia conta uma vez. Os registros diários não indicam se as ferramentas
+rodaram ao mesmo tempo.
+
+Na prévia do cartão anônimo, você pode incluir os nomes dos meses com mais
+dias ativos. A escolha vale só para essa prévia. Salve o SVG localmente se
+quiser. A extensão nunca publica o cartão.
+[Dados incluídos no cartão](LOCAL-DATA.md#annual-review)
+
+### Resumo da versão e créditos finais
+
+Em um espaço de trabalho local confiável, execute **Resumo da versão e créditos finais**
+na Paleta de Comandos. Escolha a raiz do repositório e duas tags do Git. O resumo
+mostra separadamente os novos commits, os dias com commits e os dias de uso de IA
+no projeto. Só os dias inteiramente cobertos pelo período escolhido entram na
+contagem de uso de IA. Esses registros não indicam quem escreveu o código.
+
+Leia os créditos em uma lista ou inicie e pause a reprodução. Confira a
+[prévia anônima por padrão](LOCAL-DATA.md#release-recap-and-credits) antes de
+copiar o Markdown para uma release no GitHub ou salvar um cartão estático em SVG.
+A extensão não envia os dados.
+
 ## Novidades da v2.5
 
 <details>

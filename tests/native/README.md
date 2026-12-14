@@ -61,6 +61,17 @@ It captures that host's own instance at the existing command-setup boundary,
 restores the method immediately, and gives the test runner access to that
 instance. This wrapper is not shipped as a release candidate.
 
+项目成长史检查会执行真实 VS Code 命令，等待当前 Webview 就绪，核对合成工作区的 Claude 与 Codex 在同一天共六个会话，关闭面板后检查选择和临时索引已释放。此处关闭了 Antigravity，三供应商交互和像素另由浏览器合成测试覆盖。
+
+The project history smoke executes the VS Code command, waits for the current Webview, checks one shared day and six Claude/Codex sessions in the synthetic workspace, then verifies selection and cache disposal. Antigravity stays disabled here. Browser fixtures exercise the three-provider UI separately.
+
+启动后台窗口时，焦点切换可能取消正在进行的 Codex 读取。预热测量前，原生焦点和扩展记录的焦点须连续一致且稳定一秒，五秒超时。测量开始后仍要求每端至少二十次回执，缺失回执不会重试。
+
+Before sampling warm I/O, the native and extension focus states must agree and
+remain stable for one second within a five-second deadline. A blur during
+startup can cancel a Codex read. Once measurement starts, missing observations
+are never retried.
+
 runner.cjs uses the real native VS Code API, not a mocked webview. It exercises
 the small synthetic cold scan, twenty explicit warm refreshes, twenty actual
 WebviewPanel open/dispose cycles, achievement OFF/ON, twenty content-analysis

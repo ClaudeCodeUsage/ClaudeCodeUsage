@@ -153,6 +153,7 @@ const server = createServer(async (request, response) => {
       'combined-heatmap',
       'session-timezone-boundaries',
       'phase5-drilldown',
+      'project-history', 'project-history-many',
       'local-currency',
       'achievement-token-stages',
       'achievement-share-resources',
@@ -235,7 +236,13 @@ const server = createServer(async (request, response) => {
     const workspace = url.searchParams.get('workspaceTab') ||
       readHarnessCookie(request.headers.cookie, 'ccu_harness_workspace_tab');
     const workspaceTab = ['projects', 'branches', 'workflows'].includes(workspace) ? workspace : undefined;
+    let history;
+    if (fixture.startsWith('project-history')) {
+      try { history = JSON.parse(readHarnessCookie(request.headers.cookie, 'ccu_harness_history') || 'null'); }
+      catch { /* Ignore malformed test state. */ }
+    }
     const harnessOptions = {
+      history,
       provider,
       locale,
       theme,

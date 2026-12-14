@@ -1,3 +1,4 @@
+/// <reference lib="es2021.weakref" />
 import * as fs from 'fs';
 import * as https from 'https';
 import * as path from 'path';
@@ -6,6 +7,9 @@ import { createHash, randomBytes } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { renderHeatmapSvg } from './heatmapSvg';
 import * as vscode from 'vscode';
+import { TimelineFeature } from './nativeTimeline/feature';
+import { sameAntigravityHistory, sameCodexHistory } from './nativeTimeline/indexed';
+import { ReleaseRecapCommand } from './releaseRecap/command';
 import { ClaudeDataLoader, registerClaudeRecordTelemetry } from './dataLoader';
 import {
   ClaudeUsageIndex,
@@ -163,6 +167,7 @@ import {
 import { weeklyQuotaObservationsFromCodexHistory } from './providers/codex/codexQuotaHistory';
 import { resolveCodexHome, scanCodexManifest } from './providers/codex/codexManifest';
 import { codexIndexStoragePath, codexIndexCanonicalName, readOwnedLegacyCodexIndex } from './providers/codex/codexIndexStorage';
+import { pseudonymousIdentityKey } from './providers/codex/codexIdentity';
 import { adoptCodexDiagnosticSource, buildCodexUsageView, CodexUsageView } from './providers/codex/codexUsage';
 import { codexModelSignals, CodexAchievementSignals } from './achievements';
 import {codexAchievementMoneyScopes} from './achievementMoneyScopes';
@@ -515,6 +520,11 @@ const WHATS_NEW: ReleaseAnnouncementCatalog<LocalizedReleaseAnnouncement> = {
     summary: () => I18n.t.releaseAnnouncement.v260Summary,
     body: () => I18n.t.releaseAnnouncement.v260,
   },
+  '2.6.1': {
+    version: '2.6.1',
+    summary: () => I18n.t.releaseAnnouncement.v261Summary,
+    body: () => I18n.t.releaseAnnouncement.v261,
+  },
 };
 
 const EMPTY_CODEX_ACHIEVEMENT_SIGNALS: CodexAchievementSignals = Object.freeze({
@@ -668,6 +678,11 @@ export class ClaudeCodeUsageExtension {
   private claudeIndexFlush?: Promise<void>;
   private claudeForceNextReload = false;
   private claudeDashboardHydrated = false;
+  private nativeTimeline?: TimelineFeature;
+  // The accepted view owns its snapshot. A timeline may borrow it without
+  // extending its lifetime or adopting an unaccepted provider refresh.
+  private codexPublication?: WeakRef<CodexProviderSnapshot>;
+  private projectClaudeReady = false;
   private claudeRenderSnapshot?: ReturnType<typeof claudeUsageDashboardSnapshot>;
   private claudeUsageSource?: string;
   private codexDashboardHydrated = false;
@@ -680,6 +695,7 @@ export class ClaudeCodeUsageExtension {
   };
   private deliveredRefreshStates: Partial<Record<UsageProvider, ProviderRefreshState>> = {};
   private antigravityProvider?: AntigravityProvider;
+  private annualAntigravityHome?: string;
   private readonly antigravitySalt: string;
   private antigravitySnapshot: AntigravityProviderSnapshot | null = null;
   private antigravitySnapshotVerified = false;
@@ -783,7 +799,7 @@ export class ClaudeCodeUsageExtension {
     ) {
       this.queueInitializationWrite(() => this.saveCodexBackgroundState());
     }
-    this.webviewProvider = new UsageWebviewProvider(context);
+    this.webviewProvider = new UsageWebviewProvider(context, folder => pseudonymousIdentityKey(this.codexSalt, folder));
     this.webviewProvider.setAchievementWindowFocused(this.windowActivity.focused);
     const existingQuotaSalt = context.globalState.get<string>(
       'ccu.quota.fingerprintSalt.v1',
@@ -1116,8 +1132,51 @@ export class ClaudeCodeUsageExtension {
     }
   }
 
+  // Commands read the publication accepted by this window. A provider can already
+  // have a newer, in-flight result when a user opens a project or exports a recap.
+  private publishedProjectIndexes(config: ExtensionConfig) {
+    const states = this.providerRefreshStates;
+    return {
+      claude: this.projectClaudeReady && !states.claude.failed && this.cache.dataDirectory &&
+        this.claudeUsageSource === this.claudeUsageSourceKey(config.dataDirectory)
+        ? this.cache.claudeIndex : undefined,
+      codex: config.codexEnabled && !states.codex.failed && !this.codexRefreshSuspensionDepth &&
+        this.codexSnapshotHome === this.codexHome(config) && !this.codexSkipPersistedHydration
+        ? this.codexPublication?.deref() : undefined,
+      antigravity: config.antigravityEnabled !== false && config.antigravityInferProjects !== false &&
+        !config.antigravityDataDirectory?.trim() && !states.antigravity.failed && !this.antigravityRefreshSuspensionDepth &&
+        this.antigravitySnapshotVerified ? this.antigravitySnapshot ?? undefined : undefined,
+    };
+  }
+
+  private toggleNativeTimeline(): boolean {
+    if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return false;
+    this.nativeTimeline ??= new TimelineFeature(vscode, () => {
+      const config = this.getConfiguration();
+      const timeZone = resolveTimeZone(config.timezone);
+      const { claude, codex, antigravity } = this.publishedProjectIndexes(config);
+      const records = claude?.visibleRecords;
+      return {
+        timeZone, asOfDay: dayKeyInZone(new Date(), timeZone),
+        claude: records ? { [Symbol.iterator]: () => records.values() } : undefined,
+        codex: codex ? { salt: this.codexSalt, snapshot: codex } : undefined,
+        antigravity: antigravity ? { salt: this.antigravitySalt, snapshot: antigravity } : undefined,
+      };
+    });
+    return this.nativeTimeline.toggle();
+  }
+
+  private readonly releaseRecap = new ReleaseRecapCommand(vscode, () => {
+    if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
+    return {
+      generation: this.configurationGeneration,
+      indexes: this.publishedProjectIndexes(this.getConfiguration()),
+    };
+  });
+
   private setupCommands(): void {
     const commands = [
+      vscode.commands.registerCommand('claudeCodeUsage.toggleNativeTimeline', () => this.toggleNativeTimeline()),
       vscode.commands.registerCommand('claudeCodeUsage.recalibrateAchievements', () =>
         this.recalibrateAchievements()),
       vscode.commands.registerCommand('claudeCodeUsage.refresh', () => {
@@ -1125,6 +1184,8 @@ export class ClaudeCodeUsageExtension {
         // dashboardAutoRefresh is off.
         void this.refreshData(true, 'manual');
       }),
+      vscode.commands.registerCommand('claudeCodeUsage.showProjectHistory', () =>
+        this.webviewProvider.showProjectHistory()),
       vscode.commands.registerCommand('claudeCodeUsage.showDetails', (provider?: unknown) => {
         if (provider === 'claude' || provider === 'codex' || provider === 'antigravity') {
           this.webviewProvider.show('overview', provider);
@@ -1161,6 +1222,10 @@ export class ClaudeCodeUsageExtension {
       }),
       vscode.commands.registerCommand('claudeCodeUsage.exportShareCard', () => {
         this.webviewProvider.showSharingWorkspace('claudeShareCard');
+      }),
+      vscode.commands.registerCommand('claudeCodeUsage.releaseRecap', () => this.releaseRecap.open()),
+      vscode.commands.registerCommand('claudeCodeUsage.annualReview', () => {
+        this.webviewProvider.showAnnualReview();
       }),
       vscode.commands.registerCommand('claudeCodeUsage.exportUsageData', () => {
         void this.exportUsageDataCommand();
@@ -1947,6 +2012,7 @@ export class ClaudeCodeUsageExtension {
   }
 
   private async resetSharingPreferencesHost(): Promise<void> {
+    this.releaseRecap?.dispose();
     await this.settings.resetSharingOwnedData();
     await this.context.globalState.update(GITHUB_HEATMAP_DESTINATION_KEY, undefined);
     await this.context.globalState.update('ccu.heatmapRepo', undefined);
@@ -2235,6 +2301,7 @@ export class ClaudeCodeUsageExtension {
         return { ok: true, message: zh ? '本地建议台账已清除。' : 'The local advice ledger was cleared.' };
       }
       case 'reset-ui-state':
+        this.nativeTimeline?.reset();
         return {
           ok: true,
           message: zh ? '仪表板界面状态已重置。' : 'Dashboard UI state was reset.',
@@ -2316,6 +2383,10 @@ export class ClaudeCodeUsageExtension {
   }
 
   private async clearClaudeDerivedIndex(rebuild: boolean): Promise<void> {
+    this.projectClaudeReady = false;
+    this.nativeTimeline?.refresh();
+    this.releaseRecap?.dispose();
+    this.webviewProvider?.invalidateAnnualSource?.('claude', false);
     this.claudeIndexGeneration = (this.claudeIndexGeneration ?? 0) + 1;
     this.clearPendingClaudeIndexSave();
     this.claudeIndexClient?.cancel();
@@ -2340,8 +2411,11 @@ export class ClaudeCodeUsageExtension {
   }
 
   private async clearAntigravityDerivedIndex(rebuild: boolean): Promise<void> {
+    this.releaseRecap?.dispose();
+    this.webviewProvider?.invalidateAnnualSource?.('antigravity', false);
     const generation = ++this.configurationGeneration;
     this.antigravityRefreshSuspensionDepth = (this.antigravityRefreshSuspensionDepth ?? 0) + 1;
+    this.nativeTimeline?.refresh();
     try {
       this.stopAntigravityWatching('settings-change');
       const retiring = this.antigravityProvider;
@@ -2387,8 +2461,12 @@ export class ClaudeCodeUsageExtension {
   }
 
   private async clearCodexDerivedIndex(rebuild: boolean): Promise<void> {
+    this.releaseRecap?.dispose();
+    this.webviewProvider?.invalidateAnnualSource?.('codex', false);
     const generation = ++this.configurationGeneration;
     this.codexRefreshSuspensionDepth += 1;
+    this.codexPublication = undefined;
+    this.nativeTimeline?.refresh();
     try {
       this.stopCodexWatching('settings-change');
       this.codexWorkerCancellationRequested = true;
@@ -2435,6 +2513,7 @@ export class ClaudeCodeUsageExtension {
   }
 
   private async clearAllExtensionDerivedData(): Promise<LocalDataActionResult> {
+    this.releaseRecap?.dispose();
     const zh = I18n.getLocale() === 'zh-CN';
     this.settings.preflightResetAllOwnedData();
     this.clearingAllLocalData = true;
@@ -2443,6 +2522,8 @@ export class ClaudeCodeUsageExtension {
     // fresh runtime objects from the now-empty stores.
     this.localDataClearedRequiresReload = true;
     this.clearPendingClaudeIndexSave();
+    this.nativeTimeline?.dispose();
+    this.codexPublication = undefined;
     try {
       await this.drainInitializationWritesForClear();
       this.stopQuotaColdRetry('settings-change');
@@ -2980,6 +3061,7 @@ export class ClaudeCodeUsageExtension {
     // process state — e.g. the curl spawn cwd — can go stale). Force a fresh
     // quota fetch + refresh so it reappears without needing a new window.
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      this.releaseRecap?.dispose();
       this.cache.usageLimitsLastUpdate = new Date(0);
       this.cache.usageLimitsBackoffUntil = new Date(0);
       this.cache.usageLimitsFailStreak = 0;
@@ -3091,6 +3173,11 @@ export class ClaudeCodeUsageExtension {
   }
 
   private createAntigravityProvider(config: ExtensionConfig): AntigravityProvider {
+    const home = config.antigravityDataDirectory?.trim() ?? '';
+    if (this.annualAntigravityHome !== undefined && this.annualAntigravityHome !== home) {
+      this.webviewProvider?.invalidateAnnualSource?.('antigravity');
+    }
+    this.annualAntigravityHome = home;
     return new AntigravityProvider(
       {
         enabled: config.antigravityEnabled !== false,
@@ -3127,8 +3214,11 @@ export class ClaudeCodeUsageExtension {
     if (!changed) return;
     // A shared index checkpoint is not proof that a newly selected home owns
     // it. Wait for this provider's verified refresh before adopting it.
+    this.webviewProvider?.invalidateAnnualSource?.('codex');
     this.codexSkipPersistedHydration = true;
     this.statusBar.clearCodex?.();
+    this.codexPublication = undefined;
+    this.nativeTimeline?.refresh();
     this.codexView = null;
     this.codexInsights = emptyCodexScopedInsights();
     this.codexAchievementRevision = undefined;
@@ -3189,6 +3279,7 @@ export class ClaudeCodeUsageExtension {
     this.providerRefreshStates[provider] = failed
       ? { ...previous, failed: true }
       : { failed: false, lastSuccessfulAt: Date.now() };
+    if (previous.failed !== failed) this.nativeTimeline?.refresh();
     if (failed) {
       // Revoke award authority even when automatic panel delivery is paused.
       // Numeric display data remains the last verified snapshot.
@@ -4631,6 +4722,11 @@ export class ClaudeCodeUsageExtension {
       this.codexInsights = buildScopedCodexInsights(nextView);
     }
     adoptCodexDiagnosticSource(this.codexView!, nextView);
+    const previousTimeline = this.codexPublication?.deref();
+    this.codexPublication = typeof WeakRef === 'function' ? new WeakRef(snapshot) : undefined;
+    if (this.nativeTimeline?.hasSnapshot && !sameCodexHistory(previousTimeline, snapshot)) {
+      this.nativeTimeline.refresh();
+    }
     // Display equality does not imply proof equality: period lineage markers
     // and optional effort counters can change without changing any chart.
     if (config.enableAchievements === false) {
@@ -4857,6 +4953,7 @@ export class ClaudeCodeUsageExtension {
   }
 
   private onConfigurationChanged(): void {
+    this.releaseRecap?.dispose();
     if (
       this.disposed ||
       this.clearingAllLocalData ||
@@ -4945,6 +5042,8 @@ export class ClaudeCodeUsageExtension {
     this.trackCodexProviderRetirement(retiringCodexProvider);
     this.codexProvider = this.createCodexProvider(config);
     this.syncProviderUiSafely('settings');
+    this.codexPublication = undefined;
+    this.nativeTimeline?.reconfigure();
     if (!this.windowActivity.focused) {
       return;
     }
@@ -4974,6 +5073,8 @@ export class ClaudeCodeUsageExtension {
    * leaving totalCost/modelBreakdown.cost at the old rates.
    */
   private invalidateClaudeUsagePricingCache(): void {
+    this.projectClaudeReady = false;
+    this.nativeTimeline?.refresh();
     this.claudeIndexGeneration = (this.claudeIndexGeneration ?? 0) + 1;
     this.clearPendingClaudeIndexSave();
     this.claudeIndexLastSaveAt = undefined;
@@ -5481,6 +5582,7 @@ export class ClaudeCodeUsageExtension {
         this.antigravityProgress = null;
         this.antigravitySnapshot = null;
         this.antigravitySnapshotVerified = false;
+        this.nativeTimeline?.refresh();
         this.antigravityDashboardHydrated = false;
         this.antigravityStartupPending = false;
         this.antigravityView = null;
@@ -5505,6 +5607,7 @@ export class ClaudeCodeUsageExtension {
         if (persisted && persisted.index.coverage.indexedFiles > 0) {
           this.antigravitySnapshot = persisted;
           this.antigravitySnapshotVerified = false;
+          this.nativeTimeline?.refresh();
           this.antigravityView = buildAntigravityUsageView(persisted, {
             timeZone: resolveTimeZone(config.timezone),
           });
@@ -5623,8 +5726,12 @@ export class ClaudeCodeUsageExtension {
             !coverage.complete || coverage.failedFiles !== 0 || coverage.totalFiles === 0))) {
           this.recordRefreshState('antigravity', true, trigger);
         } else {
+          const previous = this.antigravitySnapshotVerified ? this.antigravitySnapshot : null;
           this.antigravitySnapshot = result.snapshot;
           this.antigravitySnapshotVerified = true;
+          if (this.nativeTimeline?.hasSnapshot && !sameAntigravityHistory(previous, result.snapshot)) {
+            this.nativeTimeline.refresh();
+          }
           this.antigravityView = buildAntigravityUsageView(result.snapshot, {
             timeZone: resolveTimeZone(this.getConfiguration().timezone),
           });
@@ -6753,7 +6860,10 @@ export class ClaudeCodeUsageExtension {
               this.claudeDashboardHydrated = true;
             });
           }
-          if (dayRolledOver) this.cache.lastUpdate = new Date(snapshotNow.getTime());
+          if (dayRolledOver) {
+            this.cache.lastUpdate = new Date(snapshotNow.getTime());
+            this.nativeTimeline?.refresh();
+          }
         }
         this.cache.manifest = manifest;
         this.cache.dataDirectory = dataDirectory;
@@ -6994,6 +7104,8 @@ export class ClaudeCodeUsageExtension {
           this.cache.manifest = nextManifest;
           this.cache.dataDirectory = dataDirectory;
           this.cache.lastUpdate = new Date(snapshotNow.getTime());
+          this.projectClaudeReady = true;
+          this.nativeTimeline?.refresh();
           if (deferredSave) {
             this.pendingClaudeIndexSave = deferredSave;
             this.scheduleClaudeIndexSave();
@@ -7133,9 +7245,12 @@ export class ClaudeCodeUsageExtension {
   }
 
   dispose(): Promise<void> {
+    this.releaseRecap?.dispose();
     if (this.disposal) return this.disposal;
     this.disposed = true;
     this.companionView?.dispose();
+    this.nativeTimeline?.dispose();
+    this.codexPublication = undefined;
     this.claudeRenderSnapshot = undefined;
     this.claudeFiveHourSamples = [];
     this.configurationGeneration += 1;

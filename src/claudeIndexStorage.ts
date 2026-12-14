@@ -7,6 +7,7 @@ import {
   ClaudeUsageIndex,
   IndexedRecord,
   hydrateClaudeUsageIndex,
+  setObservedClaudeCwd,
   type ClaudeUsageIndexDiagnostics,
   stableFileId,
 } from './claudeIncrementalIndex';
@@ -585,6 +586,7 @@ export async function restoreClaudeIndexFromDisk(
     probeMetadata?: boolean;
     runtimeHints?: {
       cwdByEncodedDir?: Iterable<[string, string]>;
+      observedCwdByPath?: ClaudeWorkerRuntimeHints['observedCwdByPath'];
       titlesByPath?: Iterable<[
         string,
         { aiTitle?: { text: string; endOffset: number }; customTitle?: { text: string; endOffset: number } },
@@ -658,6 +660,11 @@ export async function restoreClaudeIndexFromDisk(
       ? ClaudeDataLoader.lastPathSegment(runtimeProjectPath)
       : sessionInfo.projectName;
 
+    // Only the same worker result carries changes at exact usage offsets. No
+    // folder-wide fallback: a restored prefix remains unverified on append.
+    const observedCwdChanges = options.runtimeHints?.observedCwdByPath?.get(entry.path);
+    let changeIndex = 0;
+    let observedCwd: string | undefined;
     const usageMap = new Map<string, IndexedRecord>();
     for (const u of saved.usage) {
       const cacheCreation =
@@ -708,6 +715,10 @@ export async function restoreClaudeIndexFromDisk(
           : {}),
       };
       tagClaudeSessionEvidence(record, entry.path);
+      if (observedCwdChanges?.[changeIndex]?.[0] === u.o) {
+        observedCwd = observedCwdChanges[changeIndex++][1];
+      }
+      setObservedClaudeCwd(record, observedCwd);
       const localKey = `${fileId}:${u.o}:usage`;
       usageMap.set(localKey, {
         localKey,
@@ -754,6 +765,7 @@ export async function restoreClaudeIndexFromDisk(
       firstTimestampMs: saved.firstTimestampMs,
       recentPrompts: new Map(),
       usage: usageMap,
+      ...(observedCwdChanges ? { observedCwdChanges } : {}),
       prompts: promptMap,
       ...(titles?.aiTitle ? { aiTitle: titles.aiTitle } : {}),
       ...(titles?.customTitle ? { customTitle: titles.customTitle } : {}),
@@ -815,9 +827,11 @@ export function collectClaudeRuntimeHints(
     customTitle?: { text: string; endOffset: number };
     agentTask?: string;
     usage: Map<string, { record: { _projectPath?: string } }>;
+    observedCwdChanges?: ClaudeUsageFileContribution['observedCwdChanges'];
   }>,
 ): ClaudeWorkerRuntimeHints {
   const cwdMap = new Map<string, string>();
+  const observedCwdByPath: NonNullable<ClaudeWorkerRuntimeHints['observedCwdByPath']> = new Map();
   const titleMap = new Map<
     string,
     { aiTitle?: { text: string; endOffset: number }; customTitle?: { text: string; endOffset: number } }
@@ -825,6 +839,7 @@ export function collectClaudeRuntimeHints(
   const taskMap = new Map<string, string>();
 
   for (const file of files) {
+    if (file.observedCwdChanges) observedCwdByPath.set(file.path, file.observedCwdChanges);
     const info = ClaudeDataLoader.parseSessionInfo(file.path);
     if (!cwdMap.has(info.projectPath)) {
       const firstUsage = file.usage.values().next().value;
@@ -845,6 +860,7 @@ export function collectClaudeRuntimeHints(
   }
   return {
     cwdByEncodedDir: [...cwdMap.entries()],
+    ...(observedCwdByPath.size ? { observedCwdByPath } : {}),
     titlesByPath: [...titleMap.entries()],
     taskByPath: [...taskMap.entries()],
   };

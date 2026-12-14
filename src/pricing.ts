@@ -461,7 +461,7 @@ const GEMINI_4_ARGON_STANDARD = priced(4, 20, 0.20);
 const DEEPSEEK_FLASH_REFERENCE = priced(0.30, 1.20, 0.006);
 const DEEPSEEK_PRO_REFERENCE = priced(1.32, 3.96, 0.044);
 
-const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
+const OPENAI_PRICING: Record<string, ModelPricing> = {
   // --- OpenAI --- https://developers.openai.com/api/docs/pricing
   'gpt-6.3-astra': GPT_63_ASTRA,
   'openai/gpt-6.3-astra': GPT_63_ASTRA,
@@ -513,7 +513,9 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'gpt-4o-mini': priced(0.15, 0.6, 0.075),
   'o3': priced(2, 8, 0.5),
   'o4-mini': priced(1.1, 4.4, 0.275),
+};
 
+const GOOGLE_PRICING: Record<string, ModelPricing> = {
   // --- Google Gemini --- https://ai.google.dev/gemini-api/docs/pricing
   // Gemini 4 models use standard list rates (Carbon/Argon intro promo $2/$10/$0.10 through 2026-11-30;
   // standard $4/$20/$0.20 from 2026-12-01) with 95% implicit context caching discount.
@@ -532,6 +534,11 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
   'gemini-2.5-flash': priced(0.3, 2.5, 0.03),
   'gemini-2.5-flash-lite': priced(0.1, 0.4, 0.01),
   'gemini-2.0-flash': priced(0.1, 0.4, 0.025),
+};
+
+const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
+  ...OPENAI_PRICING,
+  ...GOOGLE_PRICING,
 
   // --- DeepSeek --- https://api-docs.deepseek.com/quick_start/pricing/
   // Legacy chat/reasoner references are retained for past logs. The current
@@ -619,7 +626,7 @@ const NON_CLAUDE_PRICING: Record<string, ModelPricing> = {
 // Exact model-id -> pricing map. Both dated snapshots and short aliases are listed
 // so direct lookups stay fast; anything not listed is resolved by getModelPricing()'s
 // family-aware fallback below.
-const MODEL_PRICING: Record<string, ModelPricing> = {
+const CLAUDE_PRICING: Record<string, ModelPricing> = {
   // Claude Fable 5.2 / Mythos 5.2 (2026-11)
   'claude-fable-5-2': FABLE_5_2,
   'claude-mythos-5-2': FABLE_5_2,
@@ -689,10 +696,24 @@ const MODEL_PRICING: Record<string, ModelPricing> = {
 
   // Claude Haiku 3.5 (2024-10-22) — retired
   'claude-3-5-haiku-20241022': HAIKU_35,
+};
 
-  // Common US / Chinese models (see NON_CLAUDE_PRICING above)
+const MODEL_PRICING: Record<string, ModelPricing> = {
+  ...CLAUDE_PRICING,
   ...NON_CLAUDE_PRICING,
 };
+
+/** Native text model IDs and explicit aliases only. Return fresh lists so
+ * callers cannot mutate rates or mix in runtime overrides and proxy vendors. */
+export function getBuiltInModelIds() {
+  const anthropic = Object.keys(CLAUDE_PRICING);
+  return {
+    anthropic,
+    'aws-bedrock-in-region': anthropic.filter(id => getBedrockPricing(id) !== null),
+    openai: Object.keys(OPENAI_PRICING),
+    google: Object.keys(GOOGLE_PRICING),
+  };
+}
 
 // Runtime pricing overrides fetched on demand from LiteLLM's public pricing
 // dataset (see fetchLatestPricing). These take precedence over the built-in
