@@ -89,7 +89,11 @@ async function reapDeadCoordinationLock(
 ): Promise<boolean> {
   try {
     const [owner, ...others] = await readdir(lockPath, { withFileTypes: true });
-    if (!owner?.isFile() || others.length !== 0 || !/^[a-f0-9-]{36}$/.test(owner.name)) return false;
+    if (!owner) {
+      await rmdir(lockPath);
+      return true;
+    }
+    if (!owner.isFile() || others.length !== 0 || !/^[a-f0-9-]{36}$/.test(owner.name)) return false;
     const ownerPath = path.join(lockPath, owner.name);
     const record = JSON.parse(await readFile(ownerPath, 'utf8')) as { pid: number; token: string };
     if (record.token !== owner.name || !Number.isInteger(record.pid) ||
