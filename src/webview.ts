@@ -268,6 +268,7 @@ export class UsageWebviewProvider {
   private annualClientReady = false;
   private pendingAnnualClose?: string;
   private readonly revokedAnnualSources = new Set<SettingProvider>();
+  private annualAntigravityPending = false;
   private dashboardDocumentId = randomBytes(24).toString('hex');
   private achievementUnreadPacket?: { id: string; documentId: string; generation: number;
     provider: 'claude' | 'codex' | 'antigravity' | 'compare'; batch: AchievementUnreadBatch };
@@ -2765,7 +2766,8 @@ export class UsageWebviewProvider {
         claudeComplete: !this.isLoading && !this.error && !this.apiHeatmapPricingPending && !this.refreshStates.claude?.failed,
         codex: this.revokedAnnualSources.has('codex') ? null : this.codexView,
         codexLoading: this.codexLoading || !!this.refreshStates.codex?.failed,
-        antigravity: this.revokedAnnualSources.has('antigravity') ? null : this.antigravityView,
+        antigravity: this.annualAntigravityPending || this.revokedAnnualSources.has('antigravity')
+          ? null : this.antigravityView,
         antigravityLoading: this.antigravityLoading || !!this.refreshStates.antigravity?.failed,
       },
     };
@@ -2781,6 +2783,7 @@ export class UsageWebviewProvider {
   /** A normal refresh can reuse a displayed snapshot. A change of source cannot. */
   public invalidateAnnualSource(provider: SettingProvider, notify = true): void {
     this.revokedAnnualSources.add(provider);
+    if (provider === 'antigravity') this.annualAntigravityPending = false;
     if (!this.annualReview) return;
     this.closeAnnualReview();
     if (notify && this.panel?.visible) void vscode.window.showInformationMessage(I18n.annualReview.sourceChanged);
@@ -3040,7 +3043,12 @@ export class UsageWebviewProvider {
     if (this.antigravityView?.dailyForHeatmap !== antigravityView?.dailyForHeatmap) {
       this.invalidateSharingCaches();
     }
-    if (snapshot?.index && snapshot.index !== prevIndex && evidenceTrusted) this.revokedAnnualSources.delete('antigravity');
+    // The dashboard may show a restored checkpoint before its first verification.
+    // A later refresh can still use the last verified days from the same index.
+    if (snapshot?.index !== prevIndex || this.annualAntigravityPending) {
+      this.annualAntigravityPending = !!snapshot && !evidenceTrusted;
+      if (snapshot && evidenceTrusted) this.revokedAnnualSources.delete('antigravity');
+    }
     this.antigravityView = antigravityView;
     if (prevIndex && (!snapshot || !providerAvailability.antigravity ||
         prevIndex.salt !== snapshot.index.salt || (this.antigravitySnapshot?.projectLabels && !snapshot.projectLabels))) {

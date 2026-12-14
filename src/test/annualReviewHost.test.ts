@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import Module = require('node:module');
 import * as path from 'node:path';
 import * as fs from 'node:fs';
-import { claude } from './annualReviewFixtures';
+import { antigravity, claude } from './annualReviewFixtures';
 
 let receive: (message: Record<string, unknown>) => Promise<void>;
 let dispose: () => void;
@@ -34,6 +34,7 @@ const original = (Module as any)._load;
 };
 const { UsageWebviewProvider } = require('../webview');
 const { I18n } = require('../i18n');
+const { AnnualSession } = require('../annualReview/session');
 (Module as any)._load = original;
 
 function create() {
@@ -287,6 +288,46 @@ test('a queued year choice wins over a passive refresh in the same opening only'
   await send(original, 'annualReviewYear', { openingId: original.openingId, year: 2024 });
   assert.notEqual(last('annualReviewPresent').year, 2024);
   dispose();
+});
+
+test('Annual Review waits for the first verified Antigravity index and retains verified days on refresh', () => {
+  const host = create();
+  host.providerAvailability = { claude: false, codex: false, antigravity: true };
+  const day = '2024-10-01';
+  const view = { timeZone: 'UTC', dailyForHeatmap: [antigravity(day)], snapshotDay: day, coverage: { complete: true } };
+  const loading = { antigravity: true, antigravityData: true, antigravityLoading: true };
+  const snapshot = { index: { salt: 'fixture' } };
+  const review = new AnnualSession();
+  const preview = () => {
+    const context = host.annualContext();
+    context.sources.now = Date.parse(day + 'T12:00:00Z');
+    const frame = review.present(context);
+    return review.accept({ ...frame, command: 'annualReviewPreview' });
+  };
+
+  host.updateAntigravityData(view, loading, snapshot, false);
+  assert.equal(host.antigravityView, view);
+  assert.equal(preview(), undefined);
+  host.updateAntigravityData(view, { ...loading, antigravityLoading: false }, snapshot, false);
+  assert.equal(preview(), undefined);
+
+  host.updateAntigravityData(view, { ...loading, antigravityLoading: false }, snapshot, true);
+  assert.ok(preview());
+  host.updateAntigravityData(view, loading, snapshot, true);
+  assert.ok(preview());
+  host.updateAntigravityData(view, loading, snapshot, false);
+  assert.ok(preview());
+  host.invalidateAnnualSource('antigravity', false);
+  host.updateAntigravityData(view, loading, snapshot, true);
+  assert.equal(preview(), undefined);
+  host.updateAntigravityData(view, loading, { index: { salt: 'fixture' } }, true);
+  assert.ok(preview());
+  const pending = { index: { salt: 'fixture' } };
+  host.updateAntigravityData(view, loading, pending, false);
+  assert.equal(preview(), undefined);
+  host.invalidateAnnualSource('antigravity', false);
+  host.updateAntigravityData(view, loading, pending, true);
+  assert.equal(preview(), undefined);
 });
 
 test('reopening before replacement indexes arrive cannot adopt the previous provider display snapshot', async () => {
