@@ -28,8 +28,8 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 
 - Claude：精确的本地 token bucket、模型成本估算和 Anthropic OAuth 5 小时/每周配额。
 - Codex：本地 processed/fresh/cache/output/reasoning 指标、模型与 effort 拆分、
-  thread 结构、索引 coverage、quality flag 与结构化优化建议。已知模型还会显示明确限定的
-  API 等效成本估算；它绝不是账单或订阅扣费，未知模型保持未定价。
+  thread 结构、索引 coverage、quality flag 与结构化优化建议。仪表盘按已配置的自定义单价
+  或精确匹配的内置单价估算 API 等效成本。每周额度估算使用内置参考单价。
 - Antigravity（Beta）：使用 Gemini／Antigravity 本地用量，在已知单价时估算 API 等效成本，
   并可选择启用额度查询。有数据时参与对比与成就。
 - 分享与对比（内部 provider 键仍为 `compare`）：分享与可比指标并列展示的导航／页标题，
@@ -1029,7 +1029,7 @@ foreground/background worker profile；通用失败路径无法确认模式时�
 相同日期行去重；冲突行撤回金额，仅保留最大观测 Token 下界，不相加重复总量。
 
 金额使用当前每日浮动估算，不用成就固定参考价。Claude 保留当前后端／回退／覆盖价
-估算；Codex 只保留精确已知型号的已定价 Token 子集。无数据、未定价活动、部分定价
+估算；Codex 计入有自定义单价或精确匹配内置单价的 Token。无数据、未定价活动、部分定价
 及真实已定价零值彼此区分；来源覆盖不完整明确标示，已定价小计仅证明下界。
 两者模式分别渲染 Claude／Codex 金额，不计算联合金额。隐藏金额恢复 Token 的颜色、
 标签、标题／提示、元数据及 Markdown；Token 模式不查单价或每日金额／质量 getter。

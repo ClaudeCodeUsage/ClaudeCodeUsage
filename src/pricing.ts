@@ -1161,6 +1161,14 @@ export function getExactModelPricing(modelName: string | undefined): ModelPricin
   return null;
 }
 
+/** Codex dashboard estimates use configured overrides and the built-in reference. */
+export function getCodexEstimatePricing(model: string): ModelPricing | null {
+  if (model === 'unknown' || model === '<unknown>') return null;
+  return resolveCustomModelPricing([model]) ??
+    resolveCustomModelPricing(openAiModelAliases(model)) ??
+    getExactModelPricing(model);
+}
+
 /**
  * Strict exact-model pricing lookup for Antigravity API-equivalent estimates.
  * Checks custom overrides -> LiteLLM runtime overrides -> built-in exact table,

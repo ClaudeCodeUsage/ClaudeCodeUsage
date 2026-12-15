@@ -3,6 +3,7 @@ import type { CodexFileAggregate, CodexFileContribution, CodexIndexV3 } from './
 import { codexModelFamily, normalizeCodexAchievementModel } from '../../achievementModels';
 import { validAchievementTokenVector, verifiedCodexAchievementFiles } from '../../codexAchievementProof';
 import { classifyCodexSessionDuplicates } from './codexDedup';
+import { CODEX_PARSER_SCHEMA_VERSION } from './codexParser';
 import { getAchievementMoneyPricebook, priceAchievementModelBucket } from '../../achievementMoney';
 import { codexMoneyEvidenceFromModels } from '../../achievementMoneyScopes';
 import { accumulateMoneyProof, copyMoneyProofs, type AchievementMoneyProofs } from '../../achievementMoneyOrigin';
@@ -83,7 +84,7 @@ export function addCodexOriginEvent(target: CodexAchievementUsageDelta, event: N
 function stableContribution(row: CodexFileContribution): boolean {
   return (row.compression !== 'zstd' || row.compressionVerified === true) &&
     row.offset === row.size && !row.discardingOversizedLine && row.identityChecked === true &&
-    row.parserState.schemaVersion === 4 && row.parserState.identityLocked === true &&
+    row.parserState.schemaVersion === CODEX_PARSER_SCHEMA_VERSION && row.parserState.identityLocked === true &&
     !row.lineageReconciliation && !!row.lineage && row.lineage.appliedPrefixEvents === row.lineage.desiredPrefixEvents &&
     !row.qualityFlags.some(flag => ['stale-file', 'stale-reset-required', 'oversized-jsonl-line',
       'invalid-event-timestamp', 'counter-regression', 'component-delta-clamped', 'invalid-token-count',

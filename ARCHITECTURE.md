@@ -42,9 +42,9 @@ part of version 2.5.0.
   OAuth 5-hour/weekly quota.
 - Codex: local processed/fresh/cache/output/reasoning metrics, model and
   effort breakdowns, thread structure, index coverage, quality flags, and
-  structural optimization guidance. Known models also receive a clearly
-  qualified API-equivalent cost estimate; it is never a bill or subscription
-  charge, and unknown models remain unpriced.
+  structural optimization guidance. The dashboard estimates API-equivalent
+  costs using configured custom rates or exact built-in rates. Weekly allowance
+  estimates use the built-in reference.
 - Antigravity (Beta): local Gemini/Antigravity usage and API-equivalent
   estimates where pricing is known, plus an opt-in quota client. The provider
   participates in Compare and achievements when its data is available.
@@ -1489,8 +1489,8 @@ is not a frozen-book definition. General cost accounting is unchanged. At most
 and retain the largest observed Token bound, never add duplicate totals.
 
 Amounts are current floating daily estimates, not achievement reference money.
-Claude keeps current backend/fallback/override estimates; Codex keeps exact known-
-model-priced Token subsets. Empty/missing days, unpriced activity, partial pricing
+Claude keeps current backend/fallback/override estimates. Codex includes tokens
+covered by custom pricing or exact built-in rates. Empty/missing days, unpriced activity, partial pricing
 and genuinely priced zero remain distinct. Incomplete source coverage is explicit;
 a priced subtotal is a lower bound, not a complete total. Both renders separate
 Claude/Codex amount blocks and never computes a joint monetary total. Hiding amounts

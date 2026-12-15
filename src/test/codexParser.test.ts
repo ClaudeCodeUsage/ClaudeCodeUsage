@@ -997,3 +997,25 @@ test('compaction, patch, and tool calls emit structural facts without bodies', (
   });
   assert.doesNotMatch(JSON.stringify(patched), /private|body/);
 });
+
+test('qualified aliases attribute usage without accepting path-like or sensitive model labels', () => {
+  const valid = ['openai/gpt-6.1-sol', 'gateway:custom-model', 'gateway/team:vendor/model-v2+fast'];
+  const invalid = [
+    'https://gateway.test/model', 'file:private/data', 'ftp:private/data', 'C:/private/model',
+    'C:\\private\\model', 'C:private/model', '/private/model', '../private/model',
+    'gateway/team/../model', 'gateway//model', 'gateway:model/', 'gateway: key',
+    'gateway/model?token=secret', 'gateway/model\u200b', 'gateway/model\n',
+    'gateway/6ca420f9-9647-4d7b-aff9-0abafffd115c',
+    'gateway/' + 'a'.repeat(64), 'gateway/' + 'a'.repeat(121), 'constructor', 'toString',
+  ];
+  for (const model of [...valid, ...invalid]) {
+    const context = parseCodexLine(
+      JSON.stringify({ type: 'turn_context', payload: { model, effort: model } }),
+      createCodexParserState('file-key'),
+    );
+    const { events } = parseCodexLine(tokenLine({ inputTotal: 100, inputLast: 100 }), context.state);
+    assert.equal(events.length, 1, model);
+    assert.equal(events[0].model, valid.includes(model) ? model : undefined, model);
+    assert.equal(events[0].effort, undefined, model);
+  }
+});

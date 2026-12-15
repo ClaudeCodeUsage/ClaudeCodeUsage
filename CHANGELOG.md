@@ -6,6 +6,11 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex preserves qualified model aliases such as `gateway/team:model` and uses custom model pricing in dashboard cost estimates. Older indexes rebuild automatically to recover model attribution.
+  中文：Codex 保留 `gateway/team:model` 等带命名空间的模型别名，并在仪表盘费用估算中应用自定义模型单价。旧索引会自动重建，恢复令牌的模型归属。
+
 ## [2.6.1] - 2026-12-14
 
 ### Added

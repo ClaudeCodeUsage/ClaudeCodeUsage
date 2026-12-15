@@ -7,11 +7,38 @@ import { resolveDashboardRoute } from '../dashboardNavigation';
 import { normalizeGlobalTimeRange } from '../globalTimeRange';
 import { getDashboardRefreshClientScript } from '../dashboardRefreshClient';
 import { I18n } from '../i18n';
+import { setCustomModelPricing } from '../pricing';
 import { buildCodexUsageView } from '../providers/codex/codexUsage';
 import { emptyCodexScopedInsights } from '../providers/codex/codexInsights';
 import { createEmptyAntigravityIndex } from '../providers/antigravity/antigravityIndex';
 import { buildAntigravityUsageView } from '../providers/antigravity/antigravityUsage';
 import { CODEX_WEBVIEW_NOW, codexWebviewFixture } from './codexWebviewFixtures';
+
+test('Codex Overview and Models render the same custom price for a qualified alias', () => {
+  const { provider, restore } = createHarness();
+  const alias = 'gateway/team:vendor/model';
+  const total = {
+    input: 2_000_000, cachedInput: 1_000_000, output: 1_000_000,
+    reasoning: 750_000, processed: 3_000_000, fresh: 2_000_000,
+  };
+  const scope = { ...provider.codexView.today, total, models: [{ key: alias, totals: total }] };
+  const render = () => provider.renderUsageData(null, 'codex', scope) as string;
+  try {
+    assert.match(render(), /class="value cost">—<\/div>/);
+    assert.match(render(), /class="model-metric model-cost"[^>]*>—<\/span>/);
+    setCustomModelPricing(JSON.stringify({ [alias]: { input: 2, cacheRead: 0.25, output: 7 } }));
+    const html = render();
+    assert.ok(html.includes('<div class="value cost">' + I18n.formatCurrency(9.25) + '</div>'));
+    assert.match(html, /class="model-name">gateway\/team:vendor\/model<\/span>/);
+    assert.equal(
+      html.match(/class="model-metric model-cost"[^>]*>([^<]+)<\/span>/)?.[1],
+      I18n.formatCurrency(9.25),
+    );
+  } finally {
+    setCustomModelPricing('');
+    restore();
+  }
+});
 
 interface PanelCapture {
   options: Record<string, unknown>;
