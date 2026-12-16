@@ -420,8 +420,8 @@ authentication, profile, avatar, or name data.
 The heatmap defaults to Tokens and allowlists Claude/Codex/Both plus
 Tokens/API-equivalent amount. Amounts require an explicit choice and reuse current
 floating daily estimates, not the fixed USD pricebooks used for achievements.
-Claude estimates retain current backend/fallback/override semantics; Codex prices
-exact known models only. Missing/unpriced/partial/true-zero days remain distinct;
+Claude estimates retain current backend/fallback/override semantics. Codex uses
+configured custom rates or exact built-in rates. Missing/unpriced/partial/true-zero days remain distinct;
 incomplete data or pricing is labelled, and a priced subset proves a lower bound.
 Both renders independent monetary panels and never sums provider amounts.
 The read-only projector selects at most 366 dates from existing daily arrays;
@@ -895,6 +895,11 @@ does not by itself prove that its persistent writes are isolated.
 When switching timezone with no target checkpoint, a complete, proven same-source
 checkpoint may be reused read-only; date/hour buckets migrate without restarting
 primary history. Optional reads have a shared 256 MiB / 16-candidate limit.
+
+Codex model labels may include bounded namespace segments separated by `/` or
+`:`. Explicit filesystem paths, URLs, and identity-shaped segments are rejected.
+Older parser checkpoints trigger a one-time, resumable rescan from local logs to
+restore these model labels. Coverage reports the rebuilt subtotal during the rescan.
 
 Clearing all quota history atomically replaces the quota store with one valid
 empty schema-2 document and removes only its exact quarantine/interrupted-write

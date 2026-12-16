@@ -12,7 +12,7 @@ import {
   stringField,
 } from './codexSchema';
 import { safeProjectIdentity } from './codexIdentity';
-import { sanitizeCodexMetadataLabel } from './codexMetadataLabel';
+import { sanitizeCodexMetadataLabel, sanitizeCodexModelLabel } from './codexMetadataLabel';
 
 export interface CodexRawTokenCounts {
   inputTokens: number;
@@ -30,8 +30,10 @@ export interface CodexPaginationMeta {
   endByteOffset?: number;
 }
 
+export const CODEX_PARSER_SCHEMA_VERSION = 5;
+
 export interface CodexParserState {
-  schemaVersion: 1 | 2 | 3 | 4;
+  schemaVersion: 1 | 2 | 3 | 4 | typeof CODEX_PARSER_SCHEMA_VERSION;
   fileKey: string;
   sessionKey: string;
   treeKey?: string;
@@ -74,10 +76,8 @@ export function createCodexParserState(
   fileKey: string,
 ): CodexParserState {
   return {
-    // Version 4 invalidates v2.3.0's schema-3 parser snapshots after the
-    // request-level token attribution rules changed. The outer persisted
-    // index remains schema 3; only each file's parser semantics are rebuilt.
-    schemaVersion: 4,
+    // Version 5 rebuilds model buckets that previously lost qualified aliases.
+    schemaVersion: CODEX_PARSER_SCHEMA_VERSION,
     fileKey,
     sessionKey: fileKey,
     identityLocked: false,
@@ -364,7 +364,7 @@ function parseTurnContext(
     return { state: withFlag(state, 'invalid-turn-context'), events: [] };
   }
   const model = Object.prototype.hasOwnProperty.call(entry.payload, 'model')
-    ? sanitizeCodexMetadataLabel(entry.payload.model)
+    ? sanitizeCodexModelLabel(entry.payload.model)
     : state.model;
   const effortEvidence = explicitReasoningEffort(entry.payload);
   const effort = effortEvidence.present ? effortEvidence.value : state.effort;

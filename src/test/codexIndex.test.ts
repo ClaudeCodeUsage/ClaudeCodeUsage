@@ -39,7 +39,7 @@ import {
   CodexFilePassWorkerLike,
 } from '../providers/codex/codexFilePassPool';
 import { pseudonymousIdentityKey } from '../providers/codex/codexIdentity';
-import { parseCodexLine } from '../providers/codex/codexParser';
+import { CODEX_PARSER_SCHEMA_VERSION, parseCodexLine } from '../providers/codex/codexParser';
 import { codexAchievementDayEvidence } from '../achievementCalendar';
 import { CODEX_PERIOD_LINEAGE_VERSION } from '../providers/codex/codexPeriodIndex';
 
@@ -187,7 +187,7 @@ test('schema-3 reload preserves only bounded pseudonymous replay evidence', asyn
     const index = createEmptyCodexIndex('UTC');
     const contribution = dedupContribution(fileKey, 'sessions');
     contribution.parserState = {
-      schemaVersion: 4,
+      schemaVersion: CODEX_PARSER_SCHEMA_VERSION,
       fileKey,
       sessionKey: fileKey,
       role: 'root',
@@ -220,7 +220,7 @@ test('schema-3 reload preserves only bounded pseudonymous replay evidence', asyn
     const replayState = loaded.files[fileKey].parserState;
     const savedSources = Object.keys(replayState.snapshotSignaturesBySource ?? {});
 
-    assert.equal(replayState.schemaVersion, 4);
+    assert.equal(replayState.schemaVersion, CODEX_PARSER_SCHEMA_VERSION);
     assert.equal(savedSources.length, 32);
     assert.ok(savedSources.includes(sourceKey));
     assert.equal(savedSources.includes('raw-account@example.invalid'), false);
@@ -482,7 +482,7 @@ test('index load and save fail closed for unsafe metadata labels and bucket keys
       offset: 100,
       discardingOversizedLine: false,
       parserState: {
-        schemaVersion: 4,
+        schemaVersion: CODEX_PARSER_SCHEMA_VERSION,
         fileKey,
         sessionKey,
         agentNickname: unsafe.posix,
@@ -2764,7 +2764,7 @@ function dedupContribution(
     offset: 100,
     discardingOversizedLine: false,
     parserState: {
-      schemaVersion: 4,
+      schemaVersion: CODEX_PARSER_SCHEMA_VERSION,
       fileKey,
       sessionKey: 'shared-anonymous-session',
       role: 'root',
@@ -4086,6 +4086,64 @@ test('a failed tail read preserves the last verified contribution', async () => 
     });
     assert.equal(retried.index.aggregate.total.inputTotal, 200);
     assert.equal(retried.index.files[key].qualityFlags.includes('stale-file'), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('v4 model attribution is rebuilt once and qualified labels survive reload and append', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ccu-codex-model-migration-'));
+  try {
+    const sessions = path.join(root, 'sessions');
+    const indexPath = path.join(root, 'codex-index.json');
+    const logPath = path.join(sessions, 'custom.jsonl');
+    const alias = 'gateway/team:vendor/model';
+    const rejectedModel = 'C:/private/model';
+    const timestamp = '2026-07-20T00:01:00.000Z';
+    const body = [
+      sessionLine('custom'), contextLine(rejectedModel), tokenLine(100, 20, timestamp),
+      contextLine(alias), tokenLine(300, 60, timestamp), '',
+    ].join('\n');
+    await mkdir(sessions);
+    await writeFile(logPath, body);
+    const opts = { salt: SALT, timeZone: 'UTC', now: () => Date.parse(timestamp) };
+    // Simulate an older on-disk checkpoint which dropped the model context.
+    await writeFile(logPath, body.replace(alias, rejectedModel));
+    const legacy = await updateCodexIndex(
+      createEmptyCodexIndex('UTC'), await scanCodexManifest(root, SALT), opts,
+    );
+    const [row] = Object.values(legacy.index.files);
+    row.parserState.schemaVersion = 4;
+    assert.equal(legacy.index.aggregate.byModel.unknown.inputTotal, 300);
+    await writeFile(indexPath, JSON.stringify(legacy.index));
+    await writeFile(logPath, body);
+    const manifest = await scanCodexManifest(root, SALT);
+
+    const reset = await loadCodexIndex(indexPath, 'UTC');
+    assert.equal(reset.coverage.complete, false);
+    assert.deepEqual(reset.aggregate.byModel, {});
+    const rebuilt = await updateCodexIndex(reset, manifest, opts);
+    assert.equal(rebuilt.index.coverage.complete, true);
+    assert.equal(rebuilt.index.aggregate.byModel[alias]?.inputTotal, 200);
+    assert.equal(rebuilt.index.aggregate.byModel.unknown.inputTotal, 100);
+    await saveCodexIndexAtomic(indexPath, rebuilt.index);
+    assert.doesNotMatch(await readFile(indexPath, 'utf8'), /private\/model/);
+
+    const reloaded = await loadCodexIndex(indexPath, 'UTC');
+    const [restored] = Object.values(reloaded.files);
+    assert.deepEqual(reloaded.aggregate.byModel, rebuilt.index.aggregate.byModel);
+    assert.equal(restored.parserState.model, alias);
+    assert.equal(restored.aggregate.byModel[alias].inputTotal, 200);
+    assert.equal(restored.aggregate.period?.days['2026-07-20'].byModel[alias].inputTotal, 200);
+    assert.equal(restored.aggregate.today?.hours['00'].byModel[alias].inputTotal, 200);
+
+    const io = trackingIo();
+    const warm = await updateCodexIndex(reloaded, manifest, { ...opts, io });
+    assert.deepEqual(io.readOffsets, []);
+    await appendFile(logPath, tokenLine(400, 80, timestamp) + '\n');
+    const appended = await updateCodexIndex(warm.index, await scanCodexManifest(root, SALT), { ...opts, io });
+    assert.deepEqual(io.readOffsets, [Buffer.byteLength(body)]);
+    assert.equal(appended.index.aggregate.byModel[alias].inputTotal, 300);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

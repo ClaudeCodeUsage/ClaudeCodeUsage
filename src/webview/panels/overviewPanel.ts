@@ -24,8 +24,8 @@ import {
 import {
   buildWeeklyValueTimeline,
   claudeWeeklyEquivalentUsage,
-  equivalentUsageFromProviderTokens,
-  summarizeEquivalentUsage,
+  equivalentCostBreakdownFromProviderTokens,
+  summarizeEquivalentCostBreakdowns,
   WeeklyValuePoint,
 } from '../../weeklyValue';
 import {
@@ -998,16 +998,16 @@ export function renderUsageData(this: WebviewHost,
         '</div><div class="value">' + this.escapeHtml(
           typeof value === 'number' ? I18n.formatNumber(value) : value,
         ) + '</div></div>';
-      const equivalentRows = scope.models.map((row) =>
-        equivalentUsageFromProviderTokens(0, row.key, {
-          inputTotal: row.totals.input,
-          cachedInput: row.totals.cachedInput,
-          outputTotal: row.totals.output,
-          reasoningOutput: row.totals.reasoning,
+      const modelCosts = new Map(scope.models.map(({ key, totals }) => [
+        key,
+        equivalentCostBreakdownFromProviderTokens(key, {
+          inputTotal: totals.input,
+          cachedInput: totals.cachedInput,
+          outputTotal: totals.output,
         }),
-      );
-      const equivalent = summarizeEquivalentUsage(
-        equivalentRows,
+      ]));
+      const equivalent = summarizeEquivalentCostBreakdowns(
+        [...modelCosts.values()],
         scope.total.processed,
       );
       const pricingCoverageFormatter = new Intl.NumberFormat(I18n.getLocale(), {
@@ -1058,15 +1058,8 @@ export function renderUsageData(this: WebviewHost,
         return '<div class="model-breakdown"><div class="section-header"><h3>' +
           this.escapeHtml(title) + '</h3></div><div class="model-list">' + rows.map((row, index) => {
           let headline: string;
-          if (showEquivalentPrice) {
-            const rowEquivalent = summarizeEquivalentUsage([
-              equivalentUsageFromProviderTokens(0, row.key, {
-                inputTotal: row.totals.input,
-                cachedInput: row.totals.cachedInput,
-                outputTotal: row.totals.output,
-                reasoningOutput: row.totals.reasoning,
-              }),
-            ], row.totals.processed);
+          const rowEquivalent = showEquivalentPrice ? modelCosts.get(row.key) : undefined;
+          if (rowEquivalent) {
             const rowCoverage = pricingCoverageFormatter.format(rowEquivalent.pricingCoverage);
             const rowHelp = copy.apiEquivalentCostHelp.replace('{coverage}', rowCoverage);
             headline = '<span class="model-metric model-cost" title="' +

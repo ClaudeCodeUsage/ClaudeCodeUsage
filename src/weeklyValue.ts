@@ -1,5 +1,5 @@
-import { calculateCostFromPricing, getExactModelPricing } from './pricing';
-import { ClaudeApiUsageResponse, ClaudeUsageRecord } from './types';
+import { calculateCostFromPricing, getCodexEstimatePricing, getExactModelPricing } from './pricing';
+import { ClaudeApiUsageResponse, ClaudeUsageRecord, ModelPricing } from './types';
 import { normalizeQuotaWindows } from './quotaWindows';
 import { ProviderTokenCounts, UsageProvider } from './providers/providerTypes';
 
@@ -179,7 +179,7 @@ export function equivalentUsageFromProviderTokens(
   intervalStart?: number,
   intervalEnd?: number,
 ): WeeklyEquivalentUsage {
-  const cost = equivalentCostBreakdownFromProviderTokens(model, tokens);
+  const cost = codexCostBreakdown(tokens, getExactModelPricing(model));
   const interval = {
     ...(Number.isFinite(intervalStart) ? { intervalStart } : {}),
     ...(Number.isFinite(intervalEnd) ? { intervalEnd } : {}),
@@ -194,15 +194,20 @@ export function equivalentUsageFromProviderTokens(
   };
 }
 
-/** Price one exact Codex model bucket into auditable API-equivalent segments.
- * Unknown models remain entirely unpriced. Cached input and reasoning are
- * subsets of input/output respectively, so neither is counted twice. */
+/** Price one Codex model bucket at its configured or built-in API rate. */
 export function equivalentCostBreakdownFromProviderTokens(
   model: string,
   tokens: ProviderTokenCounts,
 ): EquivalentCostBreakdown {
+  return codexCostBreakdown(tokens, getCodexEstimatePricing(model));
+}
+
+/** Cached input and reasoning are subsets of input and output respectively. */
+function codexCostBreakdown(
+  tokens: ProviderTokenCounts,
+  pricing: ModelPricing | null,
+): EquivalentCostBreakdown {
   const totalTokens = tokenTotal(tokens);
-  const pricing = getExactModelPricing(model);
   if (!pricing) {
     return {
       equivalentUsd: 0,

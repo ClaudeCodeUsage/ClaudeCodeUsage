@@ -15,6 +15,7 @@ import {
   createEmptyCodexIndex,
   saveCodexIndexAtomic,
 } from '../providers/codex/codexIndex';
+import { CODEX_PARSER_SCHEMA_VERSION } from '../providers/codex/codexParser';
 import { CODEX_PERIOD_LINEAGE_VERSION } from '../providers/codex/codexPeriodIndex';
 import { CodexWorkerResult } from '../providers/codex/codexWorkerProtocol';
 import { CodexWorkerError } from '../providers/codex/codexIndexClient';
@@ -33,7 +34,7 @@ function contribution(
     offset: 100,
     discardingOversizedLine: false,
     parserState: {
-      schemaVersion: 4,
+      schemaVersion: CODEX_PARSER_SCHEMA_VERSION,
       fileKey,
       sessionKey: 'anonymous-session-key',
       role: 'root',

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { parseCodexLine, createCodexParserState } from '../providers/codex/codexParser';
+import { CODEX_PARSER_SCHEMA_VERSION, parseCodexLine, createCodexParserState } from '../providers/codex/codexParser';
 import { pseudonymousIdentityKey } from '../providers/codex/codexIdentity';
 import { classifyCodexSessionDuplicates } from '../providers/codex/codexDedup';
 import {
@@ -88,7 +88,7 @@ function makeContribution(
     offset: 200,
     discardingOversizedLine: false,
     parserState: {
-      schemaVersion: 4,
+      schemaVersion: CODEX_PARSER_SCHEMA_VERSION,
       fileKey,
       sessionKey,
       ...(aggregate.session.parentSessionKey ? { parentSessionKey: aggregate.session.parentSessionKey } : {}),
@@ -105,7 +105,7 @@ function makeContribution(
 
 test('parseCodexLine extracts and pseudonymizes paginated history metadata without bumping schemaVersion', () => {
   const state = createCodexParserState('seg-1');
-  assert.equal(state.schemaVersion, 4);
+  assert.equal(state.schemaVersion, CODEX_PARSER_SCHEMA_VERSION);
   const line = JSON.stringify({
     timestamp: '2026-10-01T10:00:00.000Z',
     type: 'session_meta',
@@ -121,7 +121,7 @@ test('parseCodexLine extracts and pseudonymizes paginated history metadata witho
     },
   });
   const parsed = parseCodexLine(line, state, pseudo);
-  assert.equal(parsed.state.schemaVersion, 4);
+  assert.equal(parsed.state.schemaVersion, CODEX_PARSER_SCHEMA_VERSION);
   assert.equal(parsed.state.sessionKey, pseudo('thread-abc'));
   assert.deepEqual(parsed.state.pagination, {
     mode: 'paginated',

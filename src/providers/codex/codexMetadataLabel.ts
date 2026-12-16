@@ -34,3 +34,28 @@ export function sanitizeCodexMetadataLabel(
   }
   return label;
 }
+
+const QUALIFIED_MODEL_SEGMENT = /^[a-z0-9][a-z0-9._+-]*$/i;
+const LOCATION_PREFIX = /^(?:[a-z]|s?ftp|smb|data|mailto|vscode(?:-remote)?):/i;
+
+/** Allows namespace separators in the model field while keeping the label bounded. */
+export function sanitizeCodexModelLabel(value: unknown): string | undefined {
+  const plain = sanitizeCodexMetadataLabel(value);
+  if (plain !== undefined) {
+    // Model buckets use string keys on ordinary objects.
+    return Object.prototype.hasOwnProperty.call(Object.prototype, plain) ? undefined : plain;
+  }
+  if (typeof value !== 'string' || /[\p{Cc}\p{Cf}]/u.test(value)) {
+    return undefined;
+  }
+  const label = value.trim();
+  if (label.length > MAX_CODEX_METADATA_LABEL_LENGTH ||
+      URL_SCHEME.test(label) || LOCATION_PREFIX.test(label)) {
+    return undefined;
+  }
+  return label.split(/[/:]/).every(segment =>
+    QUALIFIED_MODEL_SEGMENT.test(segment) &&
+    !UUID_LABEL.test(segment) &&
+    !PSEUDONYMOUS_SESSION_KEY_LABEL.test(segment)
+  ) ? label : undefined;
+}

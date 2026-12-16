@@ -21,6 +21,7 @@ import {
   ProviderTokenCounts,
 } from '../providerTypes';
 import {
+  CODEX_PARSER_SCHEMA_VERSION,
   CodexPaginationMeta,
   CodexParserState,
   CodexStructuralEvent,
@@ -69,7 +70,7 @@ import {
   PseudonymousIdentityKey,
   pseudonymousIdentityKey,
 } from './codexIdentity';
-import { sanitizeCodexMetadataLabel } from './codexMetadataLabel';
+import { sanitizeCodexMetadataLabel, sanitizeCodexModelLabel } from './codexMetadataLabel';
 import { CodexAchievementUsageWindow, CodexAchievementUsageDelta, copyCodexUsageWindow,
   emptyCodexUsageDelta, addCodexOriginEvent, copyCodexUsageDelta,
   codexOriginBaselineReady, finalizeCodexUsageDelta } from './codexAchievementOrigin';
@@ -3971,13 +3972,16 @@ function sanitizeBuckets(value: unknown): Record<string, ProviderTokenCounts> {
 
 function sanitizeLabelBuckets(
   value: unknown,
+  kind: 'model' | 'effort',
 ): Record<string, ProviderTokenCounts> {
   if (!isRecord(value)) {
     return {};
   }
   const buckets: Record<string, ProviderTokenCounts> = {};
   for (const [key, tokens] of Object.entries(value)) {
-    const label = sanitizeCodexMetadataLabel(key) ?? 'unknown';
+    const label = (kind === 'model'
+      ? sanitizeCodexModelLabel(key)
+      : sanitizeCodexMetadataLabel(key)) ?? 'unknown';
     addTokens(bucket(buckets, label), sanitizeTokens(tokens));
   }
   return buckets;
@@ -3988,8 +3992,8 @@ function sanitizeProviderAggregate(value: unknown): CodexProviderAggregate {
   return {
     total: sanitizeTokens(record.total),
     byDay: sanitizeBuckets(record.byDay),
-    byModel: sanitizeLabelBuckets(record.byModel),
-    byEffort: sanitizeLabelBuckets(record.byEffort),
+    byModel: sanitizeLabelBuckets(record.byModel, 'model'),
+    byEffort: sanitizeLabelBuckets(record.byEffort, 'effort'),
   };
 }
 
@@ -4117,7 +4121,7 @@ function sanitizeParserState(value: unknown, fileKey: string): CodexParserState 
   const treeKey = sanitizePseudonymousIdentityKey(record.treeKey);
   const projectKey = sanitizePseudonymousIdentityKey(record.projectKey);
   const agentNickname = sanitizeCodexMetadataLabel(record.agentNickname);
-  const model = sanitizeCodexMetadataLabel(record.model);
+  const model = sanitizeCodexModelLabel(record.model);
   const effort = sanitizeCodexMetadataLabel(record.effort);
   const highWater = isRecord(record.highWater)
     ? {
@@ -4135,7 +4139,7 @@ function sanitizeParserState(value: unknown, fileKey: string): CodexParserState 
     record.previousSnapshotSignature,
   );
   return {
-    schemaVersion: 4,
+    schemaVersion: CODEX_PARSER_SCHEMA_VERSION,
     fileKey,
     sessionKey,
     ...(treeKey ? { treeKey } : {}),
@@ -4206,8 +4210,8 @@ function sanitizePeriod(value: unknown): CodexFilePeriodIndex | undefined {
       }
       return [[key, {
         total: sanitizeTokens(rawSlice.total),
-        byModel: sanitizeLabelBuckets(rawSlice.byModel),
-        byEffort: sanitizeLabelBuckets(rawSlice.byEffort),
+        byModel: sanitizeLabelBuckets(rawSlice.byModel, 'model'),
+        byEffort: sanitizeLabelBuckets(rawSlice.byEffort, 'effort'),
         structural: sanitizeStructural(rawSlice.structural),
         ...(optionalNumber(rawSlice.firstObservedAt) !== undefined
           ? { firstObservedAt: optionalNumber(rawSlice.firstObservedAt) }
@@ -4244,7 +4248,7 @@ function sanitizeHourlySlices(
       }
       return [[hour, {
         total: sanitizeTokens(rawSlice.total),
-        byModel: sanitizeLabelBuckets(rawSlice.byModel),
+        byModel: sanitizeLabelBuckets(rawSlice.byModel, 'model'),
       }]];
     }),
   );
@@ -4415,7 +4419,7 @@ function sanitizeHourProofMigration(
       !Number.isSafeInteger(value.prefixEvents) || (value.prefixEvents as number) < 0 ||
       !Number.isSafeInteger(value.tokenEventsSeen) ||
       (value.tokenEventsSeen as number) < 0 ||
-      !isRecord(value.parserState) || value.parserState.schemaVersion !== 4 ||
+      !isRecord(value.parserState) || value.parserState.schemaVersion !== CODEX_PARSER_SCHEMA_VERSION ||
       value.parserState.fileKey !== fileKey) return undefined;
   const proof = sanitizeCodexHourProof({
     version: value.version,
@@ -4588,8 +4592,8 @@ function sanitizeFileAggregate(
   return {
     total: sanitizeTokens(aggregate.total),
     byDay: sanitizeBuckets(aggregate.byDay),
-    byModel: sanitizeLabelBuckets(aggregate.byModel),
-    byEffort: sanitizeLabelBuckets(aggregate.byEffort),
+    byModel: sanitizeLabelBuckets(aggregate.byModel, 'model'),
+    byEffort: sanitizeLabelBuckets(aggregate.byEffort, 'effort'),
     session: sanitizeSession(aggregate.session, parserState),
     structural: sanitizeStructural(aggregate.structural),
     ...(period ? { period } : {}),
@@ -5040,11 +5044,11 @@ function sanitizeIndexV2(
   };
 }
 
-function requiresTokenSemanticsRescan(index: CodexIndexV3): boolean {
+function requiresParserSemanticsRescan(index: CodexIndexV3): boolean {
   return Object.values(index.files).some((contribution) =>
     !isRecord(contribution) ||
     !isRecord(contribution.parserState) ||
-    contribution.parserState.schemaVersion !== 4
+    contribution.parserState.schemaVersion !== CODEX_PARSER_SCHEMA_VERSION
   );
 }
 
@@ -5074,9 +5078,9 @@ export function normalizeCodexIndex(parsed: unknown): CodexIndexV3 | null {
     return migrateIndexV2(parsed);
   }
   if (isIndexV3(parsed)) {
-    const needsTokenSemanticsRescan = requiresTokenSemanticsRescan(parsed);
+    const needsParserSemanticsRescan = requiresParserSemanticsRescan(parsed);
     const sanitized = sanitizeIndexV2(parsed);
-    return needsTokenSemanticsRescan
+    return needsParserSemanticsRescan
       ? markLineageRescanRequired(sanitized)
       : sanitized;
   }

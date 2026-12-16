@@ -258,6 +258,7 @@ function sanitizedDtoViolations(file: ts.SourceFile): string[] {
         !specifier.isTypeOnly &&
         (
           exportedName === 'sanitizeCodexMetadataLabel' ||
+          exportedName === 'sanitizeCodexModelLabel' ||
           exportedName === 'sanitizeCodexQuotaHistory'
         )
       ) {
