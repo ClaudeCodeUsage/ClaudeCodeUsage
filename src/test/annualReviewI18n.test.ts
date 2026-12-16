@@ -25,6 +25,16 @@ const fields: (keyof AnnualReviewCopy)[] = [
   'stale', 'privacy', 'opening', 'activeDays', 'activeMonths', 'tools', 'rhythm', 'change',
   'firstHalf', 'secondHalf', 'byDays', 'sameDay', 'sameDayHint', 'union', 'progress',
   'rebuilding', 'removed', 'sourceChanged', 'cancelled', 'busy', 'explore', 'backToRhythm', 'observedDates', 'includePeaks', 'peakMonths', 'oneDay', 'allMonths',
+  'tokensProcessed', 'cacheHit', 'cacheShort', 'cacheEfficiency', 'cachedInput', 'freshInput', 'outputTokens',
+  'apiEquivalentEst', 'apiEquivalentShort', 'estimateNotBilled', 'partialPricing', 'bestStreak', 'sameDayShort',
+  'toolSplit', 'tokenComposition', 'modelJourney', 'topModels', 'workflowDepth', 'subagentShare',
+  'cadenceHighlights', 'activityHeatmap', 'heatmapLess', 'heatmapMore', 'milestones', 'localBadge',
+  'noSpendBadge', 'localShort', 'creditLine', 'engineeringTitle', 'engineeringTagline',
+  'archetypeMultiTool', 'archetypeCacheArchitect', 'archetypeDeepReasoner', 'archetypeSteadyBuilder',
+  'archetypeSprintFinisher', 'archetypeFirstStep', 'themeLabel', 'themeTelemetry', 'themeEditorial', 'themeAurora',
+  'layoutLabel', 'layoutPortrait', 'layoutEngineering', 'layoutGithub', 'layoutAnonymous',
+  'showEstimate', 'showToolsAndModels', 'showMilestones', 'showAttribution',
+  'savePng', 'copyPng', 'copyMarkdown', 'copied', 'copyFailed', 'partialRetentionHint', 'ratePrompt', 'rateLink',
 ];
 
 test('annual review loads only the selected locale and keeps complete, plain-text copy', () => {

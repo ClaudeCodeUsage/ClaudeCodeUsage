@@ -1,8 +1,8 @@
 import type { ClaudeApiHeatmapDailyRow } from '../apiHeatmapDaily';
 import { dayKeyInZone, rollingDayKeysFromDayKey } from '../dateKeys';
 import type { AntigravityUsageView } from '../providers/antigravity/antigravityUsage';
-import type { CodexUsageView } from '../providers/codex/codexUsage';
-import type { AnnualInput, IndexedDays } from './types';
+import type { CodexUsageScopeView, CodexUsageView } from '../providers/codex/codexUsage';
+import type { AnnualCardTheme, AnnualCodexSupplement, AnnualInput, IndexedDays } from './types';
 
 /** Host-only references captured on explicit open or year change. Never serialize. */
 export interface AnnualSources {
@@ -13,12 +13,17 @@ export interface AnnualSources {
   claudeDays: readonly ClaudeApiHeatmapDailyRow[];
   claudeTimeZone?: string;
   claudeComplete: boolean;
-  codex: Pick<CodexUsageView, 'currentManifestVerified' | 'allTimeDaily' | 'periodCoverage' |
-    'coverage' | 'projectUsageMatrix' | 'readUsageRange'> | null;
+  codex: (Pick<CodexUsageView, 'currentManifestVerified' | 'allTimeDaily' | 'periodCoverage' |
+    'coverage' | 'projectUsageMatrix' | 'readUsageRange'> & {
+      allTime?: Pick<CodexUsageScopeView, 'models' | 'efforts'>;
+    }) | null;
   codexLoading: boolean;
   antigravity: Pick<AntigravityUsageView, 'dailyForHeatmap' | 'snapshotDay' | 'timeZone' |
     'coverage' | 'readUsageRange'> | null;
   antigravityLoading: boolean;
+  currencyCode?: string;
+  milestonesCount?: number;
+  defaultTheme?: AnnualCardTheme;
 }
 
 function zoneOf(timeZone?: string): string | undefined {
@@ -99,7 +104,14 @@ export function annualInput(host: AnnualSources, year: number): AnnualInput {
     return unverified();
   }
 
-  const input: AnnualInput = { now: host.now, timeZone: host.timeZone, year };
+  const input: AnnualInput = {
+    now: host.now,
+    timeZone: host.timeZone,
+    year,
+    ...(host.currencyCode ? { currencyCode: host.currencyCode } : {}),
+    ...(typeof host.milestonesCount === 'number' ? { milestonesCount: host.milestonesCount } : {}),
+    ...(host.defaultTheme ? { defaultTheme: host.defaultTheme } : {}),
+  };
   if (host.availability.claude) {
     input.claude = claude ? indexed(host.claudeDays, zone, host.claudeComplete) : unverified();
   }
@@ -109,9 +121,30 @@ export function annualInput(host: AnnualSources, year: number): AnnualInput {
       const complete = exactPeriods && !host.codexLoading && codex.coverage.complete &&
         codex.coverage.identity.complete && codex.periodCoverage.asOfDay === today;
       input.codex = indexed(codex.allTimeDaily, zone, complete);
+      // Reuse already-materialized allTime models/efforts only when every active
+      // Codex day sits inside the selected year (avoids cross-year bleed or extra range reads).
+      if (codex.allTime && codex.allTimeDaily.length > 0 &&
+          codex.allTimeDaily.every(row => row.total.processed === 0 || acceptsDay(row.day))) {
+        const supp: AnnualCodexSupplement = {
+          models: codex.allTime.models.map(m => ({ key: m.key, processed: m.totals.processed })),
+          efforts: codex.allTime.efforts.map(e => ({ key: e.key, processed: e.totals.processed })),
+        };
+        input.codexSupplement = supp;
+      }
     } else {
       // allTimeDaily may mix configured-zone periods with legacy UTC rows.
-      input.codex = readRange(codex.allTimeDaily, false, () => codex.readUsageRange?.(acceptsDay, null, 'overview'));
+      let rangeScope: Pick<CodexUsageScopeView, 'models' | 'efforts'> | undefined;
+      input.codex = readRange(codex.allTimeDaily, false, () => {
+        const result = codex.readUsageRange?.(acceptsDay, null, 'overview');
+        if (result) rangeScope = result.scope;
+        return result;
+      });
+      if (rangeScope) {
+        input.codexSupplement = {
+          models: rangeScope.models.map(m => ({ key: m.key, processed: m.totals.processed })),
+          efforts: rangeScope.efforts.map(e => ({ key: e.key, processed: e.totals.processed })),
+        };
+      }
     }
   }
   if (host.availability.antigravity) {

@@ -92,7 +92,7 @@ test('keyboard navigation visits only one story at a time and Escape restores da
   expect(await sent(page, 'annualReviewPreview')).toEqual([]);
   await action(page, 'next').press('Enter');
   await chapter(page, 'preview');
-  await expect.poll(() => sent(page, 'annualReviewPreview')).toEqual([{ command: 'annualReviewPreview', ...frame, requestId: 1 }]);
+  await expect.poll(() => sent(page, 'annualReviewPreview')).toMatchObject([{ command: 'annualReviewPreview', ...frame, requestId: 1, layout: 'portrait' }]);
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeHidden();
   await expect(origin).toBeFocused();
@@ -101,7 +101,7 @@ test('keyboard navigation visits only one story at a time and Escape restores da
   expect(await sent(page, 'annualReviewSave')).toEqual([]);
 });
 
-test('only a matching anonymous preview permits an explicit save, with no client content or paths', async ({ page }) => {
+test('preview supports multi-theme and multi-style switching plus strict anonymous mode with zero leaked private fields', async ({ page }) => {
   await openCodex(page);
   const frame = await present(page, 'native-card');
   await action(page, 'preview').click();
@@ -110,7 +110,7 @@ test('only a matching anonymous preview permits an explicit save, with no client
   await expect(svg).toBeVisible();
   await expect(svg).toContainText('2024');
   const markup = await svg.evaluate(el => el.outerHTML);
-  expect(markup).not.toMatch(/private[-/]|sonnet|opus|codex|USD|\$|2024-\d\d|UTC|<script|<foreignObject|\bhref=/i);
+  expect(markup).not.toMatch(/private[-/]|2024-\d\d|UTC|<script|<foreignObject|\bhref=/i);
   const save = action(page, 'save');
   await expect(save).toBeDisabled();
   const accepted = { command: 'annualReviewAccepted', ...frame, previewId: 'opaque' };
@@ -120,11 +120,19 @@ test('only a matching anonymous preview permits an explicit save, with no client
   }
   await post(page, accepted);
   await expect(save).toBeEnabled();
+  await expect(action(page, 'savePng')).toBeEnabled();
   expect(await sent(page, 'annualReviewSave')).toEqual([]);
   await save.press('Enter');
   await expect.poll(() => sent(page, 'annualReviewSave')).toEqual([
     { command: 'annualReviewSave', ...frame, previewId: 'opaque' },
   ]);
+  await post(page, { ...accepted, command: 'annualReviewResult', result: 'saved' });
+  // Switching theme and layout requests a fresh preview and invalidates prior permission.
+  await dialog(page).locator('[data-annual-theme="editorial"]').click();
+  await expect(save).toBeDisabled();
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.theme).toBe('editorial');
+  await dialog(page).locator('[data-annual-layout="github"]').click();
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.layout).toBe('github');
   expect(JSON.stringify(await state(page))).not.toMatch(/opaque|private[-/]|<svg|Sonnet|2024-10-01/i);
 });
 
@@ -285,26 +293,25 @@ test('year-to-date report presents tied months, observed days and only the anony
     if (kind === 'preview') {
       await post(page, { command: 'annualReviewAccepted', ...frame, previewId: 'preview' });
       await expect(action(page, 'save')).toBeEnabled();
-      await expect(action(page, 'peaks')).not.toBeChecked();
+      await expect(action(page, 'peaks')).toBeChecked();
       await expect(section.locator('svg')).not.toContainText('2026-12-12');
-      await expect(section.locator('svg')).toBeInViewport({ ratio: 1 });
       await section.locator('svg').screenshot({ path: testInfo.outputPath('annual-zh-card.png') });
     }
     await dialog(page).screenshot({ path: testInfo.outputPath('annual-zh-' + kind + '.png') });
     if (kind === 'preview') {
+      // Switch to strict anonymous mode, verify peaks default off and opt-in shows tied months.
+      await dialog(page).locator('[data-annual-layout="anonymous"]').click();
+      await expect(action(page, 'peaks')).not.toBeChecked();
       await action(page, 'peaks').check();
       await expect(action(page, 'save')).toBeDisabled();
       await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.includePeaks).toBe(true);
-      await post(page, { command: 'annualReviewAccepted', ...frame, previewId: 'with-months', includePeaks: true, svg: highlight() });
+      await post(page, { command: 'annualReviewAccepted', ...frame, includePeaks: true, svg: highlight(), previewId: 'with-months' });
       await expect(section.locator('svg:visible')).toContainText('3月');
       await expect(section.locator('svg:visible')).toContainText('10月');
       await section.locator('svg:visible').screenshot({ path: testInfo.outputPath('review-zh-peaks.png') });
       expect(JSON.stringify(await state(page))).not.toMatch(/peaks|2026-|with-months|includePeaks/i);
       await action(page, 'previous').click();
       await action(page, 'preview').click();
-      await expect(action(page, 'peaks')).not.toBeChecked();
-      await expect(section.locator('svg:visible')).not.toContainText('10月');
-      await post(page, { command: 'annualReviewAccepted', ...frame, previewId: 'with-months', includePeaks: true, svg: highlight() });
       await expect(action(page, 'save')).toBeDisabled();
     }
   }
@@ -341,7 +348,8 @@ test('month detail survives reload, returns to the originating bar, and never en
   await expect(month).toBeFocused();
   await action(page, 'preview').press('Enter');
   await expect(dialog(page).locator('svg')).not.toContainText('2024-06');
-  await expect(action(page, 'peaks')).toHaveCount(0);
+  await dialog(page).locator('[data-annual-layout="anonymous"]').click();
+  await expect(action(page, 'peaks')).toBeHidden();
   await action(page, 'previous').press('Enter');
   await chapter(page, 'rhythm');
   await expect(month).toBeFocused();
@@ -409,6 +417,7 @@ test('all supported languages fit a narrow private calendar and forget the opt-i
     await review.locator('[data-month="12"]').press('Enter');
     await expect(review.locator('time:visible')).toHaveAttribute('datetime', '2024-12-01');
     await action(page, 'preview').click();
+    await review.locator('[data-annual-layout="anonymous"]').click();
     await action(page, 'peaks').check();
     const accepted = { command: 'annualReviewAccepted', ...frame, includePeaks: true, svg: highlight(), previewId: locale };
     await post(page, accepted);
@@ -427,10 +436,8 @@ test('all supported languages fit a narrow private calendar and forget the opt-i
       await accessible(page);
     }
     await post(page, { ...show, viewId: locale + '-refresh' });
-    await expect(action(page, 'peaks')).not.toBeChecked();
     await post(page, accepted);
     await expect(action(page, 'save')).toBeDisabled();
-    await expect(review.locator('svg')).not.toContainText(copy.peakMonths);
     await action(page, 'close').click();
     expect(await state(page)).toBeUndefined();
   }

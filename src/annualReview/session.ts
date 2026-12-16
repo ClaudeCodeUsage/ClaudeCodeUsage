@@ -4,7 +4,13 @@ import { I18n } from '../i18n';
 import type { UsageProvider } from '../providers/providerTypes';
 import { AnnualExport, type AnnualFrame } from './export';
 import { annualError, annualSurface } from './presentation';
+import {
+  defaultAnnualCardOptions,
+  normalizeAnnualCardLayout,
+  normalizeAnnualCardTheme,
+} from './profile';
 import { annualInput, annualYears, type AnnualSources } from './sources';
+import type { AnnualCardOptions } from './types';
 
 export interface AnnualContext {
   documentId: string;
@@ -15,6 +21,7 @@ export interface AnnualContext {
 function identity({ documentId, revision, sources: s }: AnnualContext): unknown[] {
   return [
     documentId, revision, I18n.getLocale(), s.timeZone, dayKeyInZone(new Date(s.now), s.timeZone),
+    s.currencyCode, s.milestonesCount, s.defaultTheme,
     s.availability.claude, s.claudeDays, s.claudeTimeZone, s.claudeComplete,
     s.availability.codex, s.codex?.allTimeDaily, s.codex?.currentManifestVerified, s.codexLoading,
     // The same date arrays may be republished with a different attribution
@@ -36,7 +43,9 @@ export class AnnualSession {
   private years: number[] = [];
   private readonly offeredYears = new Set<number>();
   private svg?: string;
-  private highlight?: () => string;
+  private defaultOptions: AnnualCardOptions = defaultAnnualCardOptions();
+  private renderCard?: (options: AnnualCardOptions) => string | undefined;
+  private buildMarkdown?: (options: AnnualCardOptions) => string;
   private selectedYear?: number;
   private readonly observed = new Set<UsageProvider>();
   readonly output = new AnnualExport();
@@ -45,7 +54,8 @@ export class AnnualSession {
     this.frame = undefined;
     this.refs = undefined;
     this.svg = undefined;
-    this.highlight = undefined;
+    this.renderCard = undefined;
+    this.buildMarkdown = undefined;
     this.output.clear();
   }
 
@@ -87,7 +97,9 @@ export class AnnualSession {
       const rendered = annualSurface(input, this.years, copy, I18n.getLocale(), this.observed);
       for (const provider of rendered.activeProviders) this.observed.add(provider);
       this.svg = rendered.svg;
-      this.highlight = rendered.highlight;
+      this.defaultOptions = rendered.defaultOptions ?? defaultAnnualCardOptions(sources.defaultTheme);
+      this.renderCard = rendered.renderCard;
+      this.buildMarkdown = rendered.markdown;
       html = rendered.html;
     } catch {
       html = annualError(year, this.years, copy);
@@ -104,13 +116,48 @@ export class AnnualSession {
     return { command: 'annualReviewRefreshedResult', ...this.frame, result };
   }
 
+  private resolveOptions(message: Record<string, unknown>): AnnualCardOptions {
+    const base = this.defaultOptions;
+    const layout = message.layout !== undefined ? normalizeAnnualCardLayout(message.layout) : base.layout;
+    const theme = message.theme !== undefined ? normalizeAnnualCardTheme(message.theme, base.theme) : base.theme;
+    // Preserve anonymous opt-in semantics when layout is explicitly anonymous
+    // (default showPeakMonths is false in anonymous mode unless explicitly opted in).
+    const defaultPeaks = layout === 'anonymous' ? false : base.showPeakMonths;
+    const showPeakMonths = typeof message.showPeakMonths === 'boolean'
+      ? message.showPeakMonths
+      : typeof message.includePeaks === 'boolean'
+        ? message.includePeaks
+        : defaultPeaks;
+    return {
+      theme,
+      layout,
+      showEstimate: typeof message.showEstimate === 'boolean' ? message.showEstimate : base.showEstimate,
+      showToolsAndModels: typeof message.showToolsAndModels === 'boolean' ? message.showToolsAndModels : base.showToolsAndModels,
+      showPeakMonths,
+      showMilestones: typeof message.showMilestones === 'boolean' ? message.showMilestones : base.showMilestones,
+      showAttribution: typeof message.showAttribution === 'boolean' ? message.showAttribution : base.showAttribution,
+    };
+  }
+
   accept(message: Record<string, unknown>) {
-    if (!this.frame || !this.matches(message) || message.year !== this.frame.year || !this.svg) return;
-    const includePeaks = message.includePeaks === true;
-    const svg = includePeaks ? this.highlight?.() : this.svg;
+    if (!this.frame || !this.matches(message) || message.year !== this.frame.year || !this.svg || !this.renderCard) return;
+    const options = this.resolveOptions(message);
+    const svg = this.renderCard(options);
     if (!svg) return;
-    const { previewId } = this.output.preview(this.frame, svg);
-    return { command: 'annualReviewAccepted', ...this.frame, previewId,
-      requestId: message.requestId, ...(includePeaks ? { includePeaks, svg } : {}) };
+    const stem = options.layout === 'anonymous'
+      ? `annual-review-${this.frame.year}`
+      : `annual-review-${this.frame.year}-${options.layout}-${options.theme}`;
+    const { previewId } = this.output.preview(this.frame, svg, stem);
+    const markdown = this.buildMarkdown?.(options) ?? '';
+    return {
+      command: 'annualReviewAccepted',
+      ...this.frame,
+      previewId,
+      requestId: message.requestId,
+      options,
+      svg,
+      markdown,
+      ...(options.layout === 'anonymous' && options.showPeakMonths ? { includePeaks: true } : {}),
+    };
   }
 }
