@@ -6,9 +6,16 @@
 
 **在 VS Code、Cursor、Windsurf、Antigravity 等编辑器本地查看 Claude Code、OpenAI Codex 与 Antigravity 的 Token 用量和额度。**
 状态栏常驻显示今日用量、5 小时/周额度余量与消耗节奏；仪表板覆盖缓存复用、模型分布、会话下钻、多主题年度报告与可选优化建议。
-[从 VS Code Marketplace 安装](https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage) 或 [从 Open VSX 安装](https://open-vsx.org/extension/GrowthJack/claude-code-usage)（支持 Cursor / Windsurf / Antigravity / VSCodium），
-或阅读下方的[功能](#截图)、[安装](#安装)、[隐私](#隐私)与[贡献者致谢](#致谢)。
+
+**一键安装**：[VS Code 直达](vscode:extension/growthjack.claude-code-usage) · [Cursor 直达](cursor:extension/growthjack.claude-code-usage) · [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage) · [Open VSX 商店](https://open-vsx.org/extension/GrowthJack/claude-code-usage)（支持 Windsurf / Antigravity / VSCodium / Trae），或阅读下方的[截图](#截图)、[安装](#安装)、[隐私](#隐私)与[贡献者致谢](#致谢)。
 支持 Amazon Bedrock 与自定义网关模型费率，与纯 CLI 工具（如 `ccusage`）互补。Claude 成本与 Codex API 等效价格均为估算，不是账单。
+
+| 维度 | 开箱即用支持 |
+| --- | --- |
+| **支持编辑器** | VS Code（官方商店）、Cursor、Windsurf、Antigravity、VSCodium 及其他 Open VSX 编辑器 |
+| **支持 AI 工具** | Claude Code（`~/.claude`）、OpenAI Codex（`~/.codex`）、Antigravity（本地轨迹日志） |
+| **云端与中转网关** | 官方 Anthropic / OpenAI、Amazon Bedrock、企业/个人代理网关自定义费率与模型别名映射 |
+| **与 CLI 工具互补** | 与 `ccusage` 等命令行统计互补：提供编辑器状态栏 5 小时/周配额常驻监控、缓存生命周期诊断、会话下钻与本地年度报告卡片 |
 
 > **它是什么**：一个 VS Code 状态栏小工具，读取本地 Claude Code 与 Codex 用量日志，分别展示各自的 token、额度与估算值；还可提供可选建议，帮助减少不必要的消耗。
 >

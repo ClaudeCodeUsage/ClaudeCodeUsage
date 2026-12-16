@@ -428,3 +428,16 @@ test('fixed-offset labels follow runtime support; unsupported zones normalize to
     assert.equal(normalizeApiHeatmapConfig({ ...options, timezone: zone }).timezone, 'UTC');
   }
 });
+
+test('showAttribution toggles watermark and compact promotion without altering default bytes', () => {
+  const daily = { '2026-06-30': { claude: day(100, 12), codex: day(200, 24) } };
+  const tokenDefault = buildApiHeatmapArtifact(daily, { ...options, showAmounts: false, metric: 'tokens' });
+  const tokenNoAttr = buildApiHeatmapArtifact(daily, { ...options, showAmounts: false, metric: 'tokens', showAttribution: false });
+  assert.match(tokenDefault.svg, /Claude Code Usage/);
+  assert.doesNotMatch(tokenNoAttr.svg, /Claude Code Usage/);
+
+  const compactDefault = buildApiHeatmapArtifact(daily, { ...options, presentation: 'compact' });
+  const compactNoAttr = buildApiHeatmapArtifact(daily, { ...options, presentation: 'compact', showAttribution: false });
+  assert.match(compactDefault.svg, /data-heatmap-promotion/);
+  assert.doesNotMatch(compactNoAttr.svg, /data-heatmap-promotion/);
+});

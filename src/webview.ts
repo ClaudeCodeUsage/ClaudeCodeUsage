@@ -2252,6 +2252,7 @@ export class UsageWebviewProvider {
               message.customAccent,
               message.intensityMode,
               message.provider, message.metric, message.showAmounts, message.presentation,
+              message.showAttribution,
             );
             const accepted = this.acceptApiHeatmapArtifact(artifact);
             this.panel.webview.postMessage({
@@ -2780,6 +2781,10 @@ export class UsageWebviewProvider {
           await this.shareSettingsSetup();
           break;
         }
+        case 'openExtensionRate': {
+          this.openExtensionRatePage();
+          break;
+        }
       }
     });
 
@@ -2890,11 +2895,7 @@ export class UsageWebviewProvider {
         });
       }
     } else if (message.command === 'annualReviewOpenRate') {
-      const isVsCode = vscode.env.uriScheme === 'vscode' || vscode.env.uriScheme === 'vscode-insiders';
-      const target = isVsCode
-        ? 'https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage&ssr=false#review-details'
-        : 'https://open-vsx.org/extension/GrowthJack/claude-code-usage/reviews';
-      void vscode.env.openExternal(vscode.Uri.parse(target));
+      this.openExtensionRatePage();
     } else if (message.command === 'annualReviewSave') {
       const result = await session.output.save<vscode.Uri>(message, current, {
         choose: (filename, format) => vscode.window.showSaveDialog({
@@ -3665,6 +3666,14 @@ export class UsageWebviewProvider {
     }
   }
 
+  private openExtensionRatePage(): void {
+    const isVsCode = vscode.env.uriScheme === 'vscode' || vscode.env.uriScheme === 'vscode-insiders';
+    const target = isVsCode
+      ? 'https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage&ssr=false#review-details'
+      : 'https://open-vsx.org/extension/GrowthJack/claude-code-usage/reviews';
+    void vscode.env.openExternal(vscode.Uri.parse(target));
+  }
+
   private async shareSettingsSetup(): Promise<void> {
     const store = this.settings;
     if (!store) return;
@@ -4150,6 +4159,7 @@ export class UsageWebviewProvider {
     intensityModeInput: unknown = 'quantile',
     providerInput: unknown = 'both', metricInput: unknown = 'tokens', showAmountsInput: unknown = false,
     presentationInput: unknown = 'standard',
+    showAttributionInput: unknown = true,
   ): ApiHeatmapConfig {
     const copy = combinedHeatmapUiCopy(I18n.getLocale());
     const fallbackTitle = providerInput === 'all' ? copy.allProvidersTitle : copy.defaultTitle;
@@ -4170,6 +4180,7 @@ export class UsageWebviewProvider {
         : 'both',
       metric: metricInput === 'apiEquivalent' ? 'apiEquivalent' : 'tokens', showAmounts: showAmountsInput === true,
       presentation: presentationInput === 'compact' ? 'compact' : 'standard',
+      showAttribution: showAttributionInput !== false,
       claudeBackend: getPricingBackend(), dataRevision: this.apiHeatmapRevision,
       pricingRevision: (getPricingLastFetched()?.time ?? 0) + getPricingRevision(),
     };
@@ -4181,9 +4192,10 @@ export class UsageWebviewProvider {
     customAccentInput: unknown = '#4f2f87', intensityModeInput: unknown = 'quantile',
     providerInput: unknown = 'both', metricInput: unknown = 'tokens', showAmountsInput: unknown = false,
     presentationInput: unknown = 'standard',
+    showAttributionInput: unknown = true,
   ): ApiHeatmapArtifact & {title:string;range:CombinedHeatmapRange;endDateISO:string;hasData:boolean} {
     const config = this.apiHeatmapConfigFor(rangeInput,titleInput,paletteInput,customAccentInput,intensityModeInput,
-      providerInput,metricInput,showAmountsInput,presentationInput);
+      providerInput,metricInput,showAmountsInput,presentationInput,showAttributionInput);
     if (config.metric === 'apiEquivalent' && this.apiHeatmapPricingPending) throw new Error('Pricing refresh pending');
     if (((config.provider === 'claude' || config.provider === 'both' || config.provider === 'all') &&
           this.achievementCalendarTimeZone !== undefined &&
@@ -4235,7 +4247,7 @@ export class UsageWebviewProvider {
         accepted.sources[1] !== this.codexView?.daily ||
         accepted.sources[2] !== this.antigravityView?.dailyForHeatmap) return;
     const config = this.apiHeatmapConfigFor(message.range,message.title,message.palette,message.customAccent,
-      message.intensityMode,message.provider,message.metric,message.showAmounts,message.presentation);
+      message.intensityMode,message.provider,message.metric,message.showAmounts,message.presentation,message.showAttribution);
     return JSON.stringify(config) === JSON.stringify(accepted.artifact.config) ? accepted : undefined;
   }
 

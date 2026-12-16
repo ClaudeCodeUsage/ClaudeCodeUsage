@@ -65,6 +65,8 @@ export interface ApiHeatmapOptions {
   customAccent?: string;
   intensityMode?: CombinedHeatmapIntensityMode | string;
   claudeBackend?: 'anthropic' | 'aws-bedrock-in-region';
+  /** Whether to show the subtle local extension attribution watermark (default true). */
+  showAttribution?: boolean;
   /** Nonpersonal monotonic counters, bumped by the producer on replacement. */
   dataRevision?: number;
   pricingRevision?: number;
@@ -87,6 +89,7 @@ export interface ApiHeatmapConfig {
   customAccent: string;
   intensityMode: CombinedHeatmapIntensityMode | 'peakRelative';
   claudeBackend: 'anthropic' | 'aws-bedrock-in-region';
+  showAttribution: boolean;
   dataRevision: number;
   pricingRevision: number;
 }
@@ -155,6 +158,7 @@ export function normalizeApiHeatmapConfig(options: ApiHeatmapOptions): ApiHeatma
     intensityMode: showAmounts && options.presentation === 'compact' ? 'peakRelative'
       : normalizeCombinedHeatmapIntensityMode(options.intensityMode),
     claudeBackend: options.claudeBackend === 'aws-bedrock-in-region' ? 'aws-bedrock-in-region' : 'anthropic',
+    showAttribution: options.showAttribution !== false,
     dataRevision: counter(options.dataRevision),
     pricingRevision: counter(options.pricingRevision),
   };
@@ -334,7 +338,7 @@ function renderAmountBlock(days: readonly SelectedDay[], provider: Provider, con
     intensityMode: config.intensityMode, minWidth: compact ? 843 : 900, title,
     subtitle: compact ? undefined : config.title ? `${summary} · ${subtitle}` : subtitle,
     watermark: compact ? '' : footer,
-    promotionText: compact ? copy.promotion : undefined,
+    promotionText: compact && config.showAttribution ? copy.promotion : undefined,
     ariaLabel: description,
     cellStyle: date => {
       // Compact cards keep quality in accessible descriptions and tooltips.
@@ -440,6 +444,7 @@ export function buildApiHeatmapArtifact(daily: ApiHeatmapDaily, options: ApiHeat
         range: config.range, endDateISO: config.endDateISO, locale: config.locale,
         title: config.title || undefined, palette: config.palette,
         customAccent: config.customAccent, intensityMode: config.intensityMode,
+        watermark: config.showAttribution ? undefined : '',
       });
     } else {
       const usage: Record<string, DayUsage> = {};
@@ -449,6 +454,7 @@ export function buildApiHeatmapArtifact(daily: ApiHeatmapDaily, options: ApiHeat
         startDateISO: config.startDateISO, endDateISO: config.endDateISO, locale: config.locale,
         minWidth: 720, title: config.title || summary,
         subtitle: config.title ? summary : undefined,
+        watermark: config.showAttribution ? undefined : '',
         ariaLabel: config.title ? `${config.title}. ${summary}` : summary,
         scale: activityScale(config), intensityMode: config.intensityMode,
         tooltip: (date: string) => `${date} · ${singleName} ${compact(usage[date].tokens, config)} ${copy.tokens}`,

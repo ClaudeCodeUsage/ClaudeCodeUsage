@@ -6,9 +6,13 @@
 
 **Track Claude Code, OpenAI Codex, and Antigravity usage locally in VS Code, Cursor, Windsurf, and Open VSX editors.** See today's
 tokens in the status bar, remaining 5-hour/weekly quota, cache efficiency, project and session
-trends, multi-theme Annual Review cards, and optional usage advice in one local-first dashboard. Install from the
-[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage)
-or [Open VSX](https://open-vsx.org/extension/GrowthJack/claude-code-usage) (Cursor, Windsurf, Antigravity, VSCodium).
+trends, multi-theme Annual Review cards, and optional usage advice in one local-first dashboard.
+
+**Quick install:**
+[VS Code](vscode:extension/growthjack.claude-code-usage) ·
+[Cursor](cursor:extension/growthjack.claude-code-usage) ·
+[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage) ·
+[Open VSX](https://open-vsx.org/extension/GrowthJack/claude-code-usage) *(Windsurf, Antigravity, VSCodium, Trae)*
 
 The extension reads local provider logs. **Processed** Codex tokens include
 input and output; **uncached usage** excludes cached input, and quota is the
@@ -61,6 +65,13 @@ These updates preserve local usage processing. Claude quota lookup uses its exis
 - **Local first:** source logs stay provider-owned; optional AI advice requires
   an explicit request preview and separate Send action.
 - **Works where you code:** runs on VS Code, Cursor, Windsurf, Antigravity, and other Open VSX editors; supports Amazon Bedrock, custom gateway pricing/aliases, and complements CLI trackers like `ccusage` with a persistent status-bar quota gauge and interactive dashboard.
+
+| Area | Supported out of the box |
+| --- | --- |
+| **Editors** | VS Code (Marketplace), Cursor, Windsurf, Antigravity, VSCodium, and other Open VSX IDEs |
+| **AI Coding Tools** | Claude Code (`~/.claude`), OpenAI Codex (`~/.codex`), Antigravity (local trajectory logs) |
+| **API & Gateways** | Direct Anthropic / OpenAI, Amazon Bedrock (`aws-bedrock-in-region`), custom model pricing & aliases |
+| **Complements CLI Trackers** | Pairs naturally with CLI tools like `ccusage` — adds an always-visible 5h/weekly quota gauge in the status bar, session transcript drawer, cache-lifetime diagnostics, and local Annual Review cards |
 
 ## Screenshots
 
