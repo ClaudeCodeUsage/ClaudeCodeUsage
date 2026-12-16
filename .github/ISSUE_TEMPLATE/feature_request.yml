@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Suggestions for Claude Code, Codex and shared features are welcome. The project is local-first, lightweight and focused on truthful usage, quota observations and optional advice—not full billing reconciliation. Explain the user need and current workaround; a feature request does not need an implementation plan.
+        Suggestions for Claude Code, Codex, Antigravity and shared features are welcome. The project is local-first, lightweight and focused on truthful usage, quota observations and optional advice—not full billing reconciliation. Explain the user need and current workaround; a feature request does not need an implementation plan.
 
         Do not include conversation logs, credentials, account details or personal paths. Redact screenshots and examples before posting.
   - type: checkboxes
@@ -16,7 +16,7 @@ body:
       options:
         - label: I searched [existing issues](../../issues?q=is%3Aissue) and didn't find this request.
           required: true
-        - label: This fits the local-first Claude Code / Codex usage-tracking scope.
+        - label: This fits the local-first Claude Code / Codex / Antigravity usage-tracking scope.
           required: false
   - type: dropdown
     id: provider

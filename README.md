@@ -4,11 +4,11 @@
 [![Open VSX Registry](https://img.shields.io/open-vsx/v/GrowthJack/claude-code-usage?style=flat-square&logo=eclipseide&label=Open%20VSX)](https://open-vsx.org/extension/GrowthJack/claude-code-usage)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 
-**Track Claude Code and OpenAI Codex usage locally in VS Code.** See today's
-tokens in the status bar, remaining quota, cache usage, project and session
-trends, and optional usage advice in one dashboard. Install from the
+**Track Claude Code, OpenAI Codex, and Antigravity usage locally in VS Code, Cursor, Windsurf, and Open VSX editors.** See today's
+tokens in the status bar, remaining 5-hour/weekly quota, cache efficiency, project and session
+trends, multi-theme Annual Review cards, and optional usage advice in one local-first dashboard. Install from the
 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage)
-or [Open VSX](https://open-vsx.org/extension/GrowthJack/claude-code-usage).
+or [Open VSX](https://open-vsx.org/extension/GrowthJack/claude-code-usage) (Cursor, Windsurf, Antigravity, VSCodium).
 
 The extension reads local provider logs. **Processed** Codex tokens include
 input and output; **uncached usage** excludes cached input, and quota is the
@@ -60,6 +60,7 @@ These updates preserve local usage processing. Claude quota lookup uses its exis
   sharing is on by default but can be disabled, and GitHub publication is separate.
 - **Local first:** source logs stay provider-owned; optional AI advice requires
   an explicit request preview and separate Send action.
+- **Works where you code:** runs on VS Code, Cursor, Windsurf, Antigravity, and other Open VSX editors; supports Amazon Bedrock, custom gateway pricing/aliases, and complements CLI trackers like `ccusage` with a persistent status-bar quota gauge and interactive dashboard.
 
 ## Screenshots
 
@@ -201,8 +202,8 @@ real account or an installed-VSIX capture.*
 - **Indexing and analysis** — a background worker saves a local Claude usage index for reuse on startup. Inspect native thinking counts, cache lifetimes, effort, and subagent activity when your logs provide them. Codex and Antigravity now use the same Analysis layout as Claude, using only metrics from each provider’s local records.
 - **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Recalibration now includes local Antigravity history. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available. Expand the Claude quota forecast below the usage summary. Weekly API-equivalent estimates now use short labels for the period and pricing coverage.
 - **Status bar and sidebar** — enable quick actions or a provider summary on hover. Use the optional Usage Companion sidebar to check usage, quota, and session details. Show any two or all three enabled providers side by side in the status bar, such as Codex + Antigravity. Choose the percentage of weekly or five-hour quota used, or each provider’s usage metric. Auto remains the default.
-- **Dates and sharing** — choose a common date range above the data. Compare providers first, then open the sharing tools. Shared heatmaps label the priced subtotal when some rates are missing. Daily cells no longer have dashed outlines.
-- **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, and edit model prices in a table. Antigravity marks inferred projects when file operations match a single registered folder.
+- **Dates and sharing** — choose a common date range above the data. Compare providers first, then open the sharing tools with local SVG and high-resolution PNG export. Shared heatmaps label the priced subtotal when some rates are missing. Daily cells no longer have dashed outlines.
+- **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, edit model prices in a table (including Codex gateway aliases), and copy a sanitized setup snippet for teammates. Antigravity marks inferred projects when file operations match a single registered folder.
 
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md).
 
@@ -226,15 +227,25 @@ Run **Annual Review** from the Command Palette. With sharing enabled, the
 same button appears in **Share & compare** for multiple tools or under
 **Overview → All Time** for one tool.
 
-Choose a year and browse or skip stories about your activity and model
-families. The current year runs through today in your configured time zone.
-Open a month to see active dates and how many tools were recorded each day.
-Each day counts once across tools. Daily records cannot show concurrency.
+Choose a year and browse or skip stories about your activity, cache efficiency,
+multi-tool balance, and model families. The current year runs through today in
+your configured time zone. Open a month to see active dates and how many tools
+were recorded each day. Each day counts once across tools. Daily records cannot
+show concurrency.
 
-Preview the anonymous card before saving a local SVG. You can opt in to
-include the names of the months with the most active days for that preview
-only. The extension never publishes the card.
-[What the card contains](LOCAL-DATA.md#annual-review)
+Switch between **3 visual themes** (*Obsidian Telemetry*, *Editorial Paper*, *Aurora Bento*)
+and **4 layouts** — **Full Profile** (default), **Engineering** (no spend shown),
+**GitHub Banner** (16:9 with a 52-week mini heatmap), and strict **Anonymous** mode —
+then save or copy a local 2× PNG, save an SVG, or copy README Markdown. Every card is
+generated locally and never uploaded. [What the card contains](LOCAL-DATA.md#annual-review)
+
+*Real local 2026 Annual Review renders across all three showcase styles (generated locally from the maintainer's own indexed logs; API-equivalent figures are estimates, not billed charges):*
+
+![2026 Annual Review — Full Profile (Obsidian Telemetry)](images/v2.6.2/annual-review-portrait-en.png)
+
+![2026 Annual Review — Engineering Profile, no spend (Editorial Paper)](images/v2.6.2/annual-review-engineering-en.png)
+
+![2026 Annual Review — GitHub Profile Banner with 52-week heatmap (Aurora Bento)](images/v2.6.2/annual-review-github-en.png)
 
 ### Release Recap and Credits
 

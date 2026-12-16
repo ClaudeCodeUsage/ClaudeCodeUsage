@@ -6,6 +6,18 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+
+- **Multi-theme 2026 Annual Review & local PNG export** — switch between 3 themes (Obsidian Telemetry, Editorial Paper, Aurora Bento) and 4 layouts (Full Profile default, Engineering no-spend view, 16:9 GitHub Banner with a 52-week mini heatmap, and strict Anonymous mode). Includes processed tokens, cache efficiency, API-equivalent estimates in your chosen display currency, multi-tool split, model evolution across Claude/Codex/Antigravity, Codex reasoning effort and subagent collaboration signals, unlocked milestones, one-click local 2× PNG save/copy, README Markdown copy, and an optional footer credit toggle.
+  中文：升级 2026 年度报告，支持精密仪器、纸墨画报、星夜极光 3 套主题与完整画像（默认）、工程深潜（去金额）、16:9 GitHub 宽版横幅（含 52 周微缩热力图）、极简匿名 4 种样式一键切换；新增本地 2 倍高清 PNG 导出与复制、GitHub README Markdown 复制、可关闭底部署名及部分历史保留提示。
+- **PNG export for Sharing workspace & teammate setup sharing** — export high-resolution PNG images locally from the Combined Heatmap sharing workspace, copy a sanitized setup snippet + store links from Settings, and open Annual Review directly from the 2.6.2 upgrade notice.
+  中文：分享工作区新增本地 PNG 导出；设置页新增「分享配置给同事」（复制脱敏配置与商店链接）；2.6.2 升级通知支持一键直达年度报告。
+
+### Changed
+
+- **Marketplace & Open VSX metadata** — added the official `AI` Marketplace category, dark gallery banner, expanded discovery keywords (including Cursor, Windsurf, Bedrock, rate-limit, and Annual Review), and refreshed README previews and environment notes.
+  中文：补齐 VS Code Marketplace `AI` 分类、顶部横幅与多 IDE/网关检索关键词，并更新 README 年度报告实景展示与适用环境说明。
+
 ### Fixed
 
 - Codex preserves qualified model aliases such as `gateway/team:model` and uses custom model pricing in dashboard cost estimates. Older indexes rebuild automatically to recover model attribution.
