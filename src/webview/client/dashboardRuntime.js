@@ -1,6 +1,7 @@
 import { compareSessionRows, isSessionSort, matchesSessionDrilldown, sanitizeSessionDrilldown } from '../../sessionDrilldown';
 import { createSettingsUx } from './settingsUx';
 import { attachAnnualReview } from './annualReview';
+import { rasterizeSvgToPng } from './svgPng';
 import { attachSessionDrawer } from './sessionDrawer';
 import { resolveDashboardRoute, isWorkspaceTab } from '../../dashboardNavigation';
 import { dayKeyInRange, normalizeGlobalTimeRange, resolveGlobalTimeRange } from '../../globalTimeRange';
@@ -1642,7 +1643,7 @@ function combinedHeatmapConfigKey(config) {
 function combinedHeatmapSetExportState() {
   var preview = document.getElementById('combinedHeatmapPreview');
   var valid = preview && preview.dataset.previewId && preview.dataset.configKey === combinedHeatmapConfigKey(combinedHeatmapReadConfig());
-  ['combinedHeatmapExport','combinedHeatmapCopy'].forEach(function(id) {
+  ['combinedHeatmapExport','combinedHeatmapExportPng','combinedHeatmapCopy'].forEach(function(id) {
     var button = document.getElementById(id);
     if (button) { button.disabled = !valid || !!__apiHeatmapExportPreviewId; }
   });
@@ -1801,6 +1802,28 @@ function exportCombinedHeatmap() {
   __apiHeatmapExportPreviewId = preview.dataset.previewId;
   combinedHeatmapSetExportState();
   vscode.postMessage(Object.assign({command:'exportCombinedHeatmap',previewId:preview.dataset.previewId,documentId:__ccuDocumentId},config));
+}
+function exportCombinedHeatmapPng() {
+  var config = combinedHeatmapReadConfig();
+  var preview = document.getElementById('combinedHeatmapPreview');
+  var svgEl = preview && preview.querySelector('svg');
+  if (!preview || !svgEl || !preview.dataset.previewId || __apiHeatmapExportPreviewId ||
+      preview.dataset.configKey !== combinedHeatmapConfigKey(config)) { return; }
+  combinedHeatmapSaveConfig(config);
+  var pid = preview.dataset.previewId;
+  __apiHeatmapExportPreviewId = pid;
+  combinedHeatmapSetExportState();
+  rasterizeSvgToPng(svgEl.outerHTML, 2).then(function(rendered) {
+    vscode.postMessage(Object.assign({
+      command: 'exportCombinedHeatmapPng',
+      previewId: pid,
+      documentId: __ccuDocumentId,
+      pngBase64: rendered.base64,
+    }, config));
+  }).catch(function() {
+    __apiHeatmapExportPreviewId = '';
+    combinedHeatmapSetExportState();
+  });
 }
 function copyCombinedHeatmapMarkdown() {
   var config = combinedHeatmapReadConfig();
@@ -5112,6 +5135,10 @@ function importSettingsJson() {
   __ccuPortabilityStatus = null;
   vscode.postMessage({ command: 'importSettingsJson' });
 }
+function shareSettingsSetup() {
+  __ccuPortabilityStatus = null;
+  vscode.postMessage({ command: 'shareSettingsSetup' });
+}
 
 attachDashboardDelegation({
   dismissQuotaWarn,
@@ -5120,11 +5147,13 @@ attachDashboardDelegation({
   exportUsageData,
   exportSettingsJson,
   importSettingsJson,
+  shareSettingsSetup,
   focusSharingTemplate,
   openAnnualReview: () => vscode.postMessage({ command: 'annualReviewOpen', documentId: __boot.documentId }),
   focusComparison,
   generateCombinedHeatmapPreview,
   exportCombinedHeatmap,
+  exportCombinedHeatmapPng,
   copyCombinedHeatmapMarkdown,
   resetCombinedHeatmapPreferences,
   showTab,
@@ -5203,6 +5232,7 @@ Object.assign(window, {
   exportHeatmap,
   publishHeatmap,
   exportCombinedHeatmap,
+  exportCombinedHeatmapPng,
   copyCombinedHeatmapMarkdown,
   resetCombinedHeatmapPreferences,
   refresh,

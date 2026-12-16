@@ -12,6 +12,7 @@ export interface DashboardDelegationHandlers {
   focusComparison(): void;
   generateCombinedHeatmapPreview(): void;
   exportCombinedHeatmap(): void;
+  exportCombinedHeatmapPng(): void;
   copyCombinedHeatmapMarkdown(): void;
   resetCombinedHeatmapPreferences(): void;
   showTab(tab: string): void;
@@ -61,6 +62,7 @@ export interface DashboardDelegationHandlers {
   exportUsageData(el: HTMLElement): void;
   exportSettingsJson(): void;
   importSettingsJson(): void;
+  shareSettingsSetup(): void;
   toggleCombinedCustomAccent(changed: boolean): void;
   combinedHeatmapConfigChanged(): void;
   combinedHeatmapMetricChanged(): void;
@@ -117,6 +119,9 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         break;
       case 'exportCombinedHeatmap':
         handlers.exportCombinedHeatmap();
+        break;
+      case 'exportCombinedHeatmapPng':
+        handlers.exportCombinedHeatmapPng();
         break;
       case 'copyCombinedHeatmapMarkdown':
         handlers.copyCombinedHeatmapMarkdown();
@@ -279,6 +284,9 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         break;
       case 'importSettingsJson':
         handlers.importSettingsJson();
+        break;
+      case 'shareSettingsSetup':
+        handlers.shareSettingsSetup();
         break;
       default:
         break;

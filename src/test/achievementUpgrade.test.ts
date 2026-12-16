@@ -98,6 +98,7 @@ test('2.5.0 upgrade reminds once without forcing a panel and survives reload', a
 for (const [previous, version, summary, details] of [
   ['2.5.2', '2.6.0', 'v260Summary', 'v260'],
   ['2.6.0', '2.6.1', 'v261Summary', 'v261'],
+  ['2.6.1', '2.6.2', 'v262Summary', 'v262'],
 ] as const) {
   test(`${version} upgrade opens its own details and manual preview uses the latest release`, async () => {
     const { extension, state, opened } = harness(new Map([['ccu.lastSeenVersion', previous]]), version);
@@ -105,9 +106,11 @@ for (const [previous, version, summary, details] of [
     try {
       const viewDetails = I18n.t.releaseAnnouncement.viewDetails;
       const openDashboard = I18n.t.dashboardNavigation.alertOpenDashboard;
+      const openAnnual = I18n.annualReview.title;
+      const hasAnnualAction = version === '2.6.2';
       choose = async (notice) => {
         if (!notice.options?.modal) return viewDetails;
-        return openDashboard;
+        return hasAnnualAction ? openAnnual : openDashboard;
       };
 
       extension.maybeAnnounceWhatsNew();
@@ -116,7 +119,7 @@ for (const [previous, version, summary, details] of [
 
       const expectedToast: Notice = {
         text: `Claude Code Usage ${version}: ${I18n.t.releaseAnnouncement[summary]}`,
-        actions: [viewDetails, openDashboard],
+        actions: hasAnnualAction ? [openAnnual, viewDetails, openDashboard] : [viewDetails, openDashboard],
       };
       const expectedDetail = I18n.t.releaseAnnouncement[details]
         .split('\n')
@@ -126,16 +129,22 @@ for (const [previous, version, summary, details] of [
       const expectedModal: Notice = {
         text: I18n.t.releaseAnnouncement.modalTitle.replace('{version}', version),
         options: { modal: true, detail: expectedDetail },
-        actions: [openDashboard],
+        actions: hasAnnualAction ? [openAnnual, openDashboard] : [openDashboard],
       };
 
       assert.deepEqual(notices, [expectedToast, expectedModal]);
       assert.ok(expectedDetail.includes('\n\n'));
       assert.equal(state.get('ccu.lastSeenVersion'), version);
       assert.deepEqual(opened, []);
-      assert.deepEqual(executedCommands, ['claudeCodeUsage.showDetails']);
+      assert.deepEqual(
+        executedCommands,
+        [hasAnnualAction ? 'claudeCodeUsage.annualReview' : 'claudeCodeUsage.showDetails'],
+      );
 
-      const previewToast = { ...expectedToast, text: `Claude Code Usage 2.6.1: ${I18n.t.releaseAnnouncement.v261Summary}` };
+      const previewToast: Notice = {
+        text: `Claude Code Usage 2.6.2: ${I18n.t.releaseAnnouncement.v262Summary}`,
+        actions: [openAnnual, viewDetails, openDashboard],
+      };
       // Toast "Open Dashboard" action opens the dashboard directly without the modal.
       notices.length = 0;
       executedCommands.length = 0;

@@ -180,6 +180,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '<div class="share-actions combined-share-actions">' +
       '<button class="btn-primary btn-small" data-action="generateCombinedHeatmapPreview">' + this.escapeHtml(copy.updatePreview) + '</button>' +
       '<button id="combinedHeatmapExport" class="btn-secondary btn-small" data-action="exportCombinedHeatmap"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.exportSvg) + '</button>' +
+      '<button id="combinedHeatmapExportPng" class="btn-secondary btn-small" data-action="exportCombinedHeatmapPng"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.exportPng) + '</button>' +
       '<button id="combinedHeatmapCopy" class="btn-secondary btn-small" data-action="copyCombinedHeatmapMarkdown"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.copyMarkdown) + '</button>' +
       '<button class="btn-secondary btn-small" data-action="resetCombinedHeatmapPreferences">' + this.escapeHtml(copy.resetSharing) + '</button></div>' +
       '</div></div>' +

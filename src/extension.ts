@@ -530,6 +530,11 @@ const WHATS_NEW: ReleaseAnnouncementCatalog<LocalizedReleaseAnnouncement> = {
     summary: () => I18n.t.releaseAnnouncement.v261Summary,
     body: () => I18n.t.releaseAnnouncement.v261,
   },
+  '2.6.2': {
+    version: '2.6.2',
+    summary: () => I18n.t.releaseAnnouncement.v262Summary,
+    body: () => I18n.t.releaseAnnouncement.v262,
+  },
 };
 
 const EMPTY_CODEX_ACHIEVEMENT_SIGNALS: CodexAchievementSignals = Object.freeze({
@@ -1084,16 +1089,24 @@ export class ClaudeCodeUsageExtension {
     if (announcement.summary) {
       const viewDetails = I18n.t.releaseAnnouncement.viewDetails;
       const openDashboard = I18n.t.dashboardNavigation.alertOpenDashboard;
+      const openAnnual = version === '2.6.2' ? I18n.annualReview.title : undefined;
       const summary = announcement.summary();
+      const toastActions = openAnnual
+        ? [openAnnual, viewDetails, openDashboard]
+        : [viewDetails, openDashboard];
+      const modalActions = openAnnual
+        ? [openAnnual, openDashboard]
+        : [openDashboard];
       void Promise.resolve(
         vscode.window.showInformationMessage(
           `Claude Code Usage ${version}: ${summary}`,
-          viewDetails,
-          openDashboard,
+          ...toastActions,
         ),
       ).then((pick) => {
         if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
-        if (pick === openDashboard) {
+        if (openAnnual && pick === openAnnual) {
+          void vscode.commands.executeCommand('claudeCodeUsage.annualReview');
+        } else if (pick === openDashboard) {
           void vscode.commands.executeCommand('claudeCodeUsage.showDetails');
         } else if (pick === viewDetails) {
           const modalTitle = formatReleaseAnnouncementModalTitle(
@@ -1105,11 +1118,13 @@ export class ClaudeCodeUsageExtension {
             vscode.window.showInformationMessage(
               modalTitle,
               { modal: true, detail },
-              openDashboard,
+              ...modalActions,
             ),
           ).then((modalPick) => {
             if (this.disposed || this.clearingAllLocalData || this.localDataClearedRequiresReload) return;
-            if (modalPick === openDashboard) {
+            if (openAnnual && modalPick === openAnnual) {
+              void vscode.commands.executeCommand('claudeCodeUsage.annualReview');
+            } else if (modalPick === openDashboard) {
               void vscode.commands.executeCommand('claudeCodeUsage.showDetails');
             }
           }).catch(() => undefined);

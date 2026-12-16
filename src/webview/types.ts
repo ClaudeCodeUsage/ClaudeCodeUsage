@@ -334,6 +334,7 @@ export interface CombinedHeatmapUiCopy {
   privacyExcludes: string;
   updatePreview: string;
   exportSvg: string;
+  exportPng: string;
   copyMarkdown: string;
   resetSharing: string;
   resetComplete: string;
