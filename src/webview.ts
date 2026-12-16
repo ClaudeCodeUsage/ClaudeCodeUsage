@@ -2804,6 +2804,11 @@ export class UsageWebviewProvider {
         claudeDays: this.dailyDataForEveryDay,
         claudeTimeZone: this.revokedAnnualSources.has('claude') ? undefined : this.achievementCalendarTimeZone,
         claudeComplete: !this.isLoading && !this.error && !this.apiHeatmapPricingPending && !this.refreshStates.claude?.failed,
+        claudeStats: this.revokedAnnualSources.has('claude') ? undefined : {
+          sessions: this.sessionBreakdown.length,
+          projects: this.projectBreakdown.length,
+          branches: this.branchBreakdown.length,
+        },
         codex: this.revokedAnnualSources.has('codex') ? null : this.codexView,
         codexLoading: this.codexLoading || !!this.refreshStates.codex?.failed,
         antigravity: this.annualAntigravityPending || this.revokedAnnualSources.has('antigravity')

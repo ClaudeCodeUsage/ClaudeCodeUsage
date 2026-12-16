@@ -16,7 +16,9 @@ import type {
   AnnualEffortSlice,
   AnnualHeatmapCell,
   AnnualInput,
+  AnnualModelRosterEntry,
   AnnualModelShift,
+  AnnualPeakDay,
   AnnualProfile,
   AnnualProviderProfile,
   AnnualReview,
@@ -32,6 +34,9 @@ export function defaultAnnualCardOptions(theme: AnnualCardTheme = 'telemetry'): 
     layout: 'portrait',
     showEstimate: true,
     showToolsAndModels: true,
+    showRecords: true,
+    showWeekdayCadence: true,
+    showWorkflowDepth: true,
     showPeakMonths: true,
     showMilestones: true,
     showAttribution: true,
@@ -61,6 +66,64 @@ const ANTIGRAVITY_FAMILY_LABELS: Record<string, string> = {
   'gemini-flash': 'Gemini Flash',
 };
 
+const CLAUDE_PREFIX_RE = /^(?:(?:global|us|eu|jp|apac|in)\.anthropic\.)?/i;
+const CLAUDE_FABLE_SPECIFIC_RE = /^claude-(?:fable|mythos)-(\d+)(?:-(\d+))?(?:\[1m\])?$/i;
+const CLAUDE_GEN4_SPECIFIC_RE = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d+))?(?:-\d{8})?(?:\[1m\])?(?:-v\d+:\d+)?$/i;
+const CLAUDE_GEN3_SPECIFIC_RE = /^claude-3-(\d)-(opus|sonnet|haiku)(?:-\d{8})?(?:\[1m\])?(?:-v\d+:\d+)?$/i;
+
+function titleCaseWord(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+/** Strict allowlist formatter for Claude models; never emits raw IDs or arbitrary proxy strings. */
+export function formatClaudeModelLabel(rawModel: string): string | null {
+  if (!claudeAchievementFamily(rawModel)) return null;
+  const trimmed = rawModel.trim().replace(CLAUDE_PREFIX_RE, '');
+  const fable = CLAUDE_FABLE_SPECIFIC_RE.exec(trimmed);
+  if (fable) {
+    return fable[2] ? `Fable ${fable[1]}.${fable[2]}` : `Fable ${fable[1]}`;
+  }
+  const gen4 = CLAUDE_GEN4_SPECIFIC_RE.exec(trimmed);
+  if (gen4) {
+    const fam = titleCaseWord(gen4[1]);
+    return gen4[3] ? `${fam} ${gen4[2]}.${gen4[3]}` : `${fam} ${gen4[2]}`;
+  }
+  const gen3 = CLAUDE_GEN3_SPECIFIC_RE.exec(trimmed);
+  if (gen3) {
+    return `${titleCaseWord(gen3[2])} 3.${gen3[1]}`;
+  }
+  return null;
+}
+
+/** Strict allowlist formatter for Codex models; never emits arbitrary custom/proxy strings. */
+export function formatCodexModelLabel(rawModel: string): string | null {
+  const normalized = normalizeCodexAchievementModel(rawModel);
+  if (!normalized) return null;
+  const named = /^gpt-(\d+(?:\.\d+)?)-(astra|sol|luna|terra)(?:-(?:\d{8}|\d{4}-\d{2}-\d{2}))?$/.exec(normalized);
+  if (named) return `GPT-${named[1]} ${titleCaseWord(named[2])}`;
+  const gptVariant = /^gpt-(\d+(?:\.\d+)?|4o)(?:-(mini|nano))?$/.exec(normalized);
+  if (gptVariant) {
+    return gptVariant[2]
+      ? `GPT-${gptVariant[1]} ${titleCaseWord(gptVariant[2])}`
+      : `GPT-${gptVariant[1]}`;
+  }
+  if (normalized === 'o3' || normalized === 'o4-mini') return normalized;
+  return null;
+}
+
+/** Strict allowlist formatter for Antigravity Gemini models; rejects unknown/custom IDs. */
+export function formatAntigravityModelLabel(rawModel: string): string | null {
+  if (!antigravityAchievementFamily(rawModel)) return null;
+  let normalized = rawModel.trim().toLowerCase();
+  if (normalized.startsWith('google/')) normalized = normalized.slice('google/'.length);
+  else if (normalized.startsWith('antigravity/')) normalized = normalized.slice('antigravity/'.length);
+  normalized = normalized.replace(/-(xhigh|high|medium|low|max)$/i, '').replace(/-tiered$/i, '');
+  const match = /^gemini-(\d+(?:\.\d+)?)-(neon|hydrogen|carbon|argon|pro|flash)(?:-(lite|mini))?(?:$|[-_])/.exec(normalized);
+  if (!match) return null;
+  const suffix = match[3] ? ` ${titleCaseWord(match[3])}` : '';
+  return `Gemini ${match[1]} ${titleCaseWord(match[2])}${suffix}`;
+}
+
 export function formatCodexFamilyLabel(rawModel: string): string | null {
   const family = codexModelFamily(rawModel);
   if (family === 'astra') return 'GPT Astra';
@@ -77,6 +140,16 @@ export function formatCodexFamilyLabel(rawModel: string): string | null {
   if (normalized === 'o4-mini') return 'o4-mini';
   if (/^gpt-\d+(?:\.\d+)?-terra(?:-|$)/.test(normalized)) return 'GPT Terra';
   return null;
+}
+
+function buildTopRoster(totals: ReadonlyMap<string, number>, limit = 2): { label: string; sharePercent: number }[] {
+  const sorted = [...totals.entries()].filter(([, tok]) => tok > 0).sort((a, b) => b[1] - a[1]);
+  if (!sorted.length) return [];
+  const total = sorted.reduce((acc, [, tok]) => acc + tok, 0) || 1;
+  return sorted.slice(0, limit).map(([label, tok]) => ({
+    label,
+    sharePercent: Math.max(1, Math.round((tok / total) * 100)),
+  }));
 }
 
 function canonicalZone(timeZone: string | null): string | null {
@@ -256,13 +329,18 @@ export function buildAnnualProfile(
   // Deduplicated per-provider token & engineering components from selected year rows.
   const providerRows: Omit<AnnualProviderProfile, 'sharePercent'>[] = [];
   const topModels: { provider: UsageProvider; label: string }[] = [];
+  const modelRoster: AnnualModelRosterEntry[] = [];
+  let claudeMessages = 0;
 
   // 1. Claude
   const claudeSummary = review.providers.claude;
   if (claudeSummary?.activeDays && claudeSummary.processedTokens !== null) {
     const rows = selectYearRows(input.claude, review.timeZone, startDateISO, endDateISO, row => row.date);
-    const byDate = new Map<string, { input: number; cached: number; fresh: number; output: number; total: number }>();
-    const modelTotals = new Map<string, number>();
+    const byDate = new Map<string, {
+      input: number; cached: number; fresh: number; output: number; total: number; messages: number;
+    }>();
+    const familyTotals = new Map<string, number>();
+    const specificTotals = new Map<string, number>();
     for (const row of rows) {
       const freshIn = safeNonNegativeInt(row.data.totalInputTokens);
       const cacheWrite = safeNonNegativeInt(row.data.totalCacheCreationTokens);
@@ -270,20 +348,25 @@ export function buildAnnualProfile(
       const output = safeNonNegativeInt(row.data.totalOutputTokens);
       const inputAll = addSafe(addSafe(freshIn, cacheWrite), cacheRead);
       const total = addSafe(inputAll, output);
+      const messages = safeNonNegativeInt(row.data.messageCount);
       const existing = byDate.get(row.date);
       if (!existing || total > existing.total) {
-        byDate.set(row.date, { input: inputAll, cached: cacheRead, fresh: addSafe(freshIn, cacheWrite), output, total });
+        byDate.set(row.date, {
+          input: inputAll, cached: cacheRead, fresh: addSafe(freshIn, cacheWrite), output, total, messages,
+        });
       }
       if (row.data.modelBreakdown) {
         for (const [modelName, stats] of Object.entries(row.data.modelBreakdown)) {
           const fam = claudeAchievementFamily(modelName);
           if (!fam) continue;
-          const label = CLAUDE_FAMILY_LABELS[fam];
+          const famLabel = CLAUDE_FAMILY_LABELS[fam];
+          const specLabel = formatClaudeModelLabel(modelName);
           const tok = addSafe(
             addSafe(safeNonNegativeInt(stats.inputTokens), safeNonNegativeInt(stats.outputTokens)),
             addSafe(safeNonNegativeInt(stats.cacheCreationTokens), safeNonNegativeInt(stats.cacheReadTokens)),
           );
-          if (label && tok > 0) modelTotals.set(label, addSafe(modelTotals.get(label) ?? 0, tok));
+          if (famLabel && tok > 0) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
+          if (specLabel && tok > 0) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
         }
       }
     }
@@ -296,9 +379,11 @@ export function buildAnnualProfile(
       cachedTokens = addSafe(cachedTokens, item.cached);
       freshTokens = addSafe(freshTokens, item.fresh);
       outputTokens = addSafe(outputTokens, item.output);
+      claudeMessages = addSafe(claudeMessages, item.messages);
       addDayTokens(date, item.total);
     }
     const cacheHitRate = inputTokens > 0 ? Math.min(1, cachedTokens / inputTokens) : null;
+    const claudeSessions = safeNonNegativeInt(input.claudeSupplement?.sessions);
     providerRows.push({
       provider: 'claude',
       activeDays: claudeSummary.activeDays,
@@ -310,9 +395,12 @@ export function buildAnnualProfile(
       cacheHitRate,
       estimateUSD: claudeSummary.estimateUSD,
       pricing: claudeSummary.pricing,
+      sessions: claudeSessions > 0 ? claudeSessions : null,
     });
-    const topClaude = [...modelTotals.entries()].sort((a, b) => b[1] - a[1])[0];
+    const topClaude = [...familyTotals.entries()].sort((a, b) => b[1] - a[1])[0];
     if (topClaude) topModels.push({ provider: 'claude', label: topClaude[0] });
+    const claudeRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, 2);
+    if (claudeRoster.length) modelRoster.push({ provider: 'claude', models: claudeRoster });
   }
 
   // 2. Codex
@@ -370,63 +458,92 @@ export function buildAnnualProfile(
       cacheHitRate,
       estimateUSD: codexSummary.estimateUSD,
       pricing: codexSummary.pricing,
+      sessions: codexThreads > 0 ? codexThreads : null,
     });
     const suppModels = input.codexSupplement?.models ?? [];
     const familyTotals = new Map<string, number>();
+    const specificTotals = new Map<string, number>();
     for (const entry of suppModels) {
-      const label = formatCodexFamilyLabel(entry.key);
+      const famLabel = formatCodexFamilyLabel(entry.key);
+      const specLabel = formatCodexModelLabel(entry.key);
       const tok = safeNonNegativeInt(entry.processed);
-      if (label && tok > 0) familyTotals.set(label, addSafe(familyTotals.get(label) ?? 0, tok));
+      if (famLabel && tok > 0) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
+      if (specLabel && tok > 0) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
     }
     const topCodex = [...familyTotals.entries()].sort((a, b) => b[1] - a[1])[0];
     if (topCodex) topModels.push({ provider: 'codex', label: topCodex[0] });
+    const codexRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, 2);
+    if (codexRoster.length) modelRoster.push({ provider: 'codex', models: codexRoster });
   }
 
   // 3. Antigravity
+  let antigravityTurns = 0;
+  let antigravityCheckpoints = 0;
   const agSummary = review.providers.antigravity;
   if (agSummary?.activeDays && agSummary.processedTokens !== null) {
     const rows = selectYearRows(input.antigravity, review.timeZone, startDateISO, endDateISO, row => row.day);
-    const byDate = new Map<string, { input: number; output: number; processed: number }>();
-    const modelTotals = new Map<string, number>();
+    const byDate = new Map<string, {
+      input: number; cached: number; fresh: number; output: number; processed: number;
+      turns: number; checkpoints: number;
+    }>();
+    const familyTotals = new Map<string, number>();
+    const specificTotals = new Map<string, number>();
     for (const row of rows) {
       const inputAll = safeNonNegativeInt(row.totals.input);
+      const cached = Math.min(inputAll, safeNonNegativeInt(row.totals.cachedInput));
+      const fresh = Math.max(0, inputAll - cached);
       const output = safeNonNegativeInt(row.totals.output);
       const processed = safeNonNegativeInt(row.totals.processed);
+      const turns = safeNonNegativeInt(row.totals.turns);
+      const checkpoints = safeNonNegativeInt(row.totals.checkpoints);
       const existing = byDate.get(row.day);
       if (!existing || processed > existing.processed) {
-        byDate.set(row.day, { input: inputAll, output, processed });
+        byDate.set(row.day, { input: inputAll, cached, fresh, output, processed, turns, checkpoints });
       }
       if (row.models) {
         for (const [modelName, stats] of Object.entries(row.models)) {
           const fam = antigravityAchievementFamily(modelName);
           if (!fam) continue;
-          const label = ANTIGRAVITY_FAMILY_LABELS[fam];
+          const famLabel = ANTIGRAVITY_FAMILY_LABELS[fam];
+          const specLabel = formatAntigravityModelLabel(modelName);
           const tok = addSafe(safeNonNegativeInt(stats.inputTotal), safeNonNegativeInt(stats.outputTotal));
-          if (label && tok > 0) modelTotals.set(label, addSafe(modelTotals.get(label) ?? 0, tok));
+          if (famLabel && tok > 0) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
+          if (specLabel && tok > 0) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
         }
       }
     }
     let inputTokens = 0;
+    let cachedTokens = 0;
+    let freshTokens = 0;
     let outputTokens = 0;
     for (const [date, item] of byDate) {
       inputTokens = addSafe(inputTokens, item.input);
+      cachedTokens = addSafe(cachedTokens, item.cached);
+      freshTokens = addSafe(freshTokens, item.fresh);
       outputTokens = addSafe(outputTokens, item.output);
+      antigravityTurns = addSafe(antigravityTurns, item.turns);
+      antigravityCheckpoints = addSafe(antigravityCheckpoints, item.checkpoints);
       addDayTokens(date, item.processed);
     }
+    const cacheHitRate = inputTokens > 0 ? Math.min(1, cachedTokens / inputTokens) : null;
+    const agSessions = safeNonNegativeInt(input.antigravitySupplement?.sessions);
     providerRows.push({
       provider: 'antigravity',
       activeDays: agSummary.activeDays,
       processedTokens: agSummary.processedTokens,
       inputTokens,
-      cachedTokens: 0,
-      freshTokens: inputTokens,
+      cachedTokens,
+      freshTokens,
       outputTokens,
-      cacheHitRate: null,
+      cacheHitRate,
       estimateUSD: agSummary.estimateUSD,
       pricing: agSummary.pricing,
+      sessions: agSessions > 0 ? agSessions : null,
     });
-    const topAg = [...modelTotals.entries()].sort((a, b) => b[1] - a[1])[0];
+    const topAg = [...familyTotals.entries()].sort((a, b) => b[1] - a[1])[0];
     if (topAg) topModels.push({ provider: 'antigravity', label: topAg[0] });
+    const agRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, 2);
+    if (agRoster.length) modelRoster.push({ provider: 'antigravity', models: agRoster });
   }
 
   providerRows.sort((a, b) => b.processedTokens - a.processedTokens);
@@ -435,9 +552,10 @@ export function buildAnnualProfile(
     ...row,
     sharePercent: shares[idx] ?? 0,
   }));
-  // Sort topModels to match provider token share order for visual consistency.
+  // Sort topModels & modelRoster to match provider token share order for visual consistency.
   const providerOrder = new Map(providers.map((p, idx) => [p.provider, idx]));
   topModels.sort((a, b) => (providerOrder.get(a.provider) ?? 99) - (providerOrder.get(b.provider) ?? 99));
+  modelRoster.sort((a, b) => (providerOrder.get(a.provider) ?? 99) - (providerOrder.get(b.provider) ?? 99));
 
   let totalProcessedTokens = 0;
   let totalInputTokens = 0;
@@ -473,14 +591,20 @@ export function buildAnnualProfile(
       ? 'complete'
       : 'partial';
 
-  // Monthly rhythm & streak
+  // Monthly rhythm, weekday cadence & streak
   const monthlyActiveDays = Array.from({ length: 12 }, () => 0);
+  const weekdayCounts: [number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0];
   const allSortedDays: string[] = [];
   for (let m = 1; m <= 12; m++) {
     const entries = review.activeDatesByMonth[m];
     if (!entries?.length) continue;
     monthlyActiveDays[m - 1] = entries.length;
-    for (const entry of entries) allSortedDays.push(entry.day);
+    for (const entry of entries) {
+      allSortedDays.push(entry.day);
+      const utcDow = new Date(entry.day + 'T00:00:00Z').getUTCDay(); // 0=Sun..6=Sat
+      const monIdx = (utcDow + 6) % 7; // 0=Mon..6=Sun
+      weekdayCounts[monIdx]++;
+    }
   }
   allSortedDays.sort();
   const longestStreak = computeLongestStreak(allSortedDays);
@@ -490,6 +614,33 @@ export function buildAnnualProfile(
   const peakMonths = peakMonthDays > 0
     ? review.months.filter(row => row.activeDays === peakMonthDays).map(row => row.month)
     : [];
+
+  const weekdaySum = weekdayCounts[0] + weekdayCounts[1] + weekdayCounts[2] + weekdayCounts[3] + weekdayCounts[4];
+  const weekendSum = weekdayCounts[5] + weekdayCounts[6];
+  const [weekdaySharePercent, weekendSharePercent] = normalizePercentages([weekdaySum, weekendSum]);
+  let topWeekday = 0;
+  for (let i = 1; i < 7; i++) {
+    if (weekdayCounts[i] > weekdayCounts[topWeekday]) topWeekday = i;
+  }
+
+  // Annual peak single day & daily average
+  let peakDay: AnnualPeakDay | null = null;
+  for (const [day, tokens] of dailyTokens) {
+    if (tokens > 0 && (!peakDay || tokens > peakDay.tokens || (tokens === peakDay.tokens && day > peakDay.day))) {
+      peakDay = { day, tokens };
+    }
+  }
+  const avgTokensPerActiveDay = review.activeDays > 0 ? Math.round(totalProcessedTokens / review.activeDays) : 0;
+
+  let totalSessionsAccum = 0;
+  let hasAnySessions = false;
+  for (const p of providers) {
+    if (p.sessions !== null && p.sessions > 0) {
+      totalSessionsAccum = addSafe(totalSessionsAccum, p.sessions);
+      hasAnySessions = true;
+    }
+  }
+  const totalSessions = hasAnySessions ? totalSessionsAccum : null;
 
   // Model shifts across all three providers
   const modelShifts: AnnualModelShift[] = review.modelChanges.map(change => ({
@@ -513,8 +664,8 @@ export function buildAnnualProfile(
     });
   }
 
-  // Codex effort distribution sorted by actual share desc (so top 3 never hide a bigger tier)
-  const EFFORT_ORDER = ['xhigh', 'high', 'medium', 'low'];
+  // Codex effort distribution (includes ultra & max tiers), sorted by share desc.
+  const EFFORT_ORDER = ['ultra', 'max', 'xhigh', 'high', 'medium', 'low'];
   const effortRaw = (input.codexSupplement?.efforts ?? [])
     .filter(e => EFFORT_ORDER.includes(e.key.toLowerCase()) && safeNonNegativeInt(e.processed) > 0)
     .map(e => ({ key: e.key.toLowerCase(), processed: safeNonNegativeInt(e.processed) }))
@@ -525,7 +676,7 @@ export function buildAnnualProfile(
     sharePercent: effortShares[i] ?? 0,
   }));
   const highEffortShare = codexEfforts
-    .filter(e => e.key === 'high' || e.key === 'xhigh')
+    .filter(e => e.key === 'high' || e.key === 'xhigh' || e.key === 'ultra' || e.key === 'max')
     .reduce((acc, e) => acc + e.sharePercent / 100, 0);
 
   const codexSubagentShare = codexThreads > 0 && codexChildThreads > 0
@@ -534,6 +685,10 @@ export function buildAnnualProfile(
   const codexReasoningShare = codexOutputTotal > 0 && codexReasoningTokens > 0
     ? Math.min(1, codexReasoningTokens / codexOutputTotal)
     : null;
+  const codexToolCalls = safeNonNegativeInt(input.codexSupplement?.toolCalls);
+  const codexTaskCompletes = safeNonNegativeInt(input.codexSupplement?.taskCompletes);
+  const workspaceCount = safeNonNegativeInt(input.claudeSupplement?.projects);
+  const branchCount = safeNonNegativeInt(input.claudeSupplement?.branches);
 
   const { weeks: heatmapWeeks, cells: heatmapCells } = buildHeatmapCells(review.year, dailyTokens);
   const milestonesCount = safeNonNegativeInt(input.milestonesCount);
@@ -563,6 +718,13 @@ export function buildAnnualProfile(
     monthlyActiveDays,
     peakMonths,
     peakMonthDays,
+    weekdayActiveDays: weekdayCounts,
+    weekdaySharePercent,
+    weekendSharePercent,
+    topWeekday,
+    peakDay,
+    avgTokensPerActiveDay,
+    totalSessions,
     heatmapWeeks,
     heatmapCells,
     totalProcessedTokens,
@@ -576,11 +738,19 @@ export function buildAnnualProfile(
     providers,
     modelShifts,
     topModels,
+    modelRoster,
     codexEfforts,
     codexThreads,
     codexChildThreads,
     codexSubagentShare,
     codexReasoningShare,
+    codexToolCalls,
+    codexTaskCompletes,
+    antigravityTurns,
+    antigravityCheckpoints,
+    claudeMessages,
+    workspaceCount,
+    branchCount,
     milestonesCount,
     archetype,
   };
@@ -596,6 +766,20 @@ export function formatAnnualTokens(value: number): string {
   if (abs >= 1_000_000) return `${fmt(value / 1_000_000)}M`;
   if (abs >= 1_000) return `${fmt(value / 1_000)}K`;
   return String(Math.round(value));
+}
+
+export function formatAnnualCount(value: number, locale = 'en'): string {
+  const abs = Math.abs(value);
+  if (abs >= 10_000) return formatAnnualTokens(value);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(value));
+}
+
+/** Format civil day YYYY-MM-DD as human month+day ("Dec 1" / "12月1日"), never raw ISO. */
+export function formatPeakDayShort(day: string, locale = 'en'): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return '';
+  const ts = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(ts);
 }
 
 export function formatAnnualCurrency(amountUsd: number, currencyCode: string, locale = 'en'): string {
@@ -635,6 +819,14 @@ export function buildAnnualMarkdown(
   ];
   if (profile.overallCacheHitRate !== null) {
     summaryParts.push(`${Math.round(profile.overallCacheHitRate * 100)}% ${copy.cacheHit}`);
+  }
+  if (options.layout !== 'anonymous' && options.showRecords) {
+    if (profile.totalSessions !== null && profile.totalSessions > 0) {
+      summaryParts.push(`${formatAnnualCount(profile.totalSessions, locale)} ${copy.sessionsLabel}`);
+    }
+    if (profile.longestStreak >= 2) {
+      summaryParts.push(`${profile.longestStreak}d ${copy.bestStreak}`);
+    }
   }
   if (
     options.layout !== 'engineering' &&

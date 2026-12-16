@@ -127,12 +127,18 @@ test('preview supports multi-theme and multi-style switching plus strict anonymo
     { command: 'annualReviewSave', ...frame, previewId: 'opaque' },
   ]);
   await post(page, { ...accepted, command: 'annualReviewResult', result: 'saved' });
-  // Switching theme and layout requests a fresh preview and invalidates prior permission.
+  // Switching theme, layout and optional section toggles requests a fresh preview and invalidates prior permission.
   await dialog(page).locator('[data-annual-theme="editorial"]').click();
   await expect(save).toBeDisabled();
   await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.theme).toBe('editorial');
   await dialog(page).locator('[data-annual-layout="github"]').click();
   await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.layout).toBe('github');
+  await action(page, 'opt-records').uncheck();
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.showRecords).toBe(false);
+  await action(page, 'opt-weekday').uncheck();
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.showWeekdayCadence).toBe(false);
+  await action(page, 'opt-depth').uncheck();
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.showWorkflowDepth).toBe(false);
   expect(JSON.stringify(await state(page))).not.toMatch(/opaque|private[-/]|<svg|Sonnet|2024-10-01/i);
 });
 

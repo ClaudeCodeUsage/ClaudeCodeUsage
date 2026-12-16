@@ -33,7 +33,9 @@ const fields: (keyof AnnualReviewCopy)[] = [
   'archetypeMultiTool', 'archetypeCacheArchitect', 'archetypeDeepReasoner', 'archetypeSteadyBuilder',
   'archetypeSprintFinisher', 'archetypeFirstStep', 'themeLabel', 'themeTelemetry', 'themeEditorial', 'themeAurora',
   'layoutLabel', 'layoutPortrait', 'layoutEngineering', 'layoutGithub', 'layoutAnonymous',
-  'showEstimate', 'showToolsAndModels', 'showMilestones', 'showAttribution',
+  'showEstimate', 'showToolsAndModels', 'showRecords', 'showWeekdayCadence', 'showWorkflowDepth', 'showMilestones', 'showAttribution',
+  'providerScorecard', 'sessionsLabel', 'dailyAvg', 'peakDay', 'weekdayPattern', 'weekdayShort', 'weekendShort',
+  'toolCallsLabel', 'tasksLabel', 'turnsLabel', 'checkpointsLabel', 'reposLabel', 'branchesLabel', 'estShort', 'daysShort',
   'savePng', 'copyPng', 'copyMarkdown', 'copied', 'copyFailed', 'partialRetentionHint', 'ratePrompt', 'rateLink',
 ];
 

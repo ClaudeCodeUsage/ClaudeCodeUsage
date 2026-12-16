@@ -12,6 +12,9 @@ interface CardSelections {
   layout: string;
   showEstimate: boolean;
   showToolsAndModels: boolean;
+  showRecords: boolean;
+  showWeekdayCadence: boolean;
+  showWorkflowDepth: boolean;
   showPeakMonths: boolean;
   showMilestones: boolean;
   showAttribution: boolean;
@@ -87,6 +90,9 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
       layout: currentLayout,
       showEstimate: input('opt-estimate')?.checked ?? true,
       showToolsAndModels: input('opt-tools')?.checked ?? true,
+      showRecords: input('opt-records')?.checked ?? true,
+      showWeekdayCadence: input('opt-weekday')?.checked ?? true,
+      showWorkflowDepth: input('opt-depth')?.checked ?? true,
       showPeakMonths: peaks()?.checked ?? (currentLayout !== 'anonymous'),
       showMilestones: input('opt-milestones')?.checked ?? true,
       showAttribution: input('opt-attribution')?.checked ?? true,

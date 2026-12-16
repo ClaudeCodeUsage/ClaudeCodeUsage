@@ -78,6 +78,82 @@
 .annual-kpi strong { font-size: 1.25rem; line-height: 1.2; color: var(--vscode-editor-foreground); }
 .annual-kpi span { font-size: .86rem; color: var(--vscode-descriptionForeground); }
 .annual-kpi small { font-size: .78rem; color: var(--vscode-descriptionForeground); }
+.annual-provider-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.annual-provider-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 6px;
+  font-size: .88rem;
+}
+.annual-provider-list span { color: var(--vscode-descriptionForeground); font-size: .84rem; }
+.annual-weekday-box {
+  margin: 26px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 8px;
+}
+.annual-weekday-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: .84rem;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 10px;
+}
+.annual-weekday-bars {
+  display: flex;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  height: 44px;
+  gap: 6px;
+  align-items: flex-end;
+}
+.annual-weekday-bars li {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+}
+.annual-weekday-bar {
+  width: min(100%, 24px);
+  border-radius: 3px;
+  background: var(--vscode-charts-blue);
+}
+.annual-weekday-top .annual-weekday-bar { background: var(--vscode-textLink-foreground); }
+.annual-weekday-tick { font-size: .76rem; color: var(--vscode-descriptionForeground); }
+.annual-depth-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 4px;
+}
+.annual-depth-chips li {
+  padding: 4px 9px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 999px;
+  font-size: .84rem;
+  color: var(--vscode-editor-foreground);
+}
 .annual-retention { font-size: .88em; padding: 8px 10px; border-left: 3px solid var(--vscode-textLink-foreground); }
 .annual-models { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
 .annual-models div { min-width: 0; }

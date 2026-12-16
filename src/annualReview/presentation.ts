@@ -10,8 +10,10 @@ import {
   buildAnnualMarkdown,
   buildAnnualProfile,
   defaultAnnualCardOptions,
+  formatAnnualCount,
   formatAnnualCurrency,
   formatAnnualTokens,
+  formatPeakDayShort,
   providerDisplayName,
 } from './profile';
 import { renderAnnualShowcaseCard } from './showcaseCard';
@@ -43,7 +45,40 @@ function controls(year: number, years: number[], copy: AnnualReviewCopy): string
   </div>`;
 }
 
-function rhythm(review: AnnualReview, peak: number, locale: string, copy: AnnualReviewCopy, heading: string): string {
+function renderWeekdaySummary(profile: AnnualProfile | null, copy: AnnualReviewCopy, locale: string): string {
+  if (!profile) return '';
+  const labels = /^zh/i.test(locale)
+    ? ['一', '二', '三', '四', '五', '六', '日']
+    : /^ja/i.test(locale)
+      ? ['月', '火', '水', '木', '金', '土', '日']
+      : /^ko/i.test(locale)
+        ? ['월', '화', '수', '목', '금', '토', '일']
+        : Array.from({ length: 7 }, (_, i) =>
+            new Intl.DateTimeFormat(locale, { weekday: 'narrow', timeZone: 'UTC' }).format(Date.UTC(2026, 0, 5 + i)));
+  const maxVal = Math.max(1, ...profile.weekdayActiveDays);
+  const tiedCount = profile.weekdayActiveDays.filter(v => v === maxVal && v > 0).length;
+  const bars = profile.weekdayActiveDays.map((count, i) => {
+    const pct = count > 0 ? Math.max(12, Math.round((count / maxVal) * 100)) : 6;
+    const cls = count > 0 && count === maxVal && tiedCount <= 4 ? ' class="annual-weekday-top"' : '';
+    return `<li${cls}><span class="annual-weekday-bar" style="height:${pct}%"></span><span class="annual-weekday-tick">${escape(labels[i])}</span></li>`;
+  }).join('');
+  const split = `${copy.weekdayShort} ${profile.weekdaySharePercent}% · ${copy.weekendShort} ${profile.weekendSharePercent}%`;
+  const peakNote = profile.peakDay
+    ? ` · ${copy.peakDay}: ${formatAnnualTokens(profile.peakDay.tokens)} (${formatPeakDayShort(profile.peakDay.day, locale)})`
+    : '';
+  return `<div class="annual-weekday-box">` +
+    `<div class="annual-weekday-head"><span>${escape(copy.weekdayPattern)}</span><span>${escape(split + peakNote)}</span></div>` +
+    `<ol class="annual-weekday-bars">${bars}</ol></div>`;
+}
+
+function rhythm(
+  review: AnnualReview,
+  profile: AnnualProfile | null,
+  peak: number,
+  locale: string,
+  copy: AnnualReviewCopy,
+  heading: string,
+): string {
   const full = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
   const short = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const bars: string[] = [];
@@ -73,7 +108,8 @@ function rhythm(review: AnnualReview, peak: number, locale: string, copy: Annual
       <h3>${label} · ${escape(copy.observedDates)} · ${count}</h3>
       <ol class="annual-dates">${rows.join('')}</ol></div>`);
   }
-  return '<div class="annual-chart">' + heading + '<ol class="annual-bars">' + bars.join('') + '</ol><p>' + escape(copy.explore) +
+  return '<div class="annual-chart">' + heading + '<ol class="annual-bars">' + bars.join('') + '</ol>' +
+    renderWeekdaySummary(profile, copy, locale) + '<p>' + escape(copy.explore) +
     '</p></div>' + details.join('');
 }
 
@@ -112,17 +148,68 @@ function renderOpeningHighlights(
       note: copy.estimateNotBilled,
     });
   }
-  if (profile.longestStreak >= 2) {
+  if (profile.totalSessions !== null && profile.totalSessions > 0) {
+    items.push({
+      value: formatAnnualCount(profile.totalSessions, locale),
+      label: copy.sessionsLabel,
+      note: `${formatAnnualTokens(profile.avgTokensPerActiveDay)} / d`,
+    });
+  } else if (profile.longestStreak >= 2) {
     items.push({ value: `${profile.longestStreak}d`, label: copy.bestStreak });
+  }
+  if (profile.peakDay) {
+    items.push({
+      value: formatAnnualTokens(profile.peakDay.tokens),
+      label: copy.peakDay,
+      note: formatPeakDayShort(profile.peakDay.day, locale),
+    });
   }
   const cards = items.map(item =>
     `<div class="annual-kpi"><strong>${escape(item.value)}</strong><span>${escape(item.label)}</span>` +
     (item.note ? `<small>${escape(item.note)}</small>` : '') + '</div>',
   ).join('');
+
+  const providerList = profile.providers.length >= 2
+    ? `<ul class="annual-provider-list">${profile.providers.map(pr => {
+        const meta: string[] = [
+          `${formatAnnualTokens(pr.processedTokens)} (${pr.sharePercent}%)`,
+          `${pr.activeDays}d`,
+        ];
+        if (pr.cacheHitRate !== null) meta.push(`${Math.round(pr.cacheHitRate * 100)}% ${copy.cacheShort}`);
+        if (pr.estimateUSD !== null) meta.push(formatAnnualCurrency(pr.estimateUSD, profile.currencyCode, locale));
+        return `<li><strong>${escape(providerDisplayName(pr.provider))}</strong><span>${escape(meta.join(' · '))}</span></li>`;
+      }).join('')}</ul>`
+    : '';
+
   const retention = profile.coverage === 'partial'
     ? `<p class="annual-retention">${escape(copy.partialRetentionHint)}</p>`
     : '';
-  return `<div class="annual-kpi-grid">${cards}</div>${retention}`;
+  return `<div class="annual-kpi-grid">${cards}</div>${providerList}${retention}`;
+}
+
+function renderDepthSummary(profile: AnnualProfile | null, copy: AnnualReviewCopy, locale: string): string {
+  if (!profile) return '';
+  const chips: string[] = [];
+  for (const eff of profile.codexEfforts.slice(0, 4)) {
+    chips.push(`${eff.key.toUpperCase()} ${eff.sharePercent}%`);
+  }
+  if (profile.codexSubagentShare !== null) {
+    chips.push(`${copy.subagentShare} ${Math.round(profile.codexSubagentShare * 100)}%`);
+  }
+  if (profile.codexToolCalls > 0) {
+    chips.push(`${formatAnnualCount(profile.codexToolCalls, locale)} ${copy.toolCallsLabel}`);
+  }
+  if (profile.codexTaskCompletes > 0) {
+    chips.push(`${formatAnnualCount(profile.codexTaskCompletes, locale)} ${copy.tasksLabel}`);
+  }
+  if (profile.antigravityTurns > 0) {
+    chips.push(`${formatAnnualCount(profile.antigravityTurns, locale)} ${copy.turnsLabel}`);
+  }
+  if (profile.milestonesCount > 0) {
+    chips.push(`${profile.milestonesCount} ${copy.milestones}`);
+  }
+  if (!chips.length) return '';
+  return `<ul class="annual-depth-chips">${chips.map(c => `<li>${escape(c)}</li>`).join('')}</ul>`;
 }
 
 function renderPreviewControls(
@@ -149,6 +236,9 @@ function renderPreviewControls(
   const toggles = [
     hasEstimate ? opt('opt-estimate', copy.showEstimate, defaults.showEstimate, 'estimate') : '',
     opt('opt-tools', copy.showToolsAndModels, defaults.showToolsAndModels, 'rich'),
+    opt('opt-records', copy.showRecords, defaults.showRecords, 'rich'),
+    opt('opt-weekday', copy.showWeekdayCadence, defaults.showWeekdayCadence, 'rich'),
+    opt('opt-depth', copy.showWorkflowDepth, defaults.showWorkflowDepth, 'rich'),
     (hasPeaks || canAnonymousHighlight)
       ? opt('peaks', copy.includePeaks, defaults.showPeakMonths, canAnonymousHighlight ? 'peaks-all' : 'peaks-rich')
       : '',
@@ -191,7 +281,7 @@ function story(
       const peaks = item.months.map(m => month.format(Date.UTC(review.year, m - 1, 1)));
       const heading = title(copy.rhythm) + '<strong class="annual-months">' + escape(peaks.join(' · ')) +
         '</strong>' + note(copy.activeDays + ' · ' + item.activeDays);
-      return rhythm(review, item.activeDays, locale, copy, heading);
+      return rhythm(review, profile, item.activeDays, locale, copy, heading);
     }
     case 'modelChange': {
       const blocks = item.changes.map(change => {
@@ -209,10 +299,16 @@ function story(
           `<div><dt>${escape(copy.secondHalf)}</dt><dd>${escape(codexShift.secondHalf)}</dd></div></dl>`,
         );
       }
-      return title(copy.change) + blocks.join('') + note(copy.byDays);
+      const rosterHtml = profile?.modelRoster.length
+        ? `<ul class="annual-provider-list">${profile.modelRoster.map(entry =>
+            `<li><strong>${escape(providerDisplayName(entry.provider))}</strong>` +
+            `<span>${escape(entry.models.map(m => `${m.label} (${m.sharePercent}%)`).join(' · '))}</span></li>`,
+          ).join('')}</ul>`
+        : '';
+      return title(copy.change) + blocks.join('') + rosterHtml + note(copy.byDays);
     }
     case 'sameDay':
-      return title(copy.sameDay) + value(item.days) + note(copy.sameDayHint);
+      return title(copy.sameDay) + value(item.days) + renderDepthSummary(profile, copy, locale) + note(copy.sameDayHint);
     case 'preview':
       return title(copy.preview) + note(copy.privacy) +
         renderPreviewControls(profile, copy, defaults, canAnonymousHighlight) +

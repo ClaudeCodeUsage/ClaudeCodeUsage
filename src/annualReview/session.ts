@@ -23,12 +23,13 @@ function identity({ documentId, revision, sources: s }: AnnualContext): unknown[
     documentId, revision, I18n.getLocale(), s.timeZone, dayKeyInZone(new Date(s.now), s.timeZone),
     s.currencyCode, s.milestonesCount, s.defaultTheme,
     s.availability.claude, s.claudeDays, s.claudeTimeZone, s.claudeComplete,
-    s.availability.codex, s.codex?.allTimeDaily, s.codex?.currentManifestVerified, s.codexLoading,
+    s.claudeStats?.sessions, s.claudeStats?.projects, s.claudeStats?.branches,
+    s.availability.codex, s.codex?.allTimeDaily, s.codex?.allTime, s.codex?.currentManifestVerified, s.codexLoading,
     // The same date arrays may be republished with a different attribution
     // or coverage verdict. Snapshot the values used by annualInput as well.
     s.codex?.periodCoverage.timeZone, s.codex?.periodCoverage.asOfDay, s.codex?.periodCoverage.allTime.complete,
     s.codex?.projectUsageMatrix.coverage, s.codex?.coverage.complete, s.codex?.coverage.identity.complete,
-    s.availability.antigravity, s.antigravity?.dailyForHeatmap, s.antigravityLoading,
+    s.availability.antigravity, s.antigravity?.dailyForHeatmap, s.antigravity?.allTime, s.antigravityLoading,
     s.antigravity?.timeZone, s.antigravity?.snapshotDay, s.antigravity?.coverage.complete,
   ];
 }
@@ -133,6 +134,9 @@ export class AnnualSession {
       layout,
       showEstimate: typeof message.showEstimate === 'boolean' ? message.showEstimate : base.showEstimate,
       showToolsAndModels: typeof message.showToolsAndModels === 'boolean' ? message.showToolsAndModels : base.showToolsAndModels,
+      showRecords: typeof message.showRecords === 'boolean' ? message.showRecords : base.showRecords,
+      showWeekdayCadence: typeof message.showWeekdayCadence === 'boolean' ? message.showWeekdayCadence : base.showWeekdayCadence,
+      showWorkflowDepth: typeof message.showWorkflowDepth === 'boolean' ? message.showWorkflowDepth : base.showWorkflowDepth,
       showPeakMonths,
       showMilestones: typeof message.showMilestones === 'boolean' ? message.showMilestones : base.showMilestones,
       showAttribution: typeof message.showAttribution === 'boolean' ? message.showAttribution : base.showAttribution,
