@@ -14,6 +14,49 @@ export interface IndexedDays<Row> {
   days: readonly Row[];
 }
 
+export type AnnualCardTheme = 'telemetry' | 'editorial' | 'aurora';
+export type AnnualCardLayout = 'portrait' | 'engineering' | 'github' | 'anonymous';
+export type AnnualArchetypeKey =
+  | 'multiToolNavigator'
+  | 'cacheArchitect'
+  | 'deepReasoner'
+  | 'steadyBuilder'
+  | 'sprintFinisher'
+  | 'firstStep';
+
+export interface AnnualCardOptions {
+  theme: AnnualCardTheme;
+  layout: AnnualCardLayout;
+  showEstimate: boolean;
+  showToolsAndModels: boolean;
+  showRecords: boolean;
+  showWeekdayCadence: boolean;
+  showWorkflowDepth: boolean;
+  showPeakMonths: boolean;
+  showMilestones: boolean;
+  showAttribution: boolean;
+}
+
+export interface AnnualClaudeSupplement {
+  readonly sessions?: number;
+  readonly projects?: number;
+  readonly branches?: number;
+}
+
+export interface AnnualCodexSupplement {
+  readonly models?: readonly { readonly key: string; readonly processed: number }[];
+  readonly efforts?: readonly { readonly key: string; readonly processed: number }[];
+  readonly h1Family?: string;
+  readonly h2Family?: string;
+  readonly toolCalls?: number;
+  readonly taskCompletes?: number;
+}
+
+export interface AnnualAntigravitySupplement {
+  readonly sessions?: number;
+  readonly subagentSessions?: number;
+}
+
 export interface AnnualInput {
   year: number;
   now: number;
@@ -23,6 +66,112 @@ export interface AnnualInput {
   /** All-time daily series, not the truncated share series. */
   codex?: IndexedDays<CodexDailyUsageView>;
   antigravity?: IndexedDays<AntigravityDailyUsageView>;
+  /** Optional display currency code (local reference conversion only). */
+  currencyCode?: string;
+  /** Optional numeric-only Claude counts when all retained days belong to the selected year. */
+  claudeSupplement?: AnnualClaudeSupplement;
+  /** Optional Codex model/effort/structural slices from already-indexed aggregates. */
+  codexSupplement?: AnnualCodexSupplement;
+  /** Optional numeric-only Antigravity session counts from already-indexed aggregates. */
+  antigravitySupplement?: AnnualAntigravitySupplement;
+  /** Optional count of locally earned achievement milestones. */
+  milestonesCount?: number;
+  /** Optional initial theme preference derived from active IDE theme. */
+  defaultTheme?: AnnualCardTheme;
+}
+
+export interface AnnualProviderProfile {
+  readonly provider: UsageProvider;
+  readonly activeDays: number;
+  readonly processedTokens: number;
+  readonly inputTokens: number;
+  readonly cachedTokens: number;
+  readonly freshTokens: number;
+  readonly outputTokens: number;
+  readonly cacheHitRate: number | null;
+  readonly estimateUSD: number | null;
+  readonly pricing: ApiHeatmapPricingStatus;
+  readonly sharePercent: number;
+  readonly sessions: number | null;
+}
+
+export interface AnnualModelShift {
+  readonly provider: UsageProvider;
+  readonly firstHalf: string;
+  readonly secondHalf: string;
+}
+
+export interface AnnualModelRosterEntry {
+  readonly provider: UsageProvider;
+  readonly models: readonly { readonly label: string; readonly sharePercent: number }[];
+}
+
+export interface AnnualEffortSlice {
+  readonly key: string;
+  readonly sharePercent: number;
+}
+
+export interface AnnualHeatmapCell {
+  readonly week: number;
+  readonly dayOfWeek: number;
+  readonly level: 0 | 1 | 2 | 3 | 4;
+}
+
+export interface AnnualPeakDay {
+  readonly day: string;
+  readonly tokens: number;
+}
+
+export interface AnnualProfile {
+  readonly year: number;
+  readonly yearToDate: boolean;
+  readonly throughDay: string;
+  readonly coverage: 'complete' | 'partial';
+  readonly currencyCode: string;
+  readonly activeDays: number;
+  readonly activeMonths: number;
+  readonly longestStreak: number;
+  readonly multiToolDays: number | null;
+  readonly monthlyActiveDays: readonly number[];
+  readonly peakMonths: readonly number[];
+  readonly peakMonthDays: number;
+  /** Active civil-day counts ordered Monday (0) through Sunday (6). */
+  readonly weekdayActiveDays: readonly [number, number, number, number, number, number, number];
+  readonly weekdaySharePercent: number;
+  readonly weekendSharePercent: number;
+  /** 0 = Monday .. 6 = Sunday. */
+  readonly topWeekday: number;
+  readonly peakDay: AnnualPeakDay | null;
+  readonly avgTokensPerActiveDay: number;
+  readonly totalSessions: number | null;
+  readonly heatmapWeeks: number;
+  readonly heatmapCells: readonly AnnualHeatmapCell[];
+  readonly totalProcessedTokens: number;
+  readonly totalInputTokens: number;
+  readonly totalCachedTokens: number;
+  readonly totalFreshTokens: number;
+  readonly totalOutputTokens: number;
+  readonly overallCacheHitRate: number | null;
+  readonly totalEstimateUSD: number | null;
+  readonly estimateCoverage: 'complete' | 'partial' | 'unpriced';
+  readonly providers: readonly AnnualProviderProfile[];
+  readonly modelShifts: readonly AnnualModelShift[];
+  readonly topModels: readonly { readonly provider: UsageProvider; readonly label: string }[];
+  readonly modelRoster: readonly AnnualModelRosterEntry[];
+  readonly codexEfforts: readonly AnnualEffortSlice[];
+  readonly codexThreads: number;
+  readonly codexChildThreads: number;
+  readonly codexSubagentShare: number | null;
+  readonly codexReasoningShare: number | null;
+  readonly codexToolCalls: number;
+  readonly codexTaskCompletes: number;
+  readonly antigravityTurns: number;
+  readonly antigravityCheckpoints: number;
+  readonly claudeMessages: number;
+  readonly workspaceCount: number;
+  readonly branchCount: number;
+  readonly milestonesCount: number;
+  readonly archetype: AnnualArchetypeKey;
 }
 
 export interface ProviderYear {

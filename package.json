@@ -1,7 +1,7 @@
 {
   "name": "claude-code-usage",
   "displayName": "Claude Code Usage",
-  "description": "Local Claude Code and OpenAI Codex token usage, cache, and quota tracker in the VS Code status bar",
+  "description": "Local Claude Code, OpenAI Codex, and Antigravity token usage, cache, and quota tracker in the VS Code status bar",
   "version": "2.1.1",
   "publisher": "GrowthJack",
   "author": "GrowthJack",
@@ -35,14 +35,28 @@
     "usage-tracker",
     "token-tracker",
     "antigravity",
-    "gemini"
+    "gemini",
+    "cursor",
+    "windsurf",
+    "bedrock",
+    "claude-max",
+    "rate-limit",
+    "context-window",
+    "api-cost",
+    "ccusage",
+    "annual-review"
   ],
+  "galleryBanner": {
+    "color": "#0d1117",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.74.0"
   },
   "categories": [
-    "Other",
-    "Visualization"
+    "AI",
+    "Visualization",
+    "Other"
   ],
   "icon": "icon.png",
   "activationEvents": [

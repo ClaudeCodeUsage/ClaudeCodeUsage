@@ -86,3 +86,37 @@ test('cancellation, nonlocal destinations, wrong extensions, write and verificat
   bad.output.write = async () => { throw Error('/private'); };
   assert.equal(await bad.save(), 'failed');
 });
+
+test('png export requires valid PNG magic bytes, .png extension, and an active preview', async () => {
+  const f = setup();
+  const validPng = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(32, 0x42),
+  ]);
+  const pngFile = { scheme: 'file', path: '/synthetic/annual-review-2026.png' };
+  const written: Buffer[] = [];
+  const pngOutput = {
+    choose: async (filename: string, format?: 'svg' | 'png') => {
+      assert.equal(filename, 'annual-review-2026.png');
+      assert.equal(format, 'png');
+      return pngFile;
+    },
+    write: async (_uri: typeof pngFile, bytes: Uint8Array) => { written.push(Buffer.from(bytes)); },
+    read: async () => written[written.length - 1],
+  };
+  // Invalid payload rejected before picker
+  assert.equal(await f.gate.save({ ...f.request, format: 'png', pngBase64: 'not-a-png' }, () => true, {
+    choose: async () => assert.fail('must reject invalid PNG before picker'),
+    write: async () => assert.fail(),
+    read: async () => assert.fail(),
+  }), 'failed');
+  // Valid PNG writes and verifies bytes
+  assert.equal(await f.gate.save({ ...f.request, format: 'png', pngBase64: validPng.toString('base64') }, () => true, pngOutput), 'saved');
+  assert.equal(written.length, 1);
+  assert.ok(written[0].equals(validPng));
+  // Wrong extension rejected
+  assert.equal(await f.gate.save({ ...f.request, format: 'png', pngBase64: validPng.toString('base64') }, () => true, {
+    ...pngOutput,
+    choose: async () => ({ scheme: 'file', path: '/synthetic/annual.svg' }),
+  }), 'failed');
+});

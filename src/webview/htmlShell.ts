@@ -414,6 +414,12 @@ export function renderProviderTabs(this: WebviewHost): string {
   return html + '</nav>';
 }
 
+function renderDashboardFooter(host: WebviewHost): string {
+  const copy = I18n.annualReview;
+  return `<footer class="ccu-dashboard-footer"><span>${host.escapeHtml(copy.ratePrompt)}</span> ` +
+    `<button type="button" class="ccu-footer-link" data-action="openExtensionRate">${host.escapeHtml(copy.rateLink)}</button></footer>`;
+}
+
 export function getAlternateProviderContent(this: WebviewHost): string {
   const title = I18n.t.providers.compare;
   const { cspMeta, styleTag, scriptTags } = renderDocumentAssets(this, true);
@@ -435,6 +441,7 @@ export function getAlternateProviderContent(this: WebviewHost): string {
           <div id="provider-panel" role="tabpanel" aria-labelledby="provider-tab-${this.currentProvider}">
             ${LIVE_PATCH_PANEL_START}${this.renderCodexCompare()}${LIVE_PATCH_PANEL_END}
           </div>
+          ${renderDashboardFooter(this)}
         </div>
         ${scriptTags}
       </body>
@@ -504,6 +511,7 @@ export function getMainContent(this: WebviewHost): string {
             ${dashboardPanel('settings')}
           ${LIVE_PATCH_PANEL_END}
           </div>
+          ${renderDashboardFooter(this)}
         </div>
         ${scriptTags}
       </body>

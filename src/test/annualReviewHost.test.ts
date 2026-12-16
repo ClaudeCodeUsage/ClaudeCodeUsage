@@ -120,8 +120,15 @@ test('year choice uses only indexed rows, preview and export are identical, forg
   assert.equal(writes.length, 1);
   assert.match(writes[0], /^<svg/);
   assert.ok(selected.html.includes(writes[0]));
-  assert.doesNotMatch(writes[0], /Sonnet|Opus|2024-02|private|fake/);
+  assert.doesNotMatch(writes[0], /2024-02|private|fake/);
   assert.equal(last('annualReviewResult').result, 'saved');
+  // Switching to strict anonymous layout hides model & provider identifiers completely.
+  await send(selected, 'annualReviewPreview', { layout: 'anonymous' });
+  const anonAccepted = last('annualReviewAccepted');
+  assert.ok(anonAccepted.previewId);
+  await send(anonAccepted, 'annualReviewSave', { previewId: anonAccepted.previewId });
+  assert.equal(writes.length, 2);
+  assert.doesNotMatch(writes[1], /Sonnet|Opus|2024-02|private|fake/);
   dispose();
 });
 

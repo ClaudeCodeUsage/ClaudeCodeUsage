@@ -1,4 +1,5 @@
 import { AnnualSession, type AnnualContext } from './annualReview/session';
+import { decodeValidatedPngBase64 } from './annualReview/export';
 import { projectChartProjection, ProjectChartScale } from './projectChartProjection';
 import * as vscode from 'vscode';
 import { ClaudeDataLoader } from './dataLoader';
@@ -1974,6 +1975,8 @@ export class UsageWebviewProvider {
         case 'annualReviewPreview':
         case 'annualReviewLeavePreview':
         case 'annualReviewSave':
+        case 'annualReviewCopyMarkdown':
+        case 'annualReviewOpenRate':
           await this.handleAnnualReview(message);
           break;
         case 'localDataClientReady': {
@@ -2249,6 +2252,7 @@ export class UsageWebviewProvider {
               message.customAccent,
               message.intensityMode,
               message.provider, message.metric, message.showAmounts, message.presentation,
+              message.showAttribution,
             );
             const accepted = this.acceptApiHeatmapArtifact(artifact);
             this.panel.webview.postMessage({
@@ -2286,6 +2290,37 @@ export class UsageWebviewProvider {
             if (!uri) { reply({ok:false,cancelled:true}); break; }
             if (this.acceptedApiHeatmapForMessage(message) !== accepted) { reply({ok:false,stale:true}); break; }
             const expectedBytes = Buffer.from(accepted.artifact.svg, 'utf8');
+            await vscode.workspace.fs.writeFile(uri, expectedBytes);
+            const savedBytes = await vscode.workspace.fs.readFile(uri);
+            if (!expectedBytes.equals(Buffer.from(savedBytes))) { reply({ok:false}); break; }
+            if (this.acceptedApiHeatmapForMessage(message) !== accepted) { reply({ok:false,stale:true}); break; }
+            this.recordAchievementFeature('localShareExport');
+            reply({ok:true});
+          } catch { reply({ok:false}); }
+          finally { this.apiHeatmapExportPending = false; }
+          break;
+        }
+        case 'exportCombinedHeatmapPng': {
+          const copy = combinedHeatmapUiCopy(I18n.getLocale());
+          const accepted = this.acceptedApiHeatmapForMessage(message);
+          const reply = (result: {ok:boolean;stale?:boolean;cancelled?:boolean}) => {
+            try { void Promise.resolve(this.panel?.webview.postMessage({command:'combinedHeatmapExportResult',
+              previewId:message.previewId,documentId:message.documentId,...result})).catch(() => undefined); } catch { /* Retired panel. */ }
+          };
+          if (!accepted || this.apiHeatmapExportPending) { reply({ok:false,stale:true}); break; }
+          if (!accepted.artifact.hasData) { reply({ok:false}); break; }
+          const expectedBytes = decodeValidatedPngBase64(message.pngBase64);
+          if (!expectedBytes) { reply({ok:false}); break; }
+          this.apiHeatmapExportPending = true;
+          try {
+            const pngFilename = accepted.artifact.filename.replace(/\.svg$/i, '.png');
+            const uri = await vscode.window.showSaveDialog({
+              defaultUri: vscode.Uri.file(path.join(os.homedir(), pngFilename)),
+              filters: { 'PNG image': ['png'] }, saveLabel: copy.exportPng.replace('…', ''),
+            });
+            if (!uri) { reply({ok:false,cancelled:true}); break; }
+            if (uri.scheme !== 'file' || !/\.png$/i.test(uri.path)) { reply({ok:false}); break; }
+            if (this.acceptedApiHeatmapForMessage(message) !== accepted) { reply({ok:false,stale:true}); break; }
             await vscode.workspace.fs.writeFile(uri, expectedBytes);
             const savedBytes = await vscode.workspace.fs.readFile(uri);
             if (!expectedBytes.equals(Buffer.from(savedBytes))) { reply({ok:false}); break; }
@@ -2742,6 +2777,14 @@ export class UsageWebviewProvider {
           await this.transferSettings('import');
           break;
         }
+        case 'shareSettingsSetup': {
+          await this.shareSettingsSetup();
+          break;
+        }
+        case 'openExtensionRate': {
+          this.openExtensionRatePage();
+          break;
+        }
       }
     });
 
@@ -2757,6 +2800,8 @@ export class UsageWebviewProvider {
   }
 
   private annualContext(): AnnualContext {
+    const themeKind = vscode.window.activeColorTheme?.kind;
+    const isLight = themeKind === vscode.ColorThemeKind.Light || themeKind === vscode.ColorThemeKind.HighContrastLight;
     return {
       documentId: this.dashboardDocumentId, revision: this.apiHeatmapRevision,
       sources: {
@@ -2764,11 +2809,19 @@ export class UsageWebviewProvider {
         claudeDays: this.dailyDataForEveryDay,
         claudeTimeZone: this.revokedAnnualSources.has('claude') ? undefined : this.achievementCalendarTimeZone,
         claudeComplete: !this.isLoading && !this.error && !this.apiHeatmapPricingPending && !this.refreshStates.claude?.failed,
+        claudeStats: this.revokedAnnualSources.has('claude') ? undefined : {
+          sessions: this.sessionBreakdown.length,
+          projects: this.projectBreakdown.length,
+          branches: this.branchBreakdown.length,
+        },
         codex: this.revokedAnnualSources.has('codex') ? null : this.codexView,
         codexLoading: this.codexLoading || !!this.refreshStates.codex?.failed,
         antigravity: this.annualAntigravityPending || this.revokedAnnualSources.has('antigravity')
           ? null : this.antigravityView,
         antigravityLoading: this.antigravityLoading || !!this.refreshStates.antigravity?.failed,
+        currencyCode: I18n.getCurrencyDisplay().code,
+        milestonesCount: this.achievementGrants.size,
+        defaultTheme: isLight ? 'editorial' : 'telemetry',
       },
     };
   }
@@ -2821,11 +2874,34 @@ export class UsageWebviewProvider {
       if (accepted) void this.panel.webview.postMessage(accepted);
     } else if (message.command === 'annualReviewLeavePreview') {
       session.output.clear();
+    } else if (message.command === 'annualReviewCopyMarkdown') {
+      const md = typeof message.markdown === 'string' ? message.markdown : '';
+      let ok = false;
+      if (md.length > 0 && md.length <= 8192) {
+        try {
+          await vscode.env.clipboard.writeText(md);
+          ok = true;
+        } catch {
+          ok = false;
+        }
+      }
+      if (current()) {
+        void this.panel?.webview.postMessage({
+          command: 'annualReviewCopied',
+          documentId: this.dashboardDocumentId,
+          year: message.year,
+          viewId: message.viewId,
+          ok,
+        });
+      }
+    } else if (message.command === 'annualReviewOpenRate') {
+      this.openExtensionRatePage();
     } else if (message.command === 'annualReviewSave') {
       const result = await session.output.save<vscode.Uri>(message, current, {
-        choose: filename => vscode.window.showSaveDialog({
+        choose: (filename, format) => vscode.window.showSaveDialog({
           defaultUri: vscode.Uri.file(path.join(os.homedir(), filename)),
-          filters: { SVG: ['svg'] }, saveLabel: I18n.annualReview.save,
+          filters: format === 'png' ? { PNG: ['png'] } : { SVG: ['svg'] },
+          saveLabel: format === 'png' ? I18n.annualReview.savePng : I18n.annualReview.save,
         }),
         write: (uri, bytes) => vscode.workspace.fs.writeFile(uri, bytes),
         read: uri => vscode.workspace.fs.readFile(uri),
@@ -3590,6 +3666,38 @@ export class UsageWebviewProvider {
     }
   }
 
+  private openExtensionRatePage(): void {
+    const isVsCode = vscode.env.uriScheme === 'vscode' || vscode.env.uriScheme === 'vscode-insiders';
+    const target = isVsCode
+      ? 'https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage&ssr=false#review-details'
+      : 'https://open-vsx.org/extension/GrowthJack/claude-code-usage/reviews';
+    void vscode.env.openExternal(vscode.Uri.parse(target));
+  }
+
+  private async shareSettingsSetup(): Promise<void> {
+    const store = this.settings;
+    if (!store) return;
+    const ux = I18n.t.settingsUx;
+    try {
+      const exported = store.exportPreferences();
+      const snippet = [
+        '# Claude Code Usage — Setup',
+        'VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName=growthjack.claude-code-usage',
+        'Open VSX (Cursor / Windsurf / Antigravity): https://open-vsx.org/extension/GrowthJack/claude-code-usage',
+        'GitHub: https://github.com/ClaudeCodeUsage/ClaudeCodeUsage',
+        '',
+        '```json',
+        exported.trim(),
+        '```',
+      ].join('\n');
+      await vscode.env.clipboard.writeText(snippet);
+      this.postPortabilityStatus(ux.shareSetupDone);
+      void vscode.window.showInformationMessage(ux.shareSetupDone);
+    } catch {
+      this.postPortabilityStatus(ux.exportSettingsFailed, true);
+    }
+  }
+
   private async transferSettings(direction: 'import' | 'export'): Promise<void> {
     const store = this.settings;
     if (!store || this.settingsTransferInProgress) return;
@@ -4051,6 +4159,7 @@ export class UsageWebviewProvider {
     intensityModeInput: unknown = 'quantile',
     providerInput: unknown = 'both', metricInput: unknown = 'tokens', showAmountsInput: unknown = false,
     presentationInput: unknown = 'standard',
+    showAttributionInput: unknown = true,
   ): ApiHeatmapConfig {
     const copy = combinedHeatmapUiCopy(I18n.getLocale());
     const fallbackTitle = providerInput === 'all' ? copy.allProvidersTitle : copy.defaultTitle;
@@ -4071,6 +4180,7 @@ export class UsageWebviewProvider {
         : 'both',
       metric: metricInput === 'apiEquivalent' ? 'apiEquivalent' : 'tokens', showAmounts: showAmountsInput === true,
       presentation: presentationInput === 'compact' ? 'compact' : 'standard',
+      showAttribution: showAttributionInput !== false,
       claudeBackend: getPricingBackend(), dataRevision: this.apiHeatmapRevision,
       pricingRevision: (getPricingLastFetched()?.time ?? 0) + getPricingRevision(),
     };
@@ -4082,9 +4192,10 @@ export class UsageWebviewProvider {
     customAccentInput: unknown = '#4f2f87', intensityModeInput: unknown = 'quantile',
     providerInput: unknown = 'both', metricInput: unknown = 'tokens', showAmountsInput: unknown = false,
     presentationInput: unknown = 'standard',
+    showAttributionInput: unknown = true,
   ): ApiHeatmapArtifact & {title:string;range:CombinedHeatmapRange;endDateISO:string;hasData:boolean} {
     const config = this.apiHeatmapConfigFor(rangeInput,titleInput,paletteInput,customAccentInput,intensityModeInput,
-      providerInput,metricInput,showAmountsInput,presentationInput);
+      providerInput,metricInput,showAmountsInput,presentationInput,showAttributionInput);
     if (config.metric === 'apiEquivalent' && this.apiHeatmapPricingPending) throw new Error('Pricing refresh pending');
     if (((config.provider === 'claude' || config.provider === 'both' || config.provider === 'all') &&
           this.achievementCalendarTimeZone !== undefined &&
@@ -4136,7 +4247,7 @@ export class UsageWebviewProvider {
         accepted.sources[1] !== this.codexView?.daily ||
         accepted.sources[2] !== this.antigravityView?.dailyForHeatmap) return;
     const config = this.apiHeatmapConfigFor(message.range,message.title,message.palette,message.customAccent,
-      message.intensityMode,message.provider,message.metric,message.showAmounts,message.presentation);
+      message.intensityMode,message.provider,message.metric,message.showAmounts,message.presentation,message.showAttribution);
     return JSON.stringify(config) === JSON.stringify(accepted.artifact.config) ? accepted : undefined;
   }
 

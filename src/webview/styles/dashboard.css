@@ -4000,3 +4000,28 @@ rect[data-heatmap-keyboard-selected] {
   margin-top: var(--ccu-space-2);
   margin-bottom: 0;
 }
+.ccu-dashboard-footer {
+  margin-top: 24px;
+  padding: 12px 4px 6px;
+  border-top: 1px solid var(--ccu-border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.82rem;
+  color: var(--vscode-descriptionForeground);
+}
+.ccu-footer-link {
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.ccu-footer-link:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}

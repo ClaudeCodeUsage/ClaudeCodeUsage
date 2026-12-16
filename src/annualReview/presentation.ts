@@ -4,7 +4,27 @@ import { escapeSvgAttribute as escape } from '../svgEscape';
 import { buildAnnualReview } from './aggregate';
 import { renderAnnualCard } from './card';
 import { selectAnnualChapters, type AnnualChapter } from './chapters';
-import type { AnnualInput, AnnualReview } from './types';
+import {
+  ANNUAL_CARD_LAYOUTS,
+  ANNUAL_CARD_THEMES,
+  buildAnnualMarkdown,
+  buildAnnualProfile,
+  defaultAnnualCardOptions,
+  formatAnnualCount,
+  formatAnnualCurrency,
+  formatAnnualTokens,
+  formatPeakDayShort,
+  providerDisplayName,
+} from './profile';
+import { renderAnnualShowcaseCard } from './showcaseCard';
+import type {
+  AnnualCardLayout,
+  AnnualCardOptions,
+  AnnualCardTheme,
+  AnnualInput,
+  AnnualProfile,
+  AnnualReview,
+} from './types';
 
 const families = {
   sonnet: 'Sonnet', opus: 'Opus', haiku: 'Haiku', fable: 'Fable',
@@ -25,7 +45,40 @@ function controls(year: number, years: number[], copy: AnnualReviewCopy): string
   </div>`;
 }
 
-function rhythm(review: AnnualReview, peak: number, locale: string, copy: AnnualReviewCopy, heading: string): string {
+function renderWeekdaySummary(profile: AnnualProfile | null, copy: AnnualReviewCopy, locale: string): string {
+  if (!profile) return '';
+  const labels = /^zh/i.test(locale)
+    ? ['一', '二', '三', '四', '五', '六', '日']
+    : /^ja/i.test(locale)
+      ? ['月', '火', '水', '木', '金', '土', '日']
+      : /^ko/i.test(locale)
+        ? ['월', '화', '수', '목', '금', '토', '일']
+        : Array.from({ length: 7 }, (_, i) =>
+            new Intl.DateTimeFormat(locale, { weekday: 'narrow', timeZone: 'UTC' }).format(Date.UTC(2026, 0, 5 + i)));
+  const maxVal = Math.max(1, ...profile.weekdayActiveDays);
+  const tiedCount = profile.weekdayActiveDays.filter(v => v === maxVal && v > 0).length;
+  const bars = profile.weekdayActiveDays.map((count, i) => {
+    const pct = count > 0 ? Math.max(12, Math.round((count / maxVal) * 100)) : 6;
+    const cls = count > 0 && count === maxVal && tiedCount <= 4 ? ' class="annual-weekday-top"' : '';
+    return `<li${cls}><span class="annual-weekday-bar" style="height:${pct}%"></span><span class="annual-weekday-tick">${escape(labels[i])}</span></li>`;
+  }).join('');
+  const split = `${copy.weekdayShort} ${profile.weekdaySharePercent}% · ${copy.weekendShort} ${profile.weekendSharePercent}%`;
+  const peakNote = profile.peakDay
+    ? ` · ${copy.peakDay}: ${formatAnnualTokens(profile.peakDay.tokens)} (${formatPeakDayShort(profile.peakDay.day, locale)})`
+    : '';
+  return `<div class="annual-weekday-box">` +
+    `<div class="annual-weekday-head"><span>${escape(copy.weekdayPattern)}</span><span>${escape(split + peakNote)}</span></div>` +
+    `<ol class="annual-weekday-bars">${bars}</ol></div>`;
+}
+
+function rhythm(
+  review: AnnualReview,
+  profile: AnnualProfile | null,
+  peak: number,
+  locale: string,
+  copy: AnnualReviewCopy,
+  heading: string,
+): string {
   const full = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
   const short = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const bars: string[] = [];
@@ -55,39 +108,211 @@ function rhythm(review: AnnualReview, peak: number, locale: string, copy: Annual
       <h3>${label} · ${escape(copy.observedDates)} · ${count}</h3>
       <ol class="annual-dates">${rows.join('')}</ol></div>`);
   }
-  return '<div class="annual-chart">' + heading + '<ol class="annual-bars">' + bars.join('') + '</ol><p>' + escape(copy.explore) +
+  return '<div class="annual-chart">' + heading + '<ol class="annual-bars">' + bars.join('') + '</ol>' +
+    renderWeekdaySummary(profile, copy, locale) + '<p>' + escape(copy.explore) +
     '</p></div>' + details.join('');
 }
 
-function story(item: AnnualChapter, review: AnnualReview, copy: AnnualReviewCopy, locale: string,
-  svg: string, canHighlight: boolean): string {
+function themeLabel(theme: AnnualCardTheme, copy: AnnualReviewCopy): string {
+  if (theme === 'editorial') return copy.themeEditorial;
+  if (theme === 'aurora') return copy.themeAurora;
+  return copy.themeTelemetry;
+}
+
+function layoutLabel(layout: AnnualCardLayout, copy: AnnualReviewCopy): string {
+  if (layout === 'engineering') return copy.layoutEngineering;
+  if (layout === 'github') return copy.layoutGithub;
+  if (layout === 'anonymous') return copy.layoutAnonymous;
+  return copy.layoutPortrait;
+}
+
+function renderOpeningHighlights(
+  profile: AnnualProfile | null,
+  copy: AnnualReviewCopy,
+  locale: string,
+): string {
+  if (!profile) return '';
+  const items: { value: string; label: string; note?: string }[] = [
+    { value: formatAnnualTokens(profile.totalProcessedTokens), label: copy.tokensProcessed },
+  ];
+  if (profile.overallCacheHitRate !== null) {
+    items.push({
+      value: `${Math.round(profile.overallCacheHitRate * 100)}%`,
+      label: copy.cacheHit,
+    });
+  }
+  if (profile.totalEstimateUSD !== null) {
+    items.push({
+      value: formatAnnualCurrency(profile.totalEstimateUSD, profile.currencyCode, locale),
+      label: copy.apiEquivalentShort,
+      note: copy.estimateNotBilled,
+    });
+  }
+  if (profile.totalSessions !== null && profile.totalSessions > 0) {
+    items.push({
+      value: formatAnnualCount(profile.totalSessions, locale),
+      label: copy.sessionsLabel,
+      note: `${formatAnnualTokens(profile.avgTokensPerActiveDay)} / d`,
+    });
+  } else if (profile.longestStreak >= 2) {
+    items.push({ value: `${profile.longestStreak}d`, label: copy.bestStreak });
+  }
+  if (profile.peakDay) {
+    items.push({
+      value: formatAnnualTokens(profile.peakDay.tokens),
+      label: copy.peakDay,
+      note: formatPeakDayShort(profile.peakDay.day, locale),
+    });
+  }
+  const cards = items.map(item =>
+    `<div class="annual-kpi"><strong>${escape(item.value)}</strong><span>${escape(item.label)}</span>` +
+    (item.note ? `<small>${escape(item.note)}</small>` : '') + '</div>',
+  ).join('');
+
+  const providerList = profile.providers.length >= 2
+    ? `<ul class="annual-provider-list">${profile.providers.map(pr => {
+        const meta: string[] = [
+          `${formatAnnualTokens(pr.processedTokens)} (${pr.sharePercent}%)`,
+          `${pr.activeDays}d`,
+        ];
+        if (pr.cacheHitRate !== null) meta.push(`${Math.round(pr.cacheHitRate * 100)}% ${copy.cacheShort}`);
+        if (pr.estimateUSD !== null) meta.push(formatAnnualCurrency(pr.estimateUSD, profile.currencyCode, locale));
+        return `<li><strong>${escape(providerDisplayName(pr.provider))}</strong><span>${escape(meta.join(' · '))}</span></li>`;
+      }).join('')}</ul>`
+    : '';
+
+  const retention = profile.coverage === 'partial'
+    ? `<p class="annual-retention">${escape(copy.partialRetentionHint)}</p>`
+    : '';
+  return `<div class="annual-kpi-grid">${cards}</div>${providerList}${retention}`;
+}
+
+function renderDepthSummary(profile: AnnualProfile | null, copy: AnnualReviewCopy, locale: string): string {
+  if (!profile) return '';
+  const chips: string[] = [];
+  for (const eff of profile.codexEfforts.slice(0, 4)) {
+    chips.push(`${eff.key.toUpperCase()} ${eff.sharePercent}%`);
+  }
+  if (profile.codexSubagentShare !== null) {
+    chips.push(`${copy.subagentShare} ${Math.round(profile.codexSubagentShare * 100)}%`);
+  }
+  if (profile.codexToolCalls > 0) {
+    chips.push(`${formatAnnualCount(profile.codexToolCalls, locale)} ${copy.toolCallsLabel}`);
+  }
+  if (profile.codexTaskCompletes > 0) {
+    chips.push(`${formatAnnualCount(profile.codexTaskCompletes, locale)} ${copy.tasksLabel}`);
+  }
+  if (profile.antigravityTurns > 0) {
+    chips.push(`${formatAnnualCount(profile.antigravityTurns, locale)} ${copy.turnsLabel}`);
+  }
+  if (profile.milestonesCount > 0) {
+    chips.push(`${profile.milestonesCount} ${copy.milestones}`);
+  }
+  if (!chips.length) return '';
+  return `<ul class="annual-depth-chips">${chips.map(c => `<li>${escape(c)}</li>`).join('')}</ul>`;
+}
+
+function renderPreviewControls(
+  profile: AnnualProfile | null,
+  copy: AnnualReviewCopy,
+  defaults: AnnualCardOptions,
+  canAnonymousHighlight: boolean,
+): string {
+  const themeButtons = ANNUAL_CARD_THEMES.map(theme =>
+    `<button type="button" class="btn-secondary annual-chip" data-annual="theme" data-annual-theme="${theme}" aria-pressed="${theme === defaults.theme ? 'true' : 'false'}">${escape(themeLabel(theme, copy))}</button>`,
+  ).join('');
+  const layoutButtons = ANNUAL_CARD_LAYOUTS.map(layout =>
+    `<button type="button" class="btn-secondary annual-chip" data-annual="layout" data-annual-layout="${layout}" aria-pressed="${layout === defaults.layout ? 'true' : 'false'}">${escape(layoutLabel(layout, copy))}</button>`,
+  ).join('');
+
+  const hasEstimate = profile !== null && profile.totalEstimateUSD !== null;
+  const hasPeaks = profile !== null && profile.peakMonths.length > 0;
+  const hasMilestones = profile !== null && profile.milestonesCount > 0;
+
+  const opt = (attr: string, label: string, checked: boolean, scope: string, hidden = false) =>
+    `<label class="annual-opt" data-annual-opt-scope="${scope}"${hidden ? ' hidden' : ''}>` +
+    `<input type="checkbox" data-annual="${attr}"${checked ? ' checked' : ''}> ${escape(label)}</label>`;
+
+  const toggles = [
+    hasEstimate ? opt('opt-estimate', copy.showEstimate, defaults.showEstimate, 'estimate') : '',
+    opt('opt-tools', copy.showToolsAndModels, defaults.showToolsAndModels, 'rich'),
+    opt('opt-records', copy.showRecords, defaults.showRecords, 'rich'),
+    opt('opt-weekday', copy.showWeekdayCadence, defaults.showWeekdayCadence, 'rich'),
+    opt('opt-depth', copy.showWorkflowDepth, defaults.showWorkflowDepth, 'rich'),
+    (hasPeaks || canAnonymousHighlight)
+      ? opt('peaks', copy.includePeaks, defaults.showPeakMonths, canAnonymousHighlight ? 'peaks-all' : 'peaks-rich')
+      : '',
+    hasMilestones ? opt('opt-milestones', copy.showMilestones, defaults.showMilestones, 'rich') : '',
+    opt('opt-attribution', copy.showAttribution, defaults.showAttribution, 'rich'),
+  ].filter(Boolean).join('');
+
+  return `<div class="annual-controls">
+    <div class="annual-control-row" role="group" aria-label="${escape(copy.layoutLabel)}">
+      <span class="annual-control-label">${escape(copy.layoutLabel)}</span>
+      <div class="annual-chip-group">${layoutButtons}</div>
+    </div>
+    <div class="annual-control-row" data-annual-theme-row role="group" aria-label="${escape(copy.themeLabel)}">
+      <span class="annual-control-label">${escape(copy.themeLabel)}</span>
+      <div class="annual-chip-group">${themeButtons}</div>
+    </div>
+    <div class="annual-toggles">${toggles}</div>
+  </div>`;
+}
+
+function story(
+  item: AnnualChapter,
+  review: AnnualReview,
+  profile: AnnualProfile | null,
+  copy: AnnualReviewCopy,
+  locale: string,
+  svg: string,
+  defaults: AnnualCardOptions,
+  canAnonymousHighlight: boolean,
+): string {
   const title = (text: string) => '<h3>' + escape(text) + '</h3>';
   const note = (text: string) => '<p>' + escape(text) + '</p>';
   const value = (n: number) => '<strong class="annual-number">' + n + '</strong>';
   switch (item.kind) {
     case 'opening':
-      return title(copy.opening) + value(item.activeDays) + '<b>' + escape(copy.activeDays) + '</b>' + note(copy.union);
+      return title(copy.opening) + value(item.activeDays) + '<b>' + escape(copy.activeDays) + '</b>' +
+        renderOpeningHighlights(profile, copy, locale) + note(copy.union);
     case 'rhythm': {
       const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
       const peaks = item.months.map(m => month.format(Date.UTC(review.year, m - 1, 1)));
       const heading = title(copy.rhythm) + '<strong class="annual-months">' + escape(peaks.join(' · ')) +
         '</strong>' + note(copy.activeDays + ' · ' + item.activeDays);
-      return rhythm(review, item.activeDays, locale, copy, heading);
+      return rhythm(review, profile, item.activeDays, locale, copy, heading);
     }
-    case 'modelChange':
-      return title(copy.change) + item.changes.map(change => {
+    case 'modelChange': {
+      const blocks = item.changes.map(change => {
         const half = (label: string, leader: typeof change.firstHalf) =>
           `<div><dt>${escape(label)}</dt><dd>${families[leader.family]}</dd>
           <dd>${escape(copy.activeDays)} · ${leader.activeDays}</dd></div>`;
         return `<h4>${change.provider === 'claude' ? 'Claude' : 'Antigravity'}</h4>
           <dl class="annual-models">${half(copy.firstHalf, change.firstHalf)}${half(copy.secondHalf, change.secondHalf)}</dl>`;
-      }).join('') + note(copy.byDays);
+      });
+      const codexShift = profile?.modelShifts.find(s => s.provider === 'codex');
+      if (codexShift) {
+        blocks.push(
+          `<h4>${providerDisplayName('codex')}</h4>` +
+          `<dl class="annual-models"><div><dt>${escape(copy.firstHalf)}</dt><dd>${escape(codexShift.firstHalf)}</dd></div>` +
+          `<div><dt>${escape(copy.secondHalf)}</dt><dd>${escape(codexShift.secondHalf)}</dd></div></dl>`,
+        );
+      }
+      const rosterHtml = profile?.modelRoster.length
+        ? `<ul class="annual-provider-list">${profile.modelRoster.map(entry =>
+            `<li><strong>${escape(providerDisplayName(entry.provider))}</strong>` +
+            `<span>${escape(entry.models.map(m => `${m.label} (${m.sharePercent}%)`).join(' · '))}</span></li>`,
+          ).join('')}</ul>`
+        : '';
+      return title(copy.change) + blocks.join('') + rosterHtml + note(copy.byDays);
+    }
     case 'sameDay':
-      return title(copy.sameDay) + value(item.days) + note(copy.sameDayHint);
+      return title(copy.sameDay) + value(item.days) + renderDepthSummary(profile, copy, locale) + note(copy.sameDayHint);
     case 'preview':
       return title(copy.preview) + note(copy.privacy) +
-        (canHighlight ? `<label class="annual-opt"><input type="checkbox" data-annual="peaks"> ${escape(copy.includePeaks)}</label>` : '') +
-        '<div class="annual-card">' + svg + '</div>';
+        renderPreviewControls(profile, copy, defaults, canAnonymousHighlight) +
+        `<div class="annual-card" data-annual-layout-active="${defaults.layout}">${svg}</div>`;
   }
 }
 
@@ -96,17 +321,18 @@ export function annualError(year: number, years: number[], copy: AnnualReviewCop
     <button type="button" data-annual="retry">${escape(copy.retry)}</button>`;
 }
 
-/** Build once per view. Keep the exact anonymous SVG bytes in the host. */
+/** Build once per view. Keep exact host-authored SVG bytes and pure option renderers. */
 export function annualSurface(input: AnnualInput, years: number[], copy: AnnualReviewCopy, locale = 'en',
   observed: ReadonlySet<UsageProvider> = new Set()) {
   const review = buildAnnualReview(input);
+  const profile = buildAnnualProfile(input, review);
   const chapters = selectAnnualChapters(review);
   const cutoff = review.yearToDate ? copy.through.replace('{date}', review.throughDay) + ' · ' : '';
   const coverage = review.coverage === 'partial' ? copy.partial + ' · ' : '';
   const header = controls(review.year, years, copy) +
     '<p class="annual-coverage">' + escape(cutoff + coverage + copy.local) + '</p>';
   const activeProviders = (Object.keys(review.providers) as UsageProvider[]).filter(key => review.providers[key]?.activeDays);
-  if (!chapters.length) {
+  if (!chapters.length || !profile) {
     // Only the validated day rows can confirm a disappearance. A missing
     // provider or a rejected row leaves the old observation unresolved.
     const pending = [...observed].some(key => !review.providers[key]) ||
@@ -114,16 +340,33 @@ export function annualSurface(input: AnnualInput, years: number[], copy: AnnualR
     const empty = pending ? 'rebuilding' : observed.size ? 'removed' : 'empty';
     const retry = empty === 'rebuilding'
       ? `<button type="button" data-annual="retry">${escape(copy.retry)}</button>` : '';
-    return { html: header + '<p role="status">' + escape(copy[empty]) + '</p>' + retry, svg: undefined, activeProviders };
+    return {
+      html: header + '<p role="status">' + escape(copy[empty]) + '</p>' + retry,
+      svg: undefined,
+      activeProviders,
+    };
   }
   const last = chapters[chapters.length - 1];
-  const svg = last.kind === 'preview' ? renderAnnualCard(last.card, copy) : '';
+  const defaultOptions = defaultAnnualCardOptions(input.defaultTheme ?? 'telemetry');
   const rhythmChapter = chapters.find(chapter => chapter.kind === 'rhythm');
-  const highlight = last.kind === 'preview' && last.card.coverage === 'complete' && rhythmChapter
+  const canAnonymousHighlight = last.kind === 'preview' && last.card.coverage === 'complete' && !!rhythmChapter;
+  const highlight = canAnonymousHighlight && last.kind === 'preview' && rhythmChapter
     ? () => renderAnnualCard(last.card, copy, { months: rhythmChapter.months, locale })
     : undefined;
+  const renderCard = (options: AnnualCardOptions): string | undefined => {
+    if (options.layout === 'anonymous') {
+      if (last.kind !== 'preview') return undefined;
+      if (options.showPeakMonths) {
+        return highlight?.();
+      }
+      return renderAnnualCard(last.card, copy);
+    }
+    return renderAnnualShowcaseCard(profile, copy, options, locale);
+  };
+  const markdown = (options: AnnualCardOptions): string => buildAnnualMarkdown(profile, copy, options, locale);
+  const svg = renderCard(defaultOptions) ?? '';
   const stories = chapters.map((item, i) =>
-    `<section data-annual-chapter="${item.kind}"${i ? ' hidden' : ''}>${story(item, review, copy, locale, svg, !!highlight)}</section>`).join('');
+    `<section data-annual-chapter="${item.kind}"${i ? ' hidden' : ''}>${story(item, review, profile, copy, locale, svg, defaultOptions, canAnonymousHighlight)}</section>`).join('');
   const button = (name: string, text: string, attrs = 'class="btn-secondary"') =>
     `<button type="button" data-annual="${name}" ${attrs}>${escape(text)}</button>`;
   const html = header + `
@@ -136,10 +379,24 @@ export function annualSurface(input: AnnualInput, years: number[], copy: AnnualR
       ${button('previous', copy.previous)}
       ${button('next', copy.next, '')}
       ${button('preview', copy.preview)}
-      ${button('save', copy.save, 'hidden disabled')}
+      ${button('savePng', copy.savePng, 'hidden disabled')}
+      ${button('copyPng', copy.copyPng, 'class="btn-secondary" hidden disabled')}
+      ${button('save', copy.save, 'class="btn-secondary" hidden disabled')}
+      ${button('copyMarkdown', copy.copyMarkdown, 'class="btn-secondary" hidden disabled')}
     </div>
     <div role="status" class="annual-status" data-saving="${escape(copy.saving)}" data-saved="${escape(copy.saved)}"
       data-cancelled="${escape(copy.cancelled)}" data-busy="${escape(copy.busy)}"
-      data-stale="${escape(copy.stale)}" data-failed="${escape(copy.saveFailed)}"></div></div>`;
-  return { html, svg, highlight, activeProviders };
+      data-stale="${escape(copy.stale)}" data-failed="${escape(copy.saveFailed)}"
+      data-copied="${escape(copy.copied)}" data-copy-failed="${escape(copy.copyFailed)}"></div>
+    <p class="annual-rate-row" hidden>${escape(copy.ratePrompt)} <button type="button" class="annual-rate-link" data-annual="rate">${escape(copy.rateLink)}</button></p></div>`;
+  return {
+    html,
+    svg,
+    highlight,
+    profile,
+    defaultOptions,
+    renderCard,
+    markdown,
+    activeProviders,
+  };
 }

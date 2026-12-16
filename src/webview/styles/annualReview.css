@@ -1,10 +1,10 @@
 #annual-review {
   box-sizing: border-box;
-  width: min(33rem, calc(100vw - 1.5rem));
+  width: min(44rem, calc(100vw - 1.5rem));
   max-width: none;
   max-height: calc(100vh - 1.5rem);
   margin: auto;
-  --annual-padding: clamp(14px, 4vw, 24px);
+  --annual-padding: clamp(14px, 3.5vw, 24px);
   padding: var(--annual-padding);
   color: var(--vscode-editor-foreground);
   background: var(--vscode-editor-background);
@@ -45,7 +45,7 @@
   margin: 10px 0;
 }
 .annual-coverage { font-size: .94em; }
-.annual-progress { margin: 18px 0 0; gap: 5px; }
+.annual-progress { margin: 16px 0 0; gap: 5px; }
 .annual-progress i { height: 4px; border-radius: 2px; background: var(--ccu-border); flex: 1; }
 .annual-progress .filled { background: var(--vscode-textLink-foreground); }
 .annual-stories section {
@@ -53,13 +53,108 @@
   flex-direction: column;
   justify-content: center;
   min-height: clamp(16rem, 43vh, 23rem);
-  padding-block: 16px;
+  padding-block: 14px;
 }
 #annual-review h3 { font-size: 1.18rem; line-height: 1.35; margin: 4px 0; }
 #annual-review h4 { margin: 14px 0 0; font-size: 1rem; }
 .annual-number, .annual-months { display: block; line-height: 1.15; letter-spacing: -.025em; }
-.annual-number { font-size: clamp(4rem, 16vw, 6.3rem); margin: 18px 0 4px; }
+.annual-number { font-size: clamp(3.6rem, 15vw, 5.8rem); margin: 14px 0 4px; }
 .annual-months { font-size: clamp(1.6rem, 7vw, 2.55rem); margin-top: 12px; }
+.annual-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+  gap: 10px;
+  margin: 16px 0 8px;
+}
+.annual-kpi {
+  padding: 10px 12px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.annual-kpi strong { font-size: 1.25rem; line-height: 1.2; color: var(--vscode-editor-foreground); }
+.annual-kpi span { font-size: .86rem; color: var(--vscode-descriptionForeground); }
+.annual-kpi small { font-size: .78rem; color: var(--vscode-descriptionForeground); }
+.annual-provider-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.annual-provider-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 6px;
+  font-size: .88rem;
+}
+.annual-provider-list span { color: var(--vscode-descriptionForeground); font-size: .84rem; }
+.annual-weekday-box {
+  margin: 26px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 8px;
+}
+.annual-weekday-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: .84rem;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 10px;
+}
+.annual-weekday-bars {
+  display: flex;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  height: 44px;
+  gap: 6px;
+  align-items: flex-end;
+}
+.annual-weekday-bars li {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+}
+.annual-weekday-bar {
+  width: min(100%, 24px);
+  border-radius: 3px;
+  background: var(--vscode-charts-blue);
+}
+.annual-weekday-top .annual-weekday-bar { background: var(--vscode-textLink-foreground); }
+.annual-weekday-tick { font-size: .76rem; color: var(--vscode-descriptionForeground); }
+.annual-depth-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 4px;
+}
+.annual-depth-chips li {
+  padding: 4px 9px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 999px;
+  font-size: .84rem;
+  color: var(--vscode-editor-foreground);
+}
+.annual-retention { font-size: .88em; padding: 8px 10px; border-left: 3px solid var(--vscode-textLink-foreground); }
 .annual-models { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
 .annual-models div { min-width: 0; }
 .annual-models dd { margin: 4px 0; }
@@ -105,13 +200,62 @@
 .annual-dates li { display: grid; gap: 4px; padding-block: 8px; border-top: 1px solid var(--ccu-border); }
 .annual-dates time { font-weight: 650; }
 .annual-dates span { color: var(--vscode-descriptionForeground); font-size: .92em; }
-.annual-opt { display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0 0 12px; }
+.annual-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 12px;
+}
+.annual-control-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.annual-control-label {
+  font-size: .86rem;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  min-width: 4rem;
+}
+.annual-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+#annual-review .annual-chip {
+  padding: 4px 10px;
+  font-size: .86rem;
+  border-radius: 999px;
+}
+#annual-review .annual-chip[aria-pressed="true"] {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  border-color: var(--vscode-button-background);
+  font-weight: 600;
+}
+.annual-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.annual-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: .88rem;
+  margin: 0;
+}
 .annual-opt input { flex: none; margin: 0; }
 .annual-bar { position: absolute; inset: auto 0 0; background: var(--vscode-charts-blue); }
 .annual-bar b { position: absolute; inset: -1.7em 0 auto; font-weight: 400; }
 .annual-peak b { font-weight: 750; }
 .annual-peak .annual-bar { background: var(--vscode-textLink-foreground); outline: 1px solid var(--vscode-editor-foreground); }
-.annual-card svg { display: block; width: min(100%, 22rem); height: auto; margin: 4px auto; }
+.annual-card svg { display: block; width: min(100%, 24rem); height: auto; margin: 6px auto; }
+.annual-card[data-annual-layout-active="github"] svg { width: min(100%, 38rem); }
 @media (min-height: 440px) {
   .annual-footer {
     position: sticky;
@@ -123,9 +267,26 @@
   }
 }
 .annual-actions { padding-top: 14px; border-top: 1px solid var(--ccu-border); }
-#annual-review .annual-actions button { flex: 1 1 auto; padding: 7px 12px; }
+#annual-review .annual-actions button { flex: 1 1 auto; padding: 7px 11px; }
 #annual-review .annual-actions button:disabled { opacity: .6; cursor: default; }
 .annual-status:empty { display: none; }
+.annual-rate-row {
+  margin: 6px 0 0;
+  font-size: .84rem;
+  color: var(--vscode-descriptionForeground);
+  text-align: center;
+}
+#annual-review .annual-rate-link {
+  display: inline;
+  min-height: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
 @media (max-height: 440px) {
   .annual-stories section { min-height: 10rem; }
 }

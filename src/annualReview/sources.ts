@@ -1,8 +1,14 @@
 import type { ClaudeApiHeatmapDailyRow } from '../apiHeatmapDaily';
 import { dayKeyInZone, rollingDayKeysFromDayKey } from '../dateKeys';
-import type { AntigravityUsageView } from '../providers/antigravity/antigravityUsage';
-import type { CodexUsageView } from '../providers/codex/codexUsage';
-import type { AnnualInput, IndexedDays } from './types';
+import type { AntigravityScopeView, AntigravityUsageView } from '../providers/antigravity/antigravityUsage';
+import type { CodexUsageScopeView, CodexUsageView } from '../providers/codex/codexUsage';
+import type {
+  AnnualCardTheme,
+  AnnualClaudeSupplement,
+  AnnualCodexSupplement,
+  AnnualInput,
+  IndexedDays,
+} from './types';
 
 /** Host-only references captured on explicit open or year change. Never serialize. */
 export interface AnnualSources {
@@ -13,12 +19,21 @@ export interface AnnualSources {
   claudeDays: readonly ClaudeApiHeatmapDailyRow[];
   claudeTimeZone?: string;
   claudeComplete: boolean;
-  codex: Pick<CodexUsageView, 'currentManifestVerified' | 'allTimeDaily' | 'periodCoverage' |
-    'coverage' | 'projectUsageMatrix' | 'readUsageRange'> | null;
+  /** Numeric-only all-time Claude counts; attached only when all active days fall in the selected year. */
+  claudeStats?: AnnualClaudeSupplement;
+  codex: (Pick<CodexUsageView, 'currentManifestVerified' | 'allTimeDaily' | 'periodCoverage' |
+    'coverage' | 'projectUsageMatrix' | 'readUsageRange'> & {
+      allTime?: Pick<CodexUsageScopeView, 'models' | 'efforts' | 'structural'>;
+    }) | null;
   codexLoading: boolean;
-  antigravity: Pick<AntigravityUsageView, 'dailyForHeatmap' | 'snapshotDay' | 'timeZone' |
-    'coverage' | 'readUsageRange'> | null;
+  antigravity: (Pick<AntigravityUsageView, 'dailyForHeatmap' | 'snapshotDay' | 'timeZone' |
+    'coverage' | 'readUsageRange'> & {
+      allTime?: Pick<AntigravityScopeView, 'sessions' | 'subagentSessions'>;
+    }) | null;
   antigravityLoading: boolean;
+  currencyCode?: string;
+  milestonesCount?: number;
+  defaultTheme?: AnnualCardTheme;
 }
 
 function zoneOf(timeZone?: string): string | undefined {
@@ -99,9 +114,26 @@ export function annualInput(host: AnnualSources, year: number): AnnualInput {
     return unverified();
   }
 
-  const input: AnnualInput = { now: host.now, timeZone: host.timeZone, year };
+  const input: AnnualInput = {
+    now: host.now,
+    timeZone: host.timeZone,
+    year,
+    ...(host.currencyCode ? { currencyCode: host.currencyCode } : {}),
+    ...(typeof host.milestonesCount === 'number' ? { milestonesCount: host.milestonesCount } : {}),
+    ...(host.defaultTheme ? { defaultTheme: host.defaultTheme } : {}),
+  };
   if (host.availability.claude) {
     input.claude = claude ? indexed(host.claudeDays, zone, host.claudeComplete) : unverified();
+    // Attach numeric-only all-time counts strictly when every Claude day sits in the selected year
+    // (check date keys only so rows outside the year never touch `.data`).
+    if (claude && host.claudeStats && host.claudeDays.length > 0 &&
+        host.claudeDays.every(row => acceptsDay(row.date))) {
+      input.claudeSupplement = {
+        ...(typeof host.claudeStats.sessions === 'number' ? { sessions: host.claudeStats.sessions } : {}),
+        ...(typeof host.claudeStats.projects === 'number' ? { projects: host.claudeStats.projects } : {}),
+        ...(typeof host.claudeStats.branches === 'number' ? { branches: host.claudeStats.branches } : {}),
+      };
+    }
   }
   if (host.availability.codex) {
     if (!codex) input.codex = unverified();
@@ -109,18 +141,67 @@ export function annualInput(host: AnnualSources, year: number): AnnualInput {
       const complete = exactPeriods && !host.codexLoading && codex.coverage.complete &&
         codex.coverage.identity.complete && codex.periodCoverage.asOfDay === today;
       input.codex = indexed(codex.allTimeDaily, zone, complete);
+      // Reuse already-materialized allTime models/efforts/structural only when every active
+      // Codex day sits inside the selected year (avoids cross-year bleed or extra range reads).
+      if (codex.allTime && codex.allTimeDaily.length > 0 &&
+          codex.allTimeDaily.every(row => row.total.processed === 0 || acceptsDay(row.day))) {
+        const supp: AnnualCodexSupplement = {
+          models: codex.allTime.models.map(m => ({ key: m.key, processed: m.totals.processed })),
+          efforts: codex.allTime.efforts.map(e => ({ key: e.key, processed: e.totals.processed })),
+          ...(codex.allTime.structural ? {
+            toolCalls: codex.allTime.structural.toolCalls,
+            taskCompletes: codex.allTime.structural.taskCompleteCount,
+          } : {}),
+        };
+        input.codexSupplement = supp;
+      }
     } else {
       // allTimeDaily may mix configured-zone periods with legacy UTC rows.
-      input.codex = readRange(codex.allTimeDaily, false, () => codex.readUsageRange?.(acceptsDay, null, 'overview'));
+      let rangeScope: Pick<CodexUsageScopeView, 'models' | 'efforts' | 'structural'> | undefined;
+      input.codex = readRange(codex.allTimeDaily, false, () => {
+        const result = codex.readUsageRange?.(acceptsDay, null, 'overview');
+        if (result) rangeScope = result.scope;
+        return result;
+      });
+      if (rangeScope) {
+        input.codexSupplement = {
+          models: rangeScope.models.map(m => ({ key: m.key, processed: m.totals.processed })),
+          efforts: rangeScope.efforts.map(e => ({ key: e.key, processed: e.totals.processed })),
+          ...(rangeScope.structural ? {
+            toolCalls: rangeScope.structural.toolCalls,
+            taskCompletes: rangeScope.structural.taskCompleteCount,
+          } : {}),
+        };
+      }
     }
   }
   if (host.availability.antigravity) {
     if (!antigravity) input.antigravity = unverified();
     else {
       const complete = !host.antigravityLoading && antigravity.coverage.complete && antigravity.snapshotDay === today;
-      input.antigravity = zone === 'UTC' ? indexed(antigravity.dailyForHeatmap, zone, complete)
-        : readRange(antigravity.dailyForHeatmap, complete, () =>
-          antigravity.readUsageRange?.(acceptsDay, null, 'overview'));
+      if (zone === 'UTC') {
+        input.antigravity = indexed(antigravity.dailyForHeatmap, zone, complete);
+        if (antigravity.allTime && antigravity.dailyForHeatmap.length > 0 &&
+            antigravity.dailyForHeatmap.every(row => row.totals.processed === 0 || acceptsDay(row.day))) {
+          input.antigravitySupplement = {
+            sessions: antigravity.allTime.sessions,
+            subagentSessions: antigravity.allTime.subagentSessions,
+          };
+        }
+      } else {
+        let rangeScope: Pick<AntigravityScopeView, 'sessions' | 'subagentSessions'> | undefined;
+        input.antigravity = readRange(antigravity.dailyForHeatmap, complete, () => {
+          const result = antigravity.readUsageRange?.(acceptsDay, null, 'overview');
+          if (result) rangeScope = result.scope;
+          return result;
+        });
+        if (rangeScope) {
+          input.antigravitySupplement = {
+            sessions: rangeScope.sessions,
+            subagentSessions: rangeScope.subagentSessions,
+          };
+        }
+      }
     }
   }
   return input;

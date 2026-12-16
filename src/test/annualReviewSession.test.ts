@@ -106,13 +106,13 @@ test('New Year in the configured zone invalidates the old card, without moving a
   assert.ok(!session.matches(accepted));
 });
 
-test('only a fresh opt-in includes host-selected tied months, never client labels, dates or prior permissions', async () => {
+test('only a fresh opt-in includes host-selected tied months in anonymous mode, never client labels, dates or prior permissions', async () => {
   const { ctx, session } = fixture();
   ctx.sources.claudeDays = [claude('2024-10-05'), claude('2024-02-29')];
   const frame = session.present(ctx);
   assert.match(frame.html, /data-annual="peaks"/);
-  const normal = session.accept(frame)!;
-  const opted = session.accept({ ...frame, includePeaks: true, months: ['private'] })!;
+  const normal = session.accept({ ...frame, layout: 'anonymous' })!;
+  const opted = session.accept({ ...frame, layout: 'anonymous', includePeaks: true, months: ['private'] })!;
   const writes: string[] = [];
   const exportPreview = (request: Record<string, unknown>) => session.output.save(request, () => true, {
     choose: async () => ({ scheme: 'file', path: '/synthetic/card.svg' }),
@@ -126,11 +126,9 @@ test('only a fresh opt-in includes host-selected tied months, never client label
   assert.doesNotMatch(writes[0], /2024-|private|claude|sonnet|codex/i);
   const fresh = session.present(ctx);
   assert.equal(await exportPreview(opted), 'stale');
-  assert.equal(await exportPreview(session.accept(fresh)!), 'saved');
+  assert.equal(await exportPreview(session.accept({ ...fresh, layout: 'anonymous' })!), 'saved');
   assert.doesNotMatch(writes[1], /Feb|Oct/);
-  assert.ok(fresh.html.includes(writes[1]));
   ctx.sources.claudeComplete = false;
   const partial = session.present(ctx);
-  assert.doesNotMatch(partial.html, /data-annual="peaks"/);
-  assert.equal(session.accept({ ...partial, includePeaks: true }), undefined);
+  assert.equal(session.accept({ ...partial, layout: 'anonymous', includePeaks: true }), undefined);
 });

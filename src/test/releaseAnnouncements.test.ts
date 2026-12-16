@@ -16,6 +16,7 @@ const catalog = {
   '2.5.2': { version: '2.5.2' },
   '2.6.0': { version: '2.6.0' },
   '2.6.1': { version: '2.6.1' },
+  '2.6.2': { version: '2.6.2' },
 };
 
 test('upgrade resolves only the exact current version', () => {
@@ -36,7 +37,8 @@ test('upgrade resolves only the exact current version', () => {
     catalog['2.6.0'],
   );
   assert.equal(announcementForUpgrade('2.6.1', '2.6.0', true, catalog), catalog['2.6.1']);
-  assert.equal(announcementForUpgrade('2.6.2', '2.6.1', true, catalog), null);
+  assert.equal(announcementForUpgrade('2.6.2', '2.6.1', true, catalog), catalog['2.6.2']);
+  assert.equal(announcementForUpgrade('2.6.3', '2.6.2', true, catalog), null);
   assert.equal(announcementForUpgrade('2.2.9', '2.1.0', true, catalog), null);
 });
 
@@ -124,6 +126,27 @@ test('2.6.1 helps users find the four commands using the active locale', () => {
       assert.match(v261, /GPT-6\.3 Astra/);
       assert.match(v261, /1\.145/);
       assert.match(v261, /Git/);
+    }
+    assert.equal(summaries.size, SUPPORTED_LANGUAGES.length);
+  } finally {
+    I18n.setLanguage(previous);
+  }
+});
+
+test('2.6.2 highlights multi-theme Annual Review and PNG export across all locales', () => {
+  const previous = I18n.getCurrentLanguage();
+  const summaries = new Set<string>();
+  try {
+    for (const locale of SUPPORTED_LANGUAGES) {
+      I18n.setLanguage(locale);
+      const { v262Summary, v262 } = I18n.t.releaseAnnouncement;
+      assert.ok(v262Summary?.trim() && v262Summary.length <= 180, locale);
+      assert.doesNotMatch(v262Summary, /[\r\n]/);
+      summaries.add(v262Summary);
+      const bullets = v262.split('\n');
+      assert.ok(bullets.length >= 4 && bullets.every(item => item.startsWith('• ')), locale);
+      assert.match(v262, /PNG/, locale);
+      assert.match(v262, /Codex/, locale);
     }
     assert.equal(summaries.size, SUPPORTED_LANGUAGES.length);
   } finally {

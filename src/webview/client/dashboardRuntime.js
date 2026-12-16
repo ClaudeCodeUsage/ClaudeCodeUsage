@@ -1,6 +1,7 @@
 import { compareSessionRows, isSessionSort, matchesSessionDrilldown, sanitizeSessionDrilldown } from '../../sessionDrilldown';
 import { createSettingsUx } from './settingsUx';
 import { attachAnnualReview } from './annualReview';
+import { rasterizeSvgToPng } from './svgPng';
 import { attachSessionDrawer } from './sessionDrawer';
 import { resolveDashboardRoute, isWorkspaceTab } from '../../dashboardNavigation';
 import { dayKeyInRange, normalizeGlobalTimeRange, resolveGlobalTimeRange } from '../../globalTimeRange';
@@ -1598,6 +1599,7 @@ function combinedHeatmapReadConfig() {
   var metric = document.getElementById('combinedHeatmapMetric');
   var amounts = document.getElementById('combinedHeatmapShowAmounts');
   var presentation = document.getElementById('combinedHeatmapPresentation');
+  var attribution = document.getElementById('combinedHeatmapShowAttribution');
   var showAmounts = !!(amounts && amounts.checked && metric && metric.value === 'apiEquivalent');
   return {
     title: title ? title.value : __combinedHeatmapCopy.defaultTitle,
@@ -1608,7 +1610,8 @@ function combinedHeatmapReadConfig() {
     customAccent: customAccent ? customAccent.value : '#4f2f87',
     provider: provider ? provider.value : 'both',
     metric: showAmounts ? 'apiEquivalent' : 'tokens', showAmounts: showAmounts,
-    presentation: showAmounts && presentation && presentation.value === 'compact' ? 'compact' : 'standard'
+    presentation: showAmounts && presentation && presentation.value === 'compact' ? 'compact' : 'standard',
+    showAttribution: attribution ? attribution.checked : true
   };
 }
 function combinedHeatmapSaveConfig(config) {
@@ -1624,6 +1627,7 @@ function combinedHeatmapSaveConfig(config) {
     localStorage.setItem('ccu.combinedHeatmap.showAmounts', config.showAmounts ? 'true' : 'false');
     var presentation = document.getElementById('combinedHeatmapPresentation');
     localStorage.setItem('ccu.combinedHeatmap.presentation', presentation && presentation.value === 'compact' ? 'compact' : 'standard');
+    localStorage.setItem('ccu.combinedHeatmap.showAttribution', config.showAttribution !== false ? 'true' : 'false');
   } catch (e) {}
 }
 function toggleCombinedCustomAccent(changed) {
@@ -1637,12 +1641,12 @@ var __apiHeatmapPendingConfigKey = '';
 var __apiHeatmapExportPreviewId = '';
 function combinedHeatmapConfigKey(config) {
   return JSON.stringify([config.title,config.range,config.intensityMode,config.palette,config.customAccent,
-    config.provider,config.metric,config.showAmounts,config.presentation]);
+    config.provider,config.metric,config.showAmounts,config.presentation,config.showAttribution !== false]);
 }
 function combinedHeatmapSetExportState() {
   var preview = document.getElementById('combinedHeatmapPreview');
   var valid = preview && preview.dataset.previewId && preview.dataset.configKey === combinedHeatmapConfigKey(combinedHeatmapReadConfig());
-  ['combinedHeatmapExport','combinedHeatmapCopy'].forEach(function(id) {
+  ['combinedHeatmapExport','combinedHeatmapExportPng','combinedHeatmapCopy'].forEach(function(id) {
     var button = document.getElementById(id);
     if (button) { button.disabled = !valid || !!__apiHeatmapExportPreviewId; }
   });
@@ -1725,6 +1729,7 @@ function restoreCombinedHeatmapConfig() {
   var metric = document.getElementById('combinedHeatmapMetric');
   var amounts = document.getElementById('combinedHeatmapShowAmounts');
   var presentation = document.getElementById('combinedHeatmapPresentation');
+  var attribution = document.getElementById('combinedHeatmapShowAttribution');
   if (!title || !range || !intensityMode || !privacy || !customAccent) { return; }
   var changed = false;
   try {
@@ -1738,7 +1743,9 @@ function restoreCombinedHeatmapConfig() {
     var storedMetric = localStorage.getItem('ccu.combinedHeatmap.metric');
     var storedAmounts = localStorage.getItem('ccu.combinedHeatmap.showAmounts');
     var storedPresentation = localStorage.getItem('ccu.combinedHeatmap.presentation');
+    var storedAttribution = localStorage.getItem('ccu.combinedHeatmap.showAttribution');
     if (presentation && storedPresentation === 'compact') { presentation.value = 'compact'; }
+    if (attribution && storedAttribution === 'false') { attribution.checked = false; changed = true; }
     var sourceAvailable = true;
     if (provider && ['all','claude','codex','both','antigravity'].includes(storedProvider)) {
       var option = Array.from(provider.options).find(function(option) { return option.value === storedProvider; });
@@ -1801,6 +1808,28 @@ function exportCombinedHeatmap() {
   __apiHeatmapExportPreviewId = preview.dataset.previewId;
   combinedHeatmapSetExportState();
   vscode.postMessage(Object.assign({command:'exportCombinedHeatmap',previewId:preview.dataset.previewId,documentId:__ccuDocumentId},config));
+}
+function exportCombinedHeatmapPng() {
+  var config = combinedHeatmapReadConfig();
+  var preview = document.getElementById('combinedHeatmapPreview');
+  var svgEl = preview && preview.querySelector('svg');
+  if (!preview || !svgEl || !preview.dataset.previewId || __apiHeatmapExportPreviewId ||
+      preview.dataset.configKey !== combinedHeatmapConfigKey(config)) { return; }
+  combinedHeatmapSaveConfig(config);
+  var pid = preview.dataset.previewId;
+  __apiHeatmapExportPreviewId = pid;
+  combinedHeatmapSetExportState();
+  rasterizeSvgToPng(svgEl.outerHTML, 2).then(function(rendered) {
+    vscode.postMessage(Object.assign({
+      command: 'exportCombinedHeatmapPng',
+      previewId: pid,
+      documentId: __ccuDocumentId,
+      pngBase64: rendered.base64,
+    }, config));
+  }).catch(function() {
+    __apiHeatmapExportPreviewId = '';
+    combinedHeatmapSetExportState();
+  });
 }
 function copyCombinedHeatmapMarkdown() {
   var config = combinedHeatmapReadConfig();
@@ -1934,7 +1963,8 @@ var __ccuSharingPreferenceKeys = [
   'ccu.combinedHeatmap.provider',
   'ccu.combinedHeatmap.metric',
   'ccu.combinedHeatmap.showAmounts',
-  'ccu.combinedHeatmap.presentation'
+  'ccu.combinedHeatmap.presentation',
+  'ccu.combinedHeatmap.showAttribution'
 ];
 function ccuCountPresentStorageKeys(storage, keys) {
   var count = 0;
@@ -2010,6 +2040,7 @@ function ccuApplyDefaultSharingControls() {
   var metric = document.getElementById('combinedHeatmapMetric');
   var amounts = document.getElementById('combinedHeatmapShowAmounts');
   var presentation = document.getElementById('combinedHeatmapPresentation');
+  var attribution = document.getElementById('combinedHeatmapShowAttribution');
   if (provider) { provider.value = provider.dataset.defaultValue; }
   if (title) { title.value = (provider && provider.value === 'all' && __combinedHeatmapCopy.allProvidersTitle) ? __combinedHeatmapCopy.allProvidersTitle : __combinedHeatmapCopy.defaultTitle; }
   if (range) { range.value = 'year'; }
@@ -2021,6 +2052,7 @@ function ccuApplyDefaultSharingControls() {
   if (metric) { metric.value = 'tokens'; }
   if (amounts) { amounts.checked = false; }
   if (presentation) { presentation.value = 'standard'; }
+  if (attribution) { attribution.checked = true; }
   selectDefaultSharingTemplate();
   scApplyDefaultControls();
   toggleCombinedCustomAccent();
@@ -5112,6 +5144,13 @@ function importSettingsJson() {
   __ccuPortabilityStatus = null;
   vscode.postMessage({ command: 'importSettingsJson' });
 }
+function shareSettingsSetup() {
+  __ccuPortabilityStatus = null;
+  vscode.postMessage({ command: 'shareSettingsSetup' });
+}
+function openExtensionRate() {
+  vscode.postMessage({ command: 'openExtensionRate' });
+}
 
 attachDashboardDelegation({
   dismissQuotaWarn,
@@ -5120,11 +5159,14 @@ attachDashboardDelegation({
   exportUsageData,
   exportSettingsJson,
   importSettingsJson,
+  shareSettingsSetup,
+  openExtensionRate,
   focusSharingTemplate,
   openAnnualReview: () => vscode.postMessage({ command: 'annualReviewOpen', documentId: __boot.documentId }),
   focusComparison,
   generateCombinedHeatmapPreview,
   exportCombinedHeatmap,
+  exportCombinedHeatmapPng,
   copyCombinedHeatmapMarkdown,
   resetCombinedHeatmapPreferences,
   showTab,
@@ -5203,6 +5245,7 @@ Object.assign(window, {
   exportHeatmap,
   publishHeatmap,
   exportCombinedHeatmap,
+  exportCombinedHeatmapPng,
   copyCombinedHeatmapMarkdown,
   resetCombinedHeatmapPreferences,
   refresh,

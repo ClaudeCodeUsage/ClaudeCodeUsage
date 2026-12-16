@@ -172,6 +172,8 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       this.escapeHtml(apiCopy.showAmounts) + '</label>' +
       '<p id="combinedHeatmapAmountDisclosure" class="table-hint" hidden>' + this.escapeHtml(apiCopy.amountDisclosure) + '</p>' +
       '<p id="combinedHeatmapCompactDisclosure" class="table-hint" hidden>' + this.escapeHtml(apiCopy.compactDisclosure) + '</p>' +
+      '<label class="sc-check"><input type="checkbox" id="combinedHeatmapShowAttribution" checked data-change="combinedHeatmapConfigChanged"> ' +
+      this.escapeHtml(I18n.annualReview.showAttribution) + '</label>' +
       '<label class="sc-check combined-privacy-toggle"><input type="checkbox" id="combinedHeatmapPrivacy" checked data-change="toggleCombinedHeatmapPrivacy"> ' +
       this.escapeHtml(copy.privacyToggle) + '</label>' +
       '<div id="combinedHeatmapPrivacyPreview" class="combined-privacy-preview" role="note">' +
@@ -180,6 +182,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '<div class="share-actions combined-share-actions">' +
       '<button class="btn-primary btn-small" data-action="generateCombinedHeatmapPreview">' + this.escapeHtml(copy.updatePreview) + '</button>' +
       '<button id="combinedHeatmapExport" class="btn-secondary btn-small" data-action="exportCombinedHeatmap"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.exportSvg) + '</button>' +
+      '<button id="combinedHeatmapExportPng" class="btn-secondary btn-small" data-action="exportCombinedHeatmapPng"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.exportPng) + '</button>' +
       '<button id="combinedHeatmapCopy" class="btn-secondary btn-small" data-action="copyCombinedHeatmapMarkdown"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.copyMarkdown) + '</button>' +
       '<button class="btn-secondary btn-small" data-action="resetCombinedHeatmapPreferences">' + this.escapeHtml(copy.resetSharing) + '</button></div>' +
       '</div></div>' +
