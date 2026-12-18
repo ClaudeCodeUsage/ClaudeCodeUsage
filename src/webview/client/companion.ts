@@ -30,9 +30,16 @@ function metric(label: string, value: string): HTMLElement {
   return row;
 }
 
+const percentFormatters = new Map<string, Intl.NumberFormat>();
+
 function utilization(label: string, value: number, locale: string, estimated = false): HTMLElement {
   const bounded = Math.max(0, Math.min(value, 100));
-  const text = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(bounded / 100);
+  let fmt = percentFormatters.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
+    percentFormatters.set(locale, fmt);
+  }
+  const text = fmt.format(bounded / 100);
   const row = element('div', '', 'companion-meter');
   const severity = bounded >= 95 ? 'meter-critical' : bounded >= 80 ? 'meter-warning' : '';
   const bar = element('meter', '', severity);

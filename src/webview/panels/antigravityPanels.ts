@@ -39,11 +39,16 @@ export function antigravityAsCodexTotals(this: WebviewHost, totals: AntigravityM
     };
   }
 
+const AG_PERCENT_FORMATTERS = new Map<string, Intl.NumberFormat>();
+
 export function antigravityCostHelp(this: WebviewHost, cost: EquivalentCostBreakdown): string {
-    const coverage = new Intl.NumberFormat(I18n.getLocale(), {
-      style: 'percent',
-      maximumFractionDigits: 0,
-    }).format(cost.pricingCoverage);
+    const locale = I18n.getLocale();
+    let fmt = AG_PERCENT_FORMATTERS.get(locale);
+    if (!fmt) {
+      fmt = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
+      AG_PERCENT_FORMATTERS.set(locale, fmt);
+    }
+    const coverage = fmt.format(cost.pricingCoverage);
     return I18n.t.providers.antigravity.apiEquivalentCostHelp.replace('{coverage}', coverage);
   }
 

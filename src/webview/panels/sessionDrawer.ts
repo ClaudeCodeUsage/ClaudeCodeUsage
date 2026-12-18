@@ -12,6 +12,7 @@ type DrawerTrigger = {
   text?: string;
   className?: string;
   icon?: boolean;
+  omitSummary?: boolean;
 } & (
   | { provider: 'claude'; session: SessionUsage }
   | { provider: 'codex'; session: CodexThreadUsageView }
@@ -25,6 +26,17 @@ type DrawerTrigger = {
 export function renderSessionDrawerTrigger(host: WebviewHost, input: DrawerTrigger): string {
   const { provider, session } = input;
   const popup = I18n.t.popup;
+  const escape = (value: string): string => host.escapeHtml(value);
+  const label = input.icon ? popup.viewConversation : input.text ?? input.title;
+  if (input.omitSummary) {
+    const key = provider === 'claude' ? session.sessionId : provider === 'codex' ? session.viewKey : session.sessionKey;
+    return '<button type="button" class="session-drawer-open' +
+      (input.className ? ' ' + escape(input.className) : '') + '" aria-haspopup="dialog"' +
+      (input.icon ? ' aria-label="' + escape(label) + '"' : '') +
+      ' title="' + escape(input.icon ? label : input.title) + '" data-action="openSessionDrawer"' +
+      ' data-drawer-provider="' + provider + '" data-drawer-key="' + escape(key) + '"' +
+      ' data-title="' + escape(input.title) + '">' + (input.icon ? '👁' : escape(label)) + '</button>';
+  }
   const number = (value: number): string => I18n.formatNumber(value);
   const rows: DrawerRow[] = [];
   let key: string;
@@ -102,8 +114,6 @@ export function renderSessionDrawerTrigger(host: WebviewHost, input: DrawerTrigg
     }
   }
 
-  const escape = (value: string): string => host.escapeHtml(value);
-  const label = input.icon ? popup.viewConversation : input.text ?? input.title;
   return '<button type="button" class="session-drawer-open' +
     (input.className ? ' ' + escape(input.className) : '') + '" aria-haspopup="dialog"' +
     (input.icon ? ' aria-label="' + escape(label) + '"' : '') +

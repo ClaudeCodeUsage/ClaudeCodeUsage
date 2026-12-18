@@ -238,11 +238,16 @@ export function codexCostStackHtml(this: WebviewHost, cost: EquivalentCostBreakd
       seg(cost.outputUsd, 'seg-output', copy.output);
   }
 
+const CODEX_PERCENT_FORMATTERS = new Map<string, Intl.NumberFormat>();
+
 export function codexCostHelp(this: WebviewHost, cost: EquivalentCostBreakdown): string {
-    const coverage = new Intl.NumberFormat(I18n.getLocale(), {
-      style: 'percent',
-      maximumFractionDigits: 0,
-    }).format(cost.pricingCoverage);
+    const locale = I18n.getLocale();
+    let fmt = CODEX_PERCENT_FORMATTERS.get(locale);
+    if (!fmt) {
+      fmt = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
+      CODEX_PERCENT_FORMATTERS.set(locale, fmt);
+    }
+    const coverage = fmt.format(cost.pricingCoverage);
     return I18n.t.providers.codex.apiEquivalentCostHelp.replace('{coverage}', coverage);
   }
 

@@ -245,7 +245,10 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void; re
     const title = opener.dataset.title ?? opener.textContent ?? '';
     shell.title.textContent = title;
     try {
-      const rows: unknown = JSON.parse(opener.dataset.drawerSummary ?? '[]');
+      const summaryJson = opener.dataset.drawerSummary
+        ?? opener.closest('tr')?.querySelector<HTMLElement>('[data-drawer-summary]')?.dataset.drawerSummary
+        ?? '[]';
+      const rows: unknown = JSON.parse(summaryJson);
       if (Array.isArray(rows)) {
         for (const row of rows) {
           if (!Array.isArray(row) || typeof row[0] !== 'string' || typeof row[1] !== 'string') continue;

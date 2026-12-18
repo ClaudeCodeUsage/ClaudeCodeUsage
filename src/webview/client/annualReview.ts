@@ -390,9 +390,17 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
         if (month && !changingYear) chooseMonth();
         else close(true);
       });
+      let scrollSaveTimer: ReturnType<typeof setTimeout> | undefined;
+      const rememberScroll = (): void => {
+        if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = setTimeout(() => {
+          scrollSaveTimer = undefined;
+          remember();
+        }, 120);
+      };
       dialog.addEventListener('click', action);
       dialog.addEventListener('focusin', remember);
-      dialog.addEventListener('scroll', remember);
+      dialog.addEventListener('scroll', rememberScroll, { passive: true });
       dialog.addEventListener('change', event => {
         if (event.target instanceof HTMLInputElement && event.target.type === 'checkbox') {
           return requestPreview();

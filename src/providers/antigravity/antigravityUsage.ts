@@ -572,6 +572,8 @@ export function buildAntigravityUsageView(
     }
   }
 
+const MAX_ANTIGRAVITY_RECENT_SESSIONS = 1000;
+
   sessions.sort(
     (left, right) => right.lastTimestamp - left.lastTimestamp || left.sessionKey.localeCompare(right.sessionKey),
   );
@@ -686,7 +688,7 @@ export function buildAntigravityUsageView(
       monthly,
       partial,
     },
-    sessions,
+    sessions: sessions.slice(0, MAX_ANTIGRAVITY_RECENT_SESSIONS),
     projects: projectRows(groups),
     dailyForHeatmap,
     coverage: snapshot.index.coverage,
@@ -769,7 +771,9 @@ function buildAntigravityRangeReader(
     return {
       scope, daily, hourly: singleDay ? buildHourlyRows(days.get(singleDay)?.hours ?? new Map()) : [],
       projects: projectRows(groups),
-      sessions: sessions.sort((a, b) => b.lastTimestamp - a.lastTimestamp || a.sessionKey.localeCompare(b.sessionKey)),
+      sessions: sessions
+        .sort((a, b) => b.lastTimestamp - a.lastTimestamp || a.sessionKey.localeCompare(b.sessionKey))
+        .slice(0, 1000),
       partial,
     };
   };

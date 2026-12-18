@@ -3,12 +3,21 @@ import { I18n } from '../i18n';
 import type { SessionDrilldownKind, SessionRowMetadata } from '../sessionDrilldown';
 import type { WebviewHost } from './types';
 
+const DRILLDOWN_KEY_CACHE = new Map<string, string>();
+const MAX_DRILLDOWN_KEY_CACHE = 2048;
+
 export function sessionDrilldownKey(kind: SessionDrilldownKind, value: string): string {
   if (kind === 'date') return value;
+  const cacheKey = kind + '\0' + value;
+  const cached = DRILLDOWN_KEY_CACHE.get(cacheKey);
+  if (cached !== undefined) return cached;
   const key = kind === 'project'
     ? value.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
     : kind === 'model' ? value.trim().toLowerCase() : value.trim();
-  return kind[0] + '-' + createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 24);
+  const hashed = kind[0] + '-' + createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 24);
+  if (DRILLDOWN_KEY_CACHE.size >= MAX_DRILLDOWN_KEY_CACHE) DRILLDOWN_KEY_CACHE.clear();
+  DRILLDOWN_KEY_CACHE.set(cacheKey, hashed);
+  return hashed;
 }
 
 export function sessionDrilldownLabels(
