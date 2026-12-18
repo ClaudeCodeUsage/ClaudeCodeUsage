@@ -148,9 +148,8 @@
       }
 
       /* AI advice + Usage Optimizer "action cards" lead the Content tab. They
-         share one treatment — an accent rail + an icon badge — so they read as
-         the two tools, distinct from the data panels below, while staying quiet
-         and on-theme. The rail is the single signature element. */
+         share one treatment — an accent rail — so they read as the two tools,
+         distinct from the data panels below, while staying quiet and on-theme. */
       .action-card {
         position: relative;
         border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.25));
@@ -173,17 +172,6 @@
         display: flex;
         align-items: center;
         gap: 12px;
-      }
-      .action-icon {
-        flex: 0 0 auto;
-        width: 30px;
-        height: 30px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 15px;
-        border-radius: 8px;
-        background: var(--vscode-badge-background);
       }
       .action-card-titles {
         flex: 1;
@@ -217,12 +205,10 @@
         white-space: nowrap;
       }
       .exp-pill {
-        font-size: 9.5px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.6px;
+        font-size: 10px;
+        font-weight: 500;
         padding: 1px 6px;
-        border-radius: 999px;
+        border-radius: var(--ccu-radius-control);
         color: var(--vscode-descriptionForeground);
         border: 1px solid var(--vscode-panel-border, rgba(127, 127, 127, 0.4));
       }
@@ -1324,7 +1310,7 @@
         padding: 6px 12px;
         font-size: 11px;
         cursor: pointer;
-        transition: all 0.2s ease;
+        transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       .chart-tab:hover {
@@ -1385,7 +1371,7 @@
         width: 24px;
         min-height: 2px;
         border-radius: 2px 2px 0 0;
-        transition: all 0.3s ease;
+        transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
         margin-bottom: 8px;
       }
 
@@ -1399,13 +1385,11 @@
 
       .chart-bar.clickable:hover,
       .chart-bar[data-hour-selection-control]:hover {
-        opacity: 0.8;
-        transform: scaleY(1.05);
+        opacity: 0.85;
       }
 
       .chart-bar.selected {
         border: 2px solid var(--vscode-focusBorder);
-        box-shadow: 0 0 4px var(--vscode-focusBorder);
       }
 
       .chart-selection-detail {
@@ -1425,25 +1409,23 @@
       }
 
       .cost-bar {
-        background: linear-gradient(to top, var(--vscode-charts-green), var(--vscode-charts-blue));
+        background: var(--vscode-charts-green);
       }
 
       .input-bar {
-        background: linear-gradient(to top, var(--vscode-charts-blue), var(--vscode-charts-purple));
+        background: var(--vscode-charts-blue);
       }
 
       .output-bar {
-        background: linear-gradient(to top, var(--vscode-charts-yellow), var(--vscode-charts-red));
+        background: var(--vscode-charts-yellow);
       }
 
       .cache-creation-bar {
-        /* Keep the established endpoint directly: there is no registered
-           VS Code pink token. No phantom variable or new palette is needed. */
-        background: linear-gradient(to top, var(--vscode-charts-purple), #d16ba5);
+        background: var(--vscode-charts-purple);
       }
 
       .cache-read-bar {
-        background: linear-gradient(to top, var(--vscode-charts-yellow), var(--vscode-charts-green));
+        background: var(--vscode-charts-green);
       }
 
       .messages-bar {
@@ -1852,20 +1834,18 @@
         justify-content: space-between;
         gap: 10px;
       }
-      .insight-title { font-size: 14px; font-weight: 700; color: var(--vscode-foreground); }
+      .insight-title { font-size: 14px; font-weight: 600; color: var(--vscode-foreground); }
       .insight-tag {
-        font-size: 10px;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
+        font-size: 11px;
         padding: 2px 8px;
-        border-radius: 999px;
+        border-radius: var(--ccu-radius-control);
         color: var(--vscode-descriptionForeground);
         border: 1px solid var(--vscode-panel-border);
         white-space: nowrap;
       }
       .insight-hero {
         font-size: 34px;
-        font-weight: 800;
+        font-weight: 600;
         line-height: 1.1;
         margin: 8px 0 2px;
         color: var(--vscode-charts-yellow, var(--vscode-foreground));
@@ -1884,6 +1864,8 @@
         font-size: 13px;
         line-height: 1.5;
         color: var(--vscode-foreground);
+        padding-left: 10px;
+        border-left: 2px solid var(--vscode-panel-border);
         margin-bottom: 8px;
       }
       .insight-note {
@@ -2230,9 +2212,8 @@
         display: flex;
         flex-direction: column;
         gap: 5px;
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        font-size: 12px;
+        font-weight: 500;
         color: var(--vscode-descriptionForeground);
       }
       .sc-field select {
@@ -2453,10 +2434,8 @@
       .combined-palette-fieldset legend {
         padding: 0 6px 0 0;
         color: var(--vscode-foreground);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-size: 11px;
+        font-weight: 600;
       }
       .combined-palette-options {
         display: grid;
@@ -2809,7 +2788,7 @@
         padding: 3px 9px;
         font-size: 11px;
         cursor: pointer;
-        transition: all 0.2s ease;
+        transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
       }
       .attr-tab.active {
         background: var(--vscode-button-background);
@@ -3065,9 +3044,7 @@
 
       .git-badge {
         display: inline-block;
-        font-size: 9px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
+        font-size: 10px;
         padding: 1px 5px;
         border-radius: 3px;
         background: var(--vscode-badge-background);

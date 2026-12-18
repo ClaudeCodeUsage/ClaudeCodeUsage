@@ -46,97 +46,97 @@ interface ThemePalette {
   readonly borderWidth: number;
 }
 
-const SANS = 'system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';
-const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
-const SERIF = 'Georgia,Cambria,Times New Roman,serif';
+const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei',sans-serif";
+const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'PingFang SC','Noto Sans SC','Microsoft YaHei',monospace";
+const SERIF = "Georgia,Cambria,'Times New Roman','Songti SC','Noto Serif SC',serif";
 
 const PALETTES: Record<AnnualCardTheme, ThemePalette> = {
   telemetry: {
     kind: 'telemetry',
-    outerBg: '#070A10',
-    cardBg: '#0C111B',
-    cardStroke: '#253247',
-    panelBg: '#111827',
-    panelOpacity: '0.92',
-    panelStroke: '#223047',
-    divider: '#1D293D',
-    strongDivider: '#26344B',
-    textPrimary: '#F8FAFC',
-    textSecondary: '#94A3B8',
-    textMuted: '#64748B',
-    accent: '#38BDF8',
-    accentBg: '#0E2438',
-    accentStroke: '#1E4E74',
-    accentText: '#7DD3FC',
-    estimateColor: '#F59E0B',
-    barIdle: '#2D3A4F',
-    barPeak: '#38BDF8',
-    providerColors: { claude: '#F59E0B', codex: '#10B981', antigravity: '#818CF8' },
-    heatmap: ['#161F2E', '#134E6F', '#0E7490', '#06B6D4', '#38BDF8'],
-    displayFont: MONO,
-    bodyFont: SANS,
-    monoFont: MONO,
-    cardRadius: 18,
-    panelRadius: 12,
-    borderWidth: 1.5,
-  },
-  editorial: {
-    kind: 'editorial',
-    outerBg: '#EFEAE0',
-    cardBg: '#F8F5EE',
-    cardStroke: '#1A1917',
-    panelBg: '#F3EFE6',
+    outerBg: '#0B0B0C',
+    cardBg: '#141415',
+    cardStroke: '#2A2A2E',
+    panelBg: '#19191B',
     panelOpacity: '1',
-    panelStroke: '#D5CEC0',
-    divider: '#D6CFC2',
-    strongDivider: '#1A1917',
-    textPrimary: '#171614',
-    textSecondary: '#57534E',
-    textMuted: '#78716C',
-    accent: '#D95D39',
-    accentBg: '#D95D39',
-    accentStroke: '#C24D2B',
-    accentText: '#FFFDF9',
-    estimateColor: '#171614',
-    barIdle: '#1E1D1B',
-    barPeak: '#D95D39',
-    providerColors: { claude: '#D95D39', codex: '#1E7A6D', antigravity: '#3B5BDB' },
-    heatmap: ['#E6E0D3', '#F2C7B7', '#E89B81', '#DF7554', '#D95D39'],
-    displayFont: SERIF,
+    panelStroke: '#28282C',
+    divider: '#26262A',
+    strongDivider: '#35353B',
+    textPrimary: '#EDEDED',
+    textSecondary: '#A1A1A6',
+    textMuted: '#7E7E85',
+    accent: '#5B9BD5',
+    accentBg: '#1C242D',
+    accentStroke: '#304358',
+    accentText: '#8EC0EC',
+    estimateColor: '#EDEDED',
+    barIdle: '#2F2F35',
+    barPeak: '#5B9BD5',
+    providerColors: { claude: '#D99B4E', codex: '#4DB392', antigravity: '#8B80CF' },
+    heatmap: ['#222226', '#1F3A52', '#2C597E', '#427BA9', '#5B9BD5'],
+    displayFont: MONO,
     bodyFont: SANS,
     monoFont: MONO,
     cardRadius: 12,
     panelRadius: 8,
-    borderWidth: 2,
+    borderWidth: 1,
+  },
+  editorial: {
+    kind: 'editorial',
+    outerBg: '#ECE7DD',
+    cardBg: '#F7F4EE',
+    cardStroke: '#24201B',
+    panelBg: '#F2EDE3',
+    panelOpacity: '1',
+    panelStroke: '#D7D0C3',
+    divider: '#DBD4C7',
+    strongDivider: '#1F1B16',
+    textPrimary: '#1F1B16',
+    textSecondary: '#5E554A',
+    textMuted: '#7B7266',
+    accent: '#C85535',
+    accentBg: '#F1E3DC',
+    accentStroke: '#D8A897',
+    accentText: '#A63F22',
+    estimateColor: '#1F1B16',
+    barIdle: '#2A2622',
+    barPeak: '#C85535',
+    providerColors: { claude: '#C85535', codex: '#247366', antigravity: '#4759A8' },
+    heatmap: ['#E6E0D4', '#EBC4B4', '#DF987E', '#D37252', '#C85535'],
+    displayFont: SERIF,
+    bodyFont: SANS,
+    monoFont: MONO,
+    cardRadius: 10,
+    panelRadius: 6,
+    borderWidth: 1.5,
   },
   aurora: {
     kind: 'aurora',
-    outerBg: '#090C1C',
-    cardBg: '#0F152E',
-    cardStroke: '#314075',
-    panelBg: '#172042',
-    panelOpacity: '0.82',
-    panelStroke: '#32427A',
-    divider: '#253262',
-    strongDivider: '#314075',
-    textPrimary: '#FFFFFF',
-    textSecondary: '#A8B8DA',
-    textMuted: '#7C8EB6',
-    accent: '#2DD4BF',
-    accentBg: '#113A44',
-    accentStroke: '#2DD4BF',
-    accentText: '#5EEAD4',
-    estimateColor: '#FDE68A',
-    barIdle: '#31406E',
-    barPeak: '#2DD4BF',
-    providerColors: { claude: '#FB923C', codex: '#2DD4BF', antigravity: '#A78BFA' },
-    heatmap: ['#1D274C', '#1D546B', '#14848F', '#2DD4BF', '#99F6E4'],
+    outerBg: '#07080D',
+    cardBg: '#0B0D14',
+    cardStroke: '#23293A',
+    panelBg: '#11141C',
+    panelOpacity: '1',
+    panelStroke: '#222838',
+    divider: '#1D2230',
+    strongDivider: '#2D3448',
+    textPrimary: '#EEF0F5',
+    textSecondary: '#9EA6B8',
+    textMuted: '#767E94',
+    accent: '#2FB5A3',
+    accentBg: '#122628',
+    accentStroke: '#224C49',
+    accentText: '#6AD2C4',
+    estimateColor: '#EEF0F5',
+    barIdle: '#252B3B',
+    barPeak: '#2FB5A3',
+    providerColors: { claude: '#DF8E56', codex: '#2FB5A3', antigravity: '#8F82D6' },
+    heatmap: ['#191E2B', '#183C3E', '#1E6160', '#268A82', '#2FB5A3'],
     displayFont: SANS,
     bodyFont: SANS,
     monoFont: MONO,
-    cardRadius: 20,
-    panelRadius: 14,
-    borderWidth: 1.5,
+    cardRadius: 12,
+    panelRadius: 8,
+    borderWidth: 1,
   },
 };
 
@@ -259,7 +259,7 @@ function formatTopWeekdays(profile: AnnualProfile, locale: string): string {
   }
   if (tied.length === 1) return `${weekdayShortLabel(tied[0], locale)} (${maxVal}d)`;
   if (tied.length <= 3) return `${tied.map(i => weekdayShortLabel(i, locale)).join('/')} (${maxVal}d)`;
-  return `${maxVal}d max`;
+  return '';
 }
 
 function formatExactCount(value: number, locale: string): string {
@@ -268,60 +268,16 @@ function formatExactCount(value: number, locale: string): string {
 }
 
 function renderBackgroundDefs(p: ThemePalette, width: number, height: number): string {
-  const defs: string[] = [];
-  if (p.kind === 'telemetry') {
-    defs.push(
-      '<pattern id="ccu-grid" width="24" height="24" patternUnits="userSpaceOnUse">' +
-      '<path d="M 24 0 L 0 0 0 24" fill="none" stroke="#151F30" stroke-width="1"/>' +
-      '</pattern>',
-    );
-  } else if (p.kind === 'aurora') {
-    defs.push(
-      `<linearGradient id="ccu-bg" x1="0" y1="0" x2="0.4" y2="1">` +
-      `<stop offset="0%" stop-color="#0B0F24"/><stop offset="55%" stop-color="#111836"/><stop offset="100%" stop-color="#151C3D"/>` +
-      `</linearGradient>` +
-      `<radialGradient id="ccu-glow-tr" cx="0.88" cy="0.08" r="0.55">` +
-      `<stop offset="0%" stop-color="#22D3EE" stop-opacity="0.22"/><stop offset="50%" stop-color="#38BDF8" stop-opacity="0.06"/><stop offset="100%" stop-color="#0B0F24" stop-opacity="0"/>` +
-      `</radialGradient>` +
-      `<radialGradient id="ccu-glow-bl" cx="0.14" cy="0.88" r="0.58">` +
-      `<stop offset="0%" stop-color="#FB923C" stop-opacity="0.16"/><stop offset="45%" stop-color="#A78BFA" stop-opacity="0.10"/><stop offset="100%" stop-color="#0B0F24" stop-opacity="0"/>` +
-      `</radialGradient>` +
-      `<linearGradient id="ccu-title-grad" x1="0" y1="0" x2="1" y2="0">` +
-      `<stop offset="0%" stop-color="#C7D2FE"/><stop offset="52%" stop-color="#F8FAFC"/><stop offset="100%" stop-color="#5EEAD4"/>` +
-      `</linearGradient>` +
-      `<linearGradient id="ccu-badge-stroke" x1="0" y1="0" x2="1" y2="0">` +
-      `<stop offset="0%" stop-color="#2DD4BF"/><stop offset="100%" stop-color="#A78BFA"/>` +
-      `</linearGradient>`,
-    );
-  }
   const margin = 16;
   const innerW = width - margin * 2;
   const innerH = height - margin * 2;
-  const bgLayers: string[] = [
-    `<rect width="${width}" height="${height}" fill="${p.outerBg}"/>`,
-  ];
-  if (p.kind === 'aurora') {
-    bgLayers.push(
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="url(#ccu-bg)"/>`,
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="url(#ccu-glow-tr)"/>`,
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="url(#ccu-glow-bl)"/>`,
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="none" stroke="${p.cardStroke}" stroke-width="${p.borderWidth}"/>`,
-    );
-  } else if (p.kind === 'telemetry') {
-    bgLayers.push(
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="${p.cardBg}"/>`,
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="url(#ccu-grid)"/>`,
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="none" stroke="${p.cardStroke}" stroke-width="${p.borderWidth}"/>`,
-    );
-  } else {
-    bgLayers.push(
-      `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="${p.cardBg}" stroke="${p.cardStroke}" stroke-width="${p.borderWidth}"/>`,
-    );
-  }
-  return (defs.length ? `<defs>${defs.join('')}</defs>` : '') + bgLayers.join('');
+  return (
+    `<rect width="${width}" height="${height}" fill="${p.outerBg}"/>` +
+    `<rect x="${margin}" y="${margin}" width="${innerW}" height="${innerH}" rx="${p.cardRadius}" fill="${p.cardBg}" stroke="${p.cardStroke}" stroke-width="${p.borderWidth}"/>`
+  );
 }
 
-function renderPill(
+function renderTag(
   x: number,
   y: number,
   text: string,
@@ -329,13 +285,13 @@ function renderPill(
   stroke: string,
   textColor: string,
   font: string,
-  fontSize = 11.5,
-  height = 24,
+  fontSize = 11,
+  height = 22,
 ): { svg: string; width: number } {
-  const w = Math.max(52, Math.ceil(approxWidth(text) * fontSize + 20));
+  const w = Math.max(48, Math.ceil(approxWidth(text) * fontSize + 16));
   const svg =
-    `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w}" height="${height}" rx="${Math.round(height / 2)}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>` +
-    `<text x="${(x + w / 2).toFixed(1)}" y="${(y + height / 2 + fontSize * 0.35).toFixed(1)}" font-family="${font}" font-size="${fontSize}" font-weight="600" text-anchor="middle" fill="${textColor}">${xml(text)}</text>`;
+    `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w}" height="${height}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1"/>` +
+    `<text x="${(x + w / 2).toFixed(1)}" y="${(y + height / 2 + fontSize * 0.35).toFixed(1)}" font-family="${font}" font-size="${fontSize}" font-weight="500" text-anchor="middle" fill="${textColor}">${xml(text)}</text>`;
   return { svg, width: w };
 }
 
@@ -358,25 +314,20 @@ function renderSegmentedBar(
   const parts: string[] = [];
   for (let i = 0; i < nonZero.length; i++) {
     const w = Math.max(2, widths[i]);
-    parts.push(`<rect x="${cursor.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${height}" rx="${Math.round(height / 2)}" fill="${nonZero[i].color}"/>`);
+    parts.push(`<rect x="${cursor.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${height}" rx="2" fill="${nonZero[i].color}"/>`);
     cursor += w + gap;
   }
   return parts.join('');
 }
 
 function renderEmblem(cx: number, cy: number, p: ThemePalette): string {
-  if (p.kind === 'editorial') {
-    return (
-      `<rect x="${cx - 14}" y="${cy - 14}" width="28" height="28" rx="4" fill="none" stroke="${p.cardStroke}" stroke-width="1.8"/>` +
-      `<path d="M ${cx} ${cy - 8} L ${cx + 7} ${cy} L ${cx} ${cy + 8} L ${cx - 7} ${cy} Z" fill="${p.accent}"/>`
-    );
-  }
-  const stroke = p.kind === 'aurora' ? '#5EEAD4' : '#38BDF8';
-  const fill = p.kind === 'aurora' ? '#A78BFA' : '#38BDF8';
+  const stroke = p.kind === 'editorial' ? p.cardStroke : p.strongDivider;
+  const bg = p.kind === 'editorial' ? 'none' : p.cardBg;
   return (
-    `<circle cx="${cx}" cy="${cy}" r="15" fill="${p.panelBg}" stroke="${stroke}" stroke-width="1.4"/>` +
-    `<path d="M ${cx} ${cy - 9} L ${cx + 7.5} ${cy} L ${cx} ${cy + 9} L ${cx - 7.5} ${cy} Z" fill="${fill}" fill-opacity="0.28" stroke="${stroke}" stroke-width="1.3"/>` +
-    `<circle cx="${cx}" cy="${cy}" r="2.2" fill="${stroke}"/>`
+    `<rect x="${cx - 14}" y="${cy - 14}" width="28" height="28" rx="4" fill="${bg}" stroke="${stroke}" stroke-width="1"/>` +
+    `<rect x="${cx - 7}" y="${cy}" width="3.5" height="7" rx="1" fill="${p.textMuted}"/>` +
+    `<rect x="${cx - 1.75}" y="${cy - 4}" width="3.5" height="11" rx="1" fill="${p.textSecondary}"/>` +
+    `<rect x="${cx + 3.5}" y="${cy - 8}" width="3.5" height="15" rx="1" fill="${p.accent}"/>`
   );
 }
 
@@ -451,9 +402,11 @@ function renderPortraitOrEngineering(
 ): string {
   const p = PALETTES[options.theme];
   const isEngineering = options.layout === 'engineering';
+  const isCjk = /^(?:zh|ja|ko)/i.test(locale);
+  const headingWeight = isCjk ? '600' : '500';
   const width = 640;
-  const left = 44;
-  const right = width - 44;
+  const left = 40;
+  const right = width - 40;
   const contentW = right - left;
   const colGap = 16;
   const colW = (contentW - colGap) / 2;
@@ -473,44 +426,38 @@ function renderPortraitOrEngineering(
   };
 
   // 1. Header
-  const scopePillText = isEngineering
+  const scopeText = isEngineering
     ? copy.noSpendBadge
     : profile.yearToDate
       ? `${copy.localBadge} · ${copy.yearToDate}`
       : copy.localBadge;
   const headerTitle = isEngineering ? copy.engineeringTitle : copy.title;
-  let y = 114;
+  let y = 112;
 
   if (p.kind === 'editorial') {
     parts.push(
-      `<text x="${left}" y="92" font-family="${p.displayFont}" font-size="54" font-weight="700" fill="${p.textPrimary}">${profile.year}</text>`,
-      `<text x="${right}" y="64" font-family="${p.monoFont}" font-size="13" font-weight="700" text-anchor="end" letter-spacing="1.2" fill="${p.textPrimary}">${xml(fitText(headerTitle.toUpperCase(), 26))}</text>`,
-      `<text x="${right}" y="86" font-family="${p.monoFont}" font-size="11.5" font-weight="500" text-anchor="end" letter-spacing="0.8" fill="${p.textSecondary}">${xml(fitText(scopePillText.toUpperCase(), 28))}</text>`,
-      `<line x1="${left}" y1="110" x2="${right}" y2="110" stroke="${p.strongDivider}" stroke-width="2.5"/>`,
+      `<text x="${left}" y="88" font-family="${p.displayFont}" font-size="52" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${p.textPrimary}">${profile.year}</text>`,
+      `<text x="${right}" y="62" font-family="${p.bodyFont}" font-size="14" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(fitText(headerTitle, 28))}</text>`,
+      `<text x="${right}" y="82" font-family="${p.monoFont}" font-size="11.5" font-weight="400" text-anchor="end" fill="${p.textSecondary}">${xml(fitText(scopeText, 30))}</text>`,
+      `<line x1="${left}" y1="104" x2="${right}" y2="104" stroke="${p.strongDivider}" stroke-width="2"/>`,
     );
-    y = 126;
+    y = 120;
   } else if (p.kind === 'aurora') {
-    const yearPill = renderPill(left, 42, `${profile.year} · ${fitText(headerTitle, 22)}`, '#1D2752', '#394D8F', '#E0E7FF', p.monoFont, 11.5, 26);
-    const rightPillText = fitText(scopePillText, 22);
-    const rightPillW = Math.max(76, Math.ceil(approxWidth(rightPillText) * 11 + 22));
-    const rightPill = renderPill(right - rightPillW, 42, rightPillText, '#113040', '#2DD4BF', '#99F6E4', p.monoFont, 11, 26);
     parts.push(
-      yearPill.svg,
-      rightPill.svg,
-      `<text x="${left}" y="110" font-family="${p.displayFont}" font-size="32" font-weight="700" fill="url(#ccu-title-grad)">${xml(fitText(isEngineering ? copy.engineeringTagline : copy.tagline, 30))}</text>`,
+      `<text x="${left}" y="58" font-family="${p.monoFont}" font-size="12" font-weight="500" fill="${p.accentText}">${profile.year} · ${xml(fitText(headerTitle, 28))}</text>`,
+      `<text x="${right}" y="58" font-family="${p.monoFont}" font-size="11" font-weight="400" text-anchor="end" fill="${p.textMuted}">${xml(fitText(scopeText, 28))}</text>`,
+      `<text x="${left}" y="96" font-family="${p.displayFont}" font-size="28" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${p.textPrimary}">${xml(fitText(isEngineering ? copy.engineeringTagline : copy.tagline, 32))}</text>`,
+      `<line x1="${left}" y1="112" x2="${right}" y2="112" stroke="${p.divider}" stroke-width="1"/>`,
     );
-    y = 130;
+    y = 128;
   } else {
-    const pillText = fitText(scopePillText.toUpperCase(), 24);
-    const pillW = Math.max(88, Math.ceil(approxWidth(pillText) * 10.5 + 20));
-    const rightPill = renderPill(right - pillW, 48, pillText, '#111B2B', '#273852', '#94A3B8', p.monoFont, 10.5, 25);
     parts.push(
-      `<text x="${left}" y="68" font-family="${p.monoFont}" font-size="22" font-weight="700" fill="${p.accent}">${profile.year}</text>`,
-      `<text x="${left + 68}" y="68" font-family="${p.bodyFont}" font-size="20" font-weight="700" letter-spacing="0.8" fill="${p.textPrimary}">${xml(fitText(headerTitle.toUpperCase(), 24))}</text>`,
-      rightPill.svg,
-      `<line x1="${left}" y1="94" x2="${right}" y2="94" stroke="${p.divider}" stroke-width="1"/>`,
+      `<text x="${left}" y="66" font-family="${p.monoFont}" font-size="22" font-weight="600" fill="${p.accent}">${profile.year}</text>`,
+      `<text x="${left + 64}" y="66" font-family="${p.bodyFont}" font-size="20" font-weight="${headingWeight}" fill="${p.textPrimary}">${xml(fitText(headerTitle, 26))}</text>`,
+      `<text x="${right}" y="64" font-family="${p.monoFont}" font-size="11" font-weight="400" text-anchor="end" fill="${p.textMuted}">${xml(fitText(scopeText, 28))}</text>`,
+      `<line x1="${left}" y1="88" x2="${right}" y2="88" stroke="${p.divider}" stroke-width="1"/>`,
     );
-    y = 112;
+    y = 104;
   }
 
   // 2. Hero KPI Row (2 columns)
@@ -566,27 +513,27 @@ function renderPortraitOrEngineering(
     parts.push(`<line x1="${left + colW + colGap / 2}" y1="${kpiTop + 6}" x2="${left + colW + colGap / 2}" y2="${kpiTop + kpiH - 8}" stroke="${p.divider}" stroke-width="1"/>`);
   }
 
-  const lx = p.kind === 'editorial' ? left : left + 18;
-  const rx = p.kind === 'editorial' ? left + colW + colGap : left + colW + colGap + 18;
-  const leftValSize = approxWidth(leftHeroVal) > 7 ? 36 : 46;
-  const rightValSize = approxWidth(rightHeroVal) > 9 ? 32 : approxWidth(rightHeroVal) > 7 ? 38 : 46;
+  const lx = p.kind === 'editorial' ? left : left + 16;
+  const rx = p.kind === 'editorial' ? left + colW + colGap : left + colW + colGap + 16;
+  const leftValSize = approxWidth(leftHeroVal) > 7 ? 36 : 44;
+  const rightValSize = approxWidth(rightHeroVal) > 9 ? 32 : approxWidth(rightHeroVal) > 7 ? 36 : 44;
 
   parts.push(
-    `<text x="${lx}" y="${kpiTop + 58}" font-family="${p.displayFont}" font-size="${leftValSize}" font-weight="700" fill="${p.textPrimary}">${xml(fitText(leftHeroVal, 11))}</text>`,
-    `<text x="${lx}" y="${kpiTop + 84}" font-family="${p.monoFont}" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="${p.textSecondary}">${xml(fitText(leftHeroLabel.toUpperCase(), 24))}</text>`,
-    renderPill(lx, kpiTop + 98, fitText(leftChipText, 24), p.accentBg, p.accentStroke, p.accentText, p.monoFont, 11, 24).svg,
-    `<text x="${rx}" y="${kpiTop + 58}" font-family="${p.displayFont}" font-size="${rightValSize}" font-weight="700" fill="${rightValColor}">${xml(fitText(rightHeroVal, 13))}</text>`,
-    `<text x="${rx}" y="${kpiTop + 84}" font-family="${p.monoFont}" font-size="11.5" font-weight="600" letter-spacing="0.6" fill="${p.textSecondary}">${xml(fitText(rightHeroLabel.toUpperCase(), 24))}</text>`,
-    `<text x="${rx}" y="${kpiTop + 112}" font-family="${p.bodyFont}" font-size="11.5" fill="${p.textMuted}">${xml(fitText(rightSubNote, 30))}</text>`,
+    `<text x="${lx}" y="${kpiTop + 56}" font-family="${p.displayFont}" font-size="${leftValSize}" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${p.textPrimary}">${xml(fitText(leftHeroVal, 11))}</text>`,
+    `<text x="${lx}" y="${kpiTop + 82}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(leftHeroLabel, 24))}</text>`,
+    renderTag(lx, kpiTop + 96, fitText(leftChipText, 24), p.accentBg, p.accentStroke, p.accentText, p.monoFont, 11, 22).svg,
+    `<text x="${rx}" y="${kpiTop + 56}" font-family="${p.displayFont}" font-size="${rightValSize}" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${rightValColor}">${xml(fitText(rightHeroVal, 13))}</text>`,
+    `<text x="${rx}" y="${kpiTop + 82}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(rightHeroLabel, 24))}</text>`,
+    `<text x="${rx}" y="${kpiTop + 110}" font-family="${p.bodyFont}" font-size="11.5" fill="${p.textMuted}">${xml(fitText(rightSubNote, 30))}</text>`,
   );
-  y = kpiTop + kpiH + 14;
-  drawEditorialRule(y - 7);
+  y = kpiTop + kpiH + 16;
+  drawEditorialRule(y - 8);
 
   // 3. Optional Annual Records Strip (4-cell horizontal telemetry)
   if (options.showRecords) {
     const recTop = y;
-    const recH = 74;
-    const cellGap = 10;
+    const recH = 76;
+    const cellGap = 12;
     const cellW = (contentW - cellGap * 3) / 4;
     const peakDateStr = profile.peakDay ? formatPeakDayShort(profile.peakDay.day, locale) : '';
 
@@ -608,7 +555,7 @@ function renderPortraitOrEngineering(
             sub: copy.tokensProcessed,
           },
       {
-        label: copy.bestStreak,
+        label: capitalizeFirst(copy.bestStreak),
         value: `${profile.longestStreak}d`,
         sub: profile.multiToolDays !== null && profile.multiToolDays > 0
           ? `${profile.multiToolDays} ${copy.sameDayShort}`
@@ -638,24 +585,24 @@ function renderPortraitOrEngineering(
       } else {
         drawPanel(cx, recTop, cellW, recH);
       }
-      const tx = p.kind === 'editorial' ? cx + 4 : cx + 11;
+      const tx = p.kind === 'editorial' ? cx + 4 : cx + 12;
       const valColor = cell.accent ? p.accent : p.textPrimary;
       const valSize = approxWidth(cell.value) > 7 ? 17 : 20;
       parts.push(
-        `<text x="${tx.toFixed(1)}" y="${recTop + 20}" font-family="${p.monoFont}" font-size="9.5" font-weight="700" letter-spacing="0.5" fill="${p.textMuted}">${xml(fitText(cell.label.toUpperCase(), 15))}</text>`,
-        `<text x="${tx.toFixed(1)}" y="${recTop + 45}" font-family="${p.displayFont}" font-size="${valSize}" font-weight="700" fill="${valColor}">${xml(fitText(cell.value, 10))}</text>`,
-        `<text x="${tx.toFixed(1)}" y="${recTop + 63}" font-family="${p.bodyFont}" font-size="10.5" fill="${p.textSecondary}">${xml(fitText(cell.sub, 18))}</text>`,
+        `<text x="${tx.toFixed(1)}" y="${recTop + 21}" font-family="${p.bodyFont}" font-size="11" font-weight="${headingWeight}" fill="${p.textMuted}">${xml(fitText(cell.label, 16))}</text>`,
+        `<text x="${tx.toFixed(1)}" y="${recTop + 46}" font-family="${p.displayFont}" font-size="${valSize}" font-weight="600" fill="${valColor}">${xml(fitText(cell.value, 10))}</text>`,
+        `<text x="${tx.toFixed(1)}" y="${recTop + 64}" font-family="${p.bodyFont}" font-size="10.5" fill="${p.textSecondary}">${xml(fitText(cell.sub, 18))}</text>`,
       );
     }
-    y = recTop + recH + 14;
-    drawEditorialRule(y - 7);
+    y = recTop + recH + 16;
+    drawEditorialRule(y - 8);
   }
 
   // 4. Rhythm Panel (12-Month Bars + Optional Mon-Sun Weekday Cadence)
   const rhythmTop = y;
-  const rhythmH = 186;
+  const rhythmH = 184;
   drawPanel(left, rhythmTop, contentW, rhythmH);
-  const rhythmPad = p.kind === 'editorial' ? 2 : 18;
+  const rhythmPad = p.kind === 'editorial' ? 2 : 16;
   const rLeft = left + rhythmPad;
   const rRight = right - rhythmPad;
   const rInnerW = rRight - rLeft;
@@ -664,12 +611,10 @@ function renderPortraitOrEngineering(
   const monthAreaW = showWeekday ? Math.floor(rInnerW * 0.625) : rInnerW;
   const monthAreaRight = rLeft + monthAreaW;
   const showPeaks = options.showPeakMonths && profile.peakMonths.length > 0;
-  const isCjk = /^(?:zh|ja|ko)/i.test(locale);
   const peakLabel = showPeaks
-    ? `${isCjk ? formatPeakMonths(profile.peakMonths, locale) : formatPeakMonths(profile.peakMonths, locale).toUpperCase()} · ${profile.peakMonthDays}d`
+    ? `${formatPeakMonths(profile.peakMonths, locale)} · ${profile.peakMonthDays}d`
     : '';
-  const peakPillW = showPeaks ? Math.max(66, Math.ceil(approxWidth(peakLabel) * 10.5 + 18)) : 0;
-  const peakPillX = showPeaks ? Math.max(rLeft + 88, monthAreaRight - peakPillW) : monthAreaRight;
+  const peakTextW = showPeaks ? Math.max(56, Math.ceil(approxWidth(peakLabel) * 11 + 8)) : 0;
 
   const rhythmTitleBits: string[] = options.showRecords
     ? [copy.rhythm]
@@ -677,17 +622,17 @@ function renderPortraitOrEngineering(
   if (!options.showRecords && profile.longestStreak >= 2) {
     rhythmTitleBits.push(`${profile.longestStreak}d ${copy.bestStreak}`);
   }
-  const availTitlePx = showPeaks ? Math.max(72, peakPillX - rLeft - 10) : monthAreaW;
-  const maxRhythmTitleChars = Math.max(10, Math.floor(availTitlePx / 11.2));
+  const availTitlePx = showPeaks ? Math.max(72, monthAreaW - peakTextW - 8) : monthAreaW;
+  const maxRhythmTitleChars = Math.max(10, Math.floor(availTitlePx / 10.5));
   parts.push(
-    `<text x="${rLeft}" y="${rhythmTop + 27}" font-family="${p.monoFont}" font-size="11.5" font-weight="700" letter-spacing="0.6" fill="${p.textSecondary}">${xml(fitText(rhythmTitleBits.join(' · ').toUpperCase(), maxRhythmTitleChars))}</text>`,
+    `<text x="${rLeft}" y="${rhythmTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(rhythmTitleBits.join(' · '), maxRhythmTitleChars))}</text>`,
   );
 
   const ticks = monthTicks(locale);
   const maxBarVal = Math.max(1, ...profile.monthlyActiveDays);
   const peakSet = new Set(showPeaks ? profile.peakMonths : []);
-  const chartBaseY = rhythmTop + 146;
-  const chartMaxH = 86;
+  const chartBaseY = rhythmTop + 144;
+  const chartMaxH = 84;
   const barSlot = monthAreaW / 12;
   const barW = Math.min(26, Math.max(11, Math.floor(barSlot * 0.56)));
 
@@ -699,23 +644,13 @@ function renderPortraitOrEngineering(
     const by = chartBaseY - bh;
     const fill = val === 0 ? p.divider : isPeak ? p.barPeak : p.barIdle;
     parts.push(
-      `<rect x="${bx.toFixed(1)}" y="${by}" width="${barW}" height="${bh}" rx="${Math.min(5, Math.floor(barW / 3))}" fill="${fill}"${val === 0 ? ' fill-opacity="0.45"' : ''}/>`,
-      `<text x="${(bx + barW / 2).toFixed(1)}" y="${chartBaseY + 20}" font-family="${p.monoFont}" font-size="10.5" font-weight="${isPeak ? '700' : '500'}" text-anchor="middle" fill="${isPeak ? p.accent : p.textMuted}">${xml(ticks[i])}</text>`,
+      `<rect x="${bx.toFixed(1)}" y="${by}" width="${barW}" height="${bh}" rx="2" fill="${fill}"${val === 0 ? ' fill-opacity="0.45"' : ''}/>`,
+      `<text x="${(bx + barW / 2).toFixed(1)}" y="${chartBaseY + 20}" font-family="${p.monoFont}" font-size="10.5" font-weight="${isPeak ? '600' : '400'}" text-anchor="middle" fill="${isPeak ? p.accentText : p.textMuted}">${xml(ticks[i])}</text>`,
     );
   }
   if (showPeaks) {
     parts.push(
-      renderPill(
-        peakPillX,
-        rhythmTop + 12,
-        peakLabel,
-        p.kind === 'editorial' ? '#FBF9F4' : p.accentBg,
-        p.kind === 'editorial' ? p.accent : p.accentStroke,
-        p.kind === 'editorial' ? p.accent : p.accentText,
-        p.monoFont,
-        10.5,
-        21,
-      ).svg,
+      `<text x="${monthAreaRight}" y="${rhythmTop + 26}" font-family="${p.monoFont}" font-size="11" font-weight="500" text-anchor="end" fill="${p.accentText}">${xml(peakLabel)}</text>`,
     );
   }
 
@@ -725,15 +660,15 @@ function renderPortraitOrEngineering(
     const wkW = rRight - wkLeft;
     parts.push(
       `<line x1="${divX}" y1="${rhythmTop + 16}" x2="${divX}" y2="${rhythmTop + rhythmH - 16}" stroke="${p.divider}" stroke-width="1"/>`,
-      `<text x="${wkLeft}" y="${rhythmTop + 27}" font-family="${p.monoFont}" font-size="11" font-weight="700" letter-spacing="0.6" fill="${p.textSecondary}">${xml(fitText(copy.weekdayPattern.toUpperCase(), 18))}</text>`,
+      `<text x="${wkLeft}" y="${rhythmTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.weekdayPattern, 20))}</text>`,
     );
     const wkTicks = weekdayTicks(locale);
     const maxWk = Math.max(1, ...profile.weekdayActiveDays);
     const tiedCount = profile.weekdayActiveDays.filter(v => v === maxWk && v > 0).length;
     const wkSlot = wkW / 7;
     const wkBarW = Math.min(14, Math.max(8, Math.floor(wkSlot * 0.56)));
-    const wkBaseY = rhythmTop + 132;
-    const wkMaxH = 74;
+    const wkBaseY = rhythmTop + 130;
+    const wkMaxH = 72;
     for (let d = 0; d < 7; d++) {
       const val = profile.weekdayActiveDays[d] ?? 0;
       const isTop = val > 0 && val === maxWk && tiedCount <= 4;
@@ -744,52 +679,52 @@ function renderPortraitOrEngineering(
       const fill = val === 0 ? p.divider : isTop ? p.barPeak : p.barIdle;
       const opacityAttr = val === 0 ? ' fill-opacity="0.4"' : isWeekend && !isTop ? ' fill-opacity="0.65"' : '';
       parts.push(
-        `<rect x="${bx.toFixed(1)}" y="${by}" width="${wkBarW}" height="${bh}" rx="3" fill="${fill}"${opacityAttr}/>`,
-        `<text x="${(bx + wkBarW / 2).toFixed(1)}" y="${wkBaseY + 18}" font-family="${p.monoFont}" font-size="10" font-weight="${isTop ? '700' : '500'}" text-anchor="middle" fill="${isTop ? p.accent : p.textMuted}">${xml(wkTicks[d])}</text>`,
+        `<rect x="${bx.toFixed(1)}" y="${by}" width="${wkBarW}" height="${bh}" rx="2" fill="${fill}"${opacityAttr}/>`,
+        `<text x="${(bx + wkBarW / 2).toFixed(1)}" y="${wkBaseY + 18}" font-family="${p.monoFont}" font-size="10" font-weight="${isTop ? '600' : '400'}" text-anchor="middle" fill="${isTop ? p.accentText : p.textMuted}">${xml(wkTicks[d])}</text>`,
       );
     }
     const splitCaption = `${copy.weekdayShort} ${profile.weekdaySharePercent}% · ${copy.weekendShort} ${profile.weekendSharePercent}%`;
     parts.push(
-      `<text x="${wkLeft}" y="${rhythmTop + 172}" font-family="${p.monoFont}" font-size="10" fill="${p.textSecondary}">${xml(fitText(splitCaption, 24))}</text>`,
+      `<text x="${wkLeft}" y="${rhythmTop + 170}" font-family="${p.monoFont}" font-size="10" fill="${p.textSecondary}">${xml(fitText(splitCaption, 24))}</text>`,
     );
   }
-  y = rhythmTop + rhythmH + 14;
-  drawEditorialRule(y - 7);
+  y = rhythmTop + rhythmH + 16;
+  drawEditorialRule(y - 8);
 
   // 5. Optional Full-Width Three-Provider Scorecard
   const showTools = options.showToolsAndModels && profile.providers.length > 0;
   if (showTools) {
     const scoreTop = y;
     const rows = profile.providers.slice(0, 3);
-    const scoreH = 66 + rows.length * 30;
+    const scoreH = 64 + rows.length * 30;
     drawPanel(left, scoreTop, contentW, scoreH);
-    const sPad = p.kind === 'editorial' ? 2 : 18;
+    const sPad = p.kind === 'editorial' ? 2 : 16;
     const sLeft = left + sPad;
     const sRight = right - sPad;
     const sInnerW = sRight - sLeft;
 
     const showLastEst = !isEngineering && showEst;
     const colLastX = sRight;
-    const colCacheX = sRight - 114;
-    const colDaysX = sRight - 176;
-    const colTokX = sRight - 234;
+    const colCacheX = sRight - 112;
+    const colDaysX = sRight - 172;
+    const colTokX = sRight - 232;
 
     parts.push(
-      `<text x="${sLeft}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="11.5" font-weight="700" letter-spacing="0.7" fill="${p.textSecondary}">${xml(fitText(copy.providerScorecard.toUpperCase(), 24))}</text>`,
-      `<text x="${colTokX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">${xml(fitText('TOKENS', 10))}</text>`,
-      `<text x="${colDaysX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">${xml(fitText(copy.daysShort.toUpperCase(), 8))}</text>`,
-      `<text x="${colCacheX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">${xml(fitText(copy.cacheShort.toUpperCase(), 8))}</text>`,
-      `<text x="${colLastX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">${xml(fitText((showLastEst ? copy.estShort : copy.sessionsLabel).toUpperCase(), 12))}</text>`,
+      `<text x="${sLeft}" y="${scoreTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.providerScorecard, 24))}</text>`,
+      `<text x="${colTokX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">Tokens</text>`,
+      `<text x="${colDaysX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.daysShort), 8))}</text>`,
+      `<text x="${colCacheX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.cacheShort), 8))}</text>`,
+      `<text x="${colLastX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(showLastEst ? copy.estShort : copy.sessionsLabel), 12))}</text>`,
       renderSegmentedBar(
         sLeft,
-        scoreTop + 37,
+        scoreTop + 36,
         sInnerW,
-        10,
+        8,
         rows.map(pr => ({ color: p.providerColors[pr.provider], share: pr.sharePercent })),
       ),
     );
 
-    let ry = scoreTop + 72;
+    let ry = scoreTop + 70;
     for (const pr of rows) {
       const tokText = `${formatAnnualTokens(pr.processedTokens)} (${pr.sharePercent}%)`;
       const daysText = `${pr.activeDays}d`;
@@ -799,17 +734,17 @@ function renderPortraitOrEngineering(
         : (pr.sessions !== null && pr.sessions > 0 ? formatExactCount(pr.sessions, locale) : '—');
       const lastColor = showLastEst && pr.estimateUSD !== null ? p.estimateColor : p.textSecondary;
       parts.push(
-        `<circle cx="${sLeft + 5}" cy="${ry - 4}" r="4.5" fill="${p.providerColors[pr.provider]}"/>`,
-        `<text x="${sLeft + 16}" y="${ry}" font-family="${p.bodyFont}" font-size="13" font-weight="600" fill="${p.textPrimary}">${xml(providerDisplayName(pr.provider))}</text>`,
-        `<text x="${colTokX}" y="${ry}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(tokText)}</text>`,
+        `<circle cx="${sLeft + 4.5}" cy="${ry - 4}" r="4" fill="${p.providerColors[pr.provider]}"/>`,
+        `<text x="${sLeft + 15}" y="${ry}" font-family="${p.bodyFont}" font-size="13" font-weight="500" fill="${p.textPrimary}">${xml(providerDisplayName(pr.provider))}</text>`,
+        `<text x="${colTokX}" y="${ry}" font-family="${p.monoFont}" font-size="12" font-weight="500" text-anchor="end" fill="${p.textPrimary}">${xml(tokText)}</text>`,
         `<text x="${colDaysX}" y="${ry}" font-family="${p.monoFont}" font-size="12" text-anchor="end" fill="${p.textSecondary}">${xml(daysText)}</text>`,
-        `<text x="${colCacheX}" y="${ry}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${pr.cacheHitRate !== null && pr.cacheHitRate >= 0.8 ? p.accent : p.textSecondary}">${xml(cacheText)}</text>`,
-        `<text x="${colLastX}" y="${ry}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${lastColor}">${xml(fitText(lastText, 13))}</text>`,
+        `<text x="${colCacheX}" y="${ry}" font-family="${p.monoFont}" font-size="12" font-weight="500" text-anchor="end" fill="${p.textSecondary}">${xml(cacheText)}</text>`,
+        `<text x="${colLastX}" y="${ry}" font-family="${p.monoFont}" font-size="12" font-weight="500" text-anchor="end" fill="${lastColor}">${xml(fitText(lastText, 13))}</text>`,
       );
       ry += 30;
     }
-    y = scoreTop + scoreH + 14;
-    drawEditorialRule(y - 7);
+    y = scoreTop + scoreH + 16;
+    drawEditorialRule(y - 8);
   }
 
   // 6. Deep Dive Row (Model Roster + Workflow & Agent Depth — 2-col, 1-col, or omitted)
@@ -820,27 +755,27 @@ function renderPortraitOrEngineering(
   if (showModelsCard || showDepthCard) {
     const deepTop = y;
     const bothCards = showModelsCard && showDepthCard;
-    const deepH = bothCards ? 206 : showDepthCard ? 168 : 48 + modelRows.length * 42;
-    const pad = p.kind === 'editorial' ? 4 : 18;
+    const deepH = bothCards ? 204 : showDepthCard ? 168 : 48 + modelRows.length * 42;
+    const pad = p.kind === 'editorial' ? 4 : 16;
 
     const renderModelsInto = (boxX: number, boxW: number) => {
       const mx = boxX + pad;
       const mRight = boxX + boxW - (p.kind === 'editorial' && bothCards ? 12 : pad);
       const heading = profile.modelShifts.length > 0 && !profile.modelRoster.length ? copy.modelJourney : copy.topModels;
       parts.push(
-        `<text x="${mx}" y="${deepTop + 26}" font-family="${p.monoFont}" font-size="11.5" font-weight="700" letter-spacing="0.7" fill="${p.textSecondary}">${xml(fitText(heading.toUpperCase(), 24))}</text>`,
+        `<text x="${mx}" y="${deepTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(heading, 24))}</text>`,
       );
       const pitch = bothCards ? 52 : 40;
       let my = deepTop + 56;
       for (const row of modelRows) {
         parts.push(
-          `<circle cx="${mx + 5}" cy="${my - 4}" r="4.5" fill="${p.providerColors[row.provider]}"/>`,
-          `<text x="${mx + 16}" y="${my}" font-family="${p.bodyFont}" font-size="12.5" font-weight="600" fill="${p.textSecondary}">${xml(providerDisplayName(row.provider))}</text>`,
-          `<text x="${mRight}" y="${my}" font-family="${p.monoFont}" font-size="12.5" font-weight="700" text-anchor="end" fill="${p.textPrimary}">${xml(fitText(row.primary, bothCards ? 18 : 30))}</text>`,
+          `<circle cx="${mx + 4.5}" cy="${my - 4}" r="4" fill="${p.providerColors[row.provider]}"/>`,
+          `<text x="${mx + 15}" y="${my}" font-family="${p.bodyFont}" font-size="12.5" font-weight="500" fill="${p.textSecondary}">${xml(providerDisplayName(row.provider))}</text>`,
+          `<text x="${mRight}" y="${my}" font-family="${p.monoFont}" font-size="12.5" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(fitText(row.primary, bothCards ? 18 : 30))}</text>`,
         );
         if (row.sub) {
           parts.push(
-            `<text x="${mRight}" y="${my + 16}" font-family="${p.monoFont}" font-size="10.5" text-anchor="end" fill="${row.isShift ? p.accent : p.textMuted}">${xml(fitText(row.sub, bothCards ? 28 : 48))}</text>`,
+            `<text x="${mRight}" y="${my + 16}" font-family="${p.monoFont}" font-size="10.5" text-anchor="end" fill="${row.isShift ? p.accentText : p.textMuted}">${xml(fitText(row.sub, bothCards ? 28 : 48))}</text>`,
           );
         }
         my += pitch;
@@ -852,7 +787,7 @@ function renderPortraitOrEngineering(
       const dRight = boxX + boxW - pad;
       const dInnerW = dRight - dx;
       parts.push(
-        `<text x="${dx}" y="${deepTop + 26}" font-family="${p.monoFont}" font-size="11.5" font-weight="700" letter-spacing="0.7" fill="${p.textSecondary}">${xml(fitText(copy.workflowDepth.toUpperCase(), 24))}</text>`,
+        `<text x="${dx}" y="${deepTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.workflowDepth, 24))}</text>`,
       );
 
       const compRaw = [
@@ -871,20 +806,20 @@ function renderPortraitOrEngineering(
         const rightSubW = dRight - rightSubX;
 
         parts.push(
-          renderSegmentedBar(dx, deepTop + 40, leftSubW, 9, compRaw.map(c => ({ color: c.color, share: (c.val / compSum) * 100 }))),
+          renderSegmentedBar(dx, deepTop + 40, leftSubW, 8, compRaw.map(c => ({ color: c.color, share: (c.val / compSum) * 100 }))),
         );
         let cy = deepTop + 68;
         for (const item of compRaw.slice(0, 3)) {
           const pctStr = formatSharePct(item.val, compSum);
           parts.push(
-            `<circle cx="${dx + 4}" cy="${cy - 4}" r="3.8" fill="${item.color}"/>`,
+            `<circle cx="${dx + 4}" cy="${cy - 4}" r="3.5" fill="${item.color}"/>`,
             `<text x="${dx + 14}" y="${cy}" font-family="${p.bodyFont}" font-size="12" fill="${p.textSecondary}">${xml(fitText(item.label, 14))}</text>`,
-            `<text x="${splitX}" y="${cy}" font-family="${p.monoFont}" font-size="11.5" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${formatAnnualTokens(item.val)} · ${xml(pctStr)}</text>`,
+            `<text x="${splitX}" y="${cy}" font-family="${p.monoFont}" font-size="11.5" font-weight="500" text-anchor="end" fill="${p.textPrimary}">${formatAnnualTokens(item.val)} · ${xml(pctStr)}</text>`,
           );
           cy += 23;
         }
         if (agentLines[0]) {
-          parts.push(`<text x="${dx}" y="${deepTop + 148}" font-family="${p.monoFont}" font-size="11" fill="${p.accent}">${xml(fitText(agentLines[0], 34))}</text>`);
+          parts.push(`<text x="${dx}" y="${deepTop + 148}" font-family="${p.monoFont}" font-size="11" font-weight="500" fill="${p.textPrimary}">${xml(fitText(agentLines[0], 34))}</text>`);
         }
 
         parts.push(`<line x1="${splitX + 12}" y1="${deepTop + 36}" x2="${splitX + 12}" y2="${deepTop + deepH - 16}" stroke="${p.divider}" stroke-width="1"/>`);
@@ -894,9 +829,9 @@ function renderPortraitOrEngineering(
             const barMaxW = Math.max(40, rightSubW - 92);
             const effW = Math.max(4, Math.round((eff.sharePercent / 100) * barMaxW));
             parts.push(
-              `<text x="${rightSubX}" y="${ey}" font-family="${p.monoFont}" font-size="11" font-weight="600" fill="${p.textPrimary}">${xml(eff.key.toUpperCase())}</text>`,
-              `<rect x="${rightSubX + 50}" y="${ey - 8}" width="${barMaxW}" height="7" rx="3.5" fill="${p.divider}"/>`,
-              `<rect x="${rightSubX + 50}" y="${ey - 8}" width="${effW}" height="7" rx="3.5" fill="${p.accent}"/>`,
+              `<text x="${rightSubX}" y="${ey}" font-family="${p.monoFont}" font-size="11" font-weight="500" fill="${p.textPrimary}">${xml(eff.key.toUpperCase())}</text>`,
+              `<rect x="${rightSubX + 50}" y="${ey - 7}" width="${barMaxW}" height="6" rx="2" fill="${p.divider}"/>`,
+              `<rect x="${rightSubX + 50}" y="${ey - 7}" width="${effW}" height="6" rx="2" fill="${p.accent}"/>`,
               `<text x="${dRight}" y="${ey}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${p.textSecondary}">${eff.sharePercent}%</text>`,
             );
             ey += 22;
@@ -908,27 +843,27 @@ function renderPortraitOrEngineering(
         return;
       }
 
-      // Half-width card layout (h = 206)
+      // Half-width card layout (h = 204)
       parts.push(
-        renderSegmentedBar(dx, deepTop + 37, dInnerW, 8, compRaw.map(c => ({ color: c.color, share: (c.val / compSum) * 100 }))),
+        renderSegmentedBar(dx, deepTop + 38, dInnerW, 7, compRaw.map(c => ({ color: c.color, share: (c.val / compSum) * 100 }))),
       );
       const compSummary = compRaw
         .map(c => `${c.label} ${formatSharePct(c.val, compSum)}`)
         .join(' · ');
       parts.push(
         `<text x="${dx}" y="${deepTop + 58}" font-family="${p.monoFont}" font-size="10" fill="${p.textSecondary}">${xml(fitText(compSummary, 34))}</text>`,
-        `<line x1="${dx}" y1="${deepTop + 67}" x2="${dRight}" y2="${deepTop + 67}" stroke="${p.divider}" stroke-width="1"/>`,
+        `<line x1="${dx}" y1="${deepTop + 68}" x2="${dRight}" y2="${deepTop + 68}" stroke="${p.divider}" stroke-width="1"/>`,
       );
 
       if (profile.codexEfforts.length > 0) {
-        let ey = deepTop + 86;
+        let ey = deepTop + 88;
         const barMaxW = Math.max(40, dInnerW - 88);
         for (const eff of profile.codexEfforts.slice(0, 4)) {
           const effW = Math.max(4, Math.round((eff.sharePercent / 100) * barMaxW));
           parts.push(
-            `<text x="${dx}" y="${ey}" font-family="${p.monoFont}" font-size="10.5" font-weight="600" fill="${p.textPrimary}">${xml(eff.key.toUpperCase())}</text>`,
-            `<rect x="${dx + 46}" y="${ey - 8}" width="${barMaxW}" height="7" rx="3.5" fill="${p.divider}"/>`,
-            `<rect x="${dx + 46}" y="${ey - 8}" width="${effW}" height="7" rx="3.5" fill="${p.accent}"/>`,
+            `<text x="${dx}" y="${ey}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" fill="${p.textPrimary}">${xml(eff.key.toUpperCase())}</text>`,
+            `<rect x="${dx + 46}" y="${ey - 7}" width="${barMaxW}" height="6" rx="2" fill="${p.divider}"/>`,
+            `<rect x="${dx + 46}" y="${ey - 7}" width="${effW}" height="6" rx="2" fill="${p.accent}"/>`,
             `<text x="${dRight}" y="${ey}" font-family="${p.monoFont}" font-size="10.5" text-anchor="end" fill="${p.textSecondary}">${eff.sharePercent}%</text>`,
           );
           ey += 19;
@@ -940,7 +875,7 @@ function renderPortraitOrEngineering(
           parts.push(
             `<circle cx="${dx + 4}" cy="${cy - 4}" r="3.5" fill="${item.color}"/>`,
             `<text x="${dx + 14}" y="${cy}" font-family="${p.bodyFont}" font-size="11.5" fill="${p.textSecondary}">${xml(fitText(item.label, 14))}</text>`,
-            `<text x="${dRight}" y="${cy}" font-family="${p.monoFont}" font-size="11.5" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${formatAnnualTokens(item.val)}</text>`,
+            `<text x="${dRight}" y="${cy}" font-family="${p.monoFont}" font-size="11.5" font-weight="500" text-anchor="end" fill="${p.textPrimary}">${formatAnnualTokens(item.val)}</text>`,
           );
           cy += 22;
         }
@@ -948,7 +883,7 @@ function renderPortraitOrEngineering(
 
       if (agentLines[0]) {
         parts.push(
-          `<text x="${dx}" y="${deepTop + 170}" font-family="${p.monoFont}" font-size="10.5" font-weight="600" fill="${p.accent}">${xml(fitText(agentLines[0], 33))}</text>`,
+          `<text x="${dx}" y="${deepTop + 170}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" fill="${p.textPrimary}">${xml(fitText(agentLines[0], 33))}</text>`,
         );
       }
       if (agentLines[1]) {
@@ -975,65 +910,64 @@ function renderPortraitOrEngineering(
       renderDepthInto(left, contentW, true);
     }
 
-    y = deepTop + deepH + 14;
-    drawEditorialRule(y - 7);
+    y = deepTop + deepH + 16;
+    drawEditorialRule(y - 8);
   }
 
   // 7. Pattern Archetype + Milestones Banner
   const badgeTop = y;
-  const badgeH = 74;
-  const badgeStroke = p.kind === 'aurora' ? 'url(#ccu-badge-stroke)' : p.panelStroke;
+  const badgeH = 72;
   if (p.kind === 'editorial') {
     parts.push(
-      `<rect x="${left}" y="${badgeTop + 8}" width="${contentW}" height="${badgeH - 12}" rx="6" fill="none" stroke="${p.cardStroke}" stroke-width="1.6"/>`,
+      `<rect x="${left}" y="${badgeTop + 4}" width="${contentW}" height="${badgeH - 8}" rx="${p.panelRadius}" fill="none" stroke="${p.cardStroke}" stroke-width="1.2"/>`,
     );
   } else {
     parts.push(
-      `<rect x="${left}" y="${badgeTop}" width="${contentW}" height="${badgeH}" rx="${p.panelRadius}" fill="${p.panelBg}" fill-opacity="${p.panelOpacity}" stroke="${badgeStroke}" stroke-width="${p.kind === 'aurora' ? '1.6' : '1'}"/>`,
+      `<rect x="${left}" y="${badgeTop}" width="${contentW}" height="${badgeH}" rx="${p.panelRadius}" fill="${p.panelBg}" fill-opacity="${p.panelOpacity}" stroke="${p.panelStroke}" stroke-width="1"/>`,
     );
   }
-  const emblemX = left + 34;
-  const emblemY = badgeTop + (p.kind === 'editorial' ? 39 : 37);
+  const emblemX = left + 30;
+  const emblemY = badgeTop + 36;
   parts.push(renderEmblem(emblemX, emblemY, p));
 
-  const titleX = left + 62;
+  const titleX = left + 56;
   const showMilestones = options.showMilestones && profile.milestonesCount > 0;
   const milestoneText = `${profile.milestonesCount} ${copy.milestones}`;
-  const milestoneW = showMilestones ? Math.max(76, Math.ceil(approxWidth(milestoneText) * 11 + 22)) : 0;
-  const maxPatternChars = showMilestones ? 26 : 38;
+  const milestoneW = showMilestones ? Math.max(72, Math.ceil(approxWidth(milestoneText) * 11 + 18)) : 0;
+  const maxPatternChars = showMilestones ? 28 : 40;
   const patternName = archetypeTitle(profile.archetype, copy);
   const patternSub = archetypeSubtitle(profile, copy, showTools);
 
   parts.push(
-    `<text x="${titleX}" y="${emblemY - 4}" font-family="${p.monoFont}" font-size="14.5" font-weight="700" letter-spacing="0.6" fill="${p.textPrimary}">${xml(fitText(patternName.toUpperCase(), maxPatternChars))}</text>`,
-    `<text x="${titleX}" y="${emblemY + 16}" font-family="${p.bodyFont}" font-size="12" fill="${p.textSecondary}">${xml(fitText(patternSub, maxPatternChars + 10))}</text>`,
+    `<text x="${titleX}" y="${emblemY - 4}" font-family="${p.bodyFont}" font-size="14.5" font-weight="600" fill="${p.textPrimary}">${xml(fitText(patternName, maxPatternChars))}</text>`,
+    `<text x="${titleX}" y="${emblemY + 15}" font-family="${p.bodyFont}" font-size="12" fill="${p.textSecondary}">${xml(fitText(patternSub, maxPatternChars + 10))}</text>`,
   );
   if (showMilestones) {
     parts.push(
-      renderPill(
-        right - milestoneW - 14,
-        emblemY - 12,
+      renderTag(
+        right - milestoneW - 16,
+        emblemY - 11,
         fitText(milestoneText, 18),
-        p.accentBg,
-        p.accentStroke,
-        p.accentText,
+        p.kind === 'editorial' ? p.panelBg : p.cardBg,
+        p.kind === 'editorial' ? p.panelStroke : p.strongDivider,
+        p.textSecondary,
         p.monoFont,
         11,
-        24,
+        22,
       ).svg,
     );
   }
 
   // 8. Footer (Attribution + Coverage Note)
   const footerDividerY = badgeTop + badgeH + 16;
-  const footerY = footerDividerY + 22;
-  const height = footerY + 34;
+  const footerY = footerDividerY + 24;
+  const height = footerY + 32;
   parts.push(`<line x1="${left}" y1="${footerDividerY}" x2="${right}" y2="${footerDividerY}" stroke="${p.divider}" stroke-width="1"/>`);
   const leftFooter = options.showAttribution ? copy.creditLine : copy.local;
   const rightFooter = profile.coverage === 'partial' ? copy.partial : copy.localShort;
   parts.push(
     `<text x="${left}" y="${footerY}" font-family="${p.bodyFont}" font-size="11.5" fill="${p.textMuted}">${xml(fitText(leftFooter, 52))}</text>`,
-    `<text x="${right}" y="${footerY}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${profile.coverage === 'partial' ? p.accent : p.textMuted}">${xml(fitText(rightFooter, 24))}</text>`,
+    `<text x="${right}" y="${footerY}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${p.textMuted}">${xml(fitText(rightFooter, 24))}</text>`,
   );
 
   const desc = [
@@ -1060,6 +994,8 @@ function renderGitHubBanner(
   locale: string,
 ): string {
   const p = PALETTES[options.theme];
+  const isCjk = /^(?:zh|ja|ko)/i.test(locale);
+  const headingWeight = isCjk ? '600' : '500';
   const width = 1040;
   const height = 600;
   const left = 40;
@@ -1068,26 +1004,25 @@ function renderGitHubBanner(
 
   // Header strip
   const patternName = archetypeTitle(profile.archetype, copy);
-  const patternPillText = fitText(patternName.toUpperCase(), 24);
-  const patternPillW = Math.max(96, Math.ceil(approxWidth(patternPillText) * 11 + 24));
+  const patternTagText = fitText(patternName, 26);
+  const patternTagW = Math.max(88, Math.ceil(approxWidth(patternTagText) * 11 + 18));
   const scopeText = profile.yearToDate ? `${copy.localBadge} · ${copy.yearToDate}` : copy.localBadge;
-  const scopeW = Math.max(78, Math.ceil(approxWidth(scopeText) * 10.5 + 20));
 
   parts.push(
-    `<text x="${left}" y="66" font-family="${p.displayFont}" font-size="30" font-weight="700" fill="${p.kind === 'aurora' ? 'url(#ccu-title-grad)' : p.accent}">${profile.year}</text>`,
-    `<text x="${left + 86}" y="65" font-family="${p.bodyFont}" font-size="22" font-weight="700" fill="${p.textPrimary}">${xml(fitText(copy.title, 28))}</text>`,
-    renderPill(right - patternPillW, 43, patternPillText, p.accentBg, p.accentStroke, p.accentText, p.monoFont, 11, 26).svg,
-    renderPill(right - patternPillW - scopeW - 10, 43, fitText(scopeText, 22), p.panelBg, p.panelStroke, p.textSecondary, p.monoFont, 10.5, 26).svg,
-    `<line x1="${left}" y1="86" x2="${right}" y2="86" stroke="${p.kind === 'editorial' ? p.strongDivider : p.divider}" stroke-width="${p.kind === 'editorial' ? '2' : '1'}"/>`,
+    `<text x="${left}" y="66" font-family="${p.displayFont}" font-size="28" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${p.accent}">${profile.year}</text>`,
+    `<text x="${left + 80}" y="65" font-family="${p.bodyFont}" font-size="22" font-weight="${headingWeight}" fill="${p.textPrimary}">${xml(fitText(copy.title, 28))}</text>`,
+    renderTag(right - patternTagW, 44, patternTagText, p.accentBg, p.accentStroke, p.accentText, p.monoFont, 11, 24).svg,
+    `<text x="${right - patternTagW - 14}" y="60" font-family="${p.monoFont}" font-size="11" font-weight="400" text-anchor="end" fill="${p.textMuted}">${xml(fitText(scopeText, 24))}</text>`,
+    `<line x1="${left}" y1="88" x2="${right}" y2="88" stroke="${p.kind === 'editorial' ? p.strongDivider : p.divider}" stroke-width="${p.kind === 'editorial' ? '2' : '1'}"/>`,
   );
 
-  // Left column (x: 40..396, width: 356) & Right column (x: 414..1000, width: 586)
-  const colTop = 102;
+  // Left column (x: 40..396, width: 356) & Right column (x: 412..1000, width: 588)
+  const colTop = 104;
   const leftW = 356;
-  const rightX = left + leftW + 18;
+  const rightX = left + leftW + 16;
   const rightW = right - rightX;
-  const topRowH = 224;
-  const bottomRowTop = colTop + topRowH + 14;
+  const topRowH = 220;
+  const bottomRowTop = colTop + topRowH + 16;
   const bottomRowH = 196;
 
   // Left Card 1: Hero Token + Cache + 2x2 Records/Estimate Grid
@@ -1096,12 +1031,12 @@ function renderGitHubBanner(
   );
   const tokStr = formatAnnualTokens(profile.totalProcessedTokens);
   parts.push(
-    `<text x="${left + 20}" y="${colTop + 52}" font-family="${p.displayFont}" font-size="42" font-weight="700" fill="${p.textPrimary}">${xml(tokStr)}</text>`,
-    `<text x="${left + 20}" y="${colTop + 72}" font-family="${p.monoFont}" font-size="11" font-weight="600" letter-spacing="0.6" fill="${p.textSecondary}">${xml(fitText(copy.tokensProcessed.toUpperCase(), 28))}</text>`,
+    `<text x="${left + 20}" y="${colTop + 50}" font-family="${p.displayFont}" font-size="40" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${p.textPrimary}">${xml(tokStr)}</text>`,
+    `<text x="${left + 20}" y="${colTop + 72}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.tokensProcessed, 28))}</text>`,
   );
   if (profile.overallCacheHitRate !== null) {
     parts.push(
-      renderPill(
+      renderTag(
         left + 20,
         colTop + 82,
         fitText(`${Math.round(profile.overallCacheHitRate * 100)}% ${copy.cacheHit} · ${formatAnnualTokens(profile.totalCachedTokens)}`, 28),
@@ -1110,7 +1045,7 @@ function renderGitHubBanner(
         p.accentText,
         p.monoFont,
         10.5,
-        23,
+        22,
       ).svg,
     );
   }
@@ -1133,25 +1068,25 @@ function renderGitHubBanner(
       : `${profile.longestStreak}d`)
     : `${profile.activeMonths}/12`;
   const r2LeftLabel = options.showRecords
-    ? (profile.totalSessions !== null && profile.totalSessions > 0 ? copy.sessionsLabel : copy.bestStreak)
+    ? (profile.totalSessions !== null && profile.totalSessions > 0 ? copy.sessionsLabel : capitalizeFirst(copy.bestStreak))
     : copy.activeMonths;
   const r2RightVal = options.showRecords
     ? (profile.peakDay ? peakLabel : `${profile.longestStreak}d`)
     : `${profile.longestStreak}d`;
   const r2RightLabel = options.showRecords
-    ? (profile.peakDay ? copy.peakDay : copy.bestStreak)
-    : copy.bestStreak;
+    ? (profile.peakDay ? copy.peakDay : capitalizeFirst(copy.bestStreak))
+    : capitalizeFirst(copy.bestStreak);
 
   parts.push(
-    `<text x="${left + 20}" y="${colTop + 144}" font-family="${p.displayFont}" font-size="20" font-weight="700" fill="${showEst ? p.estimateColor : p.accent}">${xml(fitText(r1LeftVal, 14))}</text>`,
+    `<text x="${left + 20}" y="${colTop + 144}" font-family="${p.displayFont}" font-size="20" font-weight="600" fill="${showEst ? p.estimateColor : p.accent}">${xml(fitText(r1LeftVal, 14))}</text>`,
     `<text x="${left + 20}" y="${colTop + 160}" font-family="${p.bodyFont}" font-size="10.5" fill="${p.textMuted}">${xml(fitText(r1LeftLabel, 20))}</text>`,
-    `<text x="${left + leftW - 20}" y="${colTop + 144}" font-family="${p.displayFont}" font-size="20" font-weight="700" text-anchor="end" fill="${p.textPrimary}">${xml(r1RightVal)}</text>`,
+    `<text x="${left + leftW - 20}" y="${colTop + 144}" font-family="${p.displayFont}" font-size="20" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(r1RightVal)}</text>`,
     `<text x="${left + leftW - 20}" y="${colTop + 160}" font-family="${p.bodyFont}" font-size="10.5" text-anchor="end" fill="${p.textMuted}">${xml(fitText(r1RightLabel, 18))}</text>`,
 
-    `<text x="${left + 20}" y="${colTop + 194}" font-family="${p.displayFont}" font-size="18" font-weight="700" fill="${p.textPrimary}">${xml(fitText(r2LeftVal, 14))}</text>`,
-    `<text x="${left + 20}" y="${colTop + 210}" font-family="${p.bodyFont}" font-size="10.5" fill="${p.textMuted}">${xml(fitText(r2LeftLabel, 20))}</text>`,
-    `<text x="${left + leftW - 20}" y="${colTop + 194}" font-family="${p.displayFont}" font-size="17" font-weight="700" text-anchor="end" fill="${options.showRecords && profile.peakDay ? p.accent : p.textPrimary}">${xml(fitText(r2RightVal, 16))}</text>`,
-    `<text x="${left + leftW - 20}" y="${colTop + 210}" font-family="${p.bodyFont}" font-size="10.5" text-anchor="end" fill="${p.textMuted}">${xml(fitText(r2RightLabel, 18))}</text>`,
+    `<text x="${left + 20}" y="${colTop + 192}" font-family="${p.displayFont}" font-size="18" font-weight="600" fill="${p.textPrimary}">${xml(fitText(r2LeftVal, 14))}</text>`,
+    `<text x="${left + 20}" y="${colTop + 208}" font-family="${p.bodyFont}" font-size="10.5" fill="${p.textMuted}">${xml(fitText(r2LeftLabel, 20))}</text>`,
+    `<text x="${left + leftW - 20}" y="${colTop + 192}" font-family="${p.displayFont}" font-size="17" font-weight="600" text-anchor="end" fill="${options.showRecords && profile.peakDay ? p.accent : p.textPrimary}">${xml(fitText(r2RightVal, 16))}</text>`,
+    `<text x="${left + leftW - 20}" y="${colTop + 208}" font-family="${p.bodyFont}" font-size="10.5" text-anchor="end" fill="${p.textMuted}">${xml(fitText(r2RightLabel, 18))}</text>`,
   );
 
   // Left Card 2: Model Roster + Compact Workflow Depth (or Depth-only / Cadence fallback)
@@ -1167,7 +1102,7 @@ function renderGitHubBanner(
 
   if (showTools && modelRows.length > 0) {
     parts.push(
-      `<text x="${left + 20}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="11" font-weight="700" letter-spacing="0.8" fill="${p.textSecondary}">${xml(fitText(copy.topModels.toUpperCase(), 28))}</text>`,
+      `<text x="${left + 20}" y="${bottomRowTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.topModels, 28))}</text>`,
     );
     let my = bottomRowTop + 54;
     for (const row of modelRows) {
@@ -1179,9 +1114,9 @@ function renderGitHubBanner(
           ? `${row.primary} (${primaryPct}%)`
           : row.primary;
       parts.push(
-        `<circle cx="${left + 25}" cy="${my - 4}" r="4" fill="${p.providerColors[row.provider]}"/>`,
-        `<text x="${left + 35}" y="${my}" font-family="${p.bodyFont}" font-size="12.5" font-weight="600" fill="${p.textSecondary}">${xml(providerDisplayName(row.provider))}</text>`,
-        `<text x="${left + leftW - 20}" y="${my}" font-family="${p.monoFont}" font-size="12" font-weight="700" text-anchor="end" fill="${p.textPrimary}">${xml(fitText(valueText, 24))}</text>`,
+        `<circle cx="${left + 24.5}" cy="${my - 4}" r="3.8" fill="${p.providerColors[row.provider]}"/>`,
+        `<text x="${left + 35}" y="${my}" font-family="${p.bodyFont}" font-size="12.5" font-weight="500" fill="${p.textSecondary}">${xml(providerDisplayName(row.provider))}</text>`,
+        `<text x="${left + leftW - 20}" y="${my}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(fitText(valueText, 24))}</text>`,
       );
       my += 30;
     }
@@ -1191,7 +1126,7 @@ function renderGitHubBanner(
         ? effortSummary
         : `${capitalizeFirst(copy.cacheShort)} ${formatAnnualTokens(profile.totalCachedTokens)} · ${copy.outputTokens} ${formatAnnualTokens(profile.totalOutputTokens)}`;
       parts.push(
-        `<text x="${left + 20}" y="${bottomRowTop + 166}" font-family="${p.monoFont}" font-size="10.5" font-weight="600" fill="${p.accent}">${xml(fitText(depthFoot, 42))}</text>`,
+        `<text x="${left + 20}" y="${bottomRowTop + 166}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" fill="${p.textPrimary}">${xml(fitText(depthFoot, 42))}</text>`,
       );
       const subParts: string[] = [];
       if (profile.codexSubagentShare !== null) {
@@ -1208,7 +1143,7 @@ function renderGitHubBanner(
     }
   } else if (options.showWorkflowDepth) {
     parts.push(
-      `<text x="${left + 20}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="11" font-weight="700" letter-spacing="0.8" fill="${p.textSecondary}">${xml(fitText(copy.workflowDepth.toUpperCase(), 28))}</text>`,
+      `<text x="${left + 20}" y="${bottomRowTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.workflowDepth, 28))}</text>`,
     );
     let ey = bottomRowTop + 56;
     if (profile.codexEfforts.length > 0) {
@@ -1216,9 +1151,9 @@ function renderGitHubBanner(
       for (const eff of profile.codexEfforts.slice(0, 4)) {
         const effW = Math.max(4, Math.round((eff.sharePercent / 100) * barMaxW));
         parts.push(
-          `<text x="${left + 20}" y="${ey}" font-family="${p.monoFont}" font-size="11" font-weight="600" fill="${p.textPrimary}">${xml(eff.key.toUpperCase())}</text>`,
-          `<rect x="${left + 72}" y="${ey - 8}" width="${barMaxW}" height="7" rx="3.5" fill="${p.divider}"/>`,
-          `<rect x="${left + 72}" y="${ey - 8}" width="${effW}" height="7" rx="3.5" fill="${p.accent}"/>`,
+          `<text x="${left + 20}" y="${ey}" font-family="${p.monoFont}" font-size="11" font-weight="500" fill="${p.textPrimary}">${xml(eff.key.toUpperCase())}</text>`,
+          `<rect x="${left + 72}" y="${ey - 7}" width="${barMaxW}" height="6" rx="2" fill="${p.divider}"/>`,
+          `<rect x="${left + 72}" y="${ey - 7}" width="${effW}" height="6" rx="2" fill="${p.accent}"/>`,
           `<text x="${left + leftW - 20}" y="${ey}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${p.textSecondary}">${eff.sharePercent}%</text>`,
         );
         ey += 24;
@@ -1226,15 +1161,15 @@ function renderGitHubBanner(
     }
     const agentLines = buildWorkflowAgentLines(profile, copy, locale);
     if (agentLines[0]) {
-      parts.push(`<text x="${left + 20}" y="${bottomRowTop + 168}" font-family="${p.monoFont}" font-size="11" fill="${p.accent}">${xml(fitText(agentLines[0], 42))}</text>`);
+      parts.push(`<text x="${left + 20}" y="${bottomRowTop + 168}" font-family="${p.monoFont}" font-size="11" font-weight="500" fill="${p.textPrimary}">${xml(fitText(agentLines[0], 42))}</text>`);
     }
   } else {
     parts.push(
-      `<text x="${left + 20}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="11" font-weight="700" letter-spacing="0.8" fill="${p.textSecondary}">${xml(fitText(copy.cadenceHighlights.toUpperCase(), 28))}</text>`,
+      `<text x="${left + 20}" y="${bottomRowTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.cadenceHighlights, 28))}</text>`,
       `<text x="${left + 20}" y="${bottomRowTop + 68}" font-family="${p.bodyFont}" font-size="13" fill="${p.textSecondary}">${xml(fitText(copy.activeMonths, 18))}</text>`,
-      `<text x="${left + leftW - 20}" y="${bottomRowTop + 68}" font-family="${p.monoFont}" font-size="14" font-weight="700" text-anchor="end" fill="${p.textPrimary}">${profile.activeMonths} / 12</text>`,
-      `<text x="${left + 20}" y="${bottomRowTop + 104}" font-family="${p.bodyFont}" font-size="13" fill="${p.textSecondary}">${xml(fitText(copy.bestStreak, 18))}</text>`,
-      `<text x="${left + leftW - 20}" y="${bottomRowTop + 104}" font-family="${p.monoFont}" font-size="14" font-weight="700" text-anchor="end" fill="${p.textPrimary}">${profile.longestStreak}d</text>`,
+      `<text x="${left + leftW - 20}" y="${bottomRowTop + 68}" font-family="${p.monoFont}" font-size="14" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${profile.activeMonths} / 12</text>`,
+      `<text x="${left + 20}" y="${bottomRowTop + 104}" font-family="${p.bodyFont}" font-size="13" fill="${p.textSecondary}">${xml(fitText(capitalizeFirst(copy.bestStreak), 18))}</text>`,
+      `<text x="${left + leftW - 20}" y="${bottomRowTop + 104}" font-family="${p.monoFont}" font-size="14" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${profile.longestStreak}d</text>`,
     );
   }
 
@@ -1247,13 +1182,13 @@ function renderGitHubBanner(
     ? `${copy.peakMonths}: ${formatPeakMonths(profile.peakMonths, locale)} (${profile.peakMonthDays}d)`
     : `${profile.activeMonths} ${copy.activeMonths}`;
   parts.push(
-    `<text x="${rightX + 20}" y="${colTop + 28}" font-family="${p.monoFont}" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="${p.textSecondary}">${xml(fitText(heatTitle.toUpperCase(), 34))}</text>`,
-    `<text x="${rightX + rightW - 20}" y="${colTop + 28}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${p.accent}">${xml(fitText(heatRightMeta, 34))}</text>`,
+    `<text x="${rightX + 20}" y="${colTop + 28}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(heatTitle, 34))}</text>`,
+    `<text x="${rightX + rightW - 20}" y="${colTop + 28}" font-family="${p.monoFont}" font-size="11" font-weight="500" text-anchor="end" fill="${p.accentText}">${xml(fitText(heatRightMeta, 34))}</text>`,
   );
 
   // Calendar grid (53 cols x 7 rows)
   const gridLeft = rightX + 20;
-  const gridTop = colTop + 66;
+  const gridTop = colTop + 64;
   const gridAvailW = rightW - 40;
   const weeks = Math.max(52, profile.heatmapWeeks);
   const colStep = gridAvailW / weeks;
@@ -1275,7 +1210,7 @@ function renderGitHubBanner(
     const cx = gridLeft + cell.week * colStep;
     const cy = gridTop + cell.dayOfWeek * rowStep;
     parts.push(
-      `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cellW.toFixed(1)}" height="${cellH.toFixed(1)}" rx="2.2" fill="${p.heatmap[cell.level]}"/>`,
+      `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cellW.toFixed(1)}" height="${cellH.toFixed(1)}" rx="2" fill="${p.heatmap[cell.level]}"/>`,
     );
   }
 
@@ -1314,16 +1249,16 @@ function renderGitHubBanner(
     const colTokX = rcRight - 242;
 
     parts.push(
-      `<text x="${rcLeft}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="${p.textSecondary}">${xml(fitText(copy.providerScorecard.toUpperCase(), 26))}</text>`,
-      `<text x="${colTokX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">TOKENS</text>`,
-      `<text x="${colDaysX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">${xml(fitText(copy.daysShort.toUpperCase(), 8))}</text>`,
-      `<text x="${colCacheX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">${xml(fitText(copy.cacheShort.toUpperCase(), 8))}</text>`,
-      `<text x="${colLastX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10" font-weight="600" text-anchor="end" fill="${p.textMuted}">${xml(fitText((showEst ? copy.estShort : copy.sessionsLabel).toUpperCase(), 12))}</text>`,
+      `<text x="${rcLeft}" y="${bottomRowTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.providerScorecard, 26))}</text>`,
+      `<text x="${colTokX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">Tokens</text>`,
+      `<text x="${colDaysX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.daysShort), 8))}</text>`,
+      `<text x="${colCacheX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.cacheShort), 8))}</text>`,
+      `<text x="${colLastX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(showEst ? copy.estShort : copy.sessionsLabel), 12))}</text>`,
       renderSegmentedBar(
         rcLeft,
         bottomRowTop + 37,
         rcInnerW,
-        10,
+        8,
         profile.providers.map(pr => ({ color: p.providerColors[pr.provider], share: pr.sharePercent })),
       ),
     );
@@ -1338,22 +1273,22 @@ function renderGitHubBanner(
         : (pr.sessions !== null && pr.sessions > 0 ? formatExactCount(pr.sessions, locale) : '—');
       const lastColor = showEst && pr.estimateUSD !== null ? p.estimateColor : p.textSecondary;
       parts.push(
-        `<circle cx="${rcLeft + 5}" cy="${py - 4}" r="4.5" fill="${p.providerColors[pr.provider]}"/>`,
-        `<text x="${rcLeft + 16}" y="${py}" font-family="${p.bodyFont}" font-size="13" font-weight="600" fill="${p.textPrimary}">${xml(providerDisplayName(pr.provider))}</text>`,
-        `<text x="${colTokX}" y="${py}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(tokText)}</text>`,
+        `<circle cx="${rcLeft + 4.5}" cy="${py - 4}" r="4" fill="${p.providerColors[pr.provider]}"/>`,
+        `<text x="${rcLeft + 15}" y="${py}" font-family="${p.bodyFont}" font-size="13" font-weight="500" fill="${p.textPrimary}">${xml(providerDisplayName(pr.provider))}</text>`,
+        `<text x="${colTokX}" y="${py}" font-family="${p.monoFont}" font-size="12" font-weight="500" text-anchor="end" fill="${p.textPrimary}">${xml(tokText)}</text>`,
         `<text x="${colDaysX}" y="${py}" font-family="${p.monoFont}" font-size="12" text-anchor="end" fill="${p.textSecondary}">${xml(daysText)}</text>`,
-        `<text x="${colCacheX}" y="${py}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${pr.cacheHitRate !== null && pr.cacheHitRate >= 0.8 ? p.accent : p.textSecondary}">${xml(cacheText)}</text>`,
-        `<text x="${colLastX}" y="${py}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${lastColor}">${xml(fitText(lastText, 13))}</text>`,
+        `<text x="${colCacheX}" y="${py}" font-family="${p.monoFont}" font-size="12" font-weight="500" text-anchor="end" fill="${p.textSecondary}">${xml(cacheText)}</text>`,
+        `<text x="${colLastX}" y="${py}" font-family="${p.monoFont}" font-size="12" font-weight="500" text-anchor="end" fill="${lastColor}">${xml(fitText(lastText, 13))}</text>`,
       );
       py += 29;
     }
   } else {
     parts.push(
-      `<text x="${rcLeft}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="${p.textSecondary}">${xml(fitText(copy.tokenComposition.toUpperCase(), 28))}</text>`,
+      `<text x="${rcLeft}" y="${bottomRowTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.tokenComposition, 28))}</text>`,
     );
     const total = profile.totalProcessedTokens || 1;
     parts.push(
-      renderSegmentedBar(rcLeft, bottomRowTop + 40, rcInnerW, 12, [
+      renderSegmentedBar(rcLeft, bottomRowTop + 40, rcInnerW, 10, [
         { color: p.accent, share: (profile.totalCachedTokens / total) * 100 },
         { color: p.providerColors.claude, share: (profile.totalFreshTokens / total) * 100 },
         { color: p.providerColors.antigravity, share: (profile.totalOutputTokens / total) * 100 },
@@ -1395,7 +1330,7 @@ function renderGitHubBanner(
   ].filter(Boolean).join(' · ');
   parts.push(
     `<text x="${left}" y="${footerY}" font-family="${p.bodyFont}" font-size="11.5" fill="${p.textMuted}">${xml(fitText(leftFooter, 68))}</text>`,
-    `<text x="${right}" y="${footerY}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${profile.coverage === 'partial' ? p.accent : p.textMuted}">${xml(fitText(rightFooter, 48))}</text>`,
+    `<text x="${right}" y="${footerY}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${p.textMuted}">${xml(fitText(rightFooter, 48))}</text>`,
   );
 
   const desc = [

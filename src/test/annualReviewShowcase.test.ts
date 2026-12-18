@@ -183,19 +183,19 @@ test('all optional toggles cleanly hide their sections and compact portrait heig
   assert.match(full, /Opus 5\.5/);
   assert.match(full, /ULTRA/);
   assert.match(full, /Oct 15/);
-  assert.match(full, /WEEKDAY PATTERN/);
+  assert.match(full, /Weekday pattern/);
 
   const fullH = Number(/viewBox="0 0 640 (\d+)"/.exec(full)![1]);
 
   // Individual toggles hide their own sections cleanly.
   const noRecords = renderAnnualShowcaseCard(profile, copy, { ...defaultAnnualCardOptions('telemetry'), showRecords: false }, 'en');
-  assert.doesNotMatch(noRecords, /Oct 15|PEAK DAY/);
+  assert.doesNotMatch(noRecords, /Oct 15|Peak day/i);
 
   const noWeekday = renderAnnualShowcaseCard(profile, copy, { ...defaultAnnualCardOptions('telemetry'), showWeekdayCadence: false }, 'en');
-  assert.doesNotMatch(noWeekday, /WEEKDAY PATTERN/);
+  assert.doesNotMatch(noWeekday, /Weekday pattern/i);
 
   const noDepth = renderAnnualShowcaseCard(profile, copy, { ...defaultAnnualCardOptions('telemetry'), showWorkflowDepth: false }, 'en');
-  assert.doesNotMatch(noDepth, /WORKFLOW DEPTH|ULTRA|143\.3K/);
+  assert.doesNotMatch(noDepth, /Workflow depth|ULTRA|143\.3K/i);
 
   const minimal = renderAnnualShowcaseCard(profile, copy, {
     theme: 'editorial',
@@ -209,7 +209,7 @@ test('all optional toggles cleanly hide their sections and compact portrait heig
     showMilestones: false,
     showAttribution: false,
   }, 'en');
-  assert.doesNotMatch(minimal, /EUR|Claude Code Usage|14 milestones|Opus|Sonnet|GPT-6|ULTRA|Oct 15|WEEKDAY PATTERN|WORKFLOW DEPTH/);
+  assert.doesNotMatch(minimal, /EUR|Claude Code Usage|14 milestones|Opus|Sonnet|GPT-6|ULTRA|Oct 15|Weekday pattern|Workflow depth/i);
   const minH = Number(/viewBox="0 0 640 (\d+)"/.exec(minimal)![1]);
   assert.ok(minH < fullH - 250, `Expected minimal height (${minH}) to compact significantly below full (${fullH})`);
 });

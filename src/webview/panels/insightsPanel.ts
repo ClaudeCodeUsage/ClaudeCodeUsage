@@ -429,7 +429,6 @@ export function renderAdviceCard(this: WebviewHost): string {
     return (
       '<div class="action-card">' +
       '<div class="action-card-head">' +
-      '<span class="action-icon">✨</span>' +
       '<div class="action-card-titles">' +
       '<h3>' + t.adviceCardTitle + '</h3>' +
       '<p class="action-card-desc">' + t.adviceCardDesc + '</p>' +
@@ -445,10 +444,9 @@ export function renderOptimizerCard(this: WebviewHost): string {
     const t = I18n.t.popup;
     const ai = t.adviceEffectiveness;
     const enabled = this.setting<boolean>('advice.optimizer.enabled', false);
-    // Shared header: icon badge + title (with an "experimental" pill) + purpose.
+    // Shared header: title (with an "experimental" tag) + purpose.
     const head = (action: string): string =>
       '<div class="action-card-head">' +
-      '<span class="action-icon">🛠</span>' +
       '<div class="action-card-titles">' +
       '<h3>' + t.optimizerTitle +
       ' <span class="exp-pill">' + t.experimentalBadge + '</span></h3>' +
@@ -669,7 +667,7 @@ export function renderInsights(this: WebviewHost): string {
           '<span class="insight-pill"><b>' + money(churn.idleUsd) + '</b> · ' + this.escapeHtml(dc.idleGaps) + ' · ' + churn.idleCount + '×</span>' +
           '<span class="insight-pill"><b>' + money(churn.switchUsd) + '</b> · ' + this.escapeHtml(dc.modelSwitches) + ' · ' + churn.switchCount + '×</span>' +
           '</div>' +
-          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.cacheChurnTip) + '</div>' +
+          '<div class="insight-tip">' + this.escapeHtml(dc.cacheChurnTip) + '</div>' +
           '<div class="insight-note">' + this.escapeHtml(dc.cacheChurnNote) + '</div>' +
           '</div>'
       );
@@ -715,7 +713,7 @@ export function renderInsights(this: WebviewHost): string {
           '<div class="insight-sub">' + this.escapeHtml(dc.cacheWarmthByModelSub) + '</div>' +
           mergedWarmthHtml +
           '<div class="cbm-list">' + rows + '</div>' +
-          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.cacheWarmthByModelTip) + '</div>' +
+          '<div class="insight-tip">' + this.escapeHtml(dc.cacheWarmthByModelTip) + '</div>' +
           '<div class="insight-note">' + this.escapeHtml(dc.cacheWarmthByModelNote) + '</div>' +
           '</div>'
       );
@@ -737,7 +735,7 @@ export function renderInsights(this: WebviewHost): string {
           '<span class="insight-tag">' + this.escapeHtml(rangeLabel) + '</span></div>' +
           '<div class="insight-hero">' + Math.round(health.jumboSharePct) + '%</div>' +
           '<div class="insight-sub">' + this.escapeHtml(sub) + '</div>' +
-          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.bigOneShotTip) + '</div>' +
+          '<div class="insight-tip">' + this.escapeHtml(dc.bigOneShotTip) + '</div>' +
           '<div class="insight-note">' + this.escapeHtml(dc.bigOneShotNote) + '</div>' +
           '</div>'
       );
@@ -769,7 +767,7 @@ export function renderInsights(this: WebviewHost): string {
           '<div class="insight-hero">' + hh(pk) + '–' + hh(pk + 4) + '</div>' +
           '<div class="insight-sub">' + this.escapeHtml(sub) + '</div>' +
           '<div class="hr-spark">' + bars + '</div>' +
-          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.activeHoursTip) + '</div>' +
+          '<div class="insight-tip">' + this.escapeHtml(dc.activeHoursTip) + '</div>' +
           '</div>'
       );
     }
@@ -800,7 +798,7 @@ export function renderInsights(this: WebviewHost): string {
           '<span class="insight-tag">' + this.escapeHtml(rangeLabel) + '</span></div>' +
           '<div class="insight-sub">' + this.escapeHtml(dc.skillRoiSub) + '</div>' +
           '<div class="cbm-list">' + rows + '</div>' +
-          '<div class="insight-tip">💡 ' + this.escapeHtml(dc.skillRoiTip) + '</div>' +
+          '<div class="insight-tip">' + this.escapeHtml(dc.skillRoiTip) + '</div>' +
           '<div class="insight-note">' + this.escapeHtml(dc.skillRoiNote) + '</div>' +
           '</div>'
       );
@@ -1298,7 +1296,7 @@ export function renderContentData(this: WebviewHost, provider: SettingProvider =
           }).join('') + '</div>';
       const advice = this.renderAdviceEffectivenessBody('codex');
       return summary + insightHtml + diagnostics + (advice
-        ? '<div class="action-card"><div class="action-card-head"><span class="action-icon">✨</span><div class="action-card-titles"><h3>' +
+        ? '<div class="action-card"><div class="action-card-head"><div class="action-card-titles"><h3>' +
           this.escapeHtml(copy.optimization) + '</h3></div></div>' + advice + '</div>'
         : '');
 
