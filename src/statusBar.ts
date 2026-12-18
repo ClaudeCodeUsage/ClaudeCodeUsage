@@ -260,7 +260,7 @@ export class StatusBarManager {
           this.lastCodex.pace,
           this.lastCodex.previousPace,
         );
-      } else {
+      } else if (!this.isLoading) {
         this.statusBarItem.text = 'CX —';
         this.statusBarItem.tooltip = this.withHoverConsole(I18n.t.providers.codex.noDailyData);
         this.statusBarItem.backgroundColor = undefined;
@@ -278,7 +278,7 @@ export class StatusBarManager {
           this.lastAntigravity.limits,
           this.lastAntigravity.limit,
         );
-      } else {
+      } else if (!this.isLoading) {
         this.statusBarItem.text = 'AG —';
         this.statusBarItem.tooltip = this.withHoverConsole('Antigravity');
         this.statusBarItem.backgroundColor = undefined;

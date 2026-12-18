@@ -691,7 +691,7 @@ function cloneIndex(index: CodexIndexV3): CodexIndexV3 {
 function cloneContribution(
   contribution: CodexFileContribution,
 ): CodexFileContribution {
-  return JSON.parse(JSON.stringify(contribution)) as CodexFileContribution;
+  return structuredClone(contribution);
 }
 
 function addTokens(

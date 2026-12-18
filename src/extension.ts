@@ -647,6 +647,23 @@ export class ClaudeCodeUsageExtension {
   private quotaColdRetryTimer: NodeJS.Timeout | undefined;
   private quotaColdRetryTimerLease: ResourceLease | undefined;
   private claudeProfileGeneration: number = 0;
+  private antigravityViewCache?: {
+    view: AntigravityUsageView;
+    snapshot: AntigravityProviderSnapshot;
+    timeZone: string;
+    pricingRevision: number;
+    day: string;
+  };
+  private claudeAchievementSteadyKey?: {
+    index: ClaudeUsageIndex;
+    records: ClaudeUsageRecord[];
+    timeZone: string;
+    day: string;
+    calibrationGen: number;
+    indexGen: number;
+    source: string | undefined;
+    pricingBackend: string;
+  };
   private claudeFiveHourSamples: ClaudeFiveHourSample[] = [];
   private quotaObservationGeneration: number = 0;
   private clearingQuotaHistory: boolean = false;
@@ -3614,7 +3631,10 @@ export class ClaudeCodeUsageExtension {
     await this.webviewProvider.exportUsageDataInteractive(datasetPick.value, formatPick.value);
   }
 
-  private syncProviderUi(trigger: RefreshTrigger = 'settings'): void {
+  private syncProviderUi(
+    trigger: RefreshTrigger = 'settings',
+    options?: { skipDashboard?: boolean },
+  ): void {
     const config = this.getConfiguration();
     if (config.showWeeklyQuotaPace === true && config.usageLimitTracking) {
       const pace = this.getClaudeQuotaPaceSnapshot();
@@ -3674,7 +3694,7 @@ export class ClaudeCodeUsageExtension {
       (config.enableAchievements !== true || (this.antigravitySnapshotVerified && this.antigravityView.coverage.complete));
     const initialHydration = Boolean((this.codexStartupPending && codexReady) ||
       (this.antigravityStartupPending && antigravityReady));
-    const deliverDashboard = initialHydration || this.shouldDeliverDashboard(trigger);
+    const deliverDashboard = !options?.skipDashboard && (initialHydration || this.shouldDeliverDashboard(trigger));
     this.syncNativeUsageViews(config, deliverDashboard);
     if (!deliverDashboard) return;
     this.webviewProvider.updateProviderData(this.codexView, this.codexInsights, {
@@ -5017,7 +5037,7 @@ export class ClaudeCodeUsageExtension {
       this.statusBar.updateQuota(this.cache.usageLimits ?? null, this.getClaudeQuotaPaceSnapshot());
       if (key === 'showWeeklyQuotaPace') this.webviewProvider.updateQuotaPace?.(
         this.getClaudeQuotaPaceSnapshot(),this.cache.usageLimits ?? null);
-      this.syncProviderUi();
+      this.syncProviderUi('settings', { skipDashboard: key !== 'showWeeklyQuotaPace' });
       return;
     }
     this.onConfigurationChanged();
@@ -5858,9 +5878,33 @@ export class ClaudeCodeUsageExtension {
           if (this.nativeTimeline?.hasSnapshot && !sameAntigravityHistory(previous, result.snapshot)) {
             this.nativeTimeline.refresh();
           }
-          this.antigravityView = buildAntigravityUsageView(result.snapshot, {
-            timeZone: resolveTimeZone(this.getConfiguration().timezone),
-          });
+          const agTimeZone = resolveTimeZone(this.getConfiguration().timezone);
+          const agDay = dayKeyInZone(new Date(), agTimeZone);
+          const agPricingRev = getPricingRevision();
+          const agCached = this.antigravityViewCache;
+          const reuseAgView = Boolean(
+            agCached &&
+            this.antigravityView === agCached.view &&
+            agCached.snapshot.index === result.snapshot.index &&
+            agCached.snapshot.projectLabels === result.snapshot.projectLabels &&
+            agCached.snapshot.limit === result.snapshot.limit &&
+            agCached.snapshot.limits === result.snapshot.limits &&
+            agCached.timeZone === agTimeZone &&
+            agCached.pricingRevision === agPricingRev &&
+            agCached.day === agDay,
+          );
+          if (!reuseAgView) {
+            this.antigravityView = buildAntigravityUsageView(result.snapshot, {
+              timeZone: agTimeZone,
+            });
+            this.antigravityViewCache = {
+              view: this.antigravityView,
+              snapshot: result.snapshot,
+              timeZone: agTimeZone,
+              pricingRevision: agPricingRev,
+              day: agDay,
+            };
+          }
           this.antigravityHasData = result.snapshot.index.coverage.totalFiles > 0;
           this.antigravityAvailable = this.antigravityHasData || available;
           if (!calibration) this.refreshQuotaObservationViews();
@@ -6941,26 +6985,62 @@ export class ClaudeCodeUsageExtension {
         removedFiles: delta.removed.length,
       });
 
+      const claudeSteadyTimeZone = this.cache.claudeIndex?.timeZone ?? timeZone;
+      const claudeSteadyDay = dayKeyInZone(snapshotNow, claudeSteadyTimeZone);
+      const claudeDayRolledOver =
+        Boolean(this.cache.lastUpdate) &&
+        this.cache.lastUpdate.getTime() > 0 &&
+        dayKeyInZone(this.cache.lastUpdate, claudeSteadyTimeZone) !== claudeSteadyDay;
+      const skipSteadyAchievements = Boolean(
+        !needFullRefresh &&
+        !request.calibration &&
+        !claudeDayRolledOver &&
+        this.cache.claudeIndex &&
+        this.claudeAchievementSteadyKey &&
+        this.claudeAchievementSteadyKey.index === this.cache.claudeIndex &&
+        this.claudeAchievementSteadyKey.records === this.cache.records &&
+        this.claudeAchievementSteadyKey.timeZone === claudeSteadyTimeZone &&
+        this.claudeAchievementSteadyKey.day === claudeSteadyDay &&
+        this.claudeAchievementSteadyKey.calibrationGen === (this.achievementCalibrationGeneration ?? 0) &&
+        this.claudeAchievementSteadyKey.indexGen === (this.claudeIndexGeneration ?? 0) &&
+        this.claudeAchievementSteadyKey.source === source &&
+        this.claudeAchievementSteadyKey.pricingBackend === config.pricingBackend,
+      );
+
       let achievementObservation: Awaited<ReturnType<UsageWebviewProvider['beginClaudeAchievementObservation']>>;
-      try {
-        achievementObservation = await this.webviewProvider.beginClaudeAchievementObservation?.(indexCurrent, indexSourceCurrent);
-      } catch (error) {
-        if (request.calibration) throw error;
-        /* Receipt provenance is optional; ordinary usage refresh must continue. */
+      if (!skipSteadyAchievements) {
+        try {
+          achievementObservation = await this.webviewProvider.beginClaudeAchievementObservation?.(indexCurrent, indexSourceCurrent);
+        } catch (error) {
+          if (request.calibration) throw error;
+          /* Receipt provenance is optional; ordinary usage refresh must continue. */
+        }
+        if (!indexCurrent()) return;
       }
-      if (!indexCurrent()) return;
       const handoffAchievements = (materialized: ReturnType<typeof claudeUsageDashboardSnapshot>,
         records: ClaudeUsageRecord[], timeZone: string,
         proof?: ClaudeUsageIndexUpdateResult['achievementUsageDelta']) => {
         // Capture this accepted index, without building a set or consuming the
         // uncapped rows on warm refresh. Explicit calibration replays them later.
         const sessionRows = this.cache.claudeIndex.sessionRows;
-        const accept = () => this.webviewProvider.acceptClaudeAchievementSnapshot?.({
-          allTime: records.length ? materialized.allTime : null,
-          days: materialized.dailyForAllTime, sessions: materialized.sessions,
-          sessionEvidence: materialized.achievementSessionEvidence, records, timeZone, money: materialized.achievementMoney,
-          sessionHistoryEligibility: () => sessionRows.values(),
-        }, achievementObservation, proof);
+        const accept = () => {
+          this.webviewProvider.acceptClaudeAchievementSnapshot?.({
+            allTime: records.length ? materialized.allTime : null,
+            days: materialized.dailyForAllTime, sessions: materialized.sessions,
+            sessionEvidence: materialized.achievementSessionEvidence, records, timeZone, money: materialized.achievementMoney,
+            sessionHistoryEligibility: () => sessionRows.values(),
+          }, achievementObservation, proof);
+          this.claudeAchievementSteadyKey = {
+            index: this.cache.claudeIndex,
+            records,
+            timeZone,
+            day: dayKeyInZone(snapshotNow, timeZone),
+            calibrationGen: this.achievementCalibrationGeneration ?? 0,
+            indexGen: this.claudeIndexGeneration ?? 0,
+            source,
+            pricingBackend: config.pricingBackend,
+          };
+        };
         if (request.calibration) accept(); else this.tryProviderUiUpdate(accept);
       };
 
@@ -6972,12 +7052,8 @@ export class ClaudeCodeUsageExtension {
         failureStage = 'materialize';
         const materialized = this.materializeClaudeDashboard(this.cache.claudeIndex, config, snapshotNow);
         this.statusBar.updateContext(materialized.context);
-        const timeZone = this.cache.claudeIndex.timeZone;
-        const publishedDay = dayKeyInZone(this.cache.lastUpdate, timeZone);
-        const snapshotDay = dayKeyInZone(snapshotNow, timeZone);
-        const dayRolledOver =
-          this.cache.lastUpdate.getTime() > 0 &&
-          publishedDay !== snapshotDay;
+        const timeZone = claudeSteadyTimeZone;
+        const dayRolledOver = claudeDayRolledOver;
         if (this.cache.records.length > 0) {
           this.statusBar.updateUsageData(
             materialized.today,
@@ -7182,6 +7258,11 @@ export class ClaudeCodeUsageExtension {
             shouldCancel: () => !indexCurrent(),
             tryAdopt: async () => {
               if (!indexCurrent()) return null;
+              // Warm windows with a tiny delta do a ~1ms in-process tail append
+              // instead of gunzipping and JSON-parsing the full disk index on the main thread.
+              if (!forceReload && baseIndex.files.size > 0 && delta.changed.length + delta.removed.length <= 32) {
+                return null;
+              }
               const adopted = await adoptClaudeIndex({
                 indexPath: workerIndexPath, salt: claudeSalt, timeZone, dataDirectory,
                 analyzeContent: config.enableContentAnalysis, windowDays: config.advicePromptWindowDays,

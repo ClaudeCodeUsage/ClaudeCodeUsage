@@ -110,7 +110,6 @@ export async function runClaudeWorkerRefresh(
       return;
     }
 
-    const persistedIndex = serializeClaudeIndexV1(updated.index, request.salt);
     const loadedHeaderCompatible = Boolean(
       loaded &&
         loaded.salt === request.salt &&
@@ -126,6 +125,10 @@ export async function runClaudeWorkerRefresh(
         updated.diagnostics.changed.delete > 0 ||
         updated.diagnostics.changed.move > 0 ||
         matchedFromDisk !== manifest.entries.size);
+    // Reuse the verified disk DTO when nothing changed to avoid full re-serialization.
+    const persistedIndex = !shouldSave && loaded && loadedHeaderCompatible
+      ? loaded
+      : serializeClaudeIndexV1(updated.index, request.salt);
     let savedToDisk = false;
     if (shouldSave) {
       if (loaded && loadedHeaderCompatible && updated.persistedChanges) {

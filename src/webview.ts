@@ -414,10 +414,27 @@ export class UsageWebviewProvider {
   private achievementCalendarTimeZone?: string;
   private achievementCalendarPeak?: CalendarPeakEvidence;
   private achievementCalendarWrite: Promise<unknown> = Promise.resolve();
+  private achievementAntigravityTotalsCache?: {
+    index: AntigravityIndexV1;
+    tokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    outputSessions: number;
+    subagentCalls: number;
+    familyTokens: Record<AntigravityModelFamily, number>;
+    familyOutputTokens: Record<AntigravityModelFamily, number>;
+  };
+  private achievementAntigravityMoneyCache?: {
+    index: AntigravityIndexV1;
+    timeZone: string;
+    asOfDay: string;
+    value: ReturnType<typeof antigravityAchievementMoneyScopes>;
+  };
   private achievementCalendarCache?: {
     days: { date: string; data: UsageData }[];
     codexEvidence: CodexAchievementSignals['dayEvidence'];
     antigravityIndex: AntigravityIndexV1 | undefined;
+    antigravityUsageComplete: boolean;
     timeZone: string;
     asOfDay: string;
     claudeComplete: boolean;
@@ -4114,7 +4131,11 @@ export class UsageWebviewProvider {
     if (this.currentTab === 'settings' && this.currentProvider !== 'compare') {
       return this.getMainContent();
     }
-    if (this.isLoading) {
+    if (
+      this.isLoading &&
+      !(this.currentProvider === 'codex' && this.codexView) &&
+      !(this.currentProvider === 'antigravity' && this.antigravityView)
+    ) {
       return this.getLoadingContent();
     }
 
@@ -4917,25 +4938,51 @@ export class UsageWebviewProvider {
       'gemini-pro': 0, 'gemini-neon': 0, 'gemini-flash': 0,
     };
     if (agUsageComplete && agIndex) {
-      for (const file of Object.values(agIndex.files)) {
-        const input = Math.max(0, file.total.inputTotal ?? 0);
-        const output = Math.max(0, file.total.outputTotal ?? 0);
-        const cached = Math.max(0, file.total.cachedInput ?? 0);
-        antigravityTokens += input + output;
-        antigravityOutputTokens += output;
-        antigravityCachedInputTokens += cached;
-        if (output > 0) antigravityOutputSessions += 1;
-        antigravitySubagentCalls += Math.max(0, file.subagentCalls ?? 0);
-        for (const [model, counts] of Object.entries(file.models)) {
-          const mUsed = Math.max(0, counts.inputTotal ?? 0) + Math.max(0, counts.outputTotal ?? 0);
-          if (!Number.isFinite(mUsed) || mUsed <= 0) continue;
-          const family = antigravityAchievementFamily(model);
-          if (family) {
-            antigravityFamilyTokens[family] += mUsed;
-            antigravityFamilyOutputTokens[family] += Math.max(0, counts.outputTotal ?? 0);
+      let cachedTotals = this.achievementAntigravityTotalsCache;
+      if (!cachedTotals || cachedTotals.index !== agIndex) {
+        let tokens = 0;
+        let outputTokens = 0;
+        let cachedInputTokens = 0;
+        let outputSessions = 0;
+        let subagentCalls = 0;
+        const familyTokens: Record<AntigravityModelFamily, number> = {
+          'gemini-pro': 0, 'gemini-neon': 0, 'gemini-flash': 0,
+        };
+        const familyOutputTokens: Record<AntigravityModelFamily, number> = {
+          'gemini-pro': 0, 'gemini-neon': 0, 'gemini-flash': 0,
+        };
+        for (const file of Object.values(agIndex.files)) {
+          const input = Math.max(0, file.total.inputTotal ?? 0);
+          const output = Math.max(0, file.total.outputTotal ?? 0);
+          const cached = Math.max(0, file.total.cachedInput ?? 0);
+          tokens += input + output;
+          outputTokens += output;
+          cachedInputTokens += cached;
+          if (output > 0) outputSessions += 1;
+          subagentCalls += Math.max(0, file.subagentCalls ?? 0);
+          for (const [model, counts] of Object.entries(file.models)) {
+            const mUsed = Math.max(0, counts.inputTotal ?? 0) + Math.max(0, counts.outputTotal ?? 0);
+            if (!Number.isFinite(mUsed) || mUsed <= 0) continue;
+            const family = antigravityAchievementFamily(model);
+            if (family) {
+              familyTokens[family] += mUsed;
+              familyOutputTokens[family] += Math.max(0, counts.outputTotal ?? 0);
+            }
           }
         }
+        cachedTotals = {
+          index: agIndex, tokens, outputTokens, cachedInputTokens, outputSessions,
+          subagentCalls, familyTokens, familyOutputTokens,
+        };
+        this.achievementAntigravityTotalsCache = cachedTotals;
       }
+      antigravityTokens = cachedTotals.tokens;
+      antigravityOutputTokens = cachedTotals.outputTokens;
+      antigravityCachedInputTokens = cachedTotals.cachedInputTokens;
+      antigravityOutputSessions = cachedTotals.outputSessions;
+      antigravitySubagentCalls = cachedTotals.subagentCalls;
+      Object.assign(antigravityFamilyTokens, cachedTotals.familyTokens);
+      Object.assign(antigravityFamilyOutputTokens, cachedTotals.familyOutputTokens);
     }
     const hours = this.achievementHourSignals();
     const claude = this.revokedAchievementEvidence.has('claude') ? null
@@ -4987,20 +5034,16 @@ export class UsageWebviewProvider {
       (codexComplete || (dayEvidence.scope === 'verified-subset' && typeof dayEvidence.sourceRevision === 'string'));
     const currentCodexPeriods = availability.codex && codexDatesUsable && codexVolumeTrusted &&
       codexView?.periodCoverage.allTime.complete === true && codexView.periodCoverage.timeZone === timeZone;
-    const antigravityEvidence = availability.antigravity
-      ? antigravityAchievementDayEvidence(agIndex, timeZone, agUsageComplete)
-      : { complete: true, days: [], timeZone };
-    const agCalendarComplete = !availability.antigravity || antigravityEvidence.complete;
     const calendarCache = this.achievementCalendarCache;
     const reusableCalendar = calendarCache && calendarCache.days === claudeDays &&
       calendarCache.codexEvidence === dayEvidence &&
       calendarCache.currentCodexPeriods === currentCodexPeriods &&
       calendarCache.antigravityIndex === agIndex &&
+      calendarCache.antigravityUsageComplete === agUsageComplete &&
       calendarCache.timeZone === timeZone &&
       calendarCache.asOfDay === asOfDay && calendarCache.claudeComplete === claudeComplete &&
       calendarCache.codexComplete === codexComplete &&
       calendarCache.codexDatesUsable === codexDatesUsable &&
-      calendarCache.antigravityComplete === agCalendarComplete &&
       calendarCache.claudeEnabled === availability.claude &&
       calendarCache.codexEnabled === availability.codex &&
       calendarCache.antigravityEnabled === availability.antigravity;
@@ -5014,11 +5057,15 @@ export class UsageWebviewProvider {
         ? { complete: codexComplete, days: codexDatesUsable ? dayEvidence!.days : [], timeZone,
           ...(codexDatesUsable && !codexComplete ? {scope:'verified-subset' as const} : {}) }
         : { complete: true, days: [], timeZone };
-    const antigravityProof: AchievementDayEvidence = reusableCalendar ? calendarCache.antigravityProof : antigravityEvidence;
+    const antigravityProof: AchievementDayEvidence = reusableCalendar ? calendarCache.antigravityProof
+      : availability.antigravity
+        ? antigravityAchievementDayEvidence(agIndex, timeZone, agUsageComplete)
+        : { complete: true, days: [], timeZone };
+    const agCalendarComplete = !availability.antigravity || antigravityProof.complete;
     const calendar = reusableCalendar ? calendarCache.value
       : achievementCalendarSignals({ claude: claudeProof, codex: codexProof, antigravity: antigravityProof, asOfDay });
     this.achievementCalendarCache = {
-      days: claudeDays, codexEvidence: dayEvidence, antigravityIndex: agIndex, timeZone, asOfDay,
+      days: claudeDays, codexEvidence: dayEvidence, antigravityIndex: agIndex, antigravityUsageComplete: agUsageComplete, timeZone, asOfDay,
       claudeComplete, codexComplete, codexDatesUsable, currentCodexPeriods, antigravityComplete: agCalendarComplete, value: calendar,
       claudeProof, codexProof, antigravityProof,
       claudeEnabled: availability.claude, codexEnabled: availability.codex, antigravityEnabled: availability.antigravity,
@@ -5115,12 +5162,20 @@ export class UsageWebviewProvider {
     };
     const notifyDomains = this.achievementCalibrationPending ? new Set<AchievementEvidenceDomain>() :
       this.achievementNoticeBaseline.accept(this.achievementEvidenceStates);
+    let agMoney: ReturnType<typeof antigravityAchievementMoneyScopes> | undefined;
+    if (agUsageComplete && agIndex) {
+      const cachedMoney = this.achievementAntigravityMoneyCache;
+      if (cachedMoney && cachedMoney.index === agIndex && cachedMoney.timeZone === timeZone && cachedMoney.asOfDay === asOfDay) {
+        agMoney = cachedMoney.value;
+      } else {
+        agMoney = antigravityAchievementMoneyScopes({ index: agIndex, complete: true, timeZone, asOfDay, backend: 'google' });
+        this.achievementAntigravityMoneyCache = { index: agIndex, timeZone, asOfDay, value: agMoney };
+      }
+    }
     this.achievementMoneyFacts = {
       claude:claude ? (this.acceptedClaudeAchievement ? this.acceptedClaudeAchievement.money : this.claudeAchievementMoney) : undefined,
       codex:codexSubsetTrusted ? codexSignals.money : undefined,
-      antigravity: agUsageComplete && agIndex
-        ? antigravityAchievementMoneyScopes({ index: agIndex, complete: true, timeZone, asOfDay, backend: 'google' })
-        : undefined,
+      antigravity: agMoney,
     };
     const historyProof=codexSubsetTrusted?codexSignals.historyDayEvidence:undefined;
     const sessionHistory=this.calibratedSessionHistory?.get(this.acceptedClaudeAchievement?.records??this.allRecords);

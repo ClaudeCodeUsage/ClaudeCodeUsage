@@ -88,8 +88,42 @@ interface AntigravityRefreshOptions {
   quotaSharing?: AntigravityQuotaSharingHooks;
 }
 
+function sameAntigravityIndex(a: AntigravityIndexV1, b: AntigravityIndexV1): boolean {
+  if (a === b) return true;
+  if (
+    a.salt !== b.salt ||
+    a.coverage.totalFiles !== b.coverage.totalFiles ||
+    a.coverage.complete !== b.coverage.complete ||
+    a.coverage.failedFiles !== b.coverage.failedFiles ||
+    a.coverage.indexedFiles !== b.coverage.indexedFiles
+  ) {
+    return false;
+  }
+  const aKeys = Object.keys(a.files);
+  const bKeys = Object.keys(b.files);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    const af = a.files[key];
+    const bf = b.files[key];
+    if (
+      !bf ||
+      af.size !== bf.size ||
+      af.mtimeMs !== bf.mtimeMs ||
+      af.total.inputTotal !== bf.total.inputTotal ||
+      af.total.outputTotal !== bf.total.outputTotal ||
+      af.total.cachedInput !== bf.total.cachedInput ||
+      af.projectKey !== bf.projectKey ||
+      af.projectCatalogRevision !== bf.projectCatalogRevision
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export class AntigravityProvider {
   private lastSnapshot: AntigravityProviderSnapshot | null = null;
+  private lastProjectCatalogRevision: string | undefined;
   private lastLimits: ProviderLimitSnapshot[] = [];
   private lastPrimaryLimit: ProviderLimitSnapshot | null = null;
   private lastQuotaErrorCode: string | undefined;
@@ -270,10 +304,23 @@ export class AntigravityProvider {
 
       await this.resolveQuota(options);
 
+      const canReuseIndex = Boolean(
+        !result.indexChanged &&
+        this.lastSnapshot &&
+        sameAntigravityIndex(this.lastSnapshot.index, result.index),
+      );
+      const stableIndex = canReuseIndex ? this.lastSnapshot!.index : result.index;
+      const catalogRevision = catalog?.revision;
+      const projectLabels =
+        canReuseIndex && catalogRevision === this.lastProjectCatalogRevision
+          ? this.lastSnapshot!.projectLabels
+          : resolveAntigravityProjects(stableIndex, catalog);
+      this.lastProjectCatalogRevision = catalogRevision;
+
       const snapshot: AntigravityProviderSnapshot = {
         provider: 'antigravity',
-        index: result.index,
-        projectLabels: resolveAntigravityProjects(result.index, catalog),
+        index: stableIndex,
+        projectLabels,
         limits: this.lastLimits,
         limit: this.lastPrimaryLimit,
         ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),
