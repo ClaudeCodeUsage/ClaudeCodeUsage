@@ -132,7 +132,7 @@ async function buildProd() {
     target: ['es2020'],
     minifySyntax: true,
     minifyWhitespace: true,
-    minifyIdentifiers: false,
+    minifyIdentifiers: true,
     keepNames: true,
   };
 

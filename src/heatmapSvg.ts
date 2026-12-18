@@ -135,13 +135,18 @@ function daysBetween(aISO: string, bISO: string): number {
   return Math.round((Date.parse(bISO + 'T00:00:00Z') - Date.parse(aISO + 'T00:00:00Z')) / 86_400_000);
 }
 
+const COMPACT_NUM_FORMATTERS = new Map<string, Intl.NumberFormat>();
+const LONG_DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
 /** Compact number: 5.3B / 1.2M / 345K / 42. */
 function compactNum(n: number, locale: SupportedLanguage = 'en'): string {
   if (locale !== 'en') {
-    return new Intl.NumberFormat(locale, {
-      notation: 'compact',
-      maximumFractionDigits: 1,
-    }).format(n);
+    let fmt = COMPACT_NUM_FORMATTERS.get(locale);
+    if (!fmt) {
+      fmt = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
+      COMPACT_NUM_FORMATTERS.set(locale, fmt);
+    }
+    return fmt.format(n);
   }
   const abs = Math.abs(n);
   const trim = (x: number): string => x.toFixed(1).replace(/\.0$/, '');
@@ -166,11 +171,12 @@ const MONTHS_FULL = [
 /** Locale-aware visible date for a YYYY-MM-DD key. */
 function longDate(dateISO: string, locale: SupportedLanguage): string {
   if (locale !== 'en') {
-    return new Intl.DateTimeFormat(locale, {
-      month: 'long',
-      day: 'numeric',
-      timeZone: 'UTC',
-    }).format(new Date(`${dateISO}T00:00:00.000Z`));
+    let fmt = LONG_DATE_FORMATTERS.get(locale);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', timeZone: 'UTC' });
+      LONG_DATE_FORMATTERS.set(locale, fmt);
+    }
+    return fmt.format(new Date(`${dateISO}T00:00:00.000Z`));
   }
   const month = MONTHS_FULL[Number(dateISO.slice(5, 7)) - 1];
   return `${month} ${ordinal(Number(dateISO.slice(8, 10)))}`;
@@ -308,17 +314,20 @@ export function renderHeatmapSvg(daily: Record<string, DayUsage>, opts: HeatmapS
   for (const c of grid.cells) {
     const x = padL + c.col * step;
     const y = padT + c.row * step;
-    const when = longDate(c.dateISO, locale);
     const usage = daily[c.dateISO] ?? { tokens: 0, cost: 0, sessions: 0 };
-    const tip = opts.tooltip
-      ? opts.tooltip(c.dateISO, usage, c.value, metric)
-      : c.value <= 0
+    let tip: string;
+    if (opts.tooltip) {
+      tip = opts.tooltip(c.dateISO, usage, c.value, metric);
+    } else {
+      const when = longDate(c.dateISO, locale);
+      tip = c.value <= 0
         ? locale === 'tr'
           ? `${when} · ${noun || copy.usage} ${copy.no}`
           : `${copy.no} ${noun || copy.usage} ${copy.on} ${when}`
         : metric === 'cost'
           ? `$${compactNum(c.value, locale)} ${copy.on} ${when}`
           : `${compactNum(c.value, locale)} ${noun} ${copy.on} ${when}`;
+    }
     const style = opts.cellStyle?.(c.dateISO);
     const fill = safeSvgColor(style?.fill, scale[c.bucket]);
     const stroke = style?.stroke === undefined

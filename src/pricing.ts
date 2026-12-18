@@ -1024,26 +1024,51 @@ export function getCurrentEstimatePricing(modelName: string | undefined): ModelP
   return resolveModelPricing(modelName, false, false);
 }
 
+let resolvedPricingCacheRevision = -1;
+const resolvedPricingCache = new Map<string, { pricing: ModelPricing | null; dated: boolean }>();
+const MAX_RESOLVED_PRICING_CACHE = 512;
+
 function resolveModelPricing(modelName: string | undefined, genericDefault: boolean,
   diagnostics: boolean, usageTimestamp?: string): ModelPricing | null {
   if (typeof modelName !== 'string' || !modelName || modelName === '<unknown>') {
     return null;
   }
 
+  if (resolvedPricingCacheRevision !== pricingRevision) {
+    resolvedPricingCache.clear();
+    resolvedPricingCacheRevision = pricingRevision;
+  }
+
+  const cacheKey = `${genericDefault ? 1 : 0}:${diagnostics ? 1 : 0}:${modelName}`;
+  const cached = resolvedPricingCache.get(cacheKey);
+  if (cached && (!cached.dated || usageTimestamp === undefined)) {
+    return cached.pricing;
+  }
+
   // Strip a trailing bracket suffix like "[1m]" (long-context variant marker
   // used in Claude Code model settings, e.g. "claude-fable-5[1m]"). 1M-context
   // variants are billed at standard per-token rates, so the base model's
   // pricing applies.
-  modelName = modelName.replace(/\[[^\]]*\]\s*$/, '');
+  const strippedName = modelName.replace(/\[[^\]]*\]\s*$/, '');
+
+  const storeCache = (pricing: ModelPricing | null, dated: boolean): ModelPricing | null => {
+    if (!dated || usageTimestamp === undefined) {
+      if (resolvedPricingCache.size >= MAX_RESOLVED_PRICING_CACHE) {
+        resolvedPricingCache.clear();
+      }
+      resolvedPricingCache.set(cacheKey, { pricing, dated });
+    }
+    return pricing;
+  };
 
   // Try different variation matches (similar to ccusage logic)
-  const variations = [modelName, `anthropic/${modelName}`, `claude-3-5-${modelName}`, `claude-3-${modelName}`, `claude-${modelName}`];
+  const variations = [strippedName, `anthropic/${strippedName}`, `claude-3-5-${strippedName}`, `claude-3-${strippedName}`, `claude-${strippedName}`];
 
   // Match the original gateway rules before trying the unqualified model alias.
-  const aliases = openAiModelAliases(modelName);
+  const aliases = openAiModelAliases(strippedName);
   const customOverride = resolveCustomModelPricing(variations) ?? resolveCustomModelPricing(aliases);
   if (customOverride) {
-    return customOverride;
+    return storeCache(customOverride, false);
   }
   variations.push(...aliases);
 
@@ -1052,9 +1077,10 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   // explicitly selects Bedrock, its known Claude rates must therefore take
   // precedence over both the generic Anthropic table and LiteLLM overrides.
   if (pricingBackend === 'aws-bedrock-in-region') {
-    const bedrockPricing = getBedrockPricing(modelName);
+    const bedrockPricing = getBedrockPricing(strippedName);
     if (bedrockPricing) {
-      return referencePriceAt(bedrockPricing, usageTimestamp);
+      const dated = DATED_REFERENCE_RATES.has(bedrockPricing);
+      return storeCache(referencePriceAt(bedrockPricing, usageTimestamp), dated);
     }
   }
 
@@ -1070,24 +1096,25 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   }
   for (const variation of variations) {
     if (runtimePricingOverrides[variation]) {
-      return runtimePricingOverrides[variation];
+      return storeCache(runtimePricingOverrides[variation], false);
     }
   }
   if (builtin) {
-    return referencePriceAt(builtin);
+    return storeCache(referencePriceAt(builtin), periods !== undefined);
   }
 
   // Family-aware fallback for unrecognised (typically newer) snapshots.
-  const inferred = inferPricingByFamily(modelName);
+  const inferred = inferPricingByFamily(strippedName);
   if (inferred) {
-    if (diagnostics && !inferred.external) warnUnknownModelOnce(modelName, inferred.family);
-    return referencePriceAt(inferred.pricing, usageTimestamp);
+    if (diagnostics && !inferred.external) warnUnknownModelOnce(strippedName, inferred.family);
+    const dated = DATED_REFERENCE_RATES.has(inferred.pricing);
+    return storeCache(referencePriceAt(inferred.pricing, usageTimestamp), dated);
   }
 
   // Truly unknown model (no family keyword) — fall back to Sonnet, the most common default.
-  if (!genericDefault) return null;
-  if (diagnostics) warnUnknownModelOnce(modelName, 'Sonnet');
-  return SONNET;
+  if (!genericDefault) return storeCache(null, false);
+  if (diagnostics) warnUnknownModelOnce(strippedName, 'Sonnet');
+  return storeCache(SONNET, false);
 }
 
 // Pricing is resolved per usage record, so a model missing from the table was

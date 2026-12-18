@@ -390,10 +390,14 @@ export async function initializeQuotaObservationRuntime(
   );
   let store = await repository.load();
   if (store.observations.length > 0) {
-    try {
-      store = await repository.compactIfNeeded();
-    } catch {
-      // Compaction is opportunistic; never block startup if lease is busy.
+    // Only acquire the file lease and re-read from disk when compaction would actually drop rows.
+    const preview = mergeQuotaCaptures(store, [], { salt, now: Date.now() });
+    if (preview.observations.length < store.observations.length) {
+      try {
+        store = await repository.compactIfNeeded();
+      } catch {
+        // Compaction is opportunistic; never block startup if lease is busy.
+      }
     }
   }
   const migrationCaptures: QuotaCapture[] = [];
@@ -7515,7 +7519,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const settings = new SettingsStore(context);
   I18n.setLanguage(settings.get<string>('language') as any, vscode.env.language);
-  const secretMigrationFailure = await settings.initializeSecretsForActivation();
+  const [secretMigrationFailure, quotaRuntime] = await Promise.all([
+    settings.initializeSecretsForActivation(),
+    initializeQuotaObservationRuntime(context, settings),
+  ]);
   if (secretMigrationFailure) {
     const needsManualWorkspaceMigration =
       secretMigrationFailure === 'workspace-secret-requires-manual-migration';
@@ -7527,7 +7534,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         : I18n.t.popup.secretMigrationFailed,
     );
   }
-  const quotaRuntime = await initializeQuotaObservationRuntime(context, settings);
   const extension = new ClaudeCodeUsageExtension(
     context,
     settings,

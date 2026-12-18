@@ -137,12 +137,19 @@ export function formatUsdForDisplay(
  * display units. A positive amount below one unit never becomes a false zero.
  * Existing decimal/card formatters and all pricing calculations are unchanged.
  */
+const WHOLE_NUMBER_FORMATTERS = new Map<string, Intl.NumberFormat>();
+
 export function formatUsdWholeForDisplay(amountUsd: number, currency: unknown, locale: string): string {
   const preference = resolveCurrencyDisplay(currency);
   const converted = amountUsd * preference.unitsPerUsd;
   if (!Number.isFinite(converted) || converted < 0 || converted > Number.MAX_SAFE_INTEGER) return '—';
   const small = converted > 0 && converted < 1;
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(small ? 1 : converted);
+  let fmt = WHOLE_NUMBER_FORMATTERS.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    WHOLE_NUMBER_FORMATTERS.set(locale, fmt);
+  }
+  const number = fmt.format(small ? 1 : converted);
   const amount = preference.converted ? `≈${preference.label} ${number}` : `$${number}`;
   return small ? `<${amount}` : amount;
 }
