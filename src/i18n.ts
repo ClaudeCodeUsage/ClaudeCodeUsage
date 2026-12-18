@@ -499,6 +499,18 @@ export class I18n {
     return formatUsdBaselineValue(amount, decimalPlaces);
   }
 
+  private static readonly numberFormatters = new Map<string, Intl.NumberFormat>();
+
+  private static formatLocaleNumber(num: number): string {
+    const lang = this.currentLanguage;
+    let fmt = this.numberFormatters.get(lang);
+    if (!fmt) {
+      fmt = new Intl.NumberFormat(lang);
+      this.numberFormatters.set(lang, fmt);
+    }
+    return fmt.format(num);
+  }
+
   /** Always-compact token count (k / M / B / T) honouring the user's decimal
    * places — used by the status-bar "tokens" metric so it stays short. */
   static formatTokensCompact(num: number): string {
@@ -516,7 +528,7 @@ export class I18n {
     if (abs >= 1_000) {
       return (num / 1_000).toFixed(p) + 'k';
     }
-    return num.toLocaleString(this.currentLanguage);
+    return this.formatLocaleNumber(num);
   }
 
   static formatNumber(num: number): string {
@@ -537,6 +549,6 @@ export class I18n {
     }
     // Use the user's selected locale so the thousands separator etc. match
     // the UI language instead of the system default (addresses upstream PR #8).
-    return num.toLocaleString(this.currentLanguage);
+    return this.formatLocaleNumber(num);
   }
 }

@@ -568,14 +568,19 @@ function blockText(content: unknown): string {
   return '';
 }
 
-function addToBucket(map: Record<string, AnalysisBucket>, key: string, text: string): void {
+function addToBucket(
+  map: Record<string, AnalysisBucket>,
+  key: string,
+  text: string,
+  precomputedTokens?: number,
+): void {
   if (!text) {
     return;
   }
   if (!ownRecordValue(map, key)) {
     setRecordValue(map, key, { tokens: 0, chars: 0, count: 0 });
   }
-  map[key].tokens += estimateTokens(text);
+  map[key].tokens += precomputedTokens ?? estimateTokens(text);
   map[key].chars += text.length;
   map[key].count += 1;
 }
@@ -599,7 +604,7 @@ function trackPromptTextOrigin(
   acc: AnalysisAcc,
   text: string,
   isSubagentFile: boolean,
-): 'user-authored' | FrameworkOverheadKind {
+): { origin: 'user-authored' | FrameworkOverheadKind; tokens: number } {
   const origin = classifyPromptTextOrigin({
     text,
     isMeta: parsed.isMeta === true,
@@ -613,7 +618,7 @@ function trackPromptTextOrigin(
   } else {
     addFrameworkOverhead(acc, origin, tokens);
   }
-  return origin;
+  return { origin, tokens };
 }
 
 // Accumulate one raw log line into the content analysis.
@@ -680,11 +685,12 @@ export function analyzeLine(parsed: any, acc: AnalysisAcc, isSubagentFile = fals
           continue;
         }
         if (block.type === 'text' && typeof block.text === 'string') {
-          addToBucket(acc.cat, 'assistantText', block.text);
-          totalTokens += estimateTokens(block.text);
+          const est = estimateTokens(block.text);
+          addToBucket(acc.cat, 'assistantText', block.text, est);
+          totalTokens += est;
         } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
-          addToBucket(acc.cat, 'assistantThinking', block.thinking);
           const est = estimateTokens(block.thinking);
+          addToBucket(acc.cat, 'assistantThinking', block.thinking, est);
           thinkingTokens += est;
           totalTokens += est;
           // Thinking happened but the raw text isn't exposed (Fable 5 / Opus 4.8
@@ -721,25 +727,27 @@ export function analyzeLine(parsed: any, acc: AnalysisAcc, isSubagentFile = fals
             });
           }
           const inputJson = JSON.stringify(block.input || {});
-          addToBucket(acc.cat, 'toolCalls', inputJson);
-          totalTokens += estimateTokens(inputJson);
+          const est = estimateTokens(inputJson);
+          addToBucket(acc.cat, 'toolCalls', inputJson, est);
+          totalTokens += est;
         }
       }
       trackThinking(thinkingTokens, totalTokens, hiddenThinking);
     } else if (typeof content === 'string') {
-      addToBucket(acc.cat, 'assistantText', content);
-      trackThinking(0, estimateTokens(content));
+      const est = estimateTokens(content);
+      addToBucket(acc.cat, 'assistantText', content, est);
+      trackThinking(0, est);
     }
   } else if (role === 'user') {
     // Prompt samples must be genuine top-level user messages: nothing from
     // sub-agent logs, meta lines (command echoes) or sidechain dispatches.
     const allowPromptSample = !isSubagentFile && !parsed.isMeta && !parsed.isSidechain;
     if (typeof content === 'string') {
-      const origin = trackPromptTextOrigin(parsed, acc, content, isSubagentFile);
+      const { origin, tokens } = trackPromptTextOrigin(parsed, acc, content, isSubagentFile);
       // Keep the legacy content-category shape stable for the current UI and
       // calibration path. The separate numeric overlay above is the only
       // source for framework-vs-user advice evidence.
-      addToBucket(acc.cat, 'userPrompts', content);
+      addToBucket(acc.cat, 'userPrompts', content, tokens);
       collectCommandUse(acc, content, sessionId, parsed.timestamp);
       if (allowPromptSample && origin === 'user-authored') {
         collectPrompt(acc, cwd, content, Date.parse(parsed.timestamp));
@@ -761,8 +769,8 @@ export function analyzeLine(parsed: any, acc: AnalysisAcc, isSubagentFile = fals
           });
           acc.toolResultEstimatedTokens += toolResultTokens;
           acc.observedInputEstimatedTokens += toolResultTokens + 8;
-          addToBucket(acc.cat, 'toolResults', text);
-          addToBucket(acc.tools, ownRecordValue(acc.toolIdToName, block.tool_use_id) || 'unknown', text);
+          addToBucket(acc.cat, 'toolResults', text, toolResultTokens);
+          addToBucket(acc.tools, ownRecordValue(acc.toolIdToName, block.tool_use_id) || 'unknown', text, toolResultTokens);
           // Count only a fixed structural envelope proxy here; the tool-result
           // body remains in its ordinary consumption bucket and is never
           // mistaken for user-authored prose.
@@ -771,14 +779,13 @@ export function analyzeLine(parsed: any, acc: AnalysisAcc, isSubagentFile = fals
           // its size is the best available estimate of the skill's footprint.
           const skillIdx = ownRecordValue(acc.skillByToolId, block.tool_use_id);
           if (skillIdx !== undefined && acc.skillUses[skillIdx]) {
-            const skillTokens = estimateTokens(text);
-            acc.skillUses[skillIdx].estTokens += skillTokens;
+            acc.skillUses[skillIdx].estTokens += toolResultTokens;
             acc.skillPreambleCounts[skillIdx] = (acc.skillPreambleCounts[skillIdx] ?? 0) + 1;
-            addFrameworkOverhead(acc, 'skill-preamble', skillTokens);
+            addFrameworkOverhead(acc, 'skill-preamble', toolResultTokens);
           }
         } else if (block.type === 'text' && typeof block.text === 'string') {
-          const origin = trackPromptTextOrigin(parsed, acc, block.text, isSubagentFile);
-          addToBucket(acc.cat, 'userPrompts', block.text);
+          const { origin, tokens } = trackPromptTextOrigin(parsed, acc, block.text, isSubagentFile);
+          addToBucket(acc.cat, 'userPrompts', block.text, tokens);
           collectCommandUse(acc, block.text, sessionId, parsed.timestamp);
           if (allowPromptSample && origin === 'user-authored') {
             collectPrompt(acc, cwd, block.text, Date.parse(parsed.timestamp));
@@ -3130,14 +3137,11 @@ export class ClaudeDataLoader {
 
     const scoped = records.filter((r) => {
       if (r._isUserPrompt) return false;
+      if (scope.kind === 'session' && r._sessionId !== scope.sessionId) return false;
+      if (scope.kind === 'project' && !this.normalizePath(r._projectPath || '').startsWith(normScope)) return false;
       const day = dayKeyInZone(new Date(r.timestamp), timeZone);
       if (!day || (dateRange && !dayKeyInRange(day, dateRange))) return false;
-      if (scope.kind === 'session') {
-        return r._sessionId === scope.sessionId;
-      }
-      if (scope.kind === 'project') {
-        return this.normalizePath(r._projectPath || '').startsWith(normScope);
-      }
+      if (scope.kind === 'session' || scope.kind === 'project') return true;
       return scopeDayKeys?.has(day) ?? true;
     });
 
@@ -3374,6 +3378,18 @@ export class ClaudeDataLoader {
     return originalSegments.slice(0, groupSegCount).join(sep);
   }
 
+  private static gitRootCache = new Map<string, string | null>();
+  private static gitRootCacheExpiresAt = 0;
+
+  /** Shared bounded TTL cache for git-root discovery across refresh ticks. */
+  static sharedGitRootCache(now = Date.now()): Map<string, string | null> {
+    if (now >= this.gitRootCacheExpiresAt || this.gitRootCache.size > 2048) {
+      this.gitRootCache.clear();
+      this.gitRootCacheExpiresAt = now + 5 * 60_000;
+    }
+    return this.gitRootCache;
+  }
+
   /** Resolve the enclosing git repository root for a path, or null. Walks up the tree. */
   static resolveGitRoot(startPath: string, cache: Map<string, string | null>): string | null {
     const visited: string[] = [];
@@ -3452,7 +3468,7 @@ export class ClaudeDataLoader {
       string,
       { records: ClaudeUsageRecord[]; children: ProjectUsage[]; displayPath: string; isGitRepo: boolean }
     > = Object.create(null);
-    const gitCache = new Map<string, string | null>();
+    const gitCache = ClaudeDataLoader.sharedGitRootCache();
     const knownByProject = knownGroups && new Map(knownGroups.flatMap((group) =>
       group.children.map((project) => [this.normalizePath(project.projectPath), group] as const)));
 
@@ -3543,7 +3559,7 @@ export class ClaudeDataLoader {
         sessionCount,
         firstSeen: new Date(timestamps.first),
         lastSeen: new Date(timestamps.last),
-        data: this.calculateUsageData(g.records),
+        data: children.length === 1 ? children[0].data : this.calculateUsageData(g.records),
         ...(groupCostState ? { costState: groupCostState } : {}),
         children,
       };

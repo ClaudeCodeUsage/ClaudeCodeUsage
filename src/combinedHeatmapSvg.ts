@@ -121,12 +121,16 @@ export interface CombinedHeatmapSvgOptions {
   };
 }
 
+const COMBINED_COMPACT_FORMATTERS = new Map<string, Intl.NumberFormat>();
+
 function compactNumber(value: number, locale = 'en'): string {
   if (locale !== 'en') {
-    return new Intl.NumberFormat(locale, {
-      notation: 'compact',
-      maximumFractionDigits: 1,
-    }).format(value);
+    let fmt = COMBINED_COMPACT_FORMATTERS.get(locale);
+    if (!fmt) {
+      fmt = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
+      COMBINED_COMPACT_FORMATTERS.set(locale, fmt);
+    }
+    return fmt.format(value);
   }
   const absolute = Math.abs(value);
   const format = (scaled: number): string => scaled.toFixed(1).replace(/\.0$/, '');

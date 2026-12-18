@@ -271,7 +271,15 @@ function ccuApplyProjectMatrixState(root, state) {
   var scaleControl = root.querySelector('[data-project-scale]'); if (scaleControl) scaleControl.value = state.scale;
   ccuRestoreProjectScrollers(root,state);
   var detail = root.querySelector('[data-project-selection]');
-  var selectedCell = Array.prototype.find.call(root.querySelectorAll('[data-project-selection-key]'), function(n){return n.getAttribute('data-project-selection-key')===state.selection;});
+  root.dataset.hasSelection = state.selection ? '1' : '';
+  var selectedCell = null;
+  if (state.selection) {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      selectedCell = root.querySelector('[data-project-selection-key="' + CSS.escape(state.selection) + '"]');
+    } else {
+      selectedCell = Array.prototype.find.call(root.querySelectorAll('[data-project-selection-key]'), function(n){return n.getAttribute('data-project-selection-key')===state.selection;});
+    }
+  }
   if (detail) detail.textContent = selectedCell ? (selectedCell.getAttribute('aria-label') || selectedCell.getAttribute('title')) : '';
   root.querySelectorAll('[data-project-matrix-extra]').forEach(function(row) {
     row.hidden = !state.expanded;
@@ -490,8 +498,7 @@ document.addEventListener('mouseover', function(event) {
   var inspectBtn = t.closest('[data-project-inspect]');
   if (inspectBtn) {
     var matrix = inspectBtn.closest('[data-project-matrix]');
-    var state = matrix ? ccuProjectMatrixState(matrix) : null;
-    if (matrix && state && !state.selection) {
+    if (matrix && matrix.dataset.hasSelection !== '1') {
       var detail = matrix.querySelector('[data-project-selection]');
       if (detail) { detail.textContent = inspectBtn.getAttribute('aria-label') || inspectBtn.getAttribute('title') || ''; }
     }
@@ -508,8 +515,7 @@ document.addEventListener('mouseout', function(event) {
   var inspectBtn = t.closest('[data-project-inspect]');
   if (inspectBtn && (!event.relatedTarget || !inspectBtn.contains(event.relatedTarget))) {
     var matrix = inspectBtn.closest('[data-project-matrix]');
-    var state = matrix ? ccuProjectMatrixState(matrix) : null;
-    if (matrix && state && !state.selection) {
+    if (matrix && matrix.dataset.hasSelection !== '1') {
       var detail = matrix.querySelector('[data-project-selection]');
       if (detail) { detail.textContent = ''; }
     }
@@ -2608,9 +2614,12 @@ function ccuSortSessions(sort) {
   const body = table?.tBodies[0];
   if (!body) return;
   const groups = ccuTableRowGroups(body);
-  if (!groups.every(({ lead }) => ccuSessionRowMetadata(lead))) return;
-  groups.sort((a, b) => compareSessionRows(ccuSessionRowMetadata(a.lead), ccuSessionRowMetadata(b.lead), sort));
-  groups.forEach(({ rows }) => rows.forEach((row) => body.appendChild(row)));
+  const keyed = groups.map((group) => ({ group, meta: ccuSessionRowMetadata(group.lead) }));
+  if (!keyed.every((entry) => entry.meta)) return;
+  keyed.sort((a, b) => compareSessionRows(a.meta, b.meta, sort));
+  const fragment = document.createDocumentFragment();
+  keyed.forEach(({ group }) => group.rows.forEach((row) => fragment.appendChild(row)));
+  body.appendChild(fragment);
   table.querySelectorAll('th.sortable').forEach((header) => {
     header.removeAttribute('data-sortdir');
     header.classList.remove('sorted-asc', 'sorted-desc');
@@ -2753,7 +2762,11 @@ function applySessionFilters() {
   });
   const countLabel = document.querySelector('[data-session-result-count]');
   if (countLabel) {
-    const localeNumbers = new Intl.NumberFormat(__boot.locale);
+    if (!applySessionFilters._fmt || applySessionFilters._locale !== __boot.locale) {
+      applySessionFilters._locale = __boot.locale;
+      applySessionFilters._fmt = new Intl.NumberFormat(__boot.locale);
+    }
+    const localeNumbers = applySessionFilters._fmt;
     const tally = countLabel.dataset.resultTemplate
       .replace('{count}', localeNumbers.format(count)).replace('{total}', localeNumbers.format(rows.length));
     if (countLabel.textContent !== tally) countLabel.textContent = tally;
@@ -2921,25 +2934,22 @@ function sortTable(table, key, th, restoring) {
   th.classList.add(ascending ? 'sorted-asc' : 'sorted-desc');
   th.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
 
-  units.sort(function(a, b) {
-    var va = a.lead.getAttribute('data-sort-' + key);
-    var vb = b.lead.getAttribute('data-sort-' + key);
-    if (va === null) { va = ''; }
-    if (vb === null) { vb = ''; }
-    var na = parseFloat(va);
-    var nb = parseFloat(vb);
-    var cmp;
-    if (va !== '' && vb !== '' && !isNaN(na) && !isNaN(nb)) {
-      cmp = na - nb;
-    } else {
-      cmp = String(va).localeCompare(String(vb));
-    }
+  var keyed = units.map(function(u) {
+    var v = u.lead.getAttribute('data-sort-' + key);
+    if (v === null) { v = ''; }
+    var n = v === '' ? NaN : parseFloat(v);
+    return { unit: u, str: String(v), num: n, isNum: v !== '' && !isNaN(n) };
+  });
+  keyed.sort(function(a, b) {
+    var cmp = a.isNum && b.isNum ? a.num - b.num : a.str.localeCompare(b.str);
     return ascending ? cmp : -cmp;
   });
 
-  units.forEach(function(u) {
-    u.rows.forEach(function(r) { tbody.appendChild(r); });
+  var fragment = document.createDocumentFragment();
+  keyed.forEach(function(item) {
+    item.unit.rows.forEach(function(r) { fragment.appendChild(r); });
   });
+  tbody.appendChild(fragment);
 
   if (!restoring) {
     if (table.closest('#sessionList')) {
@@ -2998,6 +3008,10 @@ function showTab(tabName, restoring, preserveAchievementDetails) {
   if (rangeChanged || workspaceChanged) selectedContent.setAttribute('data-panel-hydrated', 'false');
   if (!restoring && tabName !== 'settings') __ccuPortabilityStatus = null;
 
+  if (!restoring) {
+    flushScrollPosition();
+    saveScrollPosition();
+  }
   document.querySelectorAll('.tabs [role="tab"]').forEach(function(tab) {
     const selected = tab === selectedTab;
     tab.classList.toggle('active', selected);
@@ -3029,8 +3043,16 @@ function showTab(tabName, restoring, preserveAchievementDetails) {
   }
   ccuSaveNavigationState(tabName);
   const needsHydration = selectedContent.getAttribute('data-panel-hydrated') === 'false';
+  if (needsHydration && !selectedContent.innerHTML.trim()) {
+    selectedContent.innerHTML = '<div class="loading" role="status"><div class="spinner"></div></div>';
+  }
   vscode.postMessage({ command: 'tabChanged', tab: tabName, needsHydration,
     timeRange: __ccuTimeRange, workspaceTab: __ccuWorkspaceTab, documentId: __ccuDocumentId });
+  if (!needsHydration) {
+    var savedPositions = ccuReadUiState().scrollPositions || {};
+    var savedY = savedPositions[ccuScrollStateKey()];
+    window.scrollTo(0, typeof savedY === 'number' ? savedY : 0);
+  }
   if (tabName === 'settings' && !needsHydration) requestLocalDataInventory();
 }
 
@@ -3110,7 +3132,6 @@ function installMaterializedClaudeHourlyDetail(container, date) {
   }
   container.innerHTML = renderHourlyData(__claudeLast30HoursByDay[date], date);
   container.dataset.loaded = 'true';
-  bindChartTabEvents(container);
   restoreChartMetrics(container);
   initializeChartDrilldowns(container);
   initializeStatusRegions(container);
@@ -4257,8 +4278,6 @@ window.addEventListener('message', async function(event) {
         ? message.html
         : renderDailyData(message.data, message.month);
 
-      // Re-bind chart tab events after rendering
-      bindChartTabEvents(container);
       restoreChartMetrics(container);
       initializeChartDrilldowns(container);
       restoreCodexHourlyDetails();
@@ -4400,9 +4419,8 @@ function initializeChartDrilldowns(root) {
     var label = control.getAttribute('title') || info.date;
     control.setAttribute('aria-label', label);
     var detail = document.getElementById(info.controls);
-    var expanded = detail && detail.closest('tr')
-      ? getComputedStyle(detail.closest('tr')).display !== 'none'
-      : false;
+    var detailRow = detail && detail.closest ? detail.closest('tr') : null;
+    var expanded = !!(detailRow && detailRow.style.display !== 'none' && detailRow.style.display !== '');
     control.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   });
 }
@@ -4616,30 +4634,6 @@ document.addEventListener('keydown', function(event) {
   event.preventDefault();
   activateChartDrilldown(control);
 });
-
-function bindChartTabEvents(container) {
-  const chartTabs = container.querySelectorAll('.chart-tab[data-metric]');
-
-  chartTabs.forEach(function(tab) {
-    // Remove existing event listeners to prevent duplicates
-    tab.removeEventListener('click', handleChartTabClick);
-
-    // Add new event listener
-    tab.addEventListener('click', handleChartTabClick);
-  });
-}
-
-function handleChartTabClick(event) {
-  event.preventDefault();
-
-  const metric = this.dataset.metric;
-  if (!metric) { return; }
-  const container = this.closest('.daily-breakdown, .hourly-breakdown');
-
-  if (container) {
-    applyChartMetric(container, metric, true);
-  }
-}
 
 function updateMainChart(metric, container) {
   if (typeof metric !== 'string' ||

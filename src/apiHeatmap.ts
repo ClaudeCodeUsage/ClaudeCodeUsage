@@ -244,8 +244,16 @@ function totalTokens(days: readonly SelectedDay[]): number {
   return days.reduce((total, day) => addTotal(total, day.tokens), 0);
 }
 
+const API_COMPACT_FORMATTERS = new Map<string, Intl.NumberFormat>();
+const API_PERCENT_FORMATTERS = new Map<string, Intl.NumberFormat>();
+
 function compact(value: number, config: ApiHeatmapConfig): string {
-  return new Intl.NumberFormat(config.locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+  let fmt = API_COMPACT_FORMATTERS.get(config.locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(config.locale, { notation: 'compact', maximumFractionDigits: 1 });
+    API_COMPACT_FORMATTERS.set(config.locale, fmt);
+  }
+  return fmt.format(value);
 }
 
 function money(value: number, config: ApiHeatmapConfig): string {
@@ -266,9 +274,12 @@ function coverage(priced: number, unpriced: number, config: ApiHeatmapConfig): s
   const ratio = priced / total;
   // For very small gaps, the exact counts are clearer than a rounded 100% or 0%.
   if (priced > 0 && unpriced > 0 && (ratio >= 0.995 || ratio < 0.005)) return counts;
-  const percentage = new Intl.NumberFormat(config.locale, {
-    style: 'percent', maximumFractionDigits: 0,
-  }).format(ratio);
+  let pctFmt = API_PERCENT_FORMATTERS.get(config.locale);
+  if (!pctFmt) {
+    pctFmt = new Intl.NumberFormat(config.locale, { style: 'percent', maximumFractionDigits: 0 });
+    API_PERCENT_FORMATTERS.set(config.locale, pctFmt);
+  }
+  const percentage = pctFmt.format(ratio);
   return `${counts} (${percentage})`;
 }
 

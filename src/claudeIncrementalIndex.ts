@@ -3166,7 +3166,7 @@ function buildProjectGroups(
   if (projects.length === 0) return [];
   const segmentLists = projects.map(([key]) => key.split('/').filter(Boolean));
   const commonRootLen = ClaudeDataLoader.commonPrefixLength(segmentLists);
-  const gitCache = new Map<string, string | null>();
+  const gitCache = ClaudeDataLoader.sharedGitRootCache();
   const groups = new Map<string, {
     displayPath: string;
     isGitRepo: boolean;

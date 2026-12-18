@@ -132,6 +132,7 @@ async function buildProd() {
     target: ['es2020'],
     minifySyntax: true,
     minifyWhitespace: true,
+    // Keep identifier names intact so .github/scripts/vsixPolicy.mjs bundle markers stay verifiable.
     minifyIdentifiers: false,
     keepNames: true,
   };

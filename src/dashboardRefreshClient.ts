@@ -364,14 +364,13 @@ function ccuCaptureRefreshAnchor(panel, focusedDescriptor) {
   var selector = '[id],[aria-controls],[data-persist],[data-date],[data-hour],[data-group]';
   var best = null;
   Array.prototype.forEach.call(activePanel.querySelectorAll(selector), function(candidate) {
-    var descriptor = ccuRefreshDescriptor(candidate, panel, false);
-    if (!descriptor) { return; }
     var rect = candidate.getBoundingClientRect();
     if (rect.height <= 0 || rect.bottom <= 0 || rect.top >= window.innerHeight) { return; }
     var score = Math.abs(rect.top);
-    if (!best || score < best.score) {
-      best = { descriptor: descriptor, top: rect.top, score: score };
-    }
+    if (best && score >= best.score) { return; }
+    var descriptor = ccuRefreshDescriptor(candidate, panel, false);
+    if (!descriptor) { return; }
+    best = { descriptor: descriptor, top: rect.top, score: score };
   });
   return best ? { descriptor: best.descriptor, top: best.top } : null;
 }

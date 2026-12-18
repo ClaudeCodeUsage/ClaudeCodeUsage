@@ -222,20 +222,28 @@ const offLabel = (zone: string, name: string): string => {
 };
 const offsetOnly = (zone: string): string => `(${utcOffsetLabel(zone) || 'UTC'})`;
 
-// Flat set (validation accepts any listed zone) + labels; the dropdown groups them.
+// Flat set (validation accepts any listed zone) + lazy labels/groups so module
+// import never constructs 134 Intl.DateTimeFormat instances on startup.
 const TIMEZONE_VALUES: string[] = ['', ...CURATED_ZONES.map((z) => z.zone), ...OFFSET_ZONES.map((z) => z.zone)];
-const TIMEZONE_LABELS: string[] = [
-  'System default',
-  ...CURATED_ZONES.map((z) => offLabel(z.zone, z.city)),
-  ...OFFSET_ZONES.map((z) => offsetOnly(z.zone)),
-];
-// Common named zones (IANA cities) stay handy at the top; every UTC offset is
-// under "UTC offset".
-const TIMEZONE_GROUPS = [
-  { label: 'System', values: [''], labels: ['System default'] },
-  { label: 'Common', values: CURATED_ZONES.map((z) => z.zone), labels: CURATED_ZONES.map((z) => offLabel(z.zone, z.city)) },
-  { label: 'UTC offset', values: OFFSET_ZONES.map((z) => z.zone), labels: OFFSET_ZONES.map((z) => offsetOnly(z.zone)) },
-];
+let cachedTimezoneOptions: {
+  labels: string[];
+  groups: { label: string; values: string[]; labels: string[] }[];
+} | null = null;
+function getTimezoneOptions() {
+  if (!cachedTimezoneOptions) {
+    const curatedLabels = CURATED_ZONES.map((z) => offLabel(z.zone, z.city));
+    const offsetLabels = OFFSET_ZONES.map((z) => offsetOnly(z.zone));
+    cachedTimezoneOptions = {
+      labels: ['System default', ...curatedLabels, ...offsetLabels],
+      groups: [
+        { label: 'System', values: [''], labels: ['System default'] },
+        { label: 'Common', values: CURATED_ZONES.map((z) => z.zone), labels: curatedLabels },
+        { label: 'UTC offset', values: OFFSET_ZONES.map((z) => z.zone), labels: offsetLabels },
+      ],
+    };
+  }
+  return cachedTimezoneOptions;
+}
 
 export const SETTINGS: SettingDef[] = [
   // --- General ---
@@ -597,8 +605,8 @@ export const SETTINGS: SettingDef[] = [
     label: 'Timezone for dates',
     help: 'Pick a common zone or a UTC offset (every offset is covered), or the system default. Labels show the current UTC offset.',
     enumValues: TIMEZONE_VALUES,
-    enumLabels: TIMEZONE_LABELS,
-    enumGroups: TIMEZONE_GROUPS,
+    get enumLabels() { return getTimezoneOptions().labels; },
+    get enumGroups() { return getTimezoneOptions().groups; },
     providers: ['claude', 'codex', 'antigravity'],
   },
   {

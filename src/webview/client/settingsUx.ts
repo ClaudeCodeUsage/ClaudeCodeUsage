@@ -143,10 +143,14 @@ export function createSettingsUx(
     const rows = Array.from(panel.querySelectorAll<HTMLElement>('[data-setting-row-key]'));
     let count = 0;
     for (const row of rows) {
-      const label = row.querySelector('.set-label > label')?.textContent ?? '';
-      const helps = Array.from(row.querySelectorAll('.set-help:not(.settings-ux-error)'), (el) => el.textContent ?? '');
-      const chips = Array.from(row.querySelectorAll('[data-template-chip]'), (el) => el.textContent ?? '');
-      const text = [row.dataset.settingRowKey, label, ...helps, ...chips].join(' ').toLocaleLowerCase();
+      let text = row.dataset.searchIndex;
+      if (text === undefined) {
+        const label = row.querySelector('.set-label > label')?.textContent ?? '';
+        const helps = Array.from(row.querySelectorAll('.set-help:not(.settings-ux-error)'), (el) => el.textContent ?? '');
+        const chips = Array.from(row.querySelectorAll('[data-template-chip]'), (el) => el.textContent ?? '');
+        text = [row.dataset.settingRowKey, label, ...helps, ...chips].join(' ').toLocaleLowerCase();
+        row.dataset.searchIndex = text;
+      }
       const show = (!modifiedOnly || row.dataset.modified === 'true') && words.every((word) => text.includes(word));
       row.hidden = !show;
       if (show) count += 1;

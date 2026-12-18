@@ -1,22 +1,78 @@
-function localeOrDefault(locale: string): string {
-  try {
-    new Intl.NumberFormat(locale);
-    return locale;
-  } catch {
-    return new Intl.DateTimeFormat().resolvedOptions().locale;
+const VALID_LOCALE_CACHE = new Map<string, string>();
+const VALID_TZ_CACHE = new Map<string, string | undefined>();
+const UNIT_FORMATTER_CACHE = new Map<string, Intl.NumberFormat>();
+const RELATIVE_FORMATTER_CACHE = new Map<string, Intl.RelativeTimeFormat>();
+const DATETIME_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
+const MAX_FORMATTER_CACHE = 64;
+
+function cachedGet<V>(cache: Map<string, V>, key: string, create: () => V): V {
+  let value = cache.get(key);
+  if (value !== undefined || cache.has(key)) {
+    return value as V;
   }
+  if (cache.size >= MAX_FORMATTER_CACHE) {
+    cache.clear();
+  }
+  value = create();
+  cache.set(key, value);
+  return value;
+}
+
+function localeOrDefault(locale: string): string {
+  return cachedGet(VALID_LOCALE_CACHE, locale, () => {
+    try {
+      new Intl.NumberFormat(locale);
+      return locale;
+    } catch {
+      return new Intl.DateTimeFormat().resolvedOptions().locale;
+    }
+  });
 }
 
 function timeZoneOrDefault(timeZone: string): string | undefined {
   if (!timeZone) {
     return undefined;
   }
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone });
-    return timeZone;
-  } catch {
-    return undefined;
-  }
+  return cachedGet(VALID_TZ_CACHE, timeZone, () => {
+    try {
+      new Intl.DateTimeFormat(undefined, { timeZone });
+      return timeZone;
+    } catch {
+      return undefined;
+    }
+  });
+}
+
+function unitFormatter(
+  locale: string,
+  unit: NonNullable<Intl.NumberFormatOptions['unit']>,
+  unitDisplay: 'long' | 'narrow',
+  maximumFractionDigits: number,
+): Intl.NumberFormat {
+  const key = `${locale}|${unit}|${unitDisplay}|${maximumFractionDigits}`;
+  return cachedGet(UNIT_FORMATTER_CACHE, key, () => new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit,
+    unitDisplay,
+    maximumFractionDigits,
+  }));
+}
+
+function relativeFormatter(locale: string): Intl.RelativeTimeFormat {
+  return cachedGet(RELATIVE_FORMATTER_CACHE, locale, () => new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }));
+}
+
+function dateTimeFormatter(locale: string, timeZone: string | undefined): Intl.DateTimeFormat {
+  const key = `${locale}|${timeZone ?? ''}`;
+  return cachedGet(DATETIME_FORMATTER_CACHE, key, () => new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    ...(timeZone ? { timeZone } : {}),
+  }));
 }
 
 function finiteNonNegative(value: number): number {
@@ -28,11 +84,9 @@ export function formatLocalizedDuration(milliseconds: number, locale: string): s
   const activeLocale = localeOrDefault(locale);
   let minutes = Math.round(finiteNonNegative(milliseconds) / 60_000);
   const units: string[] = [];
-  const add = (value: number, unit: Intl.NumberFormatOptions['unit']): void => {
+  const add = (value: number, unit: NonNullable<Intl.NumberFormatOptions['unit']>): void => {
     if (value > 0 || units.length === 0) {
-      units.push(new Intl.NumberFormat(activeLocale, {
-        style: 'unit', unit, unitDisplay: 'long', maximumFractionDigits: 0,
-      }).format(value));
+      units.push(unitFormatter(activeLocale, unit, 'long', 0).format(value));
     }
   };
   if (minutes >= 1_440) {
@@ -65,7 +119,7 @@ export function formatLocalizedRelativeTime(
   ];
   const [size, unit] = choices.find(([threshold]) => absolute >= threshold)
     ?? [1_000, 'second'];
-  return new Intl.RelativeTimeFormat(activeLocale, { numeric: 'auto' }).format(
+  return relativeFormatter(activeLocale).format(
     Math.round(delta / size),
     unit,
   );
@@ -75,7 +129,7 @@ export function formatLocalizedRelativeTime(
 export function formatLocalizedBytes(bytes: number, locale: string): string {
   const activeLocale = localeOrDefault(locale);
   const value = finiteNonNegative(bytes);
-  const units: Intl.NumberFormatOptions['unit'][] = [
+  const units: NonNullable<Intl.NumberFormatOptions['unit']>[] = [
     'byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte',
   ];
   let index = 0;
@@ -84,12 +138,7 @@ export function formatLocalizedBytes(bytes: number, locale: string): string {
     scaled /= 1_024;
     index += 1;
   }
-  return new Intl.NumberFormat(activeLocale, {
-    style: 'unit',
-    unit: units[index],
-    unitDisplay: 'narrow',
-    maximumFractionDigits: index === 0 ? 0 : 1,
-  }).format(scaled);
+  return unitFormatter(activeLocale, units[index], 'narrow', index === 0 ? 0 : 1).format(scaled);
 }
 
 export interface CodexLocalizedFormatters {
@@ -106,16 +155,9 @@ export function createCodexLocalizedFormatters(
 ): CodexLocalizedFormatters {
   const activeLocale = localeOrDefault(locale);
   const activeTimeZone = timeZoneOrDefault(timeZone);
+  const dtf = dateTimeFormatter(activeLocale, activeTimeZone);
   return {
-    formatDateTime: (timestamp) => new Intl.DateTimeFormat(activeLocale, {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      ...(activeTimeZone ? { timeZone: activeTimeZone } : {}),
-    }).format(new Date(timestamp)),
+    formatDateTime: (timestamp) => dtf.format(new Date(timestamp)),
     formatDuration: (milliseconds) =>
       formatLocalizedDuration(milliseconds, activeLocale),
     formatRelativeTime: (targetTimestamp, now) =>

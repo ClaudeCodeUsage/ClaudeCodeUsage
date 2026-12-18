@@ -136,18 +136,21 @@ export function renderProjectMatrixHeatmap(this: WebviewHost, snapshot: ProjectU
     const visibleRows = selected === undefined && data.rows.some((r) => (r.total.tokens ?? 0) > 0)
       ? data.rows.filter((r) => r.total.tokens === null || r.total.tokens > 0)
       : data.rows;
-    const body = visibleRows.map((row, index) => '<tr class="project-matrix-row"' +
-      (index >= 12 ? ' data-project-matrix-extra="true" hidden' : '') + '><th scope="row" class="project-matrix-project"><span>' +
-      esc(row.projectName || copy.project) + '</span><small>' + (row.total.tokens === null ? '—' : I18n.formatTokensCompact(row.total.tokens)) +
-      ' Token</small></th>' + row.cells.map((cell, i) => {
-        const p = data.periods[i], detail = (row.projectName || copy.project) + ' · ' + p.startDay + ' – ' + p.endDay +
-          ' · ' + (cell.tokens === null ? I18n.projectChartControls.unknown : I18n.formatNumber(cell.tokens) + ' Token') +
-          ' · ' + this.projectMatrixCoverageLabel(cell.coverage, copy);
-        return '<td class="project-matrix-cell project-matrix-level-' + (cell.bucket ?? 'unknown') + '" data-day="' + p.startDay +
-          '" data-tokens="' + (cell.tokens ?? '') + '">' +
-          '<button class="project-matrix-inspect" data-project-selection-key="' + range + ':' + scale + ':h:' + this.projectChartHandle(snapshot.provider, row.projectKeys[0] ?? '') + ':' + p.key + '" data-project-inspect title="' + esc(detail) + '" aria-label="' + esc(detail) + '">' +
-          (cell.coverage === 'partial' ? '<span aria-hidden="true">·</span>' : '') + '</button></td>';
-      }).join('') + '</tr>').join('');
+    const body = visibleRows.map((row, index) => {
+      const rowHandle = this.projectChartHandle(snapshot.provider, row.projectKeys[0] ?? '');
+      return '<tr class="project-matrix-row"' +
+        (index >= 12 ? ' data-project-matrix-extra="true" hidden' : '') + '><th scope="row" class="project-matrix-project"><span>' +
+        esc(row.projectName || copy.project) + '</span><small>' + (row.total.tokens === null ? '—' : I18n.formatTokensCompact(row.total.tokens)) +
+        ' Token</small></th>' + row.cells.map((cell, i) => {
+          const p = data.periods[i], detail = (row.projectName || copy.project) + ' · ' + p.startDay + ' – ' + p.endDay +
+            ' · ' + (cell.tokens === null ? I18n.projectChartControls.unknown : I18n.formatNumber(cell.tokens) + ' Token') +
+            ' · ' + this.projectMatrixCoverageLabel(cell.coverage, copy);
+          return '<td class="project-matrix-cell project-matrix-level-' + (cell.bucket ?? 'unknown') + '" data-day="' + p.startDay +
+            '" data-tokens="' + (cell.tokens ?? '') + '">' +
+            '<button class="project-matrix-inspect" data-project-selection-key="' + range + ':' + scale + ':h:' + rowHandle + ':' + p.key + '" data-project-inspect title="' + esc(detail) + '" aria-label="' + esc(detail) + '">' +
+            (cell.coverage === 'partial' ? '<span aria-hidden="true">·</span>' : '') + '</button></td>';
+        }).join('') + '</tr>';
+    }).join('');
     const hmWords =
       (HEATMAP_ARTIFACT_TRANSLATIONS as Record<string, typeof HEATMAP_ARTIFACT_TRANSLATIONS.en>)[I18n.getLocale()] ??
       HEATMAP_ARTIFACT_TRANSLATIONS.en;

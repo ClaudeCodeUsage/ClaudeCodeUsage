@@ -322,7 +322,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
         '<button class="session-action" title="' + this.escapeHtml(t.copySessionId) +
         '" aria-label="' + this.escapeHtml(t.copySessionId) + '" data-session-id="' + this.escapeHtml(s.sessionId) + '" data-action="copySession">⧉</button>' +
         (showViewer && isValidSessionId(s.sessionId)
-          ? renderSessionDrawerTrigger(this, { provider: 'claude', session: s, title: fullName, className: 'session-action', icon: true })
+          ? renderSessionDrawerTrigger(this, { provider: 'claude', session: s, title: fullName, className: 'session-action', icon: true, omitSummary: true })
           : '') +
         (showActions
           ? '<button class="session-action" title="' + this.escapeHtml(t.resumeSession) +
@@ -565,13 +565,25 @@ export function renderClaudeSessionTelemetryDetail(this: WebviewHost,
     return '<div class="session-detail-panel">' + durationSplitHtml + telemetryGrid + treeHtml + '</div>';
   }
 
+let cachedDayWindow: { tz: string; minuteBucket: number; todayKey: string; yesterdayKey: string } | undefined;
+
 export function formatDateTime(this: WebviewHost, date: Date, now: Date = new Date()): string {
     if (!date || isNaN(date.getTime()) || date.getTime() === 0) {
       return '-';
     }
     const { dayKey, hm } = this.configuredDateTimeParts(date);
-    const todayKey = this.configuredDateTimeParts(now).dayKey;
-    const [yesterdayKey] = rollingDayKeysFromDayKey(todayKey, 2);
+    const tz = I18n.getTimezone();
+    const minuteBucket = Math.floor(now.getTime() / 60_000);
+    let todayKey: string;
+    let yesterdayKey: string;
+    if (cachedDayWindow && cachedDayWindow.tz === tz && cachedDayWindow.minuteBucket === minuteBucket) {
+      todayKey = cachedDayWindow.todayKey;
+      yesterdayKey = cachedDayWindow.yesterdayKey;
+    } else {
+      todayKey = this.configuredDateTimeParts(now).dayKey;
+      [yesterdayKey] = rollingDayKeysFromDayKey(todayKey, 2);
+      cachedDayWindow = { tz, minuteBucket, todayKey, yesterdayKey };
+    }
 
     if (dayKey === todayKey) {
       return I18n.t.popup.today + ' ' + hm;

@@ -31,6 +31,13 @@ function folderPath(value: unknown, home: string): string | undefined {
   }
 }
 
+let cachedAntigravityProjects: {
+  salt: string;
+  dirMtimeMs: number;
+  signature: string;
+  catalog: AntigravityProjectCatalog | undefined;
+} | undefined;
+
 /** Only local project descriptions for the default IDE/CLI profile. No title or account fields. */
 export async function readAntigravityProjects(salt: string): Promise<AntigravityProjectCatalog | undefined> {
   const home = os.homedir();
@@ -39,10 +46,14 @@ export async function readAntigravityProjects(salt: string): Promise<Antigravity
   let files = 0;
   let bytes = 0;
   try {
+    let dirMtimeMs = 0;
     for (const segment of ['.gemini', 'config', 'projects']) {
       directory = path.join(directory, segment);
-      if (!(await lstat(directory)).isDirectory()) return;
+      const st = await lstat(directory);
+      if (!st.isDirectory()) return;
+      dirMtimeMs = st.mtimeMs;
     }
+    const candidates: Array<{ name: string; file: string; stat: Awaited<ReturnType<typeof lstat>> }> = [];
     for await (const entry of await opendir(directory)) {
       if (++files > MAX_FILES) return;
       if (!entry.isFile() || !/^[a-z0-9_-]{1,128}\.json$/i.test(entry.name)) continue;
@@ -50,6 +61,21 @@ export async function readAntigravityProjects(salt: string): Promise<Antigravity
       const stat = await lstat(file);
       if (!stat.isFile() || stat.size > MAX_BYTES - bytes) return;
       bytes += stat.size;
+      candidates.push({ name: entry.name, file, stat });
+    }
+    candidates.sort((a, b) => a.name.localeCompare(b.name));
+    const signature = candidates
+      .map((c) => `${c.name}:${c.stat.dev}:${c.stat.ino}:${c.stat.size}:${c.stat.mtimeMs}`)
+      .join('|');
+    if (
+      cachedAntigravityProjects &&
+      cachedAntigravityProjects.salt === salt &&
+      cachedAntigravityProjects.dirMtimeMs === dirMtimeMs &&
+      cachedAntigravityProjects.signature === signature
+    ) {
+      return cachedAntigravityProjects.catalog;
+    }
+    for (const { name, file, stat } of candidates) {
       const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       let text: string;
       try {
@@ -63,7 +89,7 @@ export async function readAntigravityProjects(salt: string): Promise<Antigravity
         await handle.close();
       }
       const project = JSON.parse(text);
-      if (project?.id !== entry.name.slice(0, -5)) continue;
+      if (project?.id !== name.slice(0, -5)) continue;
       const resources = project.projectResources?.resources;
       if (!Array.isArray(resources)) continue;
       for (const resource of resources) {
@@ -74,16 +100,21 @@ export async function readAntigravityProjects(salt: string): Promise<Antigravity
         if (paths.size > MAX_FOLDERS) return;
       }
     }
+    if (!paths.size) {
+      cachedAntigravityProjects = { salt, dirMtimeMs, signature, catalog: undefined };
+      return;
+    }
+    const digest = (parts: string[]) => createHmac('sha256', salt).update(JSON.stringify(parts)).digest('hex');
+    const roots = [...paths.keys()].sort().map(id => ({
+      path: paths.get(id)!, key: digest(['antigravity-folder-v1', id]),
+    })).sort((a, b) => b.path.length - a.path.length);
+    const catalog = { roots, revision: digest(['antigravity-folders-v1', ...roots.map(root => root.key)]) };
+    cachedAntigravityProjects = { salt, dirMtimeMs, signature, catalog };
+    return catalog;
   } catch {
     // Unknown or incomplete catalog: don't infer a unique match from a partial listing.
     return;
   }
-  if (!paths.size) return;
-  const digest = (parts: string[]) => createHmac('sha256', salt).update(JSON.stringify(parts)).digest('hex');
-  const roots = [...paths.keys()].sort().map(id => ({
-    path: paths.get(id)!, key: digest(['antigravity-folder-v1', id]),
-  })).sort((a, b) => b.path.length - a.path.length);
-  return { roots, revision: digest(['antigravity-folders-v1', ...roots.map(root => root.key)]) };
 }
 
 export function resolveAntigravityProjects(index: AntigravityIndexV1, catalog?: AntigravityProjectCatalog) {

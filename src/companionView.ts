@@ -99,6 +99,7 @@ export class CompanionViewProvider implements vscode.WebviewViewProvider, vscode
   private documentId: number | undefined;
   private ready = false;
   private pending = false;
+  private lastPostedStateJson: string | undefined;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -139,10 +140,14 @@ export class CompanionViewProvider implements vscode.WebviewViewProvider, vscode
       return;
     }
     this.pending = false;
+    const state = this.currentState(this.documentId);
+    const serialized = JSON.stringify(state);
+    if (serialized === this.lastPostedStateJson) return;
+    this.lastPostedStateJson = serialized;
     // The document can disappear while a message is in flight.
     void Promise.resolve(view.webview.postMessage({
       type: 'state',
-      ...this.currentState(this.documentId),
+      ...state,
     })).catch(() => undefined);
   }
 
@@ -170,13 +175,16 @@ export class CompanionViewProvider implements vscode.WebviewViewProvider, vscode
     const assets = vscode.Uri.joinPath(this.extensionUri, 'out', 'webview-assets');
     view.webview.options = { enableScripts: true, localResourceRoots: [assets] };
     this.documentId = ++this.nextDocumentId;
-    view.webview.html = renderCompanionHtml(view.webview, assets, this.currentState(this.documentId));
+    const initialState = this.currentState(this.documentId);
+    this.lastPostedStateJson = JSON.stringify(initialState);
+    view.webview.html = renderCompanionHtml(view.webview, assets, initialState);
   }
 
   private resetDocument(): void {
     this.documentId = undefined;
     this.ready = false;
     this.pending = false;
+    this.lastPostedStateJson = undefined;
   }
 
   private releaseView(): void {
