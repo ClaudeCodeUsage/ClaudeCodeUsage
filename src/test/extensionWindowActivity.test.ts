@@ -2227,6 +2227,57 @@ test('a brand-new cold index adopts its first checkpoint before the worker finis
   assert.equal(renders, 1);
 });
 
+test('schema rescan with a zeroed rebuilding codexView still hydrates intermediate checkpoints', async () => {
+  const extension = bareExtension();
+  const initialZero = snapshotFixture();
+  initialZero.files = [];
+  initialZero.coverage = {
+    ...initialZero.coverage,
+    indexedFiles: 0,
+    totalFiles: 40,
+    complete: false,
+  };
+  const checkpoint = snapshotFixture();
+  checkpoint.coverage = {
+    ...checkpoint.coverage,
+    indexedFiles: 12,
+    totalFiles: 40,
+    complete: false,
+  };
+  let renders = 0;
+  extension.codexInsights = {};
+  extension.applyCodexSnapshot(initialZero);
+  assert.equal(extension.codexView?.allTime.total.processed, 0);
+  extension.codexRefreshing = true;
+  extension.codexProgress = null;
+  extension.codexProgressLastRenderedAt = 0;
+  extension.codexCheckpointHydration = null;
+  extension.codexCheckpointHydrationLastAttemptAt = 0;
+  extension.codexProvider = {
+    loadPersistedSnapshot: async () => checkpoint,
+  };
+  extension.webviewProvider = {
+    updateCodexProgress: () => undefined,
+  };
+  extension.syncProviderUi = () => {
+    renders += 1;
+  };
+
+  extension.onCodexIndexProgress({
+    scannedFiles: 12,
+    totalFiles: 40,
+    indexedBytes: 1_024,
+    totalBytes: 4_096,
+    period: {},
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.ok(extension.codexView?.allTime.total.processed > 0);
+  assert.equal(extension.codexView?.coverage.indexedFiles, 12);
+  assert.equal(renders, 1);
+});
+
 test('Codex live index progress coalesces dashboard renders', () => {
   const extension = bareExtension();
   const originalNow = Date.now;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 
-import { computeBudgetProgress, evaluatePendingAlerts } from '../budgetAlerts';
+import { computeBudgetProgress, evaluatePendingAlerts, summarizeBudgetSpend } from '../budgetAlerts';
 import { resolveTimeZone } from '../dateKeys';
 import { I18n } from '../i18n';
 import type { WebviewHost } from '../webview/types';
@@ -379,4 +379,19 @@ test('unpriced Codex or Antigravity activity is distinct from a zero or fully pr
   assert.ok(html.includes(I18n.apiHeatmap.subtotal));
   assert.equal(html.match(/role="progressbar"/g)?.length, 1);
   assert.equal(host.firedBudgetQuotaAlerts.size, 0);
+});
+
+test('incomplete Codex or Antigravity index marks budget pricing as partial during rebuild', () => {
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const partialCodex = summarizeBudgetSpend('UTC', {
+    claude: [{ date: '2026-12-07', data: { totalCost: 4 } }],
+    codex: {
+      allTimeDaily: [{ day: '2026-12-07', apiEquivalent: { totalTokens: 100, pricedTokens: 100, equivalentUsd: 2 } }] as any,
+      last30DaysDaily: [],
+      periodCoverage: { timeZone: 'UTC', last30Days: { complete: false } } as any,
+      coverage: { complete: false },
+    },
+  }, now);
+  assert.equal(partialCodex.dailyPricing, 'partial');
+  assert.equal(partialCodex.monthlyPricing, 'partial');
 });

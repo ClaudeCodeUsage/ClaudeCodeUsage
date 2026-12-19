@@ -4204,7 +4204,7 @@ window.addEventListener('message', async function(event) {
   }
 
   if (message.command === 'combinedHeatmapPreviewRetired' && message.documentId === __ccuDocumentId) {
-    combinedHeatmapRetire(false, true);
+    combinedHeatmapRetire(false, false);
     var retiredStatus = document.getElementById('combinedHeatmapStatus');
     if (retiredStatus) { retiredStatus.textContent = __apiHeatmapCopy.stale; }
   }
