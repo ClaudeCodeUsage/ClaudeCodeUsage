@@ -47,6 +47,8 @@ function richInput() {
       branches: 60,
     },
     codexSupplement: {
+      threads: 2,
+      childThreads: 1,
       models: [
         { key: 'gpt-6.3-astra', processed: 180_000 },
         { key: 'gpt-5.6-sol', processed: 90_000 },
@@ -87,6 +89,43 @@ test('allowlist model formatters accept standard models and reject arbitrary cus
   assert.equal(formatAntigravityModelLabel('gemini-4-hydrogen'), 'Gemini 4 Hydrogen');
   assert.equal(formatAntigravityModelLabel('gemini-2.5-flash-lite'), 'Gemini 2.5 Flash Lite');
   assert.equal(formatAntigravityModelLabel('gemini-test'), null);
+
+  for (const validHelium of [
+    'gemini-helium',
+    'gemini-helium-low',
+    'gemini-helium-medium',
+    'gemini-helium-high',
+    'gemini-helium-xhigh',
+    'gemini-helium-tiered',
+    'gemini-helium-tiered-low',
+    'gemini-helium-tiered-medium',
+    'gemini-helium-tiered-high',
+    'gemini-helium-tiered-xhigh',
+    'google/gemini-helium',
+    'google/gemini-helium-low',
+    'google/gemini-helium-medium',
+    'google/gemini-helium-high',
+    'google/gemini-helium-xhigh',
+    'google/gemini-helium-tiered',
+    'google/gemini-helium-tiered-high',
+    'google/gemini-helium-tiered-xhigh',
+    ' GOOGLE/GEMINI-HELIUM-XHIGH ',
+  ]) {
+    assert.equal(formatAntigravityModelLabel(validHelium), 'Gemini Helium', validHelium);
+  }
+  for (const invalidHelium of [
+    'gemini-helium-max',
+    'gemini-helium-custom',
+    'gemini-helium-preview',
+    'gemini-helium-2',
+    'proxy/gemini-helium',
+    'antigravity/gemini-helium',
+    'google/google/gemini-helium',
+    'gemini-helium-tiered-tiered',
+    'gemini-helium-high-tiered',
+  ]) {
+    assert.equal(formatAntigravityModelLabel(invalidHelium), null, invalidHelium);
+  }
 });
 
 test('buildAnnualProfile aggregates multi-provider scorecard, Antigravity cache, ultra/max efforts, records, weekday cadence and model roster', () => {
@@ -116,8 +155,11 @@ test('buildAnnualProfile aggregates multi-provider scorecard, Antigravity cache,
   assert.equal(profile.codexToolCalls, 143_292);
   assert.equal(profile.codexTaskCompletes, 72_308);
 
-  // Records & weekday cadence
-  assert.equal(profile.totalSessions, 549 + 3 + 2011);
+  // Records & weekday cadence (Codex threads come from unique aggregate, not daily sum 3)
+  assert.equal(profile.codexThreads, 2);
+  assert.equal(profile.codexChildThreads, 1);
+  assert.equal(profile.codexSubagentShare, 0.5);
+  assert.equal(profile.totalSessions, 549 + 2 + 2011);
   assert.ok(profile.peakDay && profile.peakDay.day === '2026-10-15');
   assert.ok(profile.avgTokensPerActiveDay > 0);
   assert.equal(profile.weekdayActiveDays.reduce((a, b) => a + b, 0), 5);
@@ -233,4 +275,130 @@ test('buildAnnualMarkdown respects attribution, records and engineering spend to
     showAttribution: false,
   }, 'en');
   assert.doesNotMatch(mdNoCredit, /github\.com|EUR|Sessions/);
+});
+
+test('strict anonymous Markdown omits tokens, cache rates, money, models, providers and dates, and matches saved SVG filename', () => {
+  const input = richInput();
+  const review = buildAnnualReview(input);
+  const profile = buildAnnualProfile(input, review)!;
+  const previous = I18n.getCurrentLanguage();
+  try {
+    for (const locale of SUPPORTED_LANGUAGES) {
+      I18n.setLanguage(locale);
+      const copy = I18n.annualReview;
+      const mdDefault = buildAnnualMarkdown(profile, copy, {
+        ...defaultAnnualCardOptions('aurora'),
+        layout: 'anonymous',
+        showPeakMonths: false,
+        showEstimate: true,
+        showToolsAndModels: true,
+        showRecords: true,
+        showAttribution: true,
+      }, locale);
+      assert.match(mdDefault, /\(\.\/annual-review-2026\.svg\)/, locale);
+      assert.doesNotMatch(mdDefault, /annual-review-2026-anonymous|aurora|github\.com/i, locale);
+      assert.doesNotMatch(mdDefault, /claude|codex|antigravity|opus|sonnet|gpt|gemini/i, locale);
+      assert.doesNotMatch(mdDefault, /\bEUR\b|\$|%|2026-|\bOct\b|10月|\b12M\b|tokens|Token/i, locale);
+      assert.ok(mdDefault.includes(String(profile.activeDays)), locale);
+      assert.ok(mdDefault.includes(String(profile.activeMonths)), locale);
+      assert.ok(mdDefault.includes(copy.local), locale);
+
+      const mdPeaks = buildAnnualMarkdown(profile, copy, {
+        ...defaultAnnualCardOptions('telemetry'),
+        layout: 'anonymous',
+        showPeakMonths: true,
+        showAttribution: true,
+      }, locale);
+      assert.match(mdPeaks, /\(\.\/annual-review-2026\.svg\)/, locale);
+      assert.ok(mdPeaks.includes(copy.peakMonths), locale);
+      assert.doesNotMatch(mdPeaks, /claude|codex|antigravity|\bEUR\b|\$|%|2026-10|github\.com/i, locale);
+    }
+  } finally {
+    I18n.setLanguage(previous);
+  }
+});
+
+test('all 10 locales use neutral preview copy and non-parallel same-day wording', () => {
+  const previous = I18n.getCurrentLanguage();
+  try {
+    for (const locale of SUPPORTED_LANGUAGES) {
+      I18n.setLanguage(locale);
+      const copy = I18n.annualReview;
+      assert.doesNotMatch(copy.preview, /anonymous|anonyme|anônima|anonim|匿名|익명/i, `${locale} preview`);
+      assert.doesNotMatch(copy.sameDayShort, /并行|並行|parallel|concurrent/i, `${locale} sameDayShort`);
+      assert.ok(copy.privacy.length > 0, `${locale} privacy`);
+    }
+    I18n.setLanguage('en');
+    assert.doesNotMatch(I18n.annualReview.privacy, /exact dates are omitted/i);
+  } finally {
+    I18n.setLanguage(previous);
+  }
+});
+
+test('top model share preserves total denominator when hiding custom/unrecognized models (10 known, 90 custom -> 10%)', () => {
+  const claudeDay = claude('2026-05-01', 'claude-sonnet-4', 1);
+  // 10 tokens known (1+2+3+4), 90 tokens custom (90+0+0+0) -> total 100
+  claudeDay.data.totalInputTokens += 90;
+  claudeDay.data.modelBreakdown['private-proxy/custom-llm'] = {
+    inputTokens: 90, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0, count: 1,
+  };
+  const agDay = antigravity('2026-05-01', 'google/gemini-helium-tiered-high');
+  agDay.totals.input = 90;
+  agDay.totals.output = 10;
+  agDay.totals.processed = 100;
+  agDay.models = {
+    'google/gemini-helium-tiered-high': { inputTotal: 8, outputTotal: 2, cachedInput: 0 },
+    'private-custom/endpoint': { inputTotal: 82, outputTotal: 8, cachedInput: 0 },
+  };
+  const input = {
+    ...period,
+    year: 2026,
+    now: Date.parse('2026-12-01T00:00:00Z'),
+    claude: indexed([claudeDay]),
+    codex: indexed([codex('2026-05-01', 100, 1)]),
+    antigravity: indexed([agDay]),
+    codexSupplement: {
+      threads: 1,
+      childThreads: 0,
+      models: [
+        { key: 'gpt-6-astra', processed: 10 },
+        { key: 'private-custom/codex-proxy', processed: 90 },
+      ],
+    },
+  };
+  input.codex.days[0].total.processed = 100;
+  const review = buildAnnualReview(input);
+  const profile = buildAnnualProfile(input, review)!;
+
+  const claudeRoster = profile.modelRoster.find(r => r.provider === 'claude');
+  assert.deepEqual(claudeRoster?.models, [{ label: 'Sonnet 4', sharePercent: 10 }]);
+
+  const codexRoster = profile.modelRoster.find(r => r.provider === 'codex');
+  assert.deepEqual(codexRoster?.models, [{ label: 'GPT-6 Astra', sharePercent: 10 }]);
+
+  const agRoster = profile.modelRoster.find(r => r.provider === 'antigravity');
+  assert.deepEqual(agRoster?.models, [{ label: 'Gemini Helium', sharePercent: 10 }]);
+  assert.ok(profile.topModels.some(m => m.provider === 'antigravity' && m.label === 'Gemini Flash'));
+});
+
+test('missing Codex unique thread aggregate never falls back to summing daily thread counts', () => {
+  const day1 = codex('2026-03-01');
+  day1.threads = 2;
+  day1.childThreads = 1;
+  const day2 = codex('2026-03-02');
+  day2.threads = 2;
+  day2.childThreads = 1;
+  const input = {
+    ...period,
+    year: 2026,
+    now: Date.parse('2026-06-01T00:00:00Z'),
+    codex: indexed([day2, day1]),
+  };
+  const review = buildAnnualReview(input);
+  const profile = buildAnnualProfile(input, review)!;
+  assert.equal(profile.codexThreads, null);
+  assert.equal(profile.codexChildThreads, null);
+  assert.equal(profile.codexSubagentShare, null);
+  assert.equal(profile.providers[0].sessions, null);
+  assert.equal(profile.totalSessions, null);
 });

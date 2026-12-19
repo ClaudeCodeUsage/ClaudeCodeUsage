@@ -2892,9 +2892,10 @@ export class UsageWebviewProvider {
     } else if (message.command === 'annualReviewLeavePreview') {
       session.output.clear();
     } else if (message.command === 'annualReviewCopyMarkdown') {
-      const md = typeof message.markdown === 'string' ? message.markdown : '';
+      const md = session.output.markdownFor(message, current);
       let ok = false;
-      if (md.length > 0 && md.length <= 8192) {
+      const stale = md === null;
+      if (md !== null) {
         try {
           await vscode.env.clipboard.writeText(md);
           ok = true;
@@ -2908,7 +2909,9 @@ export class UsageWebviewProvider {
           documentId: this.dashboardDocumentId,
           year: message.year,
           viewId: message.viewId,
+          previewId: message.previewId,
           ok,
+          ...(stale ? { stale: true } : {}),
         });
       }
     } else if (message.command === 'annualReviewOpenRate') {

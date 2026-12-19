@@ -33,18 +33,36 @@ export function decodeValidatedPngBase64(raw: unknown): Buffer | null {
  * locally rasterized PNG bytes only for explicit PNG saves). Hold the lock
  * across dialog, write and readback, including on reset. */
 export class AnnualExport {
-  private accepted?: AnnualFrame & { previewId: string; svg: string; fileStem: string };
+  private accepted?: AnnualFrame & { previewId: string; svg: string; fileStem: string; markdown: string };
   private pending = false;
 
-  preview({ documentId, viewId, year }: AnnualFrame, svg: string, fileStem?: string) {
+  preview({ documentId, viewId, year }: AnnualFrame, svg: string, fileStem?: string, markdown = '') {
     const previewId = randomBytes(24).toString('hex');
     const safeStem = fileStem && /^[a-z0-9-]+$/i.test(fileStem) ? fileStem : 'annual-review-' + year;
-    this.accepted = { documentId, viewId, year, previewId, svg, fileStem: safeStem };
+    this.accepted = { documentId, viewId, year, previewId, svg, fileStem: safeStem, markdown };
     return { previewId, svg };
   }
 
   clear(): void {
     this.accepted = undefined;
+  }
+
+  /** Return host-owned Markdown only for the live accepted preview matching exact handle and frame. */
+  markdownFor(message: Record<string, unknown>, current: () => boolean): string | null {
+    const accepted = this.accepted;
+    if (
+      !accepted ||
+      message.documentId !== accepted.documentId ||
+      message.viewId !== accepted.viewId ||
+      message.year !== accepted.year ||
+      message.previewId !== accepted.previewId ||
+      !current() ||
+      !accepted.markdown ||
+      accepted.markdown.length > 8192
+    ) {
+      return null;
+    }
+    return accepted.markdown;
   }
 
   async save<Uri extends { scheme: string; path: string }>(

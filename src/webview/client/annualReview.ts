@@ -20,6 +20,17 @@ interface CardSelections {
   showAttribution: boolean;
 }
 
+interface PersistedCardOptions {
+  showEstimate: boolean;
+  showToolsAndModels: boolean;
+  showRecords: boolean;
+  showWeekdayCadence: boolean;
+  showWorkflowDepth: boolean;
+  showMilestones: boolean;
+  showAttribution: boolean;
+  monthHighlights: boolean;
+}
+
 interface ReadingPosition {
   year: number;
   chapter: string;
@@ -30,6 +41,38 @@ interface ReadingPosition {
   focusedMonth?: number;
   theme?: string;
   layout?: string;
+  cardOptions?: Partial<PersistedCardOptions>;
+}
+
+const VALID_THEMES = new Set(['telemetry', 'editorial', 'aurora']);
+const VALID_LAYOUTS = new Set(['portrait', 'engineering', 'github', 'anonymous']);
+
+function defaultCardOptions(): PersistedCardOptions {
+  return {
+    showEstimate: true,
+    showToolsAndModels: true,
+    showRecords: true,
+    showWeekdayCadence: true,
+    showWorkflowDepth: true,
+    showMilestones: true,
+    showAttribution: true,
+    monthHighlights: true,
+  };
+}
+
+function restoreCardOptions(saved?: Partial<PersistedCardOptions>): PersistedCardOptions {
+  const defaults = defaultCardOptions();
+  if (!saved || typeof saved !== 'object') return defaults;
+  return {
+    showEstimate: typeof saved.showEstimate === 'boolean' ? saved.showEstimate : defaults.showEstimate,
+    showToolsAndModels: typeof saved.showToolsAndModels === 'boolean' ? saved.showToolsAndModels : defaults.showToolsAndModels,
+    showRecords: typeof saved.showRecords === 'boolean' ? saved.showRecords : defaults.showRecords,
+    showWeekdayCadence: typeof saved.showWeekdayCadence === 'boolean' ? saved.showWeekdayCadence : defaults.showWeekdayCadence,
+    showWorkflowDepth: typeof saved.showWorkflowDepth === 'boolean' ? saved.showWorkflowDepth : defaults.showWorkflowDepth,
+    showMilestones: typeof saved.showMilestones === 'boolean' ? saved.showMilestones : defaults.showMilestones,
+    showAttribution: typeof saved.showAttribution === 'boolean' ? saved.showAttribution : defaults.showAttribution,
+    monthHighlights: typeof saved.monthHighlights === 'boolean' ? saved.monthHighlights : defaults.monthHighlights,
+  };
 }
 
 interface Position extends ReadingPosition {
@@ -57,6 +100,7 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
   let requestId = 0;
   let currentTheme = 'telemetry';
   let currentLayout = 'portrait';
+  let cardOptions: PersistedCardOptions = defaultCardOptions();
 
   const input = (name: string) => dialog?.querySelector<HTMLInputElement>('[data-annual="' + name + '"]');
   const peaks = () => input('peaks');
@@ -84,18 +128,38 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
     });
   }
 
+  function applyCardOptionsToDom() {
+    const apply = (name: string, value: boolean) => {
+      const el = input(name);
+      if (el) el.checked = value;
+    };
+    apply('opt-estimate', cardOptions.showEstimate);
+    apply('opt-tools', cardOptions.showToolsAndModels);
+    apply('opt-records', cardOptions.showRecords);
+    apply('opt-weekday', cardOptions.showWeekdayCadence);
+    apply('opt-depth', cardOptions.showWorkflowDepth);
+    apply('opt-milestones', cardOptions.showMilestones);
+    apply('opt-attribution', cardOptions.showAttribution);
+    // Opt-in anonymous peak months always starts unchecked and resets on refresh/leave.
+    apply('peaks', currentLayout === 'anonymous' ? false : cardOptions.monthHighlights);
+  }
+
   function readSelections(): CardSelections {
+    const peakEl = peaks();
+    const showPeakMonths = currentLayout === 'anonymous'
+      ? Boolean(peakEl && !peakEl.closest('[hidden]') && peakEl.checked)
+      : (peakEl?.checked ?? cardOptions.monthHighlights);
     return {
       theme: currentTheme,
       layout: currentLayout,
-      showEstimate: input('opt-estimate')?.checked ?? true,
-      showToolsAndModels: input('opt-tools')?.checked ?? true,
-      showRecords: input('opt-records')?.checked ?? true,
-      showWeekdayCadence: input('opt-weekday')?.checked ?? true,
-      showWorkflowDepth: input('opt-depth')?.checked ?? true,
-      showPeakMonths: peaks()?.checked ?? (currentLayout !== 'anonymous'),
-      showMilestones: input('opt-milestones')?.checked ?? true,
-      showAttribution: input('opt-attribution')?.checked ?? true,
+      showEstimate: input('opt-estimate')?.checked ?? cardOptions.showEstimate,
+      showToolsAndModels: input('opt-tools')?.checked ?? cardOptions.showToolsAndModels,
+      showRecords: input('opt-records')?.checked ?? cardOptions.showRecords,
+      showWeekdayCadence: input('opt-weekday')?.checked ?? cardOptions.showWeekdayCadence,
+      showWorkflowDepth: input('opt-depth')?.checked ?? cardOptions.showWorkflowDepth,
+      showPeakMonths,
+      showMilestones: input('opt-milestones')?.checked ?? cardOptions.showMilestones,
+      showAttribution: input('opt-attribution')?.checked ?? cardOptions.showAttribution,
     };
   }
 
@@ -136,6 +200,7 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
       scroll: dialog.scrollTop,
       theme: currentTheme,
       layout: currentLayout,
+      cardOptions: { ...cardOptions },
       ...(month ? { month, chartScroll } : {}),
       ...(focusedMonth ? { focusedMonth } : {}),
       ...(previewReturn && sections[index]?.dataset.annualChapter === 'preview' ? { returnTo: previewReturn } : {}),
@@ -162,6 +227,9 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
     sections = [];
     previewReturn = undefined;
     month = focusedMonth = undefined;
+    currentTheme = 'telemetry';
+    currentLayout = 'portrait';
+    cardOptions = defaultCardOptions();
     node.close();
     node.remove();
     const origin = opener?.isConnected && opener !== document.body ? opener :
@@ -216,6 +284,10 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
     const back = leavingPreview ? previewReturn : undefined;
     if (leavingPreview) {
       post('annualReviewLeavePreview');
+      if (currentLayout === 'anonymous') {
+        const peakInput = peaks();
+        if (peakInput) peakInput.checked = false;
+      }
       previewId = undefined;
       acceptedSvg = undefined;
       acceptedMarkdown = undefined;
@@ -269,14 +341,17 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
 
   async function savePng() {
     if (!previewId || !acceptedSvg || button('savePng')?.disabled) return;
+    const activePreviewId = previewId;
     setPreviewButtonsDisabled(true);
     setPreviewControlsDisabled(true);
     const st = status();
     if (st) st.textContent = st.dataset.saving ?? '';
     try {
       const { base64 } = await rasterizeSvgToPng(acceptedSvg, 2);
-      post('annualReviewSave', { previewId, format: 'png', pngBase64: base64 });
+      if (previewId !== activePreviewId) return;
+      post('annualReviewSave', { previewId: activePreviewId, format: 'png', pngBase64: base64 });
     } catch {
+      if (previewId !== activePreviewId) return;
       if (st) st.textContent = st.dataset.failed ?? '';
       setPreviewControlsDisabled(false);
       setPreviewButtonsDisabled(false);
@@ -285,19 +360,23 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
 
   async function copyPng() {
     if (!previewId || !acceptedSvg || button('copyPng')?.disabled) return;
+    const activePreviewId = previewId;
     const st = status();
     try {
       const { blob } = await rasterizeSvgToPng(acceptedSvg, 2);
+      if (previewId !== activePreviewId) return;
       const ok = await copyPngBlobToClipboard(blob);
+      if (previewId !== activePreviewId) return;
       if (st) st.textContent = ok ? (st.dataset.copied ?? '') : (st.dataset.copyFailed ?? '');
     } catch {
+      if (previewId !== activePreviewId) return;
       if (st) st.textContent = st.dataset.copyFailed ?? '';
     }
   }
 
   function copyMarkdown() {
     if (!previewId || !acceptedMarkdown || button('copyMarkdown')?.disabled) return;
-    post('annualReviewCopyMarkdown', { previewId, markdown: acceptedMarkdown });
+    post('annualReviewCopyMarkdown', { previewId });
   }
 
   function action(event: MouseEvent) {
@@ -329,12 +408,10 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
       case 'layout': {
         const nextLayout = target.dataset.annualLayout;
         if (nextLayout && nextLayout !== currentLayout) {
-          const wasAnon = currentLayout === 'anonymous';
           currentLayout = nextLayout;
           const peakInput = peaks();
           if (peakInput) {
-            if (nextLayout === 'anonymous') peakInput.checked = false;
-            else if (wasAnon) peakInput.checked = true;
+            peakInput.checked = nextLayout === 'anonymous' ? false : cardOptions.monthHighlights;
           }
           remember();
           requestPreview();
@@ -403,6 +480,20 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
       dialog.addEventListener('scroll', rememberScroll, { passive: true });
       dialog.addEventListener('change', event => {
         if (event.target instanceof HTMLInputElement && event.target.type === 'checkbox') {
+          const name = event.target.dataset.annual;
+          if (name === 'opt-estimate') cardOptions.showEstimate = event.target.checked;
+          else if (name === 'opt-tools') cardOptions.showToolsAndModels = event.target.checked;
+          else if (name === 'opt-records') cardOptions.showRecords = event.target.checked;
+          else if (name === 'opt-weekday') cardOptions.showWeekdayCadence = event.target.checked;
+          else if (name === 'opt-depth') cardOptions.showWorkflowDepth = event.target.checked;
+          else if (name === 'opt-milestones') cardOptions.showMilestones = event.target.checked;
+          else if (name === 'opt-attribution') cardOptions.showAttribution = event.target.checked;
+          else if (name === 'peaks' && currentLayout !== 'anonymous') {
+            cardOptions.monthHighlights = event.target.checked;
+          }
+          if (!(name === 'peaks' && currentLayout === 'anonymous')) {
+            remember();
+          }
           return requestPreview();
         }
         if (!(event.target instanceof HTMLSelectElement)) return;
@@ -420,9 +511,28 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
     dialog.innerHTML = html;
     const defaultThemeBtn = dialog.querySelector<HTMLButtonElement>('[data-annual-theme][aria-pressed="true"]');
     const defaultLayoutBtn = dialog.querySelector<HTMLButtonElement>('[data-annual-layout][aria-pressed="true"]');
-    currentTheme = previous?.theme ?? defaultThemeBtn?.dataset.annualTheme ?? 'telemetry';
-    currentLayout = previous?.layout ?? defaultLayoutBtn?.dataset.annualLayout ?? 'portrait';
+    const defaultTheme = defaultThemeBtn?.dataset.annualTheme ?? 'telemetry';
+    const defaultLayout = defaultLayoutBtn?.dataset.annualLayout ?? 'portrait';
+    currentTheme = saved?.theme && VALID_THEMES.has(saved.theme) ? saved.theme : defaultTheme;
+    currentLayout = saved?.layout && VALID_LAYOUTS.has(saved.layout) ? saved.layout : defaultLayout;
+    cardOptions = restoreCardOptions(saved?.cardOptions);
+    applyCardOptionsToDom();
     syncControlVisibility();
+    const divergesFromDefault =
+      currentTheme !== defaultTheme ||
+      currentLayout !== defaultLayout ||
+      !cardOptions.showEstimate ||
+      !cardOptions.showToolsAndModels ||
+      !cardOptions.showRecords ||
+      !cardOptions.showWeekdayCadence ||
+      !cardOptions.showWorkflowDepth ||
+      !cardOptions.showMilestones ||
+      !cardOptions.showAttribution ||
+      !cardOptions.monthHighlights;
+    if (divergesFromDefault) {
+      const card = dialog.querySelector<HTMLElement>('.annual-card');
+      if (card) card.innerHTML = '';
+    }
     sections = Array.from(dialog.querySelectorAll<HTMLElement>('[data-annual-chapter]'));
     index = Math.max(0, sections.findIndex(s => s.dataset.annualChapter === previous?.chapter));
     show(index);
@@ -466,10 +576,14 @@ export function attachAnnualReview(documentId: string, vscode: VsCodeWebviewApi)
         const mdBtn = button('copyMarkdown');
         if (mdBtn) mdBtn.disabled = true;
       }
-    } else if (data.command === 'annualReviewCopied') {
+    } else if (data.command === 'annualReviewCopied' && (!data.previewId || data.previewId === previewId)) {
       const feedback = status();
       if (feedback) {
-        feedback.textContent = data.ok ? (feedback.dataset.copied ?? '') : (feedback.dataset.copyFailed ?? '');
+        feedback.textContent = data.ok
+          ? (feedback.dataset.copied ?? '')
+          : data.stale
+            ? (feedback.dataset.stale ?? feedback.dataset.copyFailed ?? '')
+            : (feedback.dataset.copyFailed ?? '');
       }
     } else if (data.command === 'annualReviewRefreshedResult' ||
         (data.command === 'annualReviewResult' && previewId && data.previewId === previewId)) {

@@ -5,6 +5,7 @@ import type { UsageProvider } from '../providers/providerTypes';
 import { AnnualExport, type AnnualFrame } from './export';
 import { annualError, annualSurface } from './presentation';
 import {
+  annualCardFileStem,
   defaultAnnualCardOptions,
   normalizeAnnualCardLayout,
   normalizeAnnualCardTheme,
@@ -148,11 +149,9 @@ export class AnnualSession {
     const options = this.resolveOptions(message);
     const svg = this.renderCard(options);
     if (!svg) return;
-    const stem = options.layout === 'anonymous'
-      ? `annual-review-${this.frame.year}`
-      : `annual-review-${this.frame.year}-${options.layout}-${options.theme}`;
-    const { previewId } = this.output.preview(this.frame, svg, stem);
+    const stem = annualCardFileStem(this.frame.year, options);
     const markdown = this.buildMarkdown?.(options) ?? '';
+    const { previewId } = this.output.preview(this.frame, svg, stem, markdown);
     return {
       command: 'annualReviewAccepted',
       ...this.frame,
