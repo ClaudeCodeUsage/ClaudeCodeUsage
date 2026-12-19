@@ -254,7 +254,7 @@ export const bundle: LocaleBundle = {
         viewAllSessions: '查看所有会话',
         sortBy: '排序依据',
         rootRole: '根任务',
-        childRole: 'Subagent',
+        childRole: '子智能体',
         approvalReviewerRole: '权限审批',
         unknownRole: '未知',
         noDailyData: '尚未索引到 Codex 每日用量。',
@@ -452,13 +452,13 @@ export const bundle: LocaleBundle = {
         turns: '轮次',
         sessionsCount: '会话数',
         rootSessions: '根会话',
-        subagents: 'Subagent',
+        subagents: '子智能体',
         checkpoints: '检查点',
-        subagentCalls: 'Subagent 调用',
+        subagentCalls: '子智能体调用',
         role: '角色',
         allRoles: '全部角色',
         rootRole: '根会话',
-        subagentRole: 'Subagent',
+        subagentRole: '子智能体',
         unknownRole: '未知',
         all: '全部',
         last7Days: '最近 7 天',
@@ -1535,7 +1535,7 @@ export const bundle: LocaleBundle = {
     },
     "advice.optimizer.enabled": {
       label: '启用使用优化器',
-      help: '在「Content」选项卡上显示自愿加入的 Optimizer 卡片。',
+      help: '在「分析」标签页上显示自愿加入的 Optimizer 卡片。',
     },
     "advice.promptWindowDays": {
       label: '证据与提示窗口 (天数)',
@@ -1566,8 +1566,9 @@ export const bundle: LocaleBundle = {
       help: '使用默认日志目录时，将文件操作与本机已登记的项目目录匹配。导出的报表会包含推定的目录名。',
     },
     "antigravity.fileWatchSeconds": {
-      label: 'Antigravity 实时刷新延迟（秒）',
-      help: '本地 transcript 文件变更后的防抖等待时间，设为 0 关闭监听。',
+      label: 'Antigravity 实时刷新延迟',
+      help: '本地 transcript 文件变更后的静默防抖；选择“关闭”可停用监听。',
+      options: { '0': '关闭' },
     },
     "antigravity.quota.cliPath": {
       label: 'Antigravity CLI 路径 (agy)',
@@ -1580,6 +1581,12 @@ export const bundle: LocaleBundle = {
     "antigravity.statusMetric": {
       label: 'Antigravity 状态栏指标',
       help: 'Antigravity 状态栏显示：API 等效成本（默认）、已处理、未缓存或输出 Token。',
+      options: {
+        cost: 'API 等效成本',
+        processed: '已处理 Token',
+        fresh: '未缓存 Token',
+        output: '输出 Token',
+      },
     },
     "codex.dataDirectory": {
       label: '自定义 Codex 数据目录',
@@ -1592,6 +1599,7 @@ export const bundle: LocaleBundle = {
     "codex.fileWatchSeconds": {
       label: 'Codex 实时刷新延迟',
       help: '本地 Codex JSONL 变更后的静默防抖；关闭即停用监视。',
+      options: { '0': '关闭' },
     },
     "codex.optimization.enabled": {
       label: '显示 Codex 行为优化',
@@ -1604,6 +1612,11 @@ export const bundle: LocaleBundle = {
     "codex.statusMetric": {
       label: 'Codex 状态栏指标',
       help: '今日已处理 Token（默认）、未缓存用量或输出 Token。',
+      options: {
+        processed: '已处理',
+        fresh: '未缓存用量',
+        output: '输出',
+      },
     },
     compactNumbers: {
       label: '简洁的 token 计数',
@@ -1638,7 +1651,7 @@ export const bundle: LocaleBundle = {
       help: '默认开启。显示由本地数据证实的成就；关闭只会隐藏图鉴，不会改动来源数据。',
     },
     enableContentAnalysis: {
-      label: '内容分析 (Content 选项卡)',
+      label: '内容分析（「分析」标签页）',
       help: '禁用以跳过 CPU 密集型文本扫描。',
     },
     enableSessionActions: {
@@ -1652,6 +1665,7 @@ export const bundle: LocaleBundle = {
     fileWatchSeconds: {
       label: '实时刷新延迟',
       help: '在最后一次本地 JSONL 变更后等待多久再刷新（静默期防抖；每个新事件都会重新计时）。不会调用 API；配额查询单独节流。“关闭”会停用监控，60–300 秒最适合降低大历史的 CPU 负载。',
+      options: { '0': '关闭' },
     },
     language: {
       label: '显示语言',
@@ -1660,6 +1674,10 @@ export const bundle: LocaleBundle = {
     pricingBackend: {
       label: 'Claude 价格来源',
       help: '如果 Claude Code 通过 Bedrock 路由，请选择 AWS Bedrock 区域内价格。',
+      options: {
+        anthropic: 'Anthropic 直连 API',
+        'aws-bedrock-in-region': 'AWS Bedrock（区域内）',
+      },
     },
     projectGroupingMode: {
       label: '项目分组',
@@ -1680,13 +1698,18 @@ export const bundle: LocaleBundle = {
     resetCountdownFormat: {
       label: '配额：重置倒计时格式',
       help: '仅在“配额：显示重置倒计时”开启时生效。小数（4.8h / 1.6d）、整数单位（4h 48m / 1d 14h），或你电脑的本地时间／日期（18:20 / 2026-07-22）。',
+      options: {
+        decimal: '小数（4.8h / 1.6d）',
+        units: '整数单位（4h 48m / 1d 14h）',
+        clock: '本地时间（18:20 / 2026-07-22）',
+      },
     },
     showAchievementNotices: {
       label: '显示成就提示',
       help: '显示面板内的简短解锁提示；关闭保留成就与未读记录。',
     },
     showContext: {
-      label: '显示上下文窗口填充 (experimental)',
+      label: '显示上下文窗口填充（实验性）',
       help: '默认关闭。从最新的日志记录估计当前会话上下文百分比，类似于 /context。它只能显示输入侧的总计，而不是 /context 的类别细分（这些是 Claude Code 内部信息，未写入磁盘），因此是近似值 — "~" 标记猜测的窗口大小。',
     },
     showConversationViewer: {
@@ -1711,7 +1734,7 @@ export const bundle: LocaleBundle = {
     },
     showInsights: {
       label: '显示实验性洞察',
-      help: '默认开启。在 Content 标签页加入「实验性洞察」区块（缓存损耗账单、各模型缓存有效时长、大单轮、活跃时段、技能 ROI、高花费轮次数值归因）——皆为本地日志的启发式估算，已标注为估计值。',
+      help: '默认开启。在「分析」标签页加入「实验性洞察」区块（缓存损耗账单、各模型缓存有效时长、大单轮、活跃时段、技能 ROI、高花费轮次数值归因）——皆为本地日志的启发式估算，已标注为估计值。',
     },
     showProjectUsageMatrix: {
       label: '显示项目用量矩阵',
@@ -1743,7 +1766,12 @@ export const bundle: LocaleBundle = {
     },
     statusBarMetric: {
       label: '状态栏指标',
-      help: '第一个状态栏项目显示的内容：今日费用或今日总 token 数 (k/M)。',
+      help: '第一个状态栏项目显示的内容：今日费用、本月费用或今日总 Token 数 (k/M)。',
+      options: {
+        cost: '今日费用',
+        'monthly-cost': '本月费用',
+        tokens: '今日 Token 总数',
+      },
     },
     statusBarProvider: {
       label: '状态栏供应商',

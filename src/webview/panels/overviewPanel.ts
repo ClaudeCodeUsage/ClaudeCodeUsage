@@ -268,9 +268,14 @@ export function renderTodayData(this: WebviewHost, provider: SettingProvider = '
         ? '<div class="usage-summary"><div class="section-header"><h3>' + this.escapeHtml(copy.usageLimits) +
           '</h3></div><p class="model-details">' + this.escapeHtml(copy.accountSnapshotLastObserved) +
           '</p><div class="summary-grid">' + view.limits.map((limit) => {
-            const label = limit.limitName ?? (limit.windowMinutes === 300
+            const windowLabel = limit.windowMinutes === 300
               ? copy.fiveHourWindow
-              : limit.windowMinutes === 10_080 ? copy.weeklyWindow : copy.usageLimits);
+              : limit.windowMinutes === 10_080 ? copy.weeklyWindow : '';
+            const label = limit.limitName
+              ? (windowLabel && !limit.limitName.includes(windowLabel)
+                ? `${limit.limitName} (${windowLabel})`
+                : limit.limitName)
+              : (windowLabel || copy.usageLimits);
             const value = limit.state === 'unlimited'
               ? copy.unlimited
               : limit.state === 'missing'
@@ -1369,7 +1374,7 @@ export function renderMonthData(this: WebviewHost, provider: SettingProvider = '
           '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.threads) + '</button>' +
           '</div><div class="chart-content" id="dailyChart">' + (selectedRange ? this.renderMainCostChart(rows.map((row) => ({ date: row.day, data: row })), false, provider)
             : this.renderDailyChart(provider)) + '</div>' +
-          this.renderCompositionChart(rows.map((row) => ({ label: row.day, data: row.total })), provider) +
+          this.renderCompositionChart(rows.map((row) => ({ label: this.getShortDate(row.day), data: row.total })), provider) +
           '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
           '<th>' + this.escapeHtml(copy.date) + '</th><th>' + this.escapeHtml(copy.apiEquivalentCost) + '</th>' +
           '<th>' + this.escapeHtml(copy.processed) + '</th>' +
@@ -1629,7 +1634,7 @@ export function renderAllTimeData(this: WebviewHost, provider: SettingProvider =
           '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.threads) + '</button>' +
           '</div><div class="chart-content" id="allTimeChart">' + this.renderAllTimeChart(provider) + '</div>' +
           this.renderCompositionChart(
-            rows.map((row) => ({ label: row.period, data: row.total, key: row.period })),
+            rows.map((row) => ({ label: this.getShortDate(row.period, true), data: row.total, key: row.period })),
             provider,
           ) +
           '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +

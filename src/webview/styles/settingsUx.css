@@ -5,8 +5,10 @@
   display: grid;
   gap: .4rem;
   padding-block: .5rem;
+  margin-bottom: 10px;
   background: var(--vscode-editor-background);
   border-block-end: 1px solid var(--vscode-panel-border, transparent);
+  box-shadow: 0 6px 14px -12px var(--vscode-widget-shadow);
 }
 
 .settings-search-controls,
@@ -101,19 +103,25 @@
 .settings-panel [data-setting-row-key="customModelPricing"] {
   flex-direction: column;
   gap: .5rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .settings-panel .settings-priced-control {
   width: 100%;
   min-width: 0;
+  max-width: 100%;
   flex-direction: column;
   align-items: stretch;
   gap: .5rem;
 }
 
 .settings-pricing-editor {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
+  overflow: hidden;
   border: 1px solid var(--vscode-panel-border, transparent);
   border-radius: 4px;
   padding: .4rem;
@@ -124,7 +132,11 @@
 }
 
 .settings-pricing-editor fieldset {
+  box-sizing: border-box;
+  width: 100%;
   min-inline-size: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 0;
   margin: .4rem 0 0;
   border: 0;
@@ -135,6 +147,7 @@
 }
 
 .pricing-editor-scroll {
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   margin-bottom: .4rem;

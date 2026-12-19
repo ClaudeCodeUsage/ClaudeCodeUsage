@@ -254,7 +254,7 @@ export const bundle: LocaleBundle = {
         viewAllSessions: '檢視所有工作階段',
         sortBy: '排序依據',
         rootRole: '根任務',
-        childRole: 'Subagent',
+        childRole: '子代理',
         approvalReviewerRole: '權限審批',
         unknownRole: '未知',
         noDailyData: '尚未索引到 Codex 每日用量。',
@@ -452,13 +452,13 @@ export const bundle: LocaleBundle = {
         turns: '輪次',
         sessionsCount: '工作階段',
         rootSessions: '根工作階段',
-        subagents: 'Subagent',
+        subagents: '子代理',
         checkpoints: '檢查點',
-        subagentCalls: 'Subagent 呼叫',
+        subagentCalls: '子代理呼叫',
         role: '角色',
         allRoles: '全部角色',
         rootRole: '根工作階段',
-        subagentRole: 'Subagent',
+        subagentRole: '子代理',
         unknownRole: '未知',
         all: '全部',
         last7Days: '最近 7 天',
@@ -1535,7 +1535,7 @@ export const bundle: LocaleBundle = {
     },
     "advice.optimizer.enabled": {
       label: '啟用使用情況優化器',
-      help: '在 Content 分頁上顯示自願加入的 Optimizer 卡片。',
+      help: '在「分析」分頁上顯示自願加入的 Optimizer 卡片。',
     },
     "advice.promptWindowDays": {
       label: '證據與提示視窗 (天數)',
@@ -1566,8 +1566,9 @@ export const bundle: LocaleBundle = {
       help: '使用預設記錄目錄時，比對檔案操作與本機已登記的專案資料夾。匯出的報表會包含推定的資料夾名稱。',
     },
     "antigravity.fileWatchSeconds": {
-      label: 'Antigravity 即時重新整理延遲（秒）',
-      help: '本機 transcript 檔案變更後的防抖延遲，0 代表關閉監聽。',
+      label: 'Antigravity 即時重新整理延遲',
+      help: '本機 transcript 檔案變更後的靜默防抖；選擇「關閉」可停用監聽。',
+      options: { '0': '關閉' },
     },
     "antigravity.quota.cliPath": {
       label: 'Antigravity CLI 路徑 (agy)',
@@ -1580,6 +1581,12 @@ export const bundle: LocaleBundle = {
     "antigravity.statusMetric": {
       label: 'Antigravity 狀態列指標',
       help: 'Antigravity 狀態列顯示項目：API 等效成本（預設）、已處理、未快取或輸出 Token。',
+      options: {
+        cost: 'API 等效成本',
+        processed: '已處理 Token',
+        fresh: '未快取 Token',
+        output: '輸出 Token',
+      },
     },
     "codex.dataDirectory": {
       label: '自訂 Codex 資料目錄',
@@ -1592,6 +1599,7 @@ export const bundle: LocaleBundle = {
     "codex.fileWatchSeconds": {
       label: 'Codex 即時重新整理延遲',
       help: '本機 Codex JSONL 變更後的靜默防抖；關閉即停用監看。',
+      options: { '0': '關閉' },
     },
     "codex.optimization.enabled": {
       label: '顯示 Codex 行為最佳化',
@@ -1604,6 +1612,11 @@ export const bundle: LocaleBundle = {
     "codex.statusMetric": {
       label: 'Codex 狀態列指標',
       help: '今日已處理 Token（預設）、未快取用量或輸出 Token。',
+      options: {
+        processed: '已處理',
+        fresh: '未快取用量',
+        output: '輸出',
+      },
     },
     compactNumbers: {
       label: '簡潔的 Token 計數',
@@ -1638,7 +1651,7 @@ export const bundle: LocaleBundle = {
       help: '預設開啟。顯示由本機資料證實的成就；關閉只會隱藏圖鑑，不會更動來源資料。',
     },
     enableContentAnalysis: {
-      label: '內容分析 (Content 分頁)',
+      label: '內容分析（「分析」分頁）',
       help: '停用以跳過 CPU 密集的文字掃描。',
     },
     enableSessionActions: {
@@ -1652,6 +1665,7 @@ export const bundle: LocaleBundle = {
     fileWatchSeconds: {
       label: '即時重新整理延遲',
       help: '在最後一次本機 JSONL 變更後等待多久才重新整理（安靜期去抖；每個新事件都會重新計時）。不會呼叫 API；配額查詢另行節流。「關閉」會停用監控，60–300 秒最適合降低大量歷史資料的 CPU 負載。',
+      options: { '0': '關閉' },
     },
     language: {
       label: '顯示語言',
@@ -1660,6 +1674,10 @@ export const bundle: LocaleBundle = {
     pricingBackend: {
       label: 'Claude 價格來源',
       help: '若 Claude Code 透過 Bedrock 路由，請選擇 AWS Bedrock 區域內價格。',
+      options: {
+        anthropic: 'Anthropic 直連 API',
+        'aws-bedrock-in-region': 'AWS Bedrock（區域內）',
+      },
     },
     projectGroupingMode: {
       label: '專案分組',
@@ -1680,13 +1698,18 @@ export const bundle: LocaleBundle = {
     resetCountdownFormat: {
       label: '配額：重置倒數格式',
       help: '僅在「配額：顯示重置倒數」開啟時生效。小數（4.8h / 1.6d）、整數單位（4h 48m / 1d 14h），或你電腦的本地時間／日期（18:20 / 2026-07-22）。',
+      options: {
+        decimal: '小數（4.8h / 1.6d）',
+        units: '整數單位（4h 48m / 1d 14h）',
+        clock: '本地時間（18:20 / 2026-07-22）',
+      },
     },
     showAchievementNotices: {
       label: '顯示成就提示',
       help: '顯示面板內的簡短解鎖提示；關閉保留成就與未讀記錄。',
     },
     showContext: {
-      label: '顯示上下文視窗填充 (experimental)',
+      label: '顯示上下文視窗填充（實驗性）',
       help: '預設關閉。從最新的日誌記錄估計當前工作階段上下文百分比，類似 /context。它只能顯示輸入側的總計，而不是 /context 的類別細分（這些是 Claude Code 內部資料，未寫入磁碟），因此是近似值 — "~" 標記一個猜測的視窗大小。',
     },
     showConversationViewer: {
@@ -1711,7 +1734,7 @@ export const bundle: LocaleBundle = {
     },
     showInsights: {
       label: '顯示實驗性洞察',
-      help: '預設開啟。在 Content 分頁加入「實驗性洞察」區塊（快取損耗帳單、各模型快取有效時長、大型單輪、活躍時段、技能 ROI、高花費輪次數值拆解）——皆為本機紀錄的啟發式估算，已標註為估計值。',
+      help: '預設開啟。在「分析」分頁加入「實驗性洞察」區塊（快取損耗帳單、各模型快取有效時長、大型單輪、活躍時段、技能 ROI、高花費輪次數值拆解）——皆為本機紀錄的啟發式估算，已標註為估計值。',
     },
     showProjectUsageMatrix: {
       label: '顯示專案用量矩陣',
@@ -1743,7 +1766,12 @@ export const bundle: LocaleBundle = {
     },
     statusBarMetric: {
       label: '狀態列指標',
-      help: '第一個狀態列項目顯示的是：今日費用或今日總 Token 數量 (k/M)。',
+      help: '第一個狀態列項目顯示的是：今日費用、本月費用或今日總 Token 數量 (k/M)。',
+      options: {
+        cost: '今日費用',
+        'monthly-cost': '本月費用',
+        tokens: '今日 Token 總數',
+      },
     },
     statusBarProvider: {
       label: '狀態列供應商',

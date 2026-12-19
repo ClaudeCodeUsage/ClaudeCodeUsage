@@ -383,7 +383,7 @@ export function renderAntigravityMonthData(this: WebviewHost, selectedRange = fa
           date: row.day, data: { total: this.antigravityAsCodexTotals(row.totals), apiEquivalent: row.apiEquivalent, threads: row.totals.turns },
         })), false, 'antigravity') : this.renderDailyChart('antigravity')) + '</div>' +
         this.renderCompositionChart(
-          rows.map((row) => ({ label: row.day, data: this.antigravityAsCodexTotals(row.totals) })),
+          rows.map((row) => ({ label: this.getShortDate(row.day), data: this.antigravityAsCodexTotals(row.totals) })),
           'antigravity',
         ) +
         '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
@@ -461,7 +461,7 @@ export function renderAntigravityAllTimeData(this: WebviewHost): string {
         '<button class="chart-tab" data-metric="messages">' + this.escapeHtml(copy.turns) + '</button>' +
         '</div><div class="chart-content" id="allTimeChart">' + this.renderAllTimeChart('antigravity') + '</div>' +
         this.renderCompositionChart(
-          rows.map((row) => ({ label: row.month, data: this.antigravityAsCodexTotals(row.totals), key: row.month })),
+          rows.map((row) => ({ label: this.getShortDate(row.month, true), data: this.antigravityAsCodexTotals(row.totals), key: row.month })),
           'antigravity',
         ) +
         '<div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
@@ -539,7 +539,7 @@ export function renderAntigravitySessionData(this: WebviewHost): string {
       (models.length > 0
         ? '<select class="sess-model-select" title="' + this.escapeHtml(copy.models) +
           '" aria-label="' + this.escapeHtml(copy.models) + '" data-change="sessionModel">' +
-          '<option value="all">' + this.escapeHtml(copy.all + ' ' + copy.models) + '</option>' +
+          '<option value="all">' + this.escapeHtml(I18n.t.popup.sessionModelAll) + '</option>' +
           models.map((model) => '<option value="' + this.escapeHtml(model.toLowerCase()) + '">' + this.escapeHtml(model) + '</option>').join('') +
           '</select>'
         : '') +

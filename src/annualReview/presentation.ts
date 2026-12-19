@@ -132,15 +132,16 @@ function renderOpeningHighlights(
   locale: string,
 ): string {
   if (!profile) return '';
+  const cacheNote = profile.overallCacheHitRate !== null
+    ? `${Math.round(profile.overallCacheHitRate * 100)}% ${copy.cacheHit}`
+    : undefined;
   const items: { value: string; label: string; note?: string }[] = [
-    { value: formatAnnualTokens(profile.totalProcessedTokens), label: copy.tokensProcessed },
+    {
+      value: formatAnnualTokens(profile.totalProcessedTokens),
+      label: copy.tokensProcessed,
+      ...(cacheNote ? { note: cacheNote } : {}),
+    },
   ];
-  if (profile.overallCacheHitRate !== null) {
-    items.push({
-      value: `${Math.round(profile.overallCacheHitRate * 100)}%`,
-      label: copy.cacheHit,
-    });
-  }
   if (profile.totalEstimateUSD !== null) {
     items.push({
       value: formatAnnualCurrency(profile.totalEstimateUSD, profile.currencyCode, locale),

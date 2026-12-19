@@ -6,6 +6,8 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-19
+
 ### Added
 
 - **Multi-theme Annual Review & local PNG/SVG/Markdown export (#162, #163)** — switch between 3 refined visual themes (Obsidian Telemetry, Editorial Paper, Aurora Bento) and 4 layouts (**Full Profile** default, **Engineering** hiding monetary spend, **GitHub Banner** 16:9 with a 52-week mini heatmap, and strict **Anonymous** mode). Rich non-anonymous layouts can include processed tokens, cache efficiency, API-equivalent estimates in your chosen display currency (hidden in Engineering), multi-tool split, allowlisted model labels, peak dates and cadence metrics, Codex reasoning effort and subagent signals, and unlocked milestone count; strict Anonymous mode keeps only the minimal anonymous allowlist. Supports one-click local 2× PNG save/copy, SVG save, layout-matched README Markdown copy, and an optional footer credit toggle.

@@ -470,7 +470,7 @@ export const SETTINGS: SettingDef[] = [
     storage: 'state',
     group: 'features',
     label: 'Show efficiency insights',
-    help: 'On by default. Adds cost/message, tokens/message and realised cache savings to Today / month / all-time and the projects table. (The "top 10 costliest messages" prompt view has its own toggle below.)',
+    help: 'On by default. Adds cost/message, tokens/message and realised cache savings to Overview and the projects table. (The "top 10 costliest messages" prompt view has its own toggle below.)',
   },
   {
     key: 'enableShareCard',
@@ -509,7 +509,7 @@ export const SETTINGS: SettingDef[] = [
     storage: 'state',
     group: 'features',
     label: 'Show "top 10 costliest messages"',
-    help: 'Off by default. Adds a panel on the Content tab that ranks your single most expensive turns and, on expand, shows the prompt that triggered each (plus a cost split so you can tell a cache miss from a long answer). It reads and displays your own prompt text, so it stays opt-in.',
+    help: 'Off by default. Adds a panel on the Insights tab that ranks your single most expensive turns and, on expand, shows the prompt that triggered each (plus a cost split so you can tell a cache miss from a long answer). It reads and displays your own prompt text, so it stays opt-in.',
   },
   {
     key: 'showUsageThroughput', type: 'boolean', default: false, storage: 'state', group: 'features',
@@ -528,7 +528,7 @@ export const SETTINGS: SettingDef[] = [
     storage: 'state',
     group: 'features',
     label: 'Show experimental insights',
-    help: 'On by default. Adds an "Experimental insights" section to the Content tab — local estimates from your logs (cache-churn bill, cache warmth by model, big one-shots, active hours, skill ROI, and numeric top-spend breakdown). These are computed heuristics, not standardized metrics, and stay labelled as estimates.',
+    help: 'On by default. Adds an "Experimental insights" section to the Insights tab — local estimates from your logs (cache-churn bill, cache warmth by model, big one-shots, active hours, skill ROI, and numeric top-spend breakdown). These are computed heuristics, not standardized metrics, and stay labelled as estimates.',
   },
   {
     key: 'enableSessionActions',
@@ -895,7 +895,7 @@ export const SETTINGS: SettingDef[] = [
     default: true,
     storage: 'state',
     group: 'data',
-    label: 'Content analysis (Content tab)',
+    label: 'Content analysis (Insights tab)',
     help: 'Disable to skip the CPU-heavy text scan.',
   },
   {
@@ -996,7 +996,7 @@ export const SETTINGS: SettingDef[] = [
     storage: 'state',
     group: 'advice',
     label: 'Enable Usage Optimizer',
-    help: 'Show the opt-in Optimizer card on the Content tab. Its user-draft-only request is previewed before a separate Send action.',
+    help: 'Show the opt-in Optimizer card on the Insights tab. Its user-draft-only request is previewed before a separate Send action.',
   },
 ];
 
