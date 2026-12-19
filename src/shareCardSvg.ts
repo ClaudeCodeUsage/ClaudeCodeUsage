@@ -423,11 +423,16 @@ export function renderShareCardSvg(data: ShareCardData, opts: ShareCardSvgOption
           const col = i === data.rhythm!.indexOf(max) ? T.primaryAccentBright : T.primaryAccent;
           p.push(`<rect x="${bx.toFixed(1)}" y="${(barsTop + rh - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${col}"/>`);
         });
+        const tightLabels = Boolean(data.rhythmStart && data.rhythmEnd && nn > 1 && lastCx - firstCx < 76);
         if (data.rhythmStart) {
-          p.push(`<text x="${firstCx.toFixed(1)}" y="${barsTop + rh + 22}" font-size="13" font-weight="500" fill="${T.mutedText}" text-anchor="middle">${esc(shortDay(data.rhythmStart, L))}</text>`);
+          const x = tightLabels ? firstCx - 6 : firstCx;
+          const anchor = tightLabels ? 'end' : 'middle';
+          p.push(`<text x="${x.toFixed(1)}" y="${barsTop + rh + 22}" font-size="13" font-weight="500" fill="${T.mutedText}" text-anchor="${anchor}">${esc(shortDay(data.rhythmStart, L))}</text>`);
         }
         if (data.rhythmEnd && nn > 1) {
-          p.push(`<text x="${lastCx.toFixed(1)}" y="${barsTop + rh + 22}" font-size="13" font-weight="500" fill="${T.mutedText}" text-anchor="middle">${esc(shortDay(data.rhythmEnd, L))}</text>`);
+          const x = tightLabels ? lastCx + 6 : lastCx;
+          const anchor = tightLabels ? 'start' : 'middle';
+          p.push(`<text x="${x.toFixed(1)}" y="${barsTop + rh + 22}" font-size="13" font-weight="500" fill="${T.mutedText}" text-anchor="${anchor}">${esc(shortDay(data.rhythmEnd, L))}</text>`);
         }
       },
     });

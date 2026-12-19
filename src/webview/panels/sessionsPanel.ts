@@ -51,7 +51,7 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       const filterBar = models.length > 0
         ? '<div class="sess-filters"><select class="sess-model-select" title="' + this.escapeHtml(copy.models) +
           '" aria-label="' + this.escapeHtml(copy.models) + '" data-change="sessionModel">' +
-          '<option value="all">' + this.escapeHtml(copy.all + ' ' + copy.models) + '</option>' +
+          '<option value="all">' + this.escapeHtml(I18n.t.popup.sessionModelAll) + '</option>' +
           models.map((model) => '<option value="' + this.escapeHtml(model.toLowerCase()) + '">' + this.escapeHtml(model) + '</option>').join('') +
           '</select></div>'
         : '';
@@ -243,7 +243,12 @@ export function renderSessionData(this: WebviewHost, provider: SettingProvider =
       const detailId = 'claude-session-detail-' + s.sessionId.replace(/[^A-Za-z0-9_-]/g, '_');
       const badges = [
         subagents.length > 0
-          ? '<span class="session-badge">' + I18n.formatNumber(subagents.length) + ' ' + this.escapeHtml(dc.subagentCountBadge) + '</span>'
+          ? '<span class="session-badge">' + I18n.formatNumber(subagents.length) + ' ' +
+            this.escapeHtml(
+              I18n.getCurrentLanguage() === 'en' && subagents.length === 1
+                ? 'subagent'
+                : dc.subagentCountBadge,
+            ) + '</span>'
           : '',
         compactCount > 0
           ? '<span class="session-badge">' + this.escapeHtml(dc.compactionsLabel) + ' ×' + I18n.formatNumber(compactCount) + '</span>'

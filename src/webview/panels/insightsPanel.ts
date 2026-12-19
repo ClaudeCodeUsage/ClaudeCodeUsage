@@ -317,7 +317,7 @@ export function renderAdviceEffectivenessBody(this: WebviewHost, provider: Advic
           return (
             '<div class="advice-recommendation-boundary" data-advice-recommendation="' +
             html(recommendation.id) + '">' +
-            '<ol class="advice-spine" aria-label="' + html(t.spineLabel) + '">' +
+            '<ol class="advice-spine" data-advice-steps="3" aria-label="' + html(t.spineLabel) + '">' +
             step(3, t.recommendation, html(copy.recommendation)) +
             step(4, t.action, html(copy.action)) +
             step(
@@ -355,7 +355,7 @@ export function renderAdviceEffectivenessBody(this: WebviewHost, provider: Advic
                 until ? this.formatAdviceSnoozeDate(until) : '',
               )) + '</summary>' + feedbackFor(recommendation, true) + '</details>';
           }).join('')
-      : '<ol class="advice-spine" aria-label="' + html(t.spineLabel) + '">' +
+      : '<ol class="advice-spine" data-advice-steps="3" aria-label="' + html(t.spineLabel) + '">' +
         step(3, t.recommendation, html(t.noEvidenceAdvice)) +
         step(4, t.action, html(t.noEvidenceAdvice)) +
         step(5, t.result, html(t.insufficientEvidence)) +
@@ -412,7 +412,7 @@ export function renderAdviceEffectivenessBody(this: WebviewHost, provider: Advic
       '<div class="advice-effectiveness-heading"><h4 id="' + bodyId + '">' + html(t.title) +
       ' <span class="exp-pill">v2.3.1</span></h4><p>' + html(t.description) + '</p></div>' +
       '<p class="advice-candidate-note">' + html(t.candidateNotice) + '</p>' +
-      '<ol class="advice-spine" aria-label="' + html(t.spineLabel) + '">' +
+      '<ol class="advice-spine" data-advice-steps="2" aria-label="' + html(t.spineLabel) + '">' +
       step(1, t.observation, observations.map((item) => html(item)).join('<br>')) +
       step(2, t.evidence, html(evidenceText) + '<br><span class="advice-step-caveat">' + html(limitationText) + '</span>') +
       '</ol>' +

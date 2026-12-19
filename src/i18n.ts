@@ -440,14 +440,34 @@ export class I18n {
   }
 
   static timezoneOptionText(label: string): string {
-    if (this.currentLanguage !== 'tr') return label;
-    switch (label) {
-      case 'System': return 'Sistem';
-      case 'System default': return 'Sistem varsayılanı';
-      case 'Common': return 'Yaygın';
-      case 'UTC offset': return 'UTC farkı';
-      default: return label;
+    if (this.currentLanguage === 'tr') {
+      switch (label) {
+        case 'System': return 'Sistem';
+        case 'System default': return 'Sistem varsayılanı';
+        case 'Common': return 'Yaygın';
+        case 'UTC offset': return 'UTC farkı';
+        default: return label;
+      }
     }
+    if (this.currentLanguage === 'zh-CN') {
+      switch (label) {
+        case 'System': return '系统';
+        case 'System default': return '系统默认';
+        case 'Common': return '常用时区';
+        case 'UTC offset': return 'UTC 偏移';
+        default: return label;
+      }
+    }
+    if (this.currentLanguage === 'zh-TW') {
+      switch (label) {
+        case 'System': return '系統';
+        case 'System default': return '系統預設';
+        case 'Common': return '常用時區';
+        case 'UTC offset': return 'UTC 偏移';
+        default: return label;
+      }
+    }
+    return label;
   }
 
   /** Localised label / help for a settings-panel entry, for the current UI
