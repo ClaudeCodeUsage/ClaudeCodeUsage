@@ -16,7 +16,7 @@ export function antigravityAchievementFamily(model: string): AntigravityModelFam
   normalized = normalized.replace(/-(xhigh|high|medium|low|max)$/i, '').replace(/-tiered$/i, '');
   if (/^gemini-4-neon(?:$|[-_])/.test(normalized)) return 'gemini-neon';
   if (/^gemini-(?:4-(?:carbon|argon)|[\d.]+-pro)(?:$|[-_])/.test(normalized)) return 'gemini-pro';
-  if (/^gemini-(?:4-hydrogen|[\d.]+-flash)(?:$|[-_])/.test(normalized)) return 'gemini-flash';
+  if (normalized === 'gemini-helium' || /^gemini-(?:4-hydrogen|[\d.]+-flash)(?:$|[-_])/.test(normalized)) return 'gemini-flash';
   return null;
 }
 

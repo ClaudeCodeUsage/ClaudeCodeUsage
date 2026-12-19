@@ -10,11 +10,13 @@ let dispose: () => void;
 const messages: any[] = [];
 const writes: string[] = [];
 const notices: string[] = [];
+const clipboardWrites: string[] = [];
 const uri = { scheme: 'file', path: '/synthetic/annual.svg' };
 const vscode = {
   ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 }, ViewColumn: { One: 1 },
   Uri: { file: (fsPath: string) => ({ fsPath }) },
-  env: { language: 'en', uriScheme: 'vscode' },
+  env: { language: 'en', uriScheme: 'vscode',
+    clipboard: { writeText: async (text: string) => { clipboardWrites.push(text); } } },
   extensions: { getExtension: () => undefined },
   window: { activeColorTheme: { kind: 1 },
     createWebviewPanel: () => ({ visible: true, webview: { html: '',
@@ -43,6 +45,7 @@ function create() {
   messages.length = 0;
   notices.length = 0;
   writes.length = 0;
+  clipboardWrites.length = 0;
   const host = new UsageWebviewProvider({ globalState: { get: () => undefined, update: async () => undefined } });
   host.providerAvailability = { claude: true, codex: false, antigravity: false };
   host.achievementCalendarTimeZone = 'UTC';
@@ -366,5 +369,48 @@ test('a hidden panel receives its pending privacy reset before a later explicit 
   await ready(host);
   assert.equal(last('annualReviewClosed')?.openingId, selected.openingId);
   assert.ok(messages.indexOf(last('annualReviewClosed')) < messages.indexOf(last('annualReviewPresent')));
+  dispose();
+});
+
+test('annualReviewCopyMarkdown copies only host-owned Markdown for the active previewId and rejects stale full-profile copy after switching to anonymous', async () => {
+  const host = create();
+  const selected = await openYear(host);
+
+  // 1. Accept default portrait (full profile) preview.
+  await send(selected, 'annualReviewPreview');
+  const fullAccepted = last('annualReviewAccepted');
+  assert.ok(fullAccepted?.previewId);
+
+  // 2. Switch to strict anonymous preview; old full-profile previewId must no longer copy.
+  await send(selected, 'annualReviewPreview', { layout: 'anonymous' });
+  const anonAccepted = last('annualReviewAccepted');
+  assert.ok(anonAccepted?.previewId);
+  assert.notEqual(anonAccepted.previewId, fullAccepted.previewId);
+
+  // Attempt to copy using stale full-profile previewId (even with forged client markdown).
+  await send(fullAccepted, 'annualReviewCopyMarkdown', {
+    previewId: fullAccepted.previewId,
+    markdown: fullAccepted.markdown,
+  });
+  assert.equal(clipboardWrites.length, 0);
+  assert.equal(last('annualReviewCopied')?.ok, false);
+  assert.equal(last('annualReviewCopied')?.stale, true);
+
+  // Copy using current anonymous previewId (even with forged client markdown) writes host-owned anonymous Markdown only.
+  await send(anonAccepted, 'annualReviewCopyMarkdown', {
+    previewId: anonAccepted.previewId,
+    markdown: 'forged full profile $999 Claude Opus',
+  });
+  assert.equal(clipboardWrites.length, 1);
+  assert.match(clipboardWrites[0], /\(\.\/annual-review-2024\.svg\)/);
+  assert.doesNotMatch(clipboardWrites[0], /forged|claude|opus|sonnet|\$|%|tokens|github\.com/i);
+  assert.equal(last('annualReviewCopied')?.ok, true);
+
+  // Leaving preview clears accepted state so subsequent copy is rejected.
+  await send(anonAccepted, 'annualReviewLeavePreview');
+  await send(anonAccepted, 'annualReviewCopyMarkdown', { previewId: anonAccepted.previewId });
+  assert.equal(clipboardWrites.length, 1);
+  assert.equal(last('annualReviewCopied')?.ok, false);
+  assert.equal(last('annualReviewCopied')?.stale, true);
   dispose();
 });

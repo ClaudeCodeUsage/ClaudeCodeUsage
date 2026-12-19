@@ -226,3 +226,133 @@ test('coverage or calendar changes retire a view even when indexed day arrays ar
     assert.equal(session.current({ ...context, sources: { ...sources, ...next } }), false);
   }
 });
+
+test('Codex counts unique threads via allTime for single-year and readUsageRange for multi-year without inventing shifts', () => {
+  // Single-year multi-day thread: 1 unique thread active across 2 days must count as 1, not 2.
+  const singleSnap = codexSnapshot('UTC');
+  const file = singleSnap.files[0];
+  file.session.role = 'root';
+  file.period = {
+    timeZone: 'UTC',
+    indexedThrough: now,
+    days: {
+      '2026-05-01': {
+        total: { inputTotal: 100, outputTotal: 20, cachedInput: 50, reasoningOutput: 5 },
+        byModel: { 'gpt-6-astra': { inputTotal: 100, outputTotal: 20, cachedInput: 50, reasoningOutput: 5 } },
+        byEffort: { high: { inputTotal: 100, outputTotal: 20, cachedInput: 50, reasoningOutput: 5 } },
+        structural: { patchCalls: 1, toolCalls: 4, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 2 },
+      },
+      '2026-05-02': {
+        total: { inputTotal: 200, outputTotal: 30, cachedInput: 100, reasoningOutput: 10 },
+        byModel: { 'gpt-6-astra': { inputTotal: 200, outputTotal: 30, cachedInput: 100, reasoningOutput: 10 } },
+        byEffort: { high: { inputTotal: 200, outputTotal: 30, cachedInput: 100, reasoningOutput: 10 } },
+        structural: { patchCalls: 1, toolCalls: 6, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 3 },
+      },
+    },
+  };
+  file.total = { inputTotal: 300, outputTotal: 50, cachedInput: 150, reasoningOutput: 15 };
+  file.byModel = { 'gpt-6-astra': { ...file.total } };
+  file.byEffort = { high: { ...file.total } };
+  file.structural = { patchCalls: 2, toolCalls: 10, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 5 };
+  singleSnap.files = [file];
+  const singleView = buildCodexUsageView(singleSnap, now);
+  let singleRangeCalls = 0;
+  const origSingleRead = singleView.readUsageRange!;
+  Object.defineProperty(singleView, 'readUsageRange', {
+    value: (...args: Parameters<typeof origSingleRead>) => { singleRangeCalls++; return origSingleRead(...args); },
+    configurable: true,
+  });
+  const singleInput = annualInput(host({ availability: { claude: false, codex: true, antigravity: false }, codex: singleView }), 2026);
+  assert.equal(singleRangeCalls, 0, 'single-year Codex must reuse allTime without calling readUsageRange');
+  assert.equal(singleInput.codexSupplement?.threads, 1);
+  assert.equal(singleInput.codexSupplement?.childThreads, 0);
+  assert.equal(singleInput.codexSupplement?.h1Family, undefined);
+  assert.equal(singleInput.codexSupplement?.h2Family, undefined);
+
+  // Multi-year Codex: spans 2025 and 2026; selecting 2026 uses readUsageRange once for unique threads & models/efforts.
+  const multiSnap = codexSnapshot('UTC');
+  const f2026Root = { ...multiSnap.files[0], session: { ...multiSnap.files[0].session, sessionKey: 's-2026-root', role: 'root' as const } };
+  f2026Root.period = {
+    timeZone: 'UTC',
+    indexedThrough: now,
+    days: {
+      '2026-02-01': {
+        total: { inputTotal: 50, outputTotal: 10, cachedInput: 20, reasoningOutput: 2 },
+        byModel: { 'gpt-6-astra': { inputTotal: 50, outputTotal: 10, cachedInput: 20, reasoningOutput: 2 } },
+        byEffort: { xhigh: { inputTotal: 50, outputTotal: 10, cachedInput: 20, reasoningOutput: 2 } },
+        structural: { patchCalls: 0, toolCalls: 3, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 1 },
+      },
+      '2026-02-02': {
+        total: { inputTotal: 50, outputTotal: 10, cachedInput: 20, reasoningOutput: 2 },
+        byModel: { 'gpt-6-astra': { inputTotal: 50, outputTotal: 10, cachedInput: 20, reasoningOutput: 2 } },
+        byEffort: { xhigh: { inputTotal: 50, outputTotal: 10, cachedInput: 20, reasoningOutput: 2 } },
+        structural: { patchCalls: 0, toolCalls: 2, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 1 },
+      },
+    },
+  };
+  f2026Root.total = { inputTotal: 100, outputTotal: 20, cachedInput: 40, reasoningOutput: 4 };
+  f2026Root.byModel = { 'gpt-6-astra': { ...f2026Root.total } };
+  f2026Root.byEffort = { xhigh: { ...f2026Root.total } };
+  f2026Root.structural = { patchCalls: 0, toolCalls: 5, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 2 };
+
+  const f2026Child = { ...multiSnap.files[1], session: { ...multiSnap.files[1].session, sessionKey: 's-2026-child', role: 'subagent' as const } };
+  f2026Child.period = {
+    timeZone: 'UTC',
+    indexedThrough: now,
+    days: {
+      '2026-02-02': {
+        total: { inputTotal: 40, outputTotal: 10, cachedInput: 10, reasoningOutput: 1 },
+        byModel: { 'gpt-5.6-sol': { inputTotal: 40, outputTotal: 10, cachedInput: 10, reasoningOutput: 1 } },
+        byEffort: { medium: { inputTotal: 40, outputTotal: 10, cachedInput: 10, reasoningOutput: 1 } },
+        structural: { patchCalls: 0, toolCalls: 1, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 1 },
+      },
+    },
+  };
+  f2026Child.total = { inputTotal: 40, outputTotal: 10, cachedInput: 10, reasoningOutput: 1 };
+  f2026Child.byModel = { 'gpt-5.6-sol': { ...f2026Child.total } };
+  f2026Child.byEffort = { medium: { ...f2026Child.total } };
+  f2026Child.structural = { patchCalls: 0, toolCalls: 1, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 1 };
+
+  const f2025 = { ...multiSnap.files[2], session: { ...multiSnap.files[2].session, sessionKey: 's-2025-root', role: 'root' as const } };
+  f2025.period = {
+    timeZone: 'UTC',
+    indexedThrough: now,
+    days: {
+      '2025-11-10': {
+        total: { inputTotal: 900, outputTotal: 100, cachedInput: 0, reasoningOutput: 0 },
+        byModel: { 'gpt-5': { inputTotal: 900, outputTotal: 100, cachedInput: 0, reasoningOutput: 0 } },
+        byEffort: { low: { inputTotal: 900, outputTotal: 100, cachedInput: 0, reasoningOutput: 0 } },
+        structural: { patchCalls: 0, toolCalls: 99, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 50 },
+      },
+    },
+  };
+  f2025.total = { inputTotal: 900, outputTotal: 100, cachedInput: 0, reasoningOutput: 0 };
+  f2025.byModel = { 'gpt-5': { ...f2025.total } };
+  f2025.byEffort = { low: { ...f2025.total } };
+  f2025.structural = { patchCalls: 0, toolCalls: 99, postPatchToolCalls: 0, compactCount: 0, taskCompleteCount: 50 };
+
+  multiSnap.files = [f2026Root, f2026Child, f2025];
+  const multiView = buildCodexUsageView(multiSnap, now);
+  let multiRangeCalls = 0;
+  const origMultiRead = multiView.readUsageRange!;
+  Object.defineProperty(multiView, 'readUsageRange', {
+    value: (...args: Parameters<typeof origMultiRead>) => { multiRangeCalls++; return origMultiRead(...args); },
+    configurable: true,
+  });
+  const multiInput = annualInput(host({ availability: { claude: false, codex: true, antigravity: false }, codex: multiView }), 2026);
+  assert.equal(multiRangeCalls, 1, 'multi-year Codex should read range once for selected year');
+  assert.equal(multiInput.codexSupplement?.threads, 2, '2 unique threads (root across 2 days + 1 child), not 3 daily thread-days');
+  assert.equal(multiInput.codexSupplement?.childThreads, 1);
+  assert.deepEqual(
+    multiInput.codexSupplement?.models?.map(m => m.key).sort(),
+    ['gpt-5.6-sol', 'gpt-6-astra'],
+  );
+  assert.deepEqual(
+    multiInput.codexSupplement?.efforts?.map(e => e.key).sort(),
+    ['medium', 'xhigh'],
+  );
+  assert.equal(multiInput.codexSupplement?.toolCalls, 6);
+  assert.equal(multiInput.codexSupplement?.taskCompletes, 3);
+  assert.equal(multiInput.codexSupplement?.h1Family, undefined);
+  assert.equal(multiInput.codexSupplement?.h2Family, undefined);
+});

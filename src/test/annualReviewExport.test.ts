@@ -120,3 +120,21 @@ test('png export requires valid PNG magic bytes, .png extension, and an active p
     choose: async () => ({ scheme: 'file', path: '/synthetic/annual.svg' }),
   }), 'failed');
 });
+
+test('markdownFor returns only host-owned Markdown for the live previewId and rejects stale or forged payloads', () => {
+  const gate = new AnnualExport();
+  const frame = { documentId: 'doc', viewId: 'view', year: 2026 };
+  const fullMd = '![2026 Annual Review](./annual-review-2026-portrait-telemetry.svg)\n\n12M Processed tokens\n';
+  const anonMd = '![2026 Annual Review](./annual-review-2026.svg)\n\n5 Active days\n';
+  const full = gate.preview(frame, '<svg>full</svg>', 'annual-review-2026-portrait-telemetry', fullMd);
+  assert.equal(gate.markdownFor({ ...frame, previewId: full.previewId, markdown: 'forged' }, () => true), fullMd);
+
+  // Switching to anonymous invalidates the full-profile previewId immediately.
+  const anon = gate.preview(frame, '<svg>anon</svg>', 'annual-review-2026', anonMd);
+  assert.equal(gate.markdownFor({ ...frame, previewId: full.previewId, markdown: fullMd }, () => true), null);
+  assert.equal(gate.markdownFor({ ...frame, previewId: anon.previewId, markdown: fullMd }, () => true), anonMd);
+  assert.equal(gate.markdownFor({ ...frame, previewId: anon.previewId }, () => false), null);
+  assert.equal(gate.markdownFor({ ...frame, viewId: 'other', previewId: anon.previewId }, () => true), null);
+  gate.clear();
+  assert.equal(gate.markdownFor({ ...frame, previewId: anon.previewId }, () => true), null);
+});

@@ -15,7 +15,10 @@ const published: Readonly<Record<UsageProvider,readonly string[]>> = Object.free
     'api-reference-2026-11-openai-v1',
     'api-reference-2026-12-openai-v1',
   ]),
-  antigravity:Object.freeze(['api-reference-2026-11-google-v1']),
+  antigravity:Object.freeze([
+    'api-reference-2026-11-google-v1',
+    'api-reference-2026-12-google-v1',
+  ]),
 });
 export function isPublishedAchievementReferencePricebook(provider:UsageProvider,value:unknown):value is string {
   return typeof value==='string' && published[provider].includes(value);

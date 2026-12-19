@@ -523,6 +523,10 @@ const GOOGLE_PRICING: Record<string, ModelPricing> = {
   'gemini-4-argon': GEMINI_4_ARGON_STANDARD,
   'gemini-4-neon': priced(3, 15, 0.15),
   'gemini-4-hydrogen': priced(1.5, 7.5, 0.075),
+  // Gemini Helium — released 2026-12-18, Standard list rates ($1.50 / $7.50 / $0.075 per 1M;
+  // output includes thinking). https://aistudio.google.com/docs/pricing#gemini-helium
+  // https://antigravity.google/docs/models/
+  'gemini-helium': priced(1.5, 7.5, 0.075),
   'gemini-3.8-flash': GEMINI_38_FLASH_STANDARD,
   'gemini-3.7-flash': GEMINI_37_FLASH_STANDARD,
   'gemini-3.6-flash': GEMINI_36_FLASH_STANDARD,
@@ -989,7 +993,15 @@ export function classifyClaudeLogModel(
   if (/claude|sonnet|opus|haiku|fable|mythos/i.test(base)) {
     return 'anthropic';
   }
-  const variations = [base, ...openAiModelAliases(base), `anthropic/${base}`, `claude-3-5-${base}`, `claude-3-${base}`, `claude-${base}`];
+  const variations = [
+    base,
+    ...openAiModelAliases(base),
+    ...googleModelAliases(base),
+    `anthropic/${base}`,
+    `claude-3-5-${base}`,
+    `claude-3-${base}`,
+    `claude-${base}`,
+  ];
   if (resolveCustomModelPricing(variations)) {
     return 'external-exact';
   }
@@ -1065,7 +1077,7 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   const variations = [strippedName, `anthropic/${strippedName}`, `claude-3-5-${strippedName}`, `claude-3-${strippedName}`, `claude-${strippedName}`];
 
   // Match the original gateway rules before trying the unqualified model alias.
-  const aliases = openAiModelAliases(strippedName);
+  const aliases = [...openAiModelAliases(strippedName), ...googleModelAliases(strippedName)];
   const customOverride = resolveCustomModelPricing(variations) ?? resolveCustomModelPricing(aliases);
   if (customOverride) {
     return storeCache(customOverride, false);
@@ -1096,7 +1108,7 @@ function resolveModelPricing(modelName: string | undefined, genericDefault: bool
   }
   for (const variation of variations) {
     if (runtimePricingOverrides[variation]) {
-      return storeCache(runtimePricingOverrides[variation], false);
+      return storeCache(runtimePricingOverrides[variation], periods !== undefined);
     }
   }
   if (builtin) {
@@ -1152,6 +1164,11 @@ function openAiModelAliases(model: string): string[] {
   return /^openai\/(?:gpt-|codex-|o[0-9])/.test(model) ? [model.slice(prefix.length)] : [];
 }
 
+function googleModelAliases(model: string): string[] {
+  const prefix = 'google/';
+  return /^google\/gemini-/.test(model) ? [model.slice(prefix.length)] : [];
+}
+
 /**
  * Resolve only a model id explicitly present in the built-in table.
  *
@@ -1175,6 +1192,7 @@ export function getExactModelPricing(modelName: string | undefined): ModelPricin
   const variations = [
     base,
     ...openAiModelAliases(base),
+    ...googleModelAliases(base),
     `anthropic/${base}`,
     `claude-3-5-${base}`,
     `claude-3-${base}`,
@@ -1214,8 +1232,13 @@ export function getStrictModelPricing(
     if (!name) return;
     const stripped = name.replace(/\[[^\]]*\]\s*$/, '').trim();
     if (!stripped) return;
-    aliases.push(...openAiModelAliases(stripped));
-    for (const variant of [stripped, `google/${stripped}`, `anthropic/${stripped}`, `openai/${stripped}`]) {
+    for (const alias of [...openAiModelAliases(stripped), ...googleModelAliases(stripped)]) {
+      if (!aliases.includes(alias)) aliases.push(alias);
+    }
+    const variants = stripped.includes('/')
+      ? [stripped]
+      : [stripped, `google/${stripped}`, `anthropic/${stripped}`, `openai/${stripped}`];
+    for (const variant of variants) {
       if (!candidates.includes(variant)) candidates.push(variant);
     }
   };

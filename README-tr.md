@@ -58,11 +58,11 @@ hazırlanmıştır.
 ## v2.6 yenilikleri
 
 - **Türkçe arayüz** — VS Code dilini izleyin veya Türkçeyi seçin. Yaygın saat dilimleri listesinde İstanbul da var.
-- **Bütçe ve dışa aktarma** — günlük ve aylık bütçeler belirleyin, bildirimleri isteğe bağlı olarak açın ve kullanım verilerini CSV veya JSON olarak kaydedin. Oturum raporu seçilen tarih aralığındaki tüm dizine eklenmiş oturumları içerir. Panel tercihlerinizi yerel bir JSON dosyasına yedekleyebilirsiniz. Codex tahminlerine GPT-6.3 Astra eklendi.
-- **Tarih aralığı, analiz ve paylaşım** — ortak tarih aralığını verilerin üstünden seçin. Karşılaştırma, paylaşım araçlarından önce görünür. Codex ve Antigravity analiz ekranları Claude ile aynı düzeni kullanır. Yalnızca her sağlayıcının yerel kayıtlarından doğrulanabilen ölçümler gösterilir. Bazı fiyatlar eksikse paylaşılan ısı haritası fiyatı bilinen kullanımın ara toplamını gösterir. Kesik çizgili kenarlıklar kaldırıldı.
-- **Oturum ayrıntıları** — gün, model, proje veya dal üzerinden oturumlara ulaşın. Claude konuşmalarını panelden ayrılmadan okuyun. Dosya işlemleri tek bir kayıtlı klasörle eşleşirse Antigravity projeyi tahmini olarak işaretler.
-- **Claude dizini ve kota** — yerel kullanım dizinini yeniden açılışta kullanın. Başarıları yeniden değerlendirirken yerel Antigravity geçmişi de hesaba katılır. Yeterli veri olduğunda beş saatlik kotanın tahmini tükenme süresini `{5h.eta}` ile görüntüleyin. Claude kota tahminini kullanım özetinin altında açabilirsiniz. Haftalık API eşdeğeri tahmininde dönem ve fiyat kapsamı kısa etiketlerle gösterilir.
-- **Durum çubuğu ve yan çubuk** — durum çubuğundaki hızlı eylemleri veya yan çubuktaki kullanım görünümünü etkinleştirin. Durum çubuğunda etkin sağlayıcılardan herhangi ikisini veya üçünü birden gösterin. Örneğin Codex + Antigravity seçebilirsiniz. Haftalık ya da beş saatlik kota kullanım yüzdesini veya sağlayıcıların kendi kullanım ölçümlerini seçin. Varsayılan seçim Otomatik olarak kalır.
+- **Bütçe ve dışa aktarma** — günlük/aylık bütçe ve isteğe bağlı uyarılar belirleyin, ayarları JSON olarak yedekleyin veya arındırılmış özeti kopyalayın; CSV/JSON oturum raporu Claude, Codex ve Antigravity’de seçilen aralıktaki tüm dizinli oturumları ve ad alanlı Codex takma adlarını korur. Codex, GPT-6.3 Astra ile `customModelPricing` kurallarını; Antigravity, Gemini Helium’u destekler (eski rozetler eski referans tarifesini korur).
+- **Tarih aralığı, analiz ve paylaşım** — ortak tarih aralığını üstten seçin. Karşılaştırma, yerel SVG/PNG paylaşımından önce görünür. Codex ve Antigravity analizleri Claude düzenini yerel kayıt ölçümleriyle izler. Eksik fiyatlarda ısı haritası fiyatı bilinen ara toplamı gösterir; kesik kenarlıklar kaldırıldı.
+- **Oturum ayrıntıları** — gün, model, proje veya daldan oturumlara gidin, Claude konuşmalarını panelde okuyun. Tek kayıtlı klasörle eşleşen Antigravity projeleri tahmini olarak işaretlenir.
+- **Claude dizini ve kota** — sıkıştırılmış artımlı dizin daha düşük bellek/disk yükü ve boşta çalışan iş parçacığı temizliği sağlar. Yeniden değerlendirme yerel Antigravity geçmişini de kapsar. `{5h.eta}` beş saatlik kota süresini tahmin eder; haftalık tahminde kısa dönem/kapsam etiketleri yer alır.
+- **Durum çubuğu ve yan çubuk** — hızlı eylemleri veya yan çubuk görünümünü açın; iki veya üç etkin sağlayıcıyı (ör. Codex + Antigravity) haftalık/5 saatlik kota yüzdesi ya da kullanım ölçümüyle gösterin. Varsayılan Otomatik kalır.
 
 Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](LOCAL-DATA.md) bakın.
 
@@ -92,9 +92,12 @@ katılır. Kayıt olan bir ayı açarak etkin olduğunuz tarihleri ve her gün
 kaydedilen araç sayısını görebilirsiniz. Her gün bir kez sayılır. Günlük
 kayıtlar araçların aynı anda çalışıp çalışmadığını göstermez.
 
-Anonim kartı önizlerken en fazla etkin günün kaydedildiği ayların adlarını
-ekleyebilirsiniz. Seçiminiz yalnızca bu önizleme için geçerlidir. Kartı
-cihazınıza SVG olarak kaydedebilirsiniz. Eklenti kartı hiçbir zaman yayımlamaz.
+**3 görsel tema** (*Obsidian Telemetry*, *Editorial Paper*, *Aurora Bento*) ve **4 düzen** —
+**Tam Profil** (varsayılan; kullanım ölçümlerini, izin verilen model etiketlerini, zirve tarihlerini
+ve etiketli API eşdeğeri tutarı içerebilir), **Mühendislik** (tutarları gizler), **GitHub Afişi**
+(52 haftalık mini ısı haritalı 16:9) ve katı **Anonim** mod (yalnızca sayılar, isteğe bağlı en
+etkin ay adları) — arasında geçiş yapıp yerel 2× PNG kaydedebilir/kopyalayabilir, SVG kaydedebilir
+veya düzene uygun README Markdown kopyalayabilirsiniz. Eklenti hiçbir kartı karşıya yüklemez.
 [Kartın içerdiği veriler](LOCAL-DATA.md#annual-review)
 
 ### Sürüm özeti ve kapanış jeneriği
@@ -135,9 +138,7 @@ Ayrıntılar için [sürüm notlarına](CHANGELOG.md) ve [yerel veri belgesine](
   `agy -p /usage --output-format json` komutuyla kota havuzlarını sorgular.
   Bu ayar varsayılan olarak kapalıdır. Dolu havuzlarda AI Credits aşımı,
   haftalık API eşdeğeri tahminine katılmaz.
-- Modelin yayımlanmış fiyatı bulunamıyorsa `customModelPricing` ile kendi
-  referans fiyatınızı tanımlayabilirsiniz. Karşılaştırma ve ısı haritası
-  görünümleri üç sağlayıcıyı da destekler.
+- Gemini Helium (`gemini-helium`, `low`/`medium`/`high`/`xhigh` dahil) için Google Standard fiyatları ve Aralık 2026 Google başarı referansı (eski rozetler korunur) yerleşiktir. Başka bir modelin yayımlanmış fiyatı yoksa `customModelPricing` ile kendi referans fiyatınızı tanımlayabilirsiniz. Karşılaştırma ve ısı haritası görünümleri üç sağlayıcıyı da destekler.
 
 ## v2.4 yenilikleri
 

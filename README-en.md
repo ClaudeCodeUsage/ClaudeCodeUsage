@@ -75,12 +75,12 @@ These five v2.3 captures use the production renderer, synthetic fixtures, and VS
 
 ## What's new in v2.6
 
-- **Budgets and exports** — set daily or monthly budgets, opt into alerts, export usage as CSV or JSON, and back up dashboard preferences. Session exports include all indexed sessions in the selected date range. Compare keeps cost estimates separate for each provider. Codex estimates now include GPT-6.3 Astra.
-- **Indexing and analysis** — a background worker saves a local Claude usage index for reuse on startup. Inspect native thinking counts, cache lifetimes, effort, and subagent activity when your logs provide them. Codex and Antigravity now use the same Analysis layout as Claude, using only metrics from each provider’s local records.
-- **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements. Recalibration now includes local Antigravity history. Add `{5h.eta}` to your Claude status format to see the estimated time until the five-hour quota is used up when enough data is available. Expand the Claude quota forecast below the usage summary. Weekly API-equivalent estimates now use short labels for the period and pricing coverage.
-- **Status bar and sidebar** — enable quick actions or a provider summary on hover. Use the optional Usage Companion sidebar to check usage, quota, and session details. Show any two or all three enabled providers side by side in the status bar, such as Codex + Antigravity. Choose the percentage of weekly or five-hour quota used, or each provider’s usage metric. Auto remains the default.
-- **Dates and sharing** — choose a common date range above the data. Compare providers first, then open the sharing tools. Shared heatmaps label the priced subtotal when some rates are missing. Daily cells no longer have dashed outlines.
-- **Drill-down and Settings** — follow a date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status bar formats, and edit model prices in a table. Antigravity marks inferred projects when file operations match a single registered folder.
+- **Budgets and exports** — set daily or monthly budgets, opt into alerts, back up settings, and export CSV/JSON covering all indexed sessions in the selected range across Claude, Codex, and Antigravity (keeping qualified Codex model aliases). Compare separates per-provider estimates. Codex supports GPT-6.3 Astra and qualified `customModelPricing` overrides; Antigravity supports Gemini Helium for estimates and achievements while keeping prior badge price books.
+- **Indexing and analysis** — a background worker keeps a compressed incremental Claude index with lower memory and disk I/O and idle cleanup. Inspect thinking tokens, cache lifetimes, effort, and subagents when logged. Codex and Antigravity share Claude’s Analysis layout using only each provider’s local metrics.
+- **Achievements and quota** — discover Antigravity, cross-provider, and Claude work-style achievements, with local Antigravity history included in recalibration. Add `{5h.eta}` to Claude’s status format for estimated time to 5-hour quota exhaustion, expand the forecast under usage, and view short period/coverage labels on weekly estimates.
+- **Status bar and sidebar** — enable hover quick actions, a provider summary, or the Usage Companion sidebar. Show any two or all three enabled providers in the status bar (such as Codex + Antigravity) with weekly/5-hour quota used or each provider’s usage metric; Auto stays the default.
+- **Dates and sharing** — pick a shared date range above the data. Compare appears before sharing tools with local SVG and PNG export. Shared heatmaps label the priced subtotal when rates are missing, without dashed cell outlines.
+- **Drill-down and Settings** — jump from date, model, project, or branch into Sessions and open Claude transcripts in a drawer. Search Settings, preview status formats, edit model prices (including Codex aliases), and copy a sanitized setup summary. Antigravity marks inferred single-folder projects.
 
 See the [changelog](CHANGELOG.md) and [local data and privacy](LOCAL-DATA.md).
 
@@ -109,9 +109,11 @@ families. The current year runs through today in your configured time zone.
 Open a month to see active dates and how many tools were recorded each day.
 Each day counts once across tools. Daily records cannot show concurrency.
 
-Preview the anonymous card before saving a local SVG. You can opt in to
-include the names of the months with the most active days for that preview
-only. The extension never publishes the card.
+Switch between **3 visual themes** (*Obsidian Telemetry*, *Editorial Paper*, *Aurora Bento*)
+and **4 layouts** — **Full Profile** (default; can include usage metrics, allowlisted model labels, peak dates, and labelled API-equivalent estimates), **Engineering** (hides monetary spend),
+**GitHub Banner** (16:9 with a 52-week mini heatmap), and strict **Anonymous** mode (counts only, with optional tied peak month names) —
+then save or copy a local 2× PNG, save an SVG, or copy layout-matched README Markdown. Every card is
+generated locally and never uploaded.
 [What the card contains](LOCAL-DATA.md#annual-review)
 
 ### Release Recap and Credits
@@ -151,7 +153,7 @@ for date coverage, export, storage and quota limits.
 
 - **Read-only local transcript indexing** — discovers `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` and `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` (or `antigravity.dataDirectory`), storing only incremental derived offsets in extension storage without touching Antigravity's SQLite state.
 - **Opt-in official `agy` quota** — disabled by default (`antigravity.quota.enabled`). When enabled, runs local `agy -p /usage --output-format json` read-only with cooldown caching to render pool quotas and Weekly Equivalent Value (with overage exclusion).
-- **Custom model pricing override** — configure optional `customModelPricing` JSON to supply rates for unpriced models; unpriced models remain marked Unpriced (`—`) instead of guessing.
+- **Built-in & custom model pricing** — includes Google Standard rates for Gemini Helium (`gemini-helium`, including `low`/`medium`/`high`/`xhigh` variants) alongside existing Gemini models and the December 2026 Google achievement reference (retaining earlier awards); configure optional `customModelPricing` JSON to supply rates for additional models, while unpriced models remain marked Unpriced (`—`) instead of guessing.
 - **Three-provider Share & Compare** — includes `Antigravity (Beta)` and `Compare` navigation tabs plus 3-provider heatmap sharing (`claude`, `codex`, `antigravity`, `both`, `all`). See [local data and privacy](LOCAL-DATA.md).
 
 ## What's new in v2.4

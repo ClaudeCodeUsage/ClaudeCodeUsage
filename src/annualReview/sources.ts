@@ -23,7 +23,7 @@ export interface AnnualSources {
   claudeStats?: AnnualClaudeSupplement;
   codex: (Pick<CodexUsageView, 'currentManifestVerified' | 'allTimeDaily' | 'periodCoverage' |
     'coverage' | 'projectUsageMatrix' | 'readUsageRange'> & {
-      allTime?: Pick<CodexUsageScopeView, 'models' | 'efforts' | 'structural'>;
+      allTime?: Pick<CodexUsageScopeView, 'threads' | 'childThreads' | 'models' | 'efforts' | 'structural'>;
     }) | null;
   codexLoading: boolean;
   antigravity: (Pick<AntigravityUsageView, 'dailyForHeatmap' | 'snapshotDay' | 'timeZone' |
@@ -85,6 +85,21 @@ export function annualYears(host: AnnualSources): number[] {
   return [...years].sort((a, b) => b - a);
 }
 
+function codexSupplementFromScope(
+  scope: Pick<CodexUsageScopeView, 'threads' | 'childThreads' | 'models' | 'efforts' | 'structural'>,
+): AnnualCodexSupplement {
+  return {
+    ...(typeof scope.threads === 'number' ? { threads: scope.threads } : {}),
+    ...(typeof scope.childThreads === 'number' ? { childThreads: scope.childThreads } : {}),
+    models: scope.models.map(m => ({ key: m.key, processed: m.totals.processed })),
+    efforts: scope.efforts.map(e => ({ key: e.key, processed: e.totals.processed })),
+    ...(scope.structural ? {
+      toolCalls: scope.structural.toolCalls,
+      taskCompletes: scope.structural.taskCompleteCount,
+    } : {}),
+  };
+}
+
 function unverified(): IndexedDays<never> {
   return { days: [], verifiedTimeZone: null, coverage: 'partial' };
 }
@@ -141,37 +156,38 @@ export function annualInput(host: AnnualSources, year: number): AnnualInput {
       const complete = exactPeriods && !host.codexLoading && codex.coverage.complete &&
         codex.coverage.identity.complete && codex.periodCoverage.asOfDay === today;
       input.codex = indexed(codex.allTimeDaily, zone, complete);
-      // Reuse already-materialized allTime models/efforts/structural only when every active
-      // Codex day sits inside the selected year (avoids cross-year bleed or extra range reads).
-      if (codex.allTime && codex.allTimeDaily.length > 0 &&
-          codex.allTimeDaily.every(row => row.total.processed === 0 || acceptsDay(row.day))) {
-        const supp: AnnualCodexSupplement = {
-          models: codex.allTime.models.map(m => ({ key: m.key, processed: m.totals.processed })),
-          efforts: codex.allTime.efforts.map(e => ({ key: e.key, processed: e.totals.processed })),
-          ...(codex.allTime.structural ? {
-            toolCalls: codex.allTime.structural.toolCalls,
-            taskCompletes: codex.allTime.structural.taskCompleteCount,
-          } : {}),
-        };
-        input.codexSupplement = supp;
+      // Only fetch supplement when the selected year has Codex activity.
+      // Reuse already-materialized allTime for single-year history; for multi-year
+      // history, read the selected-year overview aggregate once for unique thread
+      // counts and scoped model/effort stats without raw log reads or half-year guesses.
+      const hasYearDay = codex.allTimeDaily.some(row => acceptsDay(row.day));
+      if (hasYearDay) {
+        const singleYear = codex.allTimeDaily.every(
+          row => (row.total.processed === 0 && row.threads === 0) || acceptsDay(row.day),
+        );
+        if (singleYear && codex.allTime) {
+          input.codexSupplement = codexSupplementFromScope(codex.allTime);
+        } else {
+          try {
+            const range = codex.readUsageRange?.(acceptsDay, null, 'overview');
+            if (range?.scope) {
+              input.codexSupplement = codexSupplementFromScope(range.scope);
+            }
+          } catch {
+            /* Keep verified daily series when the optional range supplement is unavailable. */
+          }
+        }
       }
     } else {
       // allTimeDaily may mix configured-zone periods with legacy UTC rows.
-      let rangeScope: Pick<CodexUsageScopeView, 'models' | 'efforts' | 'structural'> | undefined;
+      let rangeScope: Pick<CodexUsageScopeView, 'threads' | 'childThreads' | 'models' | 'efforts' | 'structural'> | undefined;
       input.codex = readRange(codex.allTimeDaily, false, () => {
         const result = codex.readUsageRange?.(acceptsDay, null, 'overview');
         if (result) rangeScope = result.scope;
         return result;
       });
       if (rangeScope) {
-        input.codexSupplement = {
-          models: rangeScope.models.map(m => ({ key: m.key, processed: m.totals.processed })),
-          efforts: rangeScope.efforts.map(e => ({ key: e.key, processed: e.totals.processed })),
-          ...(rangeScope.structural ? {
-            toolCalls: rangeScope.structural.toolCalls,
-            taskCompletes: rangeScope.structural.taskCompleteCount,
-          } : {}),
-        };
+        input.codexSupplement = codexSupplementFromScope(rangeScope);
       }
     }
   }

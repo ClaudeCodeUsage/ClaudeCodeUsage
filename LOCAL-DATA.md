@@ -5,7 +5,7 @@ only bounded derived state needed for fast refresh and reset-aware estimates,
 and never treats API-equivalent cost as a bill.
 
 This page is the current inventory and versioned data-contract supplement for
-version 2.6.1. It covers persisted usage indexes, dashboard state, sharing,
+version 2.6.2. It covers persisted usage indexes, dashboard state, sharing,
 quota history, and achievements. The historical v2.3.1 field-level baseline is in
 [`docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md).
 The later compression, sharing, quota-pace and achievement sections here govern their added
@@ -82,9 +82,12 @@ asterisk indicates partial indexing. Hover or use a screen reader for details.
 ## Usage reports, budgets and settings backups (2.6.0)
 
 CSV and JSON reports use indexed data for the selected provider and dates. Session and
-project exports can include rows beyond the dashboard display limits. Session search
+project exports cover all indexed rows in the selected range across Claude, Codex, and
+Antigravity without dashboard display limits. Session search
 and table filters only affect the on-screen list. Session numbers
 are local to each file. Titles, raw session IDs, prompts and replies are omitted.
+Session reports retain bounded qualified Codex model aliases (such as `gateway/team:model`)
+while still rejecting paths, URLs, and arbitrary free text.
 Review project basenames, model identifiers, activity times, usage and estimates before
 sharing. Codex daily reports record `threads` and leave the message count blank.
 In Compare, `partial` marks incomplete index coverage. It does not certify pricing
@@ -291,6 +294,13 @@ JSON file. Imports validate the complete file (up to 64 KiB) and ask for
 confirmation before replacing listed preferences. Preferences omitted from
 the file keep their current values. File contents stay local.
 
+**Share setup** in Settings copies a local Markdown snippet containing store/repository
+links (VS Code Marketplace, Open VSX, GitHub) and the same sanitized version-1 portable
+preferences JSON to the clipboard. It excludes credentials, custom paths, URLs, custom
+pricing text, free text, usage records, derived data, and machine-local permission
+toggles. Copying is local-only with no network request or upload, and clearing extension
+data leaves the clipboard unchanged.
+
 ## Release Recap and Credits
 
 This command (`claudeCodeUsage.releaseRecap`) reads Git metadata only
@@ -339,37 +349,71 @@ clipboard and exported files alone.
 
 ## Annual Review
 
-The review uses existing local daily aggregates. It adds no log or
-conversation reads, credential lookups, network requests or persistent
-usage history. Each date with positive token usage counts once across tools.
-Same-day use cannot establish concurrency. Gaps stay unknown.
+The review uses existing local daily aggregates and already-indexed summary counts.
+It adds no log or conversation reads, credential lookups, network requests, or
+persistent usage history. Each date with positive token usage counts once across
+tools. Same-day use cannot establish concurrency. Gaps stay unknown. Codex thread
+totals count distinct threads across the selected year rather than summing daily
+thread counts.
 
-The private review can show model families and the cutoff date. Open a
-recorded month to see active dates and the number of tools observed each
-day. Webview state keeps the year, story, month, focus and scroll position
-so you can return to the same place after an update. Closing or resetting
-the review clears this selection. Changing the data source closes the old
-review. There are no new `localStorage` or `globalState` keys.
+The private review can show model families and the cutoff date. Open a recorded
+month to see active dates and the number of tools observed each day. Webview state
+keeps the year, story, month, focus, scroll position, and non-sensitive card preview
+selections (`theme`, `layout`, and card toggles, excluding the anonymous peak-months
+opt-in) so you can return to the same place after an update. Closing or resetting the
+review clears this selection. Changing the data source closes the old review. There
+are no new `localStorage` or `globalState` keys.
 
-A refresh keeps your chosen year even if the index temporarily lacks that
-year. Without a verified active day, export is unavailable. During a rebuild,
-missing records remain unconfirmed. Only a complete index can confirm that
-previously shown activity is gone.
+A refresh keeps your chosen year even if the index temporarily lacks that year.
+Without a verified active day, export is unavailable. During a rebuild, missing
+records remain unconfirmed. Only a complete index can confirm that previously
+shown activity is gone.
 
-The anonymous preview and SVG have a separate allowlist. By default they can
-show the year, whether it runs through today, coverage, counts of active days,
-active months and tools, and the number of days with multiple tools if known.
+The export preview offers **3 visual themes** (*Obsidian Telemetry*, *Editorial
+Paper*, *Aurora Bento*) and **4 layouts** with distinct data boundaries:
 
-With a complete local index and at least two active months, you can check a
-box to include the names of all months tied for the most active days. This
-adds only the names, without per-month counts or dates. Leaving the preview,
-changing years, refreshing or resetting clears the choice.
+- **Full Profile (`portrait`, default)** — non-anonymous shareable summary. By
+  default (controlled by card toggles) it can include processed tokens, cache hit
+  rate and token mix, API-equivalent estimate in the chosen display currency
+  (labelled as a local estimate, not a bill), provider names and split, allowlisted
+  known model/family labels, active days and months, longest streak, peak day
+  (month and day) and peak months, weekday cadence, distinct session/thread counts,
+  Codex reasoning effort and subagent/tool signals, unlocked milestone count, and
+  optional footer attribution.
+- **Engineering (`engineering`)** — keeps the rich technical profile while hiding
+  all monetary spend and API-equivalent amounts.
+- **GitHub Banner (`github`)** — 16:9 landscape layout with a 52-week mini daily
+  activity heatmap, provider scorecard, and toggled metrics (can include or hide
+  estimates and details).
+- **Anonymous (`anonymous`)** — enforces a strict anonymous allowlist. By default
+  it includes only the year, whether it runs through today, coverage, counts of
+  active days, active months and tools, and the number of days with multiple tools
+  if known. With a complete local index and at least two active months, you can
+  check a box to include the names of all months tied for the most active days for
+  that preview only (names only, without per-month counts or dates; leaving the
+  preview, changing years, refreshing, or resetting clears the choice). The strict
+  anonymous card omits provider and model names, exact dates and times, time zone,
+  token totals, and monetary amounts.
 
-The card omits provider and model names, projects, repositories, paths,
-usernames, prompts, identifiers, exact dates and times, time zone, token
-totals and amounts. Saving requires a preview and a separate local SVG
-save action. The extension never publishes the card. A saved file stays
-where you put it, even after you clear the extension's data.
+All four layouts strictly omit raw prompts and replies, project, repository, and
+branch names, file paths, usernames, account identifiers, raw session IDs, thread
+titles, and unallowlisted custom/proxy model strings.
+
+Exports are strictly local and never uploaded or published:
+
+- **SVG** saves the host-owned accepted preview bytes to a local `.svg` file and
+  verifies the saved file by reading it back.
+- **PNG** rasterizes the accepted preview locally at 2× resolution; saving validates
+  the PNG header and 16 MiB cap on the host, writes a local `.png` file, and
+  verifies by byte-for-byte readback. **Copy PNG** copies locally to the clipboard.
+- **Copy Markdown** copies a local README snippet matching the active layout and
+  toggles: non-anonymous layouts can include summary metrics (processed tokens,
+  active days, cache hit rate, optional records, and—except Engineering—optional
+  API-equivalent estimate), while Anonymous mode restricts the card and Markdown
+  to anonymous-safe fields without spend, models, or exact dates.
+
+Saved files and clipboard contents stay where you put them even after you clear
+the extension's data.
 
 ## Sharing workspace and exports
 
@@ -436,7 +480,9 @@ source or pending repricing cannot export a previous amount preview. Export chec
 before and after the save dialog, including the current visible/ready document,
 then writes the immutable accepted SVG bytes. It reads the same destination URI back,
 compares exact bytes and rechecks acceptance; a read failure, mismatch or retired
-receipt is not reported as a successful export. Markdown copying also requires current acceptance.
+receipt is not reported as a successful export. Local **PNG** export follows the same
+acceptance and readback checks after validating the locally rasterized PNG header and
+16 MiB size cap, without network access. Markdown copying also requires current acceptance.
 
 Reset Sharing Preferences clears exactly thirteen browser keys: `ccu.sharing.template`,
 `ccu.sharing.achievementBadges`, `ccu.sharing.shareCardDraft`, and the ten
@@ -703,7 +749,7 @@ The extension-owned ledger contains only the following validated fields:
   Money records may retain a public frozen-reference pricebook version, never
   personal amounts. Reads accept the provider's current books and the versions
   explicitly listed for that provider in `achievementReferenceBooks.ts`,
-  including the October and November 2026 Codex books. Changing the current book does not relabel
+  including the October and November 2026 Codex books and the November 2026 Google book. Changing the current book does not relabel
   saved records; new `append` and `recordUsage` drafts require a current provider
   book. Historical readability does not authorize a new grant. This registry
   adds no prices, IDs, storage fields or schema and does not admit future books
@@ -792,6 +838,14 @@ The Codex reference dated 2026-12-13 (`api-reference-2026-12-openai-v1`) adds
 `gpt-6.3-astra` and `openai/gpt-6.3-astra` for monetary achievements and effort
 statistics. Per million tokens, the standard short-context rates are USD 8 for
 uncached input, USD 0.40 for cached input and USD 40 for output. [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+
+The Google reference dated 2026-12-18 (`api-reference-2026-12-google-v1`) adds
+`gemini-helium` and `google/gemini-helium` (alongside its `low`, `medium`, `high`,
+and `xhigh` reasoning-effort variants in Antigravity API-equivalent estimates) for
+Antigravity monetary achievements while retaining previously earned awards under
+`api-reference-2026-11-google-v1`. Per million tokens, Google Standard rates are
+USD 1.50 for fresh input, USD 7.50 for output, and USD 0.075 for cache read.
+[Google AI Studio pricing](https://aistudio.google.com/docs/pricing#gemini-helium)
 
 Numeric evaluation reuses materialized indexes. API-equivalent achievement
 themes use fixed versioned USD reference prices, exact known models and
@@ -900,6 +954,8 @@ Codex model labels may include bounded namespace segments separated by `/` or
 `:`. Explicit filesystem paths, URLs, and identity-shaped segments are rejected.
 Older parser checkpoints trigger a one-time, resumable rescan from local logs to
 restore these model labels. Coverage reports the rebuilt subtotal during the rescan.
+Custom dashboard rates (`customModelPricing`) apply to dashboard API-equivalent
+estimates and do not expand frozen achievement reference pricebooks.
 
 Clearing all quota history atomically replaces the quota store with one valid
 empty schema-2 document and removes only its exact quarantine/interrupted-write

@@ -553,7 +553,7 @@ export interface WebviewHost {
   getTimeRangeBounds(): CivilDayRange;
   getClaudeRange(section: RangeSection): ReturnType<typeof projectClaudeRange>;
   getCodexRange(section: RangeSection): ReturnType<typeof projectCodexRange> | undefined;
-  getAntigravityRange(section: RangeSection): ReturnType<typeof projectAntigravityRange> | undefined;
+  getAntigravityRange(section: RangeSection, purpose?: 'dashboard' | 'export'): ReturnType<typeof projectAntigravityRange> | undefined;
   normalizeActiveTabForProvider(provider: SettingProvider): string;
   renderSelectedRangeOverview(provider: SettingProvider): string;
   renderDashboardTabContent(provider: SettingProvider, tab: string): string;

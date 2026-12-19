@@ -139,6 +139,16 @@ test('preview supports multi-theme and multi-style switching plus strict anonymo
   await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.showWeekdayCadence).toBe(false);
   await action(page, 'opt-depth').uncheck();
   await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)?.showWorkflowDepth).toBe(false);
+  await post(page, { command: 'annualReviewAccepted', ...frame, previewId: 'full-md', markdown: '![2024](./annual-review-2024-github-editorial.svg)' });
+  await expect(action(page, 'copyMarkdown')).toBeEnabled();
+  await dialog(page).locator('[data-annual-layout="anonymous"]').click();
+  await expect(action(page, 'copyMarkdown')).toBeDisabled();
+  await post(page, { command: 'annualReviewAccepted', ...frame, previewId: 'anon-md', markdown: '![2024](./annual-review-2024.svg)' });
+  await expect(action(page, 'copyMarkdown')).toBeEnabled();
+  await action(page, 'copyMarkdown').click();
+  await expect.poll(() => sent(page, 'annualReviewCopyMarkdown')).toEqual([
+    { command: 'annualReviewCopyMarkdown', ...frame, previewId: 'anon-md' },
+  ]);
   expect(JSON.stringify(await state(page))).not.toMatch(/opaque|private[-/]|<svg|Sonnet|2024-10-01/i);
 });
 
@@ -319,6 +329,12 @@ test('year-to-date report presents tied months, observed days and only the anony
       await action(page, 'previous').click();
       await action(page, 'preview').click();
       await expect(action(page, 'save')).toBeDisabled();
+      await expect(action(page, 'peaks')).not.toBeChecked();
+      await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)).toMatchObject({
+        layout: 'anonymous',
+        showPeakMonths: false,
+      });
+      expect((await sent(page, 'annualReviewPreview')).at(-1)?.includePeaks).toBeUndefined();
     }
   }
 });
@@ -442,6 +458,12 @@ test('all supported languages fit a narrow private calendar and forget the opt-i
       await accessible(page);
     }
     await post(page, { ...show, viewId: locale + '-refresh' });
+    await expect(action(page, 'peaks')).not.toBeChecked();
+    await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)).toMatchObject({
+      layout: 'anonymous',
+      showPeakMonths: false,
+    });
+    expect((await sent(page, 'annualReviewPreview')).at(-1)?.includePeaks).toBeUndefined();
     await post(page, accepted);
     await expect(action(page, 'save')).toBeDisabled();
     await action(page, 'close').click();
@@ -473,3 +495,47 @@ for (const provider of ['claude', 'codex', 'compare']) {
     if (prior) await expect(selector).toHaveValue(prior);
   });
 }
+
+test('refresh restores non-sensitive selections and never reverses unchecked spend across refreshes', async ({ page }) => {
+  await openClaude(page);
+  await present(page, 'initial', 2024);
+  await action(page, 'preview').click();
+  await chapter(page, 'preview');
+  await dialog(page).locator('[data-annual-theme="editorial"]').click();
+  await action(page, 'opt-estimate').uncheck();
+  await action(page, 'opt-records').uncheck();
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)).toMatchObject({
+    theme: 'editorial',
+    layout: 'portrait',
+    showEstimate: false,
+    showRecords: false,
+  });
+
+  // Refresh while estimate temporarily unavailable (unpriced), then refresh again when estimate returns.
+  const unpriced = {
+    ...period,
+    year: 2024,
+    claude: indexed([claude('2024-06-30', 'unknown'), claude('2024-03-01', 'unknown')]),
+  };
+  await present(page, 'unpriced-refresh', 2024, 'en', 'review', unpriced);
+  await chapter(page, 'preview');
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)).toMatchObject({
+    viewId: 'unpriced-refresh',
+    theme: 'editorial',
+    layout: 'portrait',
+    showEstimate: false,
+    showRecords: false,
+  });
+
+  await present(page, 'restored-refresh', 2024);
+  await chapter(page, 'preview');
+  await expect(action(page, 'opt-estimate')).not.toBeChecked();
+  await expect(action(page, 'opt-records')).not.toBeChecked();
+  await expect.poll(async () => (await sent(page, 'annualReviewPreview')).at(-1)).toMatchObject({
+    viewId: 'restored-refresh',
+    theme: 'editorial',
+    layout: 'portrait',
+    showEstimate: false,
+    showRecords: false,
+  });
+});

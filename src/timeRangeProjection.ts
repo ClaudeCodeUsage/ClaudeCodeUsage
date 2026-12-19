@@ -187,11 +187,13 @@ export function projectCodexRange(
 
 export function projectAntigravityRange(
   view: AntigravityUsageView, bounds: CivilDayRange, section: RangeSection = 'overview',
+  purpose: 'dashboard' | 'export' = 'dashboard',
 ): AntigravityUsageRange {
   const allTime = bounds.startDayKey === null && !view.dailyForHeatmap.some(({ day }) => day > bounds.endDayKey);
   const singleDay = bounds.startDayKey === bounds.endDayKey ? bounds.endDayKey : null;
-  if (!allTime && view.readUsageRange) {
-    return view.readUsageRange((day) => dayKeyInRange(day, bounds), singleDay, section);
+  const sessionExport = purpose === 'export' && section === 'sessions' ? (allTime ? 'all' : 'range') : undefined;
+  if ((sessionExport || !allTime) && view.readUsageRange) {
+    return view.readUsageRange((day) => dayKeyInRange(day, bounds), singleDay, section, sessionExport);
   }
 
   const daily = sliceDailyPoints(view.dailyForHeatmap, bounds, ({ day }) => day);

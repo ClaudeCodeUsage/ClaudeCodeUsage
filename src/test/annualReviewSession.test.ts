@@ -132,3 +132,30 @@ test('only a fresh opt-in includes host-selected tied months in anonymous mode, 
   const partial = session.present(ctx);
   assert.equal(session.accept({ ...partial, layout: 'anonymous', includePeaks: true }), undefined);
 });
+
+test('strict anonymous accept aligns SVG, PNG filename stem, and Markdown without private or token leakage', async () => {
+  const { ctx, session } = fixture();
+  ctx.sources.claudeDays = [claude('2024-10-05', 'claude-opus-4', 5000), claude('2024-02-29', 'claude-sonnet-4', 4000)];
+  const frame = session.present(ctx);
+  const accepted = session.accept({ ...frame, layout: 'anonymous' })!;
+  assert.ok(accepted);
+  assert.match(accepted.markdown, /\(\.\/annual-review-2024\.svg\)/);
+  assert.doesNotMatch(accepted.markdown, /claude|sonnet|opus|2024-|%|USD|\$|tokens|github\.com/i);
+  assert.doesNotMatch(accepted.svg, /claude|sonnet|opus|2024-|%|USD|\$/i);
+  const chosenNames: string[] = [];
+  await session.output.save({ ...accepted }, () => true, {
+    choose: async (filename) => { chosenNames.push(filename); return undefined; },
+    read: async () => Buffer.alloc(0),
+    write: async () => undefined,
+  });
+  const validPng = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(32, 0x42),
+  ]);
+  await session.output.save({ ...accepted, format: 'png', pngBase64: validPng.toString('base64') }, () => true, {
+    choose: async (filename) => { chosenNames.push(filename); return undefined; },
+    read: async () => Buffer.alloc(0),
+    write: async () => undefined,
+  });
+  assert.deepEqual(chosenNames, ['annual-review-2024.svg', 'annual-review-2024.png']);
+});

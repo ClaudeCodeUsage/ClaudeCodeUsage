@@ -4,7 +4,7 @@
 > provider 行为变化时必须同步更新。英文版见
 > [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 > 双语 [`v2.3.1 本地数据契约`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.zh-CN.md)
-> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.6.1
+> 是字段级历史基线；[`LOCAL-DATA.zh-CN.md`](LOCAL-DATA.zh-CN.md) 是当前 2.6.2
 > 数据清单与后续字段、保留、迁移、清除、导出的版本化补充。其明确的后续章节只覆盖
 > 对应事项；未变化的基线隐私规则继续适用。
 
@@ -60,12 +60,12 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 | `achievementMoney.ts`、`achievementMoneyScopes.ts`、`achievementMoneyCatalog.ts` | 六个供应商独立主题的固定美元参考价证据；Codex 周金额子集要求绑定全清单的日期证明及完整归日的计费／模型向量。定价覆盖独立于日期覆盖及仪表盘浮动估算。 |
 | `achievementMoneyOrigin.ts` | 仅运行期固定参考价增量校验、固定字段复制／经济上界及累计跨级必要／充分判断；独立于 Token 来源，不持久化为索引证明。 |
 | `achievementModels.ts` | 协作／彩虹及 Claude 家族的非金额模型标签识别，独立于固定计价别名；识别不证明远端型号身份或价格。 |
-| `achievementReferenceBooks.ts` | 三个明确已发布的 v1 参考价标签，用于读取已存金额记录，独立于当前价表选择与新增写入授权。 |
+| `achievementReferenceBooks.ts` | 明确已发布的历史 v1 参考价标签（含 `2026-11`/`2026-12` Google 与 Codex 价表），用于读取已存金额记录，独立于当前价表选择与新增写入授权。 |
 | `achievementTitles.ts` | 公开共用标题助手：等级单独显示时，仅移除由目录中点分隔的匹配本地化等级或其旧名后缀；ID 和固定项不变。 |
 | `achievementUnit.ts` | 图鉴与正式 SVG 共用的本地化单位选择；数值门槛仍由原目录定义，不改变授奖资格。 |
 | `achievementDetailPresentation.ts`、`achievementHistoryDates.ts`、`achievementCalibration.ts` | 精确共同条件展示、仅运行期逐级日志日期归约及受 guard 保护的本地增量校准；不新增持久存储或来源解析器。 |
 | `achievementEffortStatistics.ts`、`achievementCollaboration.ts` | 当前完整索引的 Codex 根任务 × effort 统计及既有联合等级条件；可选 `CodexAchievementSignals.effortStatistics` 按证明修订缓存，仅在已有 effort 广度详情显示。 |
-| `annualReview/` | 按需汇总自然年用量、比较模型家族、选择片段、提取匿名卡片字段并导出本地 SVG。 |
+| `annualReview/` | 按需汇总自然年用量、比较模型家族、选择片段、生成 3 主题 × 4 样式卡片与 Markdown（`profile.ts`、`showcaseCard.ts`、`card.ts`），并导出本地 SVG/PNG（`export.ts`）。 |
 | `apiHeatmapDaily.ts`、`pricing.ts#getCurrentEstimatePricing` | 最多 366 日只读投影，按次缓存选中型号／组件的内存单价准入；保留当前成本标量，排除通用未知型号回退覆盖，不联网、不读全量记录。 |
 | `apiHeatmap.ts`、`apiHeatmapCopy.ts` | 白名单供应商／指标配置及规范本地 SVG／Markdown 产物；默认 Token、主动选择金额、供应商金额分块及九语产物文案。 |
 | `quotaPace.ts`、`quotaPaceAdapters.ts`、`quotaPaceSource.ts` | 纯周期均速计算、最多 16 个窗口的数值适配及使用原始成功额度观测的运行期账号／窗口连续性所有者；无 I/O、定时器或持久历史。 |
@@ -118,6 +118,7 @@ Codex effort 统计及仅累计范围的金额新活动收据已完成接入。
 
 `test/pricingCoverage.test.ts` 枚举各后端内置的原生文本型号，核对仅仪表盘计价的完整清单。
 新增遗漏和过期例外都会使测试失败。仪表盘的分时段促销价可以与冻结的成就费率不同。
+`pricing.ts` 中的单价解析缓存保留按日期生效的历史费率区间，避免缓存命中或运行时覆盖绕过带时间戳的参考价。
 调整参考价时，先核对排序后的费率与别名差异，再登记新版本及其测试指纹，保留已发版本的原指纹。
 
 ### 项目活动的使用方
@@ -209,13 +210,19 @@ Codex 快照。冷读取按 `HISTORY_BATCH_SIZE` 让出执行权，刷新、注�
   每个活跃日只计一次。仅当该工具的本地索引完整、按日归属可核实，且上下半年各有唯一
   领先家族并发生变化时才显示。下半年最多统计到所选截止日。Codex 缺少按日模型明细，
   现有项目历史也不足以可靠地选出年度项目高光。
-- 用户可以跳到[匿名预览](LOCAL-DATA.zh-CN.md#年度报告)。没有可核实的活跃日时，
-  不生成片段或导出卡片。报告不奖励 Token 消耗量或深夜使用。
-- 仅当本地索引完整、至少有两个活跃月且用户在本次预览中主动勾选时，才加入活跃天数
-  最多的月份名称。并列月份全部列出，不附具体日期或各月天数。离开预览、换年、刷新
-  或重置后，授权失效。
-- `annualReview/export.ts` 在宿主内存中保留一份 SVG，保存时校验文档、视图、年份和
-  不透明预览 ID。只允许保存为本地 `.svg` 文件，写入后回读核对字节。
+- `annualReview/profile.ts` 与 `annualReview/showcaseCard.ts` 将已核验的自然年数据投影为
+  3 套主题（`telemetry`、`editorial`、`aurora`）与 4 种样式：`portrait`（默认完整画像）、
+  `engineering`（隐藏金额）、`github`（16:9 含 52 周微缩热力图）及 `anonymous`（委托
+  `card.ts` 执行严格匿名白名单）。Codex 线程数按年度去重统计独立线程而非按日累加；模型标签
+  经严格白名单格式化，Markdown 导出（`buildAnnualMarkdown`）与当前样式及开关一致。
+  隐私边界见[年度报告](LOCAL-DATA.zh-CN.md#年度报告)。
+- 没有可核实的活跃日时，不生成片段或导出卡片。报告不奖励 Token 消耗量或深夜使用。
+- 仅当处于 `anonymous` 模式、本地索引完整、至少有两个活跃月且用户在本次预览中主动勾选时，
+  才加入活跃天数最多的月份名称；并列月份全部列出，不附具体日期或各月天数。离开预览、换年、
+  刷新或重置后，授权失效。
+- `annualReview/export.ts` 在宿主内存中保留一份预览，保存时校验文档、视图、年份和不透明
+  预览 ID；支持保存本地 `.svg`（宿主原字节）或本地栅格化的 `.png`（经
+  `decodeValidatedPngBase64` 校验 PNG 文件头及 ≤16 MiB 上限），写入后均回读核对字节。
 
 ## 构建与仪表盘生命周期（2.6.0）
 
@@ -240,10 +247,11 @@ Codex 快照。冷读取按 `HISTORY_BATCH_SIZE` 让出执行权，刷新、注�
 `webview/client/settingsUx.ts` 使用 `customModelPricing.ts` 校验价格规则，并双向同步
 可视化编辑器和 JSON 字段。
 
-仅在主动导出明细时，才从内存中的 Claude 记录或 Codex 范围读取器获取不受页面行数限制的分组。
-仪表盘保留显示上限。对比页与 `usageExport.ts` 共用 `comparisonTotals.ts` 计算非金额合计。
+仅在主动导出明细时，才从内存中的 Claude 记录或 Codex、Antigravity 的范围读取器获取不受页面行数限制的分组。
+仪表盘保留显示上限。对比页与 `usageExport.ts` 共用 `comparisonTotals.ts` 计算非金额合计，
+`usageExport.ts` 保留带冒号命名空间的 Codex 模型别名（如 `gateway/team:model`）并继续拦截路径、URL 与自由文本。
 `budgetAlerts.ts` 按自然日统计至当日，提醒检查独立于仪表盘更新。
-`settingsPortability.ts` 负责筛选备份项与校验导入值，`SettingsStore` 写入经确认的改动并处理回滚。
+`settingsPortability.ts` 负责筛选备份项、支持本地剪贴板脱敏配置分享（`shareSettingsSetup`）与校验导入值，`SettingsStore` 写入经确认的改动并处理回滚。
 
 `CompanionViewProvider`（`companionView.ts`）注册可选择启用的侧栏伴侣，仅在视图启用
 且可见时显示已接收的用量和额度数据。`statusBar.ts` 独立控制状态栏悬停快捷操作与
@@ -1395,5 +1403,5 @@ rule-version-1 记录保留原日期／来源及固定项，在详情、选择�
   - `antigravityParser.ts` / `antigravitySchema.ts`：有界逐行 JSONL 解析，将 `input_tokens` 校正为未命中缓存的新增输入（`inputTotal = input_tokens + cache_read_tokens`），按 `(conversation, step_index)` 去重，诚实标记无模型 `CHECKPOINT` 与 `ERROR` 步 token，并识别 `root` / `subagent` 角色。
   - `antigravityIndex.ts` / `antigravityIndexStorage.ts`：逐文件增量聚合索引（热刷新 0 次正文读取、字节尾追加并在遇到 `step_index` 修订时回退单文件重扫、原子落盘）。
   - `antigravityIndexWorker.ts` / `antigravityIndexClient.ts`：基于 `worker_threads` 的后台/前台索引隔离、取消与进度上报。每批达到文件数或字节数上限时，工作线程让出执行权，再沿用同一份清单继续处理，最后统一保存结果。读取失败时索引仍标记为不完整。校准成就时仅刷新本地索引，不调用 `agy`，也不替换上次的额度记录。
-  - `antigravityUsage.ts` / `antigravityProvider.ts`：配置时区下的 `today` / `last30Days` / `allTime` / 内存 `Month -> Day` 切片 / `sessions` / 按文件区分会话的推定与未归属项目投影，严格遵循 `getStrictModelPricing` 与可选 `customModelPricing`。
+  - `antigravityUsage.ts` / `antigravityProvider.ts`：配置时区下的 `today` / `last30Days` / `allTime` / 内存 `Month -> Day` 切片 / `sessions` / 按文件区分会话的推定与未归属项目投影，严格遵循 `getStrictModelPricing`（含 2026-12-18 Google Standard 费率下的 `gemini-helium` 及其 `low`/`medium`/`high`/`xhigh` 档位变体，配套 `api-reference-2026-12-google-v1`）与可选 `customModelPricing`。
 - `src/antigravityStatus.ts`：Antigravity 状态栏用量与可选 `agy` 配额窗口格式化器。

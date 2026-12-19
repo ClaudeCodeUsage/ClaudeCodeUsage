@@ -43,6 +43,15 @@ export function defaultAnnualCardOptions(theme: AnnualCardTheme = 'telemetry'): 
   };
 }
 
+export function annualCardFileStem(
+  year: number,
+  options: Pick<AnnualCardOptions, 'layout' | 'theme'>,
+): string {
+  return options.layout === 'anonymous'
+    ? `annual-review-${year}`
+    : `annual-review-${year}-${options.layout}-${options.theme}`;
+}
+
 export function normalizeAnnualCardTheme(value: unknown, fallback: AnnualCardTheme = 'telemetry'): AnnualCardTheme {
   return value === 'telemetry' || value === 'editorial' || value === 'aurora' ? value : fallback;
 }
@@ -111,10 +120,14 @@ export function formatCodexModelLabel(rawModel: string): string | null {
   return null;
 }
 
+const GEMINI_HELIUM_EXACT_RE = /^(?:google\/)?gemini-helium(?:-tiered)?(?:-(?:low|medium|high|xhigh))?$/i;
+
 /** Strict allowlist formatter for Antigravity Gemini models; rejects unknown/custom IDs. */
 export function formatAntigravityModelLabel(rawModel: string): string | null {
-  if (!antigravityAchievementFamily(rawModel)) return null;
-  let normalized = rawModel.trim().toLowerCase();
+  const trimmed = rawModel.trim();
+  if (GEMINI_HELIUM_EXACT_RE.test(trimmed)) return 'Gemini Helium';
+  if (!antigravityAchievementFamily(trimmed)) return null;
+  let normalized = trimmed.toLowerCase();
   if (normalized.startsWith('google/')) normalized = normalized.slice('google/'.length);
   else if (normalized.startsWith('antigravity/')) normalized = normalized.slice('antigravity/'.length);
   normalized = normalized.replace(/-(xhigh|high|medium|low|max)$/i, '').replace(/-tiered$/i, '');
@@ -142,13 +155,18 @@ export function formatCodexFamilyLabel(rawModel: string): string | null {
   return null;
 }
 
-function buildTopRoster(totals: ReadonlyMap<string, number>, limit = 2): { label: string; sharePercent: number }[] {
+function buildTopRoster(
+  totals: ReadonlyMap<string, number>,
+  denominator: number,
+  limit = 2,
+): { label: string; sharePercent: number }[] {
   const sorted = [...totals.entries()].filter(([, tok]) => tok > 0).sort((a, b) => b[1] - a[1]);
   if (!sorted.length) return [];
-  const total = sorted.reduce((acc, [, tok]) => acc + tok, 0) || 1;
+  const knownTotal = sorted.reduce((acc, [, tok]) => addSafe(acc, tok), 0);
+  const total = Math.max(knownTotal, denominator, 1);
   return sorted.slice(0, limit).map(([label, tok]) => ({
     label,
-    sharePercent: Math.max(1, Math.round((tok / total) * 100)),
+    sharePercent: Math.min(100, Math.max(1, Math.round((tok / total) * 100))),
   }));
 }
 
@@ -193,6 +211,10 @@ function selectYearRows<Row>(
 
 function safeNonNegativeInt(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function strictNonNegativeInt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function addSafe(a: number, b: number): number {
@@ -338,9 +360,11 @@ export function buildAnnualProfile(
     const rows = selectYearRows(input.claude, review.timeZone, startDateISO, endDateISO, row => row.date);
     const byDate = new Map<string, {
       input: number; cached: number; fresh: number; output: number; total: number; messages: number;
+      modelBreakdown?: (typeof rows)[number]['data']['modelBreakdown'];
     }>();
     const familyTotals = new Map<string, number>();
     const specificTotals = new Map<string, number>();
+    let allModelTokens = 0;
     for (const row of rows) {
       const freshIn = safeNonNegativeInt(row.data.totalInputTokens);
       const cacheWrite = safeNonNegativeInt(row.data.totalCacheCreationTokens);
@@ -353,21 +377,8 @@ export function buildAnnualProfile(
       if (!existing || total > existing.total) {
         byDate.set(row.date, {
           input: inputAll, cached: cacheRead, fresh: addSafe(freshIn, cacheWrite), output, total, messages,
+          modelBreakdown: row.data.modelBreakdown,
         });
-      }
-      if (row.data.modelBreakdown) {
-        for (const [modelName, stats] of Object.entries(row.data.modelBreakdown)) {
-          const fam = claudeAchievementFamily(modelName);
-          if (!fam) continue;
-          const famLabel = CLAUDE_FAMILY_LABELS[fam];
-          const specLabel = formatClaudeModelLabel(modelName);
-          const tok = addSafe(
-            addSafe(safeNonNegativeInt(stats.inputTokens), safeNonNegativeInt(stats.outputTokens)),
-            addSafe(safeNonNegativeInt(stats.cacheCreationTokens), safeNonNegativeInt(stats.cacheReadTokens)),
-          );
-          if (famLabel && tok > 0) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
-          if (specLabel && tok > 0) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
-        }
       }
     }
     let inputTokens = 0;
@@ -381,6 +392,22 @@ export function buildAnnualProfile(
       outputTokens = addSafe(outputTokens, item.output);
       claudeMessages = addSafe(claudeMessages, item.messages);
       addDayTokens(date, item.total);
+      if (item.modelBreakdown) {
+        for (const [modelName, stats] of Object.entries(item.modelBreakdown)) {
+          const tok = addSafe(
+            addSafe(safeNonNegativeInt(stats.inputTokens), safeNonNegativeInt(stats.outputTokens)),
+            addSafe(safeNonNegativeInt(stats.cacheCreationTokens), safeNonNegativeInt(stats.cacheReadTokens)),
+          );
+          if (tok <= 0) continue;
+          allModelTokens = addSafe(allModelTokens, tok);
+          const fam = claudeAchievementFamily(modelName);
+          if (!fam) continue;
+          const famLabel = CLAUDE_FAMILY_LABELS[fam];
+          const specLabel = formatClaudeModelLabel(modelName);
+          if (famLabel) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
+          if (specLabel) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
+        }
+      }
     }
     const cacheHitRate = inputTokens > 0 ? Math.min(1, cachedTokens / inputTokens) : null;
     const claudeSessions = safeNonNegativeInt(input.claudeSupplement?.sessions);
@@ -399,13 +426,14 @@ export function buildAnnualProfile(
     });
     const topClaude = [...familyTotals.entries()].sort((a, b) => b[1] - a[1])[0];
     if (topClaude) topModels.push({ provider: 'claude', label: topClaude[0] });
-    const claudeRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, 2);
+    const claudeDenominator = Math.max(allModelTokens, claudeSummary.processedTokens);
+    const claudeRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, claudeDenominator, 2);
     if (claudeRoster.length) modelRoster.push({ provider: 'claude', models: claudeRoster });
   }
 
   // 2. Codex
-  let codexThreads = 0;
-  let codexChildThreads = 0;
+  let codexThreads: number | null = null;
+  let codexChildThreads: number | null = null;
   let codexReasoningTokens = 0;
   let codexOutputTotal = 0;
   const codexSummary = review.providers.codex;
@@ -413,7 +441,7 @@ export function buildAnnualProfile(
     const rows = selectYearRows(input.codex, review.timeZone, startDateISO, endDateISO, row => row.day);
     const byDate = new Map<string, {
       input: number; cached: number; fresh: number; output: number; reasoning: number;
-      processed: number; threads: number; childThreads: number;
+      processed: number;
     }>();
     for (const row of rows) {
       const inputAll = safeNonNegativeInt(row.total.input);
@@ -426,8 +454,6 @@ export function buildAnnualProfile(
       if (!existing || processed > existing.processed) {
         byDate.set(row.day, {
           input: inputAll, cached, fresh, output, reasoning, processed,
-          threads: safeNonNegativeInt(row.threads),
-          childThreads: safeNonNegativeInt(row.childThreads),
         });
       }
     }
@@ -442,10 +468,12 @@ export function buildAnnualProfile(
       outputTokens = addSafe(outputTokens, item.output);
       codexReasoningTokens = addSafe(codexReasoningTokens, item.reasoning);
       codexOutputTotal = addSafe(codexOutputTotal, item.output);
-      codexThreads = addSafe(codexThreads, item.threads);
-      codexChildThreads = addSafe(codexChildThreads, item.childThreads);
       addDayTokens(date, item.processed);
     }
+    // Unique within-year thread counts come solely from the scoped aggregate
+    // (allTime or readUsageRange); never sum daily thread counts across days.
+    codexThreads = strictNonNegativeInt(input.codexSupplement?.threads);
+    codexChildThreads = strictNonNegativeInt(input.codexSupplement?.childThreads);
     const cacheHitRate = inputTokens > 0 ? Math.min(1, cachedTokens / inputTokens) : null;
     providerRows.push({
       provider: 'codex',
@@ -458,21 +486,25 @@ export function buildAnnualProfile(
       cacheHitRate,
       estimateUSD: codexSummary.estimateUSD,
       pricing: codexSummary.pricing,
-      sessions: codexThreads > 0 ? codexThreads : null,
+      sessions: codexThreads !== null && codexThreads > 0 ? codexThreads : null,
     });
     const suppModels = input.codexSupplement?.models ?? [];
     const familyTotals = new Map<string, number>();
     const specificTotals = new Map<string, number>();
+    let allModelTokens = 0;
     for (const entry of suppModels) {
+      const tok = safeNonNegativeInt(entry.processed);
+      if (tok <= 0) continue;
+      allModelTokens = addSafe(allModelTokens, tok);
       const famLabel = formatCodexFamilyLabel(entry.key);
       const specLabel = formatCodexModelLabel(entry.key);
-      const tok = safeNonNegativeInt(entry.processed);
-      if (famLabel && tok > 0) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
-      if (specLabel && tok > 0) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
+      if (famLabel) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
+      if (specLabel) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
     }
     const topCodex = [...familyTotals.entries()].sort((a, b) => b[1] - a[1])[0];
     if (topCodex) topModels.push({ provider: 'codex', label: topCodex[0] });
-    const codexRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, 2);
+    const codexDenominator = Math.max(allModelTokens, codexSummary.processedTokens);
+    const codexRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, codexDenominator, 2);
     if (codexRoster.length) modelRoster.push({ provider: 'codex', models: codexRoster });
   }
 
@@ -485,9 +517,11 @@ export function buildAnnualProfile(
     const byDate = new Map<string, {
       input: number; cached: number; fresh: number; output: number; processed: number;
       turns: number; checkpoints: number;
+      models?: (typeof rows)[number]['models'];
     }>();
     const familyTotals = new Map<string, number>();
     const specificTotals = new Map<string, number>();
+    let allModelTokens = 0;
     for (const row of rows) {
       const inputAll = safeNonNegativeInt(row.totals.input);
       const cached = Math.min(inputAll, safeNonNegativeInt(row.totals.cachedInput));
@@ -498,18 +532,10 @@ export function buildAnnualProfile(
       const checkpoints = safeNonNegativeInt(row.totals.checkpoints);
       const existing = byDate.get(row.day);
       if (!existing || processed > existing.processed) {
-        byDate.set(row.day, { input: inputAll, cached, fresh, output, processed, turns, checkpoints });
-      }
-      if (row.models) {
-        for (const [modelName, stats] of Object.entries(row.models)) {
-          const fam = antigravityAchievementFamily(modelName);
-          if (!fam) continue;
-          const famLabel = ANTIGRAVITY_FAMILY_LABELS[fam];
-          const specLabel = formatAntigravityModelLabel(modelName);
-          const tok = addSafe(safeNonNegativeInt(stats.inputTotal), safeNonNegativeInt(stats.outputTotal));
-          if (famLabel && tok > 0) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
-          if (specLabel && tok > 0) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
-        }
+        byDate.set(row.day, {
+          input: inputAll, cached, fresh, output, processed, turns, checkpoints,
+          models: row.models,
+        });
       }
     }
     let inputTokens = 0;
@@ -524,6 +550,19 @@ export function buildAnnualProfile(
       antigravityTurns = addSafe(antigravityTurns, item.turns);
       antigravityCheckpoints = addSafe(antigravityCheckpoints, item.checkpoints);
       addDayTokens(date, item.processed);
+      if (item.models) {
+        for (const [modelName, stats] of Object.entries(item.models)) {
+          const tok = addSafe(safeNonNegativeInt(stats.inputTotal), safeNonNegativeInt(stats.outputTotal));
+          if (tok <= 0) continue;
+          allModelTokens = addSafe(allModelTokens, tok);
+          const specLabel = formatAntigravityModelLabel(modelName);
+          const fam = antigravityAchievementFamily(modelName) ?? (specLabel === 'Gemini Helium' ? 'gemini-flash' : null);
+          if (!fam) continue;
+          const famLabel = ANTIGRAVITY_FAMILY_LABELS[fam];
+          if (famLabel) familyTotals.set(famLabel, addSafe(familyTotals.get(famLabel) ?? 0, tok));
+          if (specLabel) specificTotals.set(specLabel, addSafe(specificTotals.get(specLabel) ?? 0, tok));
+        }
+      }
     }
     const cacheHitRate = inputTokens > 0 ? Math.min(1, cachedTokens / inputTokens) : null;
     const agSessions = safeNonNegativeInt(input.antigravitySupplement?.sessions);
@@ -542,7 +581,8 @@ export function buildAnnualProfile(
     });
     const topAg = [...familyTotals.entries()].sort((a, b) => b[1] - a[1])[0];
     if (topAg) topModels.push({ provider: 'antigravity', label: topAg[0] });
-    const agRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, 2);
+    const agDenominator = Math.max(allModelTokens, agSummary.processedTokens);
+    const agRoster = buildTopRoster(specificTotals.size ? specificTotals : familyTotals, agDenominator, 2);
     if (agRoster.length) modelRoster.push({ provider: 'antigravity', models: agRoster });
   }
 
@@ -633,14 +673,15 @@ export function buildAnnualProfile(
   const avgTokensPerActiveDay = review.activeDays > 0 ? Math.round(totalProcessedTokens / review.activeDays) : 0;
 
   let totalSessionsAccum = 0;
-  let hasAnySessions = false;
+  let allProvidersHaveSessions = providers.length > 0;
   for (const p of providers) {
     if (p.sessions !== null && p.sessions > 0) {
       totalSessionsAccum = addSafe(totalSessionsAccum, p.sessions);
-      hasAnySessions = true;
+    } else {
+      allProvidersHaveSessions = false;
     }
   }
-  const totalSessions = hasAnySessions ? totalSessionsAccum : null;
+  const totalSessions = allProvidersHaveSessions && totalSessionsAccum > 0 ? totalSessionsAccum : null;
 
   // Model shifts across all three providers
   const modelShifts: AnnualModelShift[] = review.modelChanges.map(change => ({
@@ -679,7 +720,8 @@ export function buildAnnualProfile(
     .filter(e => e.key === 'high' || e.key === 'xhigh' || e.key === 'ultra' || e.key === 'max')
     .reduce((acc, e) => acc + e.sharePercent / 100, 0);
 
-  const codexSubagentShare = codexThreads > 0 && codexChildThreads > 0
+  const codexSubagentShare = codexThreads !== null && codexThreads > 0 &&
+      codexChildThreads !== null && codexChildThreads > 0
     ? Math.min(1, codexChildThreads / codexThreads)
     : null;
   const codexReasoningShare = codexOutputTotal > 0 && codexReasoningTokens > 0
@@ -805,7 +847,44 @@ export function buildAnnualMarkdown(
   options: AnnualCardOptions,
   locale = 'en',
 ): string {
-  const filename = `annual-review-${profile.year}-${options.layout}-${options.theme}.svg`;
+  const filename = `${annualCardFileStem(profile.year, options)}.svg`;
+  if (options.layout === 'anonymous') {
+    const heading = profile.yearToDate ? `${copy.title} · ${copy.yearToDate}` : copy.title;
+    const alt = `${profile.year} ${heading}`;
+    const tools = Math.max(1, Math.min(3, profile.providers.length));
+    const summaryParts: string[] = [
+      `${profile.activeDays} ${copy.activeDays}`,
+      `${profile.activeMonths} ${copy.activeMonths}`,
+      `${tools} ${copy.tools}`,
+    ];
+    if (profile.multiToolDays !== null) {
+      summaryParts.push(`${profile.multiToolDays} ${copy.sameDay}`);
+    }
+    if (
+      options.showPeakMonths &&
+      profile.coverage === 'complete' &&
+      profile.activeMonths >= 2 &&
+      profile.peakMonths.length > 0
+    ) {
+      const fmt = new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        calendar: 'gregory',
+        timeZone: 'UTC',
+      });
+      const peakNames = [...profile.peakMonths]
+        .sort((a, b) => a - b)
+        .map(m => fmt.format(Date.UTC(profile.year, m - 1, 1)));
+      summaryParts.push(`${copy.peakMonths}: ${peakNames.join(' · ')}`);
+    }
+    const notes = profile.coverage === 'partial' ? [copy.partial, copy.local] : [copy.local];
+    return [
+      `![${alt}](./${filename})`,
+      '',
+      summaryParts.join(' · '),
+      '',
+      `*${notes.join(' · ')}*`,
+    ].join('\n') + '\n';
+  }
   const alt = `${profile.year} ${copy.title}`;
   const lines: string[] = [];
   if (options.showAttribution) {
@@ -820,7 +899,7 @@ export function buildAnnualMarkdown(
   if (profile.overallCacheHitRate !== null) {
     summaryParts.push(`${Math.round(profile.overallCacheHitRate * 100)}% ${copy.cacheHit}`);
   }
-  if (options.layout !== 'anonymous' && options.showRecords) {
+  if (options.showRecords) {
     if (profile.totalSessions !== null && profile.totalSessions > 0) {
       summaryParts.push(`${formatAnnualCount(profile.totalSessions, locale)} ${copy.sessionsLabel}`);
     }
@@ -830,7 +909,6 @@ export function buildAnnualMarkdown(
   }
   if (
     options.layout !== 'engineering' &&
-    options.layout !== 'anonymous' &&
     options.showEstimate &&
     profile.totalEstimateUSD !== null
   ) {

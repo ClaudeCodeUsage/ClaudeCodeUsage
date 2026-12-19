@@ -44,6 +44,8 @@ export interface AnnualClaudeSupplement {
 }
 
 export interface AnnualCodexSupplement {
+  readonly threads?: number;
+  readonly childThreads?: number;
   readonly models?: readonly { readonly key: string; readonly processed: number }[];
   readonly efforts?: readonly { readonly key: string; readonly processed: number }[];
   readonly h1Family?: string;
@@ -159,8 +161,8 @@ export interface AnnualProfile {
   readonly topModels: readonly { readonly provider: UsageProvider; readonly label: string }[];
   readonly modelRoster: readonly AnnualModelRosterEntry[];
   readonly codexEfforts: readonly AnnualEffortSlice[];
-  readonly codexThreads: number;
-  readonly codexChildThreads: number;
+  readonly codexThreads: number | null;
+  readonly codexChildThreads: number | null;
   readonly codexSubagentShare: number | null;
   readonly codexReasoningShare: number | null;
   readonly codexToolCalls: number;

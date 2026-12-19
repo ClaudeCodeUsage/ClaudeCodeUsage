@@ -1,6 +1,7 @@
 import type { ComparisonProjection, GlobalTimeRange } from './timeRangeProjection';
 import { comparisonTotals } from './comparisonTotals';
 import { resolveGlobalTimeRange } from './globalTimeRange';
+import { sanitizeCodexModelLabel } from './providers/codex/codexMetadataLabel';
 
 export const MAX_EXPORT_NAME_LENGTH = 120;
 export type UsageExportFormat = 'csv' | 'json';
@@ -79,10 +80,17 @@ export function csvEscapeCell(value: unknown): string {
   return text;
 }
 
+const STRICT_MODEL_ID = /^[a-zA-Z0-9_][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9_.-]+)*$/;
+const STRICT_CODEX_MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._+-]*(?:[/:][a-zA-Z0-9][a-zA-Z0-9._+-]*)*$/;
+
 // Export model identifiers, never arbitrary free text or absolute paths.
-function exportModelId(value: string): string {
-  return /^[a-zA-Z0-9_][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9_.-]+)*$/.test(value)
-    ? value.slice(0, 120) : '';
+function exportModelId(value: string, provider: UsageExportSessionRow['provider']): string {
+  if (typeof value !== 'string') return '';
+  if (provider === 'codex') {
+    if (!STRICT_CODEX_MODEL_ID.test(value)) return '';
+    return sanitizeCodexModelLabel(value) ?? '';
+  }
+  return STRICT_MODEL_ID.test(value) ? value.slice(0, 120) : '';
 }
 
 /**
@@ -194,7 +202,7 @@ export function buildUsageExport(input: UsageExportInput): UsageExportPayload {
       provider: row.provider,
       session_number: index + 1,
       project_name: sanitizeExportName(row.projectName, 'unattributed'),
-      models: row.models.map(exportModelId).filter(Boolean).join('; '),
+      models: row.models.map((model) => exportModelId(model, row.provider)).filter(Boolean).join('; '),
       last_active_iso: row.lastActiveIso,
       duration_ms: Math.max(0, Math.round(row.durationMs)),
       estimated_usd: roundNumber(row.estimatedUsd, 4),

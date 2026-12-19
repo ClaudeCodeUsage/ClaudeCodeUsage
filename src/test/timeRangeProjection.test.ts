@@ -230,6 +230,36 @@ test('Codex session export includes all matching threads without expanding dashb
   }
 });
 
+test('Antigravity session export includes all matching sessions without expanding dashboard rows', () => {
+  const zone = 'Asia/Hong_Kong';
+  const { antigravityIndex } = providerFixtures(zone);
+  const template = antigravityIndex.files['file-1'];
+  antigravityIndex.files = {};
+  for (let i = 0; i < 1001; i += 1) {
+    const fileKey = `file-${String(i).padStart(4, '0')}`;
+    antigravityIndex.files[fileKey] = {
+      ...template,
+      fileKey,
+      sessionKey: `session-${String(i).padStart(4, '0')}`,
+      shortId: `s${String(i).padStart(4, '0')}`,
+      lastTimestamp: template.lastTimestamp - i * 1_000,
+    };
+  }
+  const view = buildAntigravityUsageView(
+    { provider: 'antigravity', index: antigravityIndex, limits: [], limit: null },
+    { timeZone: zone, now },
+  );
+  assert.equal(view.sessions.length, 1000);
+  for (const range of ['all', 'today'] as const) {
+    const bounds = resolveGlobalTimeRange(range, zone, now);
+    const exported = projectAntigravityRange(view, bounds, 'sessions', 'export');
+    assert.equal(new Set(exported.sessions.map(row => row.sessionKey)).size, 1001, range);
+    const expected = (range === 'today' ? 80 : 160) * 1001;
+    assert.equal(exported.sessions.reduce((sum, row) => sum + row.totals.input, 0), expected);
+    assert.equal(projectAntigravityRange(view, bounds, 'sessions').sessions.length, 1000);
+  }
+});
+
 test('does not relabel legacy UTC-only Codex buckets or unassignable Antigravity bins as configured days', () => {
   const timeZone = 'Asia/Hong_Kong';
   const { codexSnapshot, antigravityIndex } = providerFixtures(timeZone);

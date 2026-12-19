@@ -73,12 +73,12 @@ Lima gambar v2.3 ini menggunakan renderer produksi, data sintetis, dan variabel 
 
 ## Yang baru di v2.6
 
-- **Anggaran dan ekspor** — tetapkan anggaran per hari atau per bulan, aktifkan pemberitahuan bila perlu, ekspor penggunaan dalam format CSV atau JSON, dan cadangkan pengaturan dasbor. Ekspor sesi mencakup semua sesi yang terindeks dalam rentang tanggal yang dipilih. Tampilan perbandingan memisahkan estimasi biaya tiap penyedia. Estimasi Codex kini mencakup GPT-6.3 Astra.
-- **Indeks Claude dan analisis** — pemrosesan di latar belakang menyimpan indeks penggunaan lokal agar dapat dipakai saat aplikasi dibuka lagi. Jika tersedia dalam log, lihat token penalaran, durasi cache, tingkat upaya, dan aktivitas subagen. Halaman Analisis Codex dan Antigravity mengikuti tata letak Claude dan hanya memakai metrik dari catatan lokal masing-masing penyedia.
-- **Pencapaian dan kuota** — jelajahi pencapaian Antigravity, lintas penyedia, dan cara bekerja dengan Claude. Kalibrasi ulang juga mencakup riwayat lokal Antigravity. Jika datanya cukup, tambahkan `{5h.eta}` pada format bilah status Claude untuk melihat perkiraan waktu sampai kuota lima jam habis. Buka perkiraan kuota Claude di bawah ringkasan penggunaan. Label singkat menunjukkan periode dan cakupan harga pada estimasi nilai setara API mingguan.
-- **Bilah status dan panel samping** — aktifkan tindakan cepat saat mengarahkan kursor ke bilah status, ringkasan antarpenyedia, atau panel samping untuk melihat penggunaan, kuota, dan detail sesi. Tampilkan dua atau ketiga penyedia aktif sekaligus di bilah status, misalnya Codex + Antigravity. Pilih persentase kuota mingguan atau lima jam yang terpakai, atau metrik tiap penyedia. Pilihan bawaan tetap Otomatis.
-- **Tanggal dan berbagi** — pilih rentang tanggal bersama di atas data. Perbandingan muncul sebelum alat berbagi. Jika ada harga yang belum tersedia, peta panas yang dibagikan menampilkan subtotal penggunaan yang sudah memiliki harga. Garis tepi putus-putus dihapus.
-- **Sesi dan pengaturan** — buka sesi terkait dari tanggal, model, proyek, atau branch, lalu baca percakapan Claude di panel geser. Cari pengaturan, lihat pratinjau format bilah status, dan edit harga model di tabel. Antigravity menandai proyek sebagai perkiraan jika operasi berkas cocok dengan satu folder terdaftar.
+- **Anggaran dan ekspor** — atur anggaran per hari atau per bulan, notifikasi opsional, cadangan pengaturan, serta ekspor CSV/JSON semua sesi terindeks pada rentang terpilih untuk Claude, Codex, dan Antigravity (mempertahankan alias model Codex ber-namespace). Perbandingan memisahkan estimasi tiap penyedia. Codex mendukung GPT-6.3 Astra dan `customModelPricing`; Antigravity mendukung Gemini Helium untuk estimasi dan pencapaian, tetap menjaga referensi penghargaan lama.
+- **Indeks Claude dan analisis** — indeks lokal terkompresi dan inkremental di latar belakang dengan memori/I/O lebih rendah serta pembersihan worker diam. Menampilkan token penalaran, cache, upaya, dan subagen jika tersedia. Analisis Codex dan Antigravity mengikuti tata letak Claude memakai metrik lokal.
+- **Pencapaian dan kuota** — pencapaian Antigravity, lintas penyedia, dan gaya kerja Claude, dengan riwayat lokal Antigravity dalam kalibrasi ulang. `{5h.eta}` memperkirakan waktu habis kuota 5 jam Claude, dengan prakiraan yang dapat dibuka dan label singkat periode/cakupan mingguan.
+- **Bilah status dan panel samping** — aktifkan tindakan cepat saat hover, ringkasan penyedia, atau panel samping penggunaan. Tampilkan dua atau tiga penyedia aktif (seperti Codex + Antigravity) menurut kuota mingguan/5 jam atau metrik lokal; Otomatis tetap bawaan.
+- **Tanggal dan berbagi** — pilih rentang tanggal bersama di atas data. Perbandingan tampil sebelum alat berbagi dengan ekspor lokal SVG dan PNG. Peta panas menampilkan subtotal penggunaan yang memiliki harga saat sebagian tarif hilang, tanpa garis putus-putus.
+- **Sesi dan pengaturan** — buka sesi dari tanggal, model, proyek, atau branch serta baca percakapan Claude di panel geser. Cari pengaturan, pratinjau format bilah status, ubah harga model (termasuk alias Codex), dan salin ringkasan pengaturan bersih. Antigravity menandai proyek perkiraan satu folder.
 
 Lihat [catatan perubahan](CHANGELOG.md) dan [data lokal dan privasi](LOCAL-DATA.md).
 
@@ -108,9 +108,13 @@ Buka bulan yang memiliki catatan untuk melihat tanggal aktif dan jumlah
 alat yang tercatat setiap hari. Setiap hari dihitung sekali. Catatan harian
 tidak menunjukkan apakah alat tersebut berjalan bersamaan.
 
-Saat meninjau kartu anonim, Anda dapat menyertakan nama bulan dengan hari
-aktif terbanyak. Pilihan ini hanya berlaku untuk pratinjau kali ini. Anda
-dapat menyimpan SVG di perangkat Anda. Ekstensi tidak pernah menerbitkan kartu.
+Pilih antara **3 tema visual** (*Obsidian Telemetry*, *Editorial Paper*, *Aurora Bento*)
+dan **4 tata letak** — **Profil Lengkap** (bawaan; dapat memuat metrik penggunaan, label model
+yang diizinkan, tanggal puncak, dan estimasi setara API berlabel), **Engineering** (menyembunyikan
+biaya), **Banner GitHub** (16:9 dengan peta panas 52 minggu), dan mode **Anonim** ketat (hanya
+hitungan, dengan opsi menyertakan nama bulan dengan hari aktif terbanyak) — lalu simpan atau salin
+PNG 2× lokal, simpan SVG, atau salin Markdown README sesuai tata letak. Semua kartu dibuat secara
+lokal dan tidak pernah diunggah.
 [Data pada kartu](LOCAL-DATA.md#annual-review)
 
 ### Ringkasan rilis dan kredit penutup
@@ -152,7 +156,7 @@ untuk batas cakupan tanggal, ekspor, penyimpanan, dan kuota.
 
 - **Pengindeksan transkrip lokal baca-saja** — membaca `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` dan `~/.gemini/antigravity-cli/...` (atau `antigravity.dataDirectory`) secara inkremental tanpa menyentuh berkas SQLite Antigravity.
 - **Kuota resmi `agy` opsional** — nonaktif secara default (`antigravity.quota.enabled`); bila diaktifkan, menjalankan `agy -p /usage --output-format json` lokal secara baca-saja untuk kuota pool dan Nilai Setara Mingguan.
-- **Harga model kustom (`customModelPricing`)** — JSON opsional untuk menetapkan tarif model yang belum memiliki harga; model tanpa harga tetap ditandai Unpriced (`—`).
+- **Harga model bawaan & kustom** — menyertakan tarif Google Standard untuk Gemini Helium (`gemini-helium`, termasuk `low`/`medium`/`high`/`xhigh`) dan referensi pencapaian Google Desember 2026 (mempertahankan lencana lama); gunakan JSON `customModelPricing` opsional untuk model lainnya, sementara model tanpa harga tetap ditandai Unpriced (`—`).
 - **Perbandingan & peta panas 3 penyedia** — menambah tab `Antigravity (Beta)` dan `Compare` serta berbagi peta panas 3 penyedia (`claude`, `codex`, `antigravity`, `both`, `all`). Lihat [data lokal dan privasi](LOCAL-DATA.md).
 
 ## Yang baru di v2.4
