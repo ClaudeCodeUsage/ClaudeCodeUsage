@@ -39,3 +39,35 @@ test('product policy prioritizes restrained usage statistics and optional extras
   assert.match(zh, /无关的新增附加功能默认关闭/);
   assert.match(zh, /可选开关并保留熟悉路径/);
 });
+
+test('product taste and full-surface automated acceptance rules stay synchronized in AGENTS docs', () => {
+  const en = policy('AGENTS.md').replace(/\s+/g, ' ');
+  const zh = policy('AGENTS.zh-CN.md').replace(/\s+/g, ' ');
+  assert.match(en, /### Product taste and restraint/);
+  assert.match(en, /free of rating\/star nag footers/);
+  assert.match(en, /Annual Review, and Release Recap belong inside the Sharing Workspace/);
+  assert.match(en, /### Full-surface visual, interactive, lifecycle, and performance acceptance/);
+  assert.match(en, /Never call `window\.confirm\(\)`, `window\.alert\(\)`, or `window\.prompt\(\)`/);
+  assert.match(en, /Zero-churn performance gate/);
+  assert.match(zh, /### 产品品味与克制规约/);
+  assert.match(zh, /不得反复挂载评分／点 Star/);
+  assert.match(zh, /集中放在「分享工作台」内的显眼位置/);
+  assert.match(zh, /### 全量视觉、交互、生命周期与性能自动验收/);
+  assert.match(zh, /严禁在 webview 客户端代码中调用 `window\.confirm\(\)`/);
+  assert.match(zh, /零抖动性能门禁/);
+});
+
+test('issue templates cover all three providers and current v2.6 surfaces', () => {
+  const bug = policy('.github/ISSUE_TEMPLATE/bug_report.yml');
+  const feature = policy('.github/ISSUE_TEMPLATE/feature_request.yml');
+  const question = policy('.github/ISSUE_TEMPLATE/question.yml');
+  for (const form of [bug, feature, question]) {
+    assert.match(form, /Antigravity \(Beta\)/);
+    assert.match(form, /Multiple providers/);
+  }
+  assert.match(bug, /Annual Review/);
+  assert.match(bug, /Project History/);
+  assert.match(bug, /Sidebar Companion/);
+  assert.match(bug, /Custom model pricing/);
+  assert.match(feature, /id: surface/);
+});
