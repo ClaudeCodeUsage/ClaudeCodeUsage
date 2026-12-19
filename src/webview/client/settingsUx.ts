@@ -393,11 +393,14 @@ export function createSettingsUx(
     restore();
     if (button.matches('[data-settings-clear]')) {
       query = '';
+      modifiedOnly = false;
       const search = panel?.querySelector<HTMLInputElement>('#settings-search');
       if (search) {
         search.value = '';
         search.focus();
       }
+      const modifiedToggle = panel?.querySelector<HTMLInputElement>('#settings-only-modified');
+      if (modifiedToggle) modifiedToggle.checked = false;
       applySearch();
       return;
     }

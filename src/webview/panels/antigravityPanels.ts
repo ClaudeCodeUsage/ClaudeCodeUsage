@@ -152,7 +152,9 @@ export function renderAntigravityScopeSummary(this: WebviewHost, scope: Antigrav
           const pricingHint = row.priced
             ? pricingSourceLabel(row.pricingSource)
             : copy.unpricedHint;
-          return '<details class="model-item"' + (index === 0 ? ' open' : '') + '><summary class="model-header">' +
+          return '<details class="model-item"' +
+            (index === 0 ? ' open' : ' data-persist="overview:antigravity:model:' + this.escapeHtml(row.model) + '"') +
+            '><summary class="model-header">' +
             '<span class="model-name">' + this.escapeHtml(modelTitle) + '</span>' + headline + '</summary>' +
             '<div class="model-details model-details-stacked">' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.processed) + '</span><strong>' + I18n.formatNumber(row.totals.processed) + '</strong></span>' +
@@ -287,7 +289,7 @@ export function renderAntigravityTodayData(this: WebviewHost): string {
           return '<li>' + this.escapeHtml(label) + ' · ' + I18n.formatNumber(count) + '</li>';
         }).join('') + '</ul>'
       : '';
-    const coverage = '<details class="model-item"><summary>' + this.escapeHtml(copy.coverage) +
+    const coverage = '<details class="model-item" data-persist="overview:antigravity:coverage"><summary>' + this.escapeHtml(copy.coverage) +
       ' · ' + this.escapeHtml(copy.quality) + '</summary><p class="model-details">' +
       this.escapeHtml(copy.indexedFiles) + ': ' + I18n.formatNumber(view.coverage.indexedFiles) + '/' +
       I18n.formatNumber(view.coverage.totalFiles) + ' · ' + this.escapeHtml(copy.indexedStorage) + ': ' +
@@ -489,7 +491,7 @@ export function renderAntigravityAllTimeData(this: WebviewHost): string {
             '<div class="loading-indicator">' + this.escapeHtml(I18n.t.statusBar.loading) + '</div>' +
             '</div></td></tr>';
         }).join('') + '</tbody></table></div></div>';
-    const soleProvider = !this.providerAvailability.claude && !this.providerAvailability.codexData;
+    const soleProvider = !this.canShowCompare();
     const sharingWorkspace = soleProvider &&
       (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested)
       ? this.renderSharingWorkspace() : '';

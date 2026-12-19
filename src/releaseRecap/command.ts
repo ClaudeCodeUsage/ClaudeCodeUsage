@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { realpath, open } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
+import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import type * as vscode from 'vscode';
 import { resolveTimeZone } from '../dateKeys';
@@ -267,7 +268,15 @@ export class ReleaseRecapCommand {
             if (action === 'copy') {
               await env.clipboard.writeText(accepted.markdown);
             } else {
-              const uri = await window.showSaveDialog({ filters: { SVG: ['svg'] }, title: c.saveCard });
+              const safeRange = `${start.name}-to-${end.name}`.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 64);
+              const defaultUri = this.api.Uri?.file
+                ? this.api.Uri.file(join(homedir(), `release-recap-${safeRange}.svg`))
+                : undefined;
+              const uri = await window.showSaveDialog({
+                ...(defaultUri ? { defaultUri } : {}),
+                filters: { SVG: ['svg'] },
+                title: c.saveCard,
+              });
               if (!uri) return;
               if (uri.scheme !== 'file' || uri.authority || !/\.svg$/i.test(uri.fsPath)
                   || /(?:^|[\\/])\.git(?:[\\/]|$)/i.test(uri.fsPath)) return warn(c.failed);

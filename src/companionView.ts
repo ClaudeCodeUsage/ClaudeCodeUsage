@@ -10,6 +10,7 @@ export interface CompanionProviderSnapshot {
   todayCost?: string;
   costLabel?: string;
   coreTokens?: string;
+  partialNote?: string;
   quotaStatus?: string;
   quotaWindows?: readonly {
     label: string;

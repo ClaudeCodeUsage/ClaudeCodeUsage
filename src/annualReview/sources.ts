@@ -3,6 +3,7 @@ import { dayKeyInZone, rollingDayKeysFromDayKey } from '../dateKeys';
 import type { AntigravityScopeView, AntigravityUsageView } from '../providers/antigravity/antigravityUsage';
 import type { CodexUsageScopeView, CodexUsageView } from '../providers/codex/codexUsage';
 import type {
+  AnnualAchievementBadge,
   AnnualCardTheme,
   AnnualClaudeSupplement,
   AnnualCodexSupplement,
@@ -26,13 +27,16 @@ export interface AnnualSources {
       allTime?: Pick<CodexUsageScopeView, 'threads' | 'childThreads' | 'models' | 'efforts' | 'structural'>;
     }) | null;
   codexLoading: boolean;
+  codexProgress?: { scannedFiles: number; totalFiles: number } | null;
   antigravity: (Pick<AntigravityUsageView, 'dailyForHeatmap' | 'snapshotDay' | 'timeZone' |
     'coverage' | 'readUsageRange'> & {
       allTime?: Pick<AntigravityScopeView, 'sessions' | 'subagentSessions'>;
     }) | null;
   antigravityLoading: boolean;
+  antigravityProgress?: { indexedFiles: number; totalFiles: number } | null;
   currencyCode?: string;
   milestonesCount?: number;
+  achievements?: readonly AnnualAchievementBadge[];
   defaultTheme?: AnnualCardTheme;
 }
 
@@ -121,7 +125,7 @@ export function annualInput(host: AnnualSources, year: number): AnnualInput {
     read: () => { daily: readonly Row[]; partial: boolean } | undefined): IndexedDays<Row> {
     // A precise projection can remove ambiguous dates, never add a date to
     // the sparse series. Skip per-file work for gaps in the selected history.
-    if (!candidates.some(row => acceptsDay(row.day))) return indexed([], zone, false);
+    if (!candidates.some(row => acceptsDay(row.day))) return indexed([], zone, complete);
     try {
       const range = read();
       if (range) return indexed(range.daily, zone, complete && range.partial === false);
@@ -129,12 +133,25 @@ export function annualInput(host: AnnualSources, year: number): AnnualInput {
     return unverified();
   }
 
+  const rebuildStatus: { provider: 'claude' | 'codex' | 'antigravity'; scanned?: number; total?: number }[] = [];
+  if (host.availability.codex && (host.codexLoading || (host.codex && !host.codex.coverage.complete))) {
+    const scanned = host.codexProgress?.scannedFiles ?? host.codex?.coverage.indexedFiles;
+    const total = host.codexProgress?.totalFiles ?? host.codex?.coverage.totalFiles;
+    rebuildStatus.push({ provider: 'codex', ...(typeof scanned === 'number' && typeof total === 'number' && total > 0 ? { scanned, total } : {}) });
+  }
+  if (host.availability.antigravity && (host.antigravityLoading || (host.antigravity && !host.antigravity.coverage.complete))) {
+    const scanned = host.antigravityProgress?.indexedFiles ?? host.antigravity?.coverage.indexedFiles;
+    const total = host.antigravityProgress?.totalFiles ?? host.antigravity?.coverage.totalFiles;
+    rebuildStatus.push({ provider: 'antigravity', ...(typeof scanned === 'number' && typeof total === 'number' && total > 0 ? { scanned, total } : {}) });
+  }
   const input: AnnualInput = {
     now: host.now,
     timeZone: host.timeZone,
     year,
     ...(host.currencyCode ? { currencyCode: host.currencyCode } : {}),
     ...(typeof host.milestonesCount === 'number' ? { milestonesCount: host.milestonesCount } : {}),
+    ...(host.achievements?.length ? { achievements: host.achievements } : {}),
+    ...(rebuildStatus.length ? { rebuildStatus } : {}),
     ...(host.defaultTheme ? { defaultTheme: host.defaultTheme } : {}),
   };
   if (host.availability.claude) {

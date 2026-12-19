@@ -76,6 +76,7 @@ function todayAndSession(
   const rows: HTMLElement[] = [element('h2', copy.today)];
   if (provider?.todayCost) rows.push(metric(costLabel, provider.todayCost));
   if (provider?.coreTokens) rows.push(metric(copy.coreTokens, provider.coreTokens));
+  if (provider?.partialNote) rows.push(element('p', provider.partialNote, 'companion-muted'));
   if (rows.length === 1) rows.push(element('p', copy.noData, 'companion-muted'));
 
   rows.push(element('h2', copy.recentSession, 'companion-session-title'));

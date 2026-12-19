@@ -64,6 +64,7 @@ export interface DashboardDelegationHandlers {
   importSettingsJson(): void;
   shareSettingsSetup(): void;
   openExtensionRate(): void;
+  openReleaseRecap(): void;
   toggleCombinedCustomAccent(changed: boolean): void;
   combinedHeatmapConfigChanged(): void;
   combinedHeatmapMetricChanged(): void;
@@ -291,6 +292,9 @@ export function attachDashboardDelegation(handlers: DashboardDelegationHandlers)
         break;
       case 'openExtensionRate':
         handlers.openExtensionRate();
+        break;
+      case 'openReleaseRecap':
+        handlers.openReleaseRecap();
         break;
       default:
         break;

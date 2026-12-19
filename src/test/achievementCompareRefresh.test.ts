@@ -134,6 +134,8 @@ test('a ready Compare client receives an aggregate patch without a full document
       'ordinary Compare data refresh must not assign webview.html again');
     const patches = messages.filter((message) => message.command === 'dashboardDataPatch');
     assert.equal(patches.length, 1);
+    assert.equal(patches[0].mode, 'compare-range',
+      'ordinary Compare aggregate updates should replace #compare-usage in place without wiping Sharing Workspace');
     assert.equal(patches[0].provider, 'compare');
     assert.equal(patches[0].tab, 'all');
     assert.match(patches[0].html,

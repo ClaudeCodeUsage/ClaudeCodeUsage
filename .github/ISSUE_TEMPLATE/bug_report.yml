@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Report Claude Code or Codex issues here. Include the installed version, affected provider and where the problem appears; leave unrelated optional fields blank. API-equivalent estimates are not bills or official subscription balances.
+        Report Claude Code, Codex, Antigravity, or shared issues here. Include the installed version, affected provider and where the problem appears; leave unrelated optional fields blank. API-equivalent estimates are not bills or official subscription balances.
 
         If useful, run **Show Diagnostic Logs** from the Command Palette and share only relevant, redacted lines below. Do not upload conversation logs (including `.jsonl` or `.jsonl.zst`), credentials, account details, session IDs or personal paths. Check screenshots and profiles for private information too.
   - type: checkboxes
@@ -29,7 +29,7 @@ body:
         - Claude Code
         - Codex
         - Antigravity (Beta)
-        - Both providers
+        - Multiple providers / Compare / shared
         - Not sure
     validations:
       required: true
@@ -38,13 +38,15 @@ body:
     attributes:
       label: Where does it happen? (optional)
       options:
-        - Status bar / quota
-        - Usage dashboard / history
+        - Status bar / quota / Sidebar Companion
+        - Overview / Sessions / Workspaces / Insights
+        - Project History / Timeline
+        - Annual Review / Release Recap / Sharing & PNG/SVG export
         - Achievements / recalibration
-        - Sharing / export
-        - AI advice
-        - Refresh / CPU / memory / crash
-        - Settings / installation
+        - Budgets / Alerts / Custom model pricing
+        - AI advice / Optimizer
+        - Refresh / Indexing / CPU / memory / crash
+        - Settings / Local Data & Privacy / installation
         - Other / not sure
   - type: textarea
     id: what-happened
@@ -75,7 +77,7 @@ body:
     attributes:
       label: Extension version
       description: The installed version in the Extensions sidebar, not just the latest Marketplace version. Mention a test VSIX if applicable.
-      placeholder: e.g. 2.5.0
+      placeholder: e.g. 2.6.2
     validations:
       required: true
   - type: input
@@ -83,14 +85,14 @@ body:
     attributes:
       label: Provider client and version (optional)
       description: >-
-        Claude Code: use claude --version. Codex: name the desktop app, CLI or VS Code extension and its installed version. This is separate from the Claude Code Usage version above.
+        Claude Code: use claude --version. Codex: name the desktop app, CLI or VS Code extension and its installed version. Antigravity: use agy --version if installed. This is separate from the Claude Code Usage version above.
       placeholder: Provider client name and installed version
   - type: input
     id: vscode-version
     attributes:
-      label: VS Code version
-      description: Help → About (Code → About on macOS).
-      placeholder: Installed version; mention Insiders if applicable
+      label: Editor / VS Code version
+      description: Help → About (Code → About on macOS). Mention VS Code, Cursor, Windsurf, VSCodium, or Insiders if applicable.
+      placeholder: e.g. VS Code 1.145 / Cursor / Windsurf
   - type: dropdown
     id: os
     attributes:
@@ -108,7 +110,7 @@ body:
     attributes:
       label: Model / connection setup (optional)
       description: Name the model and connection type if relevant. Omit private endpoint URLs, account identifiers and keys.
-      placeholder: e.g. native Anthropic / Bedrock / proxy; Codex app / CLI / extension
+      placeholder: e.g. native Anthropic / Bedrock / proxy / customModelPricing; Codex app / CLI; Antigravity CLI; Open VSX
   - type: textarea
     id: diagnostics
     attributes:

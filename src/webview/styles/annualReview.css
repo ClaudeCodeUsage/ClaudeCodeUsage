@@ -1,6 +1,6 @@
 #annual-review {
   box-sizing: border-box;
-  width: min(44rem, calc(100vw - 1.5rem));
+  width: min(46rem, calc(100vw - 1.5rem));
   max-width: none;
   max-height: calc(100vh - 1.5rem);
   margin: auto;
@@ -15,6 +15,9 @@
   overflow-wrap: anywhere;
   text-align: start;
   font-variant-numeric: tabular-nums;
+}
+#annual-review[data-annual-chapter-active="preview"] {
+  width: min(56rem, calc(100vw - 1.5rem));
 }
 #annual-review::backdrop { background: var(--vscode-widget-shadow); backdrop-filter: blur(4px); }
 #annual-review [hidden] { display: none !important; }
@@ -45,9 +48,44 @@
   margin: 10px 0;
 }
 .annual-coverage { font-size: .94em; }
-.annual-progress { margin: 16px 0 0; gap: 5px; }
+.annual-rebuild-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin: 8px 0 4px;
+  border: 1px solid var(--ccu-border);
+  border-left: 3px solid var(--vscode-textLink-foreground);
+  border-radius: 6px;
+  font-size: .86rem;
+  color: var(--vscode-editor-foreground);
+}
+.annual-progress { margin: 14px 0 0; gap: 5px; }
 .annual-progress i { height: 4px; border-radius: 2px; background: var(--ccu-border); flex: 1; }
 .annual-progress .filled { background: var(--vscode-textLink-foreground); }
+.annual-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+#annual-review .annual-step {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: .8rem;
+  border: 1px solid transparent;
+  border-radius: var(--ccu-radius-control);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+#annual-review .annual-step[aria-current="step"] {
+  border-color: var(--ccu-border);
+  color: var(--vscode-editor-foreground);
+  font-weight: 600;
+}
 .annual-stories section {
   display: flex;
   flex-direction: column;
@@ -254,12 +292,72 @@
   margin: 0;
 }
 .annual-opt input { flex: none; margin: 0; }
+.annual-text-input {
+  box-sizing: border-box;
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 18rem;
+  min-height: 30px;
+  padding: 4px 8px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border);
+  border-radius: var(--ccu-radius-control);
+  font: inherit;
+  font-size: .86rem;
+}
+.annual-achievement-picker {
+  padding: 10px 12px;
+  border: 1px solid var(--ccu-border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.annual-achievement-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.annual-achievement-count {
+  font-size: .82rem;
+  color: var(--vscode-descriptionForeground);
+}
+.annual-achievement-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.annual-achievement-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid var(--ccu-border);
+  border-radius: var(--ccu-radius-control);
+  font-size: .82rem;
+  cursor: pointer;
+  margin: 0;
+  max-width: 100%;
+}
+.annual-achievement-pill small {
+  color: var(--vscode-descriptionForeground);
+  font-size: .76rem;
+}
+.annual-preview-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 4px;
+}
 .annual-bar { position: absolute; inset: auto 0 0; background: var(--vscode-charts-blue); }
 .annual-bar b { position: absolute; inset: -1.7em 0 auto; font-weight: 400; }
 .annual-peak b { font-weight: 600; }
 .annual-peak .annual-bar { background: var(--vscode-textLink-foreground); outline: 1px solid var(--vscode-editor-foreground); }
-.annual-card svg { display: block; width: min(100%, 24rem); height: auto; margin: 6px auto; }
-.annual-card[data-annual-layout-active="github"] svg { width: min(100%, 38rem); }
+.annual-card { overflow-x: auto; }
+.annual-card svg { display: block; width: min(100%, 30rem); height: auto; margin: 6px auto; }
+.annual-card[data-annual-layout-active="github"] svg { width: min(100%, 48rem); }
+.annual-card[data-annual-zoom="actual"] svg { width: auto; max-width: none; }
 @media (min-height: 440px) {
   .annual-footer {
     position: sticky;
@@ -276,7 +374,9 @@
 #annual-review .annual-actions button:disabled { opacity: .6; cursor: default; }
 .annual-status:empty { display: none; }
 .annual-rate-row {
-  margin: 6px 0 0;
+  margin: 14px 0 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ccu-border);
   font-size: .84rem;
   color: var(--vscode-descriptionForeground);
   text-align: center;

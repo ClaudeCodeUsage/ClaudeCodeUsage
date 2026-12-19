@@ -265,7 +265,7 @@
         word-break: break-word;
         font-family: var(--vscode-editor-font-family, monospace);
         font-size: 12px;
-        padding: 8px;
+        padding: 8px 76px 8px 8px;
         margin: 0;
         background: var(--vscode-textCodeBlock-background, rgba(127, 127, 127, 0.1));
         border-radius: 4px;
@@ -2851,9 +2851,20 @@
       .group-toggle {
         display: inline-block;
         width: 14px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        font: inherit;
+        line-height: 1;
         cursor: pointer;
         color: var(--vscode-descriptionForeground);
         transition: transform 0.15s ease;
+      }
+
+      .group-toggle:focus-visible {
+        outline: 2px solid var(--vscode-focusBorder);
+        outline-offset: 2px;
+        border-radius: 2px;
       }
 
       .group-toggle.expanded {
@@ -4041,4 +4052,38 @@ rect[data-heatmap-keyboard-selected] {
 .ccu-footer-link:focus-visible {
   outline: 2px solid var(--vscode-focusBorder);
   outline-offset: 2px;
+}
+.sharing-featured-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  border: 1px solid var(--ccu-border);
+  border-left: 3px solid var(--vscode-textLink-foreground);
+  border-radius: var(--ccu-radius-control);
+  background: var(--vscode-editor-background);
+}
+.sharing-featured-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.sharing-featured-copy strong {
+  font-size: 0.94rem;
+  color: var(--vscode-editor-foreground);
+}
+.sharing-featured-copy span {
+  font-size: 0.82rem;
+  color: var(--vscode-descriptionForeground);
+}
+.sharing-featured-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
