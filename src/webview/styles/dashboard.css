@@ -4053,3 +4053,37 @@ rect[data-heatmap-keyboard-selected] {
   outline: 2px solid var(--vscode-focusBorder);
   outline-offset: 2px;
 }
+.sharing-featured-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  border: 1px solid var(--ccu-border);
+  border-left: 3px solid var(--vscode-textLink-foreground);
+  border-radius: var(--ccu-radius-control);
+  background: var(--vscode-editor-background);
+}
+.sharing-featured-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.sharing-featured-copy strong {
+  font-size: 0.94rem;
+  color: var(--vscode-editor-foreground);
+}
+.sharing-featured-copy span {
+  font-size: 0.82rem;
+  color: var(--vscode-descriptionForeground);
+}
+.sharing-featured-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

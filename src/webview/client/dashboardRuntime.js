@@ -1983,6 +1983,7 @@ var __ccuSharingPreferenceKeys = [
   'ccu.sharing.template',
   'ccu.sharing.achievementBadges',
   'ccu.sharing.shareCardDraft',
+  'ccu.annualReview.prefs',
   'ccu.combinedHeatmap.title',
   'ccu.combinedHeatmap.range',
   'ccu.combinedHeatmap.intensityMode',
@@ -5181,6 +5182,9 @@ function shareSettingsSetup() {
 function openExtensionRate() {
   vscode.postMessage({ command: 'openExtensionRate' });
 }
+function openReleaseRecap() {
+  vscode.postMessage({ command: 'openReleaseRecap' });
+}
 
 attachDashboardDelegation({
   dismissQuotaWarn,
@@ -5191,6 +5195,7 @@ attachDashboardDelegation({
   importSettingsJson,
   shareSettingsSetup,
   openExtensionRate,
+  openReleaseRecap,
   focusSharingTemplate,
   openAnnualReview: () => vscode.postMessage({ command: 'annualReviewOpen', documentId: __boot.documentId }),
   focusComparison,

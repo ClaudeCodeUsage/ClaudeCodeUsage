@@ -9,11 +9,13 @@ import {
   ANNUAL_CARD_THEMES,
   buildAnnualMarkdown,
   buildAnnualProfile,
+  DEFAULT_ANNUAL_ACHIEVEMENT_BADGES,
   defaultAnnualCardOptions,
   formatAnnualCount,
   formatAnnualCurrency,
   formatAnnualTokens,
   formatPeakDayShort,
+  MAX_ANNUAL_ACHIEVEMENT_BADGES,
   providerDisplayName,
 } from './profile';
 import { renderAnnualShowcaseCard } from './showcaseCard';
@@ -130,6 +132,9 @@ function renderOpeningHighlights(
   profile: AnnualProfile | null,
   copy: AnnualReviewCopy,
   locale: string,
+  hasClaudeSource: boolean,
+  hasRebuildBanner: boolean,
+  hasModelChapter: boolean,
 ): string {
   if (!profile) return '';
   const cacheNote = profile.overallCacheHitRate !== null
@@ -182,10 +187,23 @@ function renderOpeningHighlights(
       }).join('')}</ul>`
     : '';
 
-  const retention = profile.coverage === 'partial'
+  const modelSummary = !hasModelChapter && profile.modelRoster.length > 0
+    ? `<ul class="annual-provider-list">${profile.modelRoster.map(entry =>
+        `<li><strong>${escape(providerDisplayName(entry.provider))}</strong>` +
+        `<span>${escape(entry.models.map(m => `${m.label} (${m.sharePercent}%)`).join(' · '))}</span></li>`,
+      ).join('')}</ul>`
+    : '';
+
+  const badgeHighlights = profile.achievements.length > 0
+    ? `<ul class="annual-depth-chips">${profile.achievements.slice(0, DEFAULT_ANNUAL_ACHIEVEMENT_BADGES).map(b =>
+        `<li>★ ${escape(b.title)} · ${escape(b.rank)}</li>`,
+      ).join('')}</ul>`
+    : '';
+
+  const retention = profile.coverage === 'partial' && hasClaudeSource && !hasRebuildBanner
     ? `<p class="annual-retention">${escape(copy.partialRetentionHint)}</p>`
     : '';
-  return `<div class="annual-kpi-grid">${cards}</div>${providerList}${retention}`;
+  return `<div class="annual-kpi-grid">${cards}</div>${providerList}${modelSummary}${badgeHighlights}${retention}`;
 }
 
 function renderDepthSummary(profile: AnnualProfile | null, copy: AnnualReviewCopy, locale: string): string {
@@ -229,6 +247,22 @@ function renderPreviewControls(
   const hasEstimate = profile !== null && profile.totalEstimateUSD !== null;
   const hasPeaks = profile !== null && profile.peakMonths.length > 0;
   const hasMilestones = profile !== null && profile.milestonesCount > 0;
+  const achievements = profile?.achievements ?? [];
+  const hasAchievements = achievements.length > 0;
+
+  const providerRow = profile && profile.providers.length >= 2
+    ? `<div class="annual-control-row" data-annual-opt-scope="rich" role="group" aria-label="${escape(copy.providersLabel)}">
+        <span class="annual-control-label">${escape(copy.providersLabel)}</span>
+        <div class="annual-chip-group">${profile.providers.map(pr =>
+          `<button type="button" class="btn-secondary annual-chip" data-annual="provider" data-annual-provider="${pr.provider}" aria-pressed="true">${escape(providerDisplayName(pr.provider))}</button>`,
+        ).join('')}</div>
+      </div>`
+    : '';
+
+  const customTitleRow = `<div class="annual-control-row" data-annual-opt-scope="rich">
+      <label class="annual-control-label" for="annual-custom-title">${escape(copy.customTitleLabel)}</label>
+      <input id="annual-custom-title" type="text" class="annual-text-input" data-annual="custom-title" maxlength="32" placeholder="${escape(copy.customTitlePlaceholder)}">
+    </div>`;
 
   const opt = (attr: string, label: string, checked: boolean, scope: string, hidden = false) =>
     `<label class="annual-opt" data-annual-opt-scope="${scope}"${hidden ? ' hidden' : ''}>` +
@@ -244,8 +278,24 @@ function renderPreviewControls(
       ? opt('peaks', copy.includePeaks, defaults.showPeakMonths, canAnonymousHighlight ? 'peaks-all' : 'peaks-rich')
       : '',
     hasMilestones ? opt('opt-milestones', copy.showMilestones, defaults.showMilestones, 'rich') : '',
+    hasAchievements ? opt('opt-achievements', copy.showAchievements, defaults.showAchievements, 'rich') : '',
     opt('opt-attribution', copy.showAttribution, defaults.showAttribution, 'rich'),
   ].filter(Boolean).join('');
+
+  const defaultSelectedCount = Math.min(DEFAULT_ANNUAL_ACHIEVEMENT_BADGES, achievements.length);
+  const achievementPicker = hasAchievements
+    ? `<div class="annual-achievement-picker" data-annual-achievement-picker data-annual-opt-scope="rich">
+        <div class="annual-achievement-picker-head">
+          <span class="annual-control-label">${escape(copy.chooseAchievements)}</span>
+          <span class="annual-achievement-count" data-annual-achievement-count>${defaultSelectedCount}/${MAX_ANNUAL_ACHIEVEMENT_BADGES}</span>
+        </div>
+        <div class="annual-achievement-list">${achievements.map((badge, idx) =>
+          `<label class="annual-achievement-pill" data-annual-achievement-money="${badge.isMoney ? 'true' : 'false'}">` +
+          `<input type="checkbox" data-annual="achievement-choice" data-annual-achievement="${escape(badge.id)}"${idx < defaultSelectedCount ? ' checked' : ''}>` +
+          `<span>★ ${escape(badge.title)}</span><small>${escape(badge.rank)}</small></label>`,
+        ).join('')}</div>
+      </div>`
+    : '';
 
   return `<div class="annual-controls">
     <div class="annual-control-row" role="group" aria-label="${escape(copy.layoutLabel)}">
@@ -256,7 +306,10 @@ function renderPreviewControls(
       <span class="annual-control-label">${escape(copy.themeLabel)}</span>
       <div class="annual-chip-group">${themeButtons}</div>
     </div>
+    ${providerRow}
+    ${customTitleRow}
     <div class="annual-toggles">${toggles}</div>
+    ${achievementPicker}
   </div>`;
 }
 
@@ -269,6 +322,9 @@ function story(
   svg: string,
   defaults: AnnualCardOptions,
   canAnonymousHighlight: boolean,
+  hasClaudeSource: boolean,
+  hasRebuildBanner: boolean,
+  hasModelChapter: boolean,
 ): string {
   const title = (text: string) => '<h3>' + escape(text) + '</h3>';
   const note = (text: string) => '<p>' + escape(text) + '</p>';
@@ -276,7 +332,7 @@ function story(
   switch (item.kind) {
     case 'opening':
       return title(copy.opening) + value(item.activeDays) + '<b>' + escape(copy.activeDays) + '</b>' +
-        renderOpeningHighlights(profile, copy, locale) + note(copy.union);
+        renderOpeningHighlights(profile, copy, locale, hasClaudeSource, hasRebuildBanner, hasModelChapter) + note(copy.union);
     case 'rhythm': {
       const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
       const peaks = item.months.map(m => month.format(Date.UTC(review.year, m - 1, 1)));
@@ -313,7 +369,9 @@ function story(
     case 'preview':
       return title(copy.preview) + note(copy.privacy) +
         renderPreviewControls(profile, copy, defaults, canAnonymousHighlight) +
-        `<div class="annual-card" data-annual-layout-active="${defaults.layout}">${svg}</div>`;
+        `<div class="annual-preview-toolbar"><button type="button" class="btn-secondary annual-chip" data-annual="zoom" data-zoom-fit="${escape(copy.zoomFit)}" data-zoom-actual="${escape(copy.zoomActual)}" aria-pressed="false">${escape(copy.zoomActual)}</button></div>` +
+        `<div class="annual-card" data-annual-layout-active="${defaults.layout}" data-annual-zoom="fit">${svg}</div>` +
+        `<p class="annual-rate-row">${escape(copy.ratePrompt)} <button type="button" class="annual-rate-link" data-annual="rate">${escape(copy.rateLink)}</button></p>`;
   }
 }
 
@@ -330,8 +388,18 @@ export function annualSurface(input: AnnualInput, years: number[], copy: AnnualR
   const chapters = selectAnnualChapters(review);
   const cutoff = review.yearToDate ? copy.through.replace('{date}', review.throughDay) + ' · ' : '';
   const coverage = review.coverage === 'partial' ? copy.partial + ' · ' : '';
+  const rebuildDetails = (input.rebuildStatus ?? []).map(item => {
+    const label = providerDisplayName(item.provider);
+    return item.scanned !== undefined && item.total !== undefined
+      ? `${label} ${item.scanned}/${item.total}`
+      : label;
+  });
+  const rebuildBanner = rebuildDetails.length > 0
+    ? `<div class="annual-rebuild-banner" role="status"><span>${escape(copy.rebuilding)} (${escape(rebuildDetails.join(' · '))})</span>` +
+      `<button type="button" class="btn-secondary annual-chip" data-annual="refresh">↻ ${escape(copy.refreshNow)}</button></div>`
+    : '';
   const header = controls(review.year, years, copy) +
-    '<p class="annual-coverage">' + escape(cutoff + coverage + copy.local) + '</p>';
+    '<p class="annual-coverage">' + escape(cutoff + coverage + copy.local) + '</p>' + rebuildBanner;
   const activeProviders = (Object.keys(review.providers) as UsageProvider[]).filter(key => review.providers[key]?.activeDays);
   if (!chapters.length || !profile) {
     // Only the validated day rows can confirm a disappearance. A missing
@@ -350,6 +418,8 @@ export function annualSurface(input: AnnualInput, years: number[], copy: AnnualR
   const last = chapters[chapters.length - 1];
   const defaultOptions = defaultAnnualCardOptions(input.defaultTheme ?? 'telemetry');
   const rhythmChapter = chapters.find(chapter => chapter.kind === 'rhythm');
+  const hasModelChapter = chapters.some(chapter => chapter.kind === 'modelChange');
+  const hasClaudeSource = Boolean(review.providers.claude);
   const canAnonymousHighlight = last.kind === 'preview' && last.card.coverage === 'complete' && !!rhythmChapter;
   const highlight = canAnonymousHighlight && last.kind === 'preview' && rhythmChapter
     ? () => renderAnnualCard(last.card, copy, { months: rhythmChapter.months, locale })
@@ -366,14 +436,26 @@ export function annualSurface(input: AnnualInput, years: number[], copy: AnnualR
   };
   const markdown = (options: AnnualCardOptions): string => buildAnnualMarkdown(profile, copy, options, locale);
   const svg = renderCard(defaultOptions) ?? '';
+  const chapterLabel = (kind: AnnualChapter['kind']): string => {
+    if (kind === 'opening') return copy.opening;
+    if (kind === 'rhythm') return copy.rhythm;
+    if (kind === 'modelChange') return copy.change;
+    if (kind === 'sameDay') return copy.sameDay;
+    return copy.preview;
+  };
   const stories = chapters.map((item, i) =>
-    `<section data-annual-chapter="${item.kind}"${i ? ' hidden' : ''}>${story(item, review, profile, copy, locale, svg, defaultOptions, canAnonymousHighlight)}</section>`).join('');
+    `<section data-annual-chapter="${item.kind}"${i ? ' hidden' : ''}>${story(item, review, profile, copy, locale, svg, defaultOptions, canAnonymousHighlight, hasClaudeSource, rebuildDetails.length > 0, hasModelChapter)}</section>`).join('');
   const button = (name: string, text: string, attrs = 'class="btn-secondary"') =>
     `<button type="button" data-annual="${name}" ${attrs}>${escape(text)}</button>`;
   const html = header + `
     <div class="annual-progress" role="progressbar" aria-label="${escape(copy.progress)}"
       aria-valuemin="1" aria-valuemax="${chapters.length}" aria-valuenow="1">
       ${chapters.map(() => '<i></i>').join('')}
+    </div>
+    <div class="annual-stepper" role="group" aria-label="${escape(copy.progress)}">
+      ${chapters.map((item, i) =>
+        `<button type="button" class="annual-step" data-annual="step" data-annual-step="${i}" aria-current="${i === 0 ? 'step' : 'false'}">${escape(chapterLabel(item.kind))}</button>`,
+      ).join('')}
     </div>
     <div class="annual-stories" aria-live="polite" aria-atomic="true">${stories}</div>
     <div class="annual-footer"><div class="annual-actions">
@@ -388,8 +470,7 @@ export function annualSurface(input: AnnualInput, years: number[], copy: AnnualR
     <div role="status" class="annual-status" data-saving="${escape(copy.saving)}" data-saved="${escape(copy.saved)}"
       data-cancelled="${escape(copy.cancelled)}" data-busy="${escape(copy.busy)}"
       data-stale="${escape(copy.stale)}" data-failed="${escape(copy.saveFailed)}"
-      data-copied="${escape(copy.copied)}" data-copy-failed="${escape(copy.copyFailed)}"></div>
-    <p class="annual-rate-row" hidden>${escape(copy.ratePrompt)} <button type="button" class="annual-rate-link" data-annual="rate">${escape(copy.rateLink)}</button></p></div>`;
+      data-copied="${escape(copy.copied)}" data-copy-failed="${escape(copy.copyFailed)}"></div></div>`;
   return {
     html,
     svg,

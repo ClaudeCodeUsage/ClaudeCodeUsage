@@ -199,6 +199,17 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       this.escapeHtml(workspaceCopy.combinedPresentation +
         (combinedAvailable ? '' : ' — ' + workspaceCopy.combinedUnavailable)) + '</option>';
 
+    const annualCopy = I18n.annualReview;
+    const recapCopy = I18n.releaseRecap();
+    const featuredAnnualBanner =
+      '<div class="sharing-featured-banner" role="region" aria-label="' + this.escapeHtml(annualCopy.title) + '">' +
+      '<div class="sharing-featured-copy"><strong>' + this.escapeHtml(annualCopy.title) + '</strong>' +
+      '<span>' + this.escapeHtml(annualCopy.tagline) + '</span></div>' +
+      '<div class="sharing-featured-actions">' +
+      '<button type="button" class="btn-primary btn-small" data-action="openAnnualReview">' + this.escapeHtml(annualCopy.title) + '</button>' +
+      '<button type="button" class="btn-secondary btn-small" data-action="openReleaseRecap">' + this.escapeHtml(recapCopy.recap) + '</button>' +
+      '</div></div>';
+
     return '<section class="heatmap-panel combined-heatmap-panel sharing-workspace" aria-labelledby="sharingWorkspaceHeading">' +
       '<header class="combined-share-header">' +
       '<h2 id="sharingWorkspaceHeading">' + this.escapeHtml(workspaceCopy.panelTitle) + '</h2>' +
@@ -213,11 +224,10 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       (achievementsAvailable ? '<option value="achievements"' + selectedOption('achievements') + '>' +
         this.escapeHtml(achievementCopyFor(I18n.getLocale()).shareTitle) + '</option>' : '') +
       '</select></label>' +
-      annualReviewButton(I18n.annualReview) +
       (this.currentProvider === 'compare'
         ? '<button type="button" class="btn-secondary btn-small" data-action="focusComparison">↑ ' +
           this.escapeHtml(I18n.t.providers.codex.compareTitle) + '</button>' : '') +
-      '</header><div class="sharing-preview-stage">' + combinedPresentation +
+      '</header>' + featuredAnnualBanner + '<div class="sharing-preview-stage">' + combinedPresentation +
       (selected === 'claudeShareCard'
         ? this.renderShareCardPanel(selected)
         : this.renderSharingPresentationPlaceholder(

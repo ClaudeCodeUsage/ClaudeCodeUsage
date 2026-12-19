@@ -249,6 +249,7 @@ test('all optional toggles cleanly hide their sections and compact portrait heig
     showWorkflowDepth: false,
     showPeakMonths: false,
     showMilestones: false,
+    showAchievements: false,
     showAttribution: false,
   }, 'en');
   assert.doesNotMatch(minimal, /EUR|Claude Code Usage|14 milestones|Opus|Sonnet|GPT-6|ULTRA|Oct 15|Weekday pattern|Workflow depth/i);
@@ -440,4 +441,75 @@ test('GitHub banner avoids duplicating longestStreak when totalSessions is unava
   } finally {
     I18n.setLanguage(previous);
   }
+});
+
+test('selectable high-value achievements respect toggle, user picks, engineering no-spend rule, and strict anonymous mode', () => {
+  const input = {
+    ...richInput(),
+    achievements: [
+      { id: 'astra-master', title: 'Astra Grandmaster', rank: 'Platinum', tierIndex: 3, isMoney: false, pinned: true },
+      { id: 'claude-spend-1000', title: 'Grand Spender', rank: 'Gold', tierIndex: 2, isMoney: true, pinned: false },
+      { id: 'cache-sage', title: 'Cache Architect', rank: 'Gold', tierIndex: 2, isMoney: false, pinned: false },
+      { id: 'streak-30', title: 'Steady Flame', rank: 'Silver', tierIndex: 1, isMoney: false, pinned: false },
+    ],
+  };
+  const review = buildAnnualReview(input);
+  const profile = buildAnnualProfile(input, review)!;
+  I18n.setLanguage('en');
+  const copy = I18n.annualReview;
+
+  // Portrait with explicit user selection + custom handle.
+  const portrait = renderAnnualShowcaseCard(profile, copy, {
+    ...defaultAnnualCardOptions('telemetry'),
+    layout: 'portrait',
+    showAchievements: true,
+    selectedAchievementIds: ['astra-master', 'claude-spend-1000'],
+    customTitle: '@carl-dev',
+  }, 'en');
+  assert.match(portrait, /Astra Grandmaster/);
+  assert.match(portrait, /Grand Spender/);
+  assert.doesNotMatch(portrait, /Steady Flame/);
+  assert.match(portrait, /@carl-dev/);
+
+  // Engineering mode automatically excludes money achievements even if requested.
+  const engineering = renderAnnualShowcaseCard(profile, copy, {
+    ...defaultAnnualCardOptions('editorial'),
+    layout: 'engineering',
+    showAchievements: true,
+    selectedAchievementIds: ['astra-master', 'claude-spend-1000', 'cache-sage'],
+    customTitle: '@carl-dev',
+  }, 'en');
+  assert.match(engineering, /Astra Grandmaster/);
+  assert.match(engineering, /Cache Architect/);
+  assert.doesNotMatch(engineering, /Grand Spender/);
+
+  // Turning showAchievements off hides all badges.
+  const hidden = renderAnnualShowcaseCard(profile, copy, {
+    ...defaultAnnualCardOptions('aurora'),
+    layout: 'portrait',
+    showAchievements: false,
+    selectedAchievementIds: ['astra-master'],
+  }, 'en');
+  assert.doesNotMatch(hidden, /Astra Grandmaster/);
+
+  // Anonymous mode strips both achievements and customTitle.
+  const anon = renderAnnualShowcaseCard(profile, copy, {
+    ...defaultAnnualCardOptions('telemetry'),
+    layout: 'anonymous',
+    showAchievements: true,
+    selectedAchievementIds: ['astra-master'],
+    customTitle: '@carl-dev',
+  }, 'en');
+  assert.doesNotMatch(anon, /Astra Grandmaster|@carl-dev/);
+
+  // GitHub banner with showToolsAndModels off and no Codex efforts renders token composition fallback instead of empty box.
+  const noCodexProfile = buildAnnualProfile({ ...input, codex: undefined, codexSupplement: undefined }, buildAnnualReview({ ...input, codex: undefined }))!;
+  const githubFallback = renderAnnualShowcaseCard(noCodexProfile, copy, {
+    ...defaultAnnualCardOptions('telemetry'),
+    layout: 'github',
+    showToolsAndModels: false,
+    showWorkflowDepth: true,
+  }, 'en');
+  assert.match(githubFallback, /Workflow depth/);
+  assert.match(githubFallback, /Cache|Fresh|Output/);
 });

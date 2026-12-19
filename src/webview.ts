@@ -66,6 +66,7 @@ import {
 import { DEFAULT_SECTIONS, ShareSections, buildShareCardData, shareCardFilename } from './shareCard';
 import { renderShareCardSvg, ShareCardTheme } from './shareCardSvg';
 import { AchievementSharePreview, highestEarnedAchievements, renderAchievementShareSvg, selectShareAchievements } from './achievementShare';
+import { achievementTitleWithoutRank } from './achievementTitles';
 import { ACHIEVEMENT_IMAGE_FILES } from './achievementIcons';
 import { ACHIEVEMENT_GALLERY, achievementGalleryKey, achievementStatisticsDestination } from './achievementGallery';
 import { AchievementOverviewSelection, AchievementUnreadBatch, selectUnreadAchievementBatch } from './achievementOverview';
@@ -2012,7 +2013,11 @@ export class UsageWebviewProvider {
         case 'annualReviewSave':
         case 'annualReviewCopyMarkdown':
         case 'annualReviewOpenRate':
+        case 'annualReviewRefresh':
           await this.handleAnnualReview(message);
+          break;
+        case 'openReleaseRecap':
+          void vscode.commands.executeCommand('claudeCodeUsage.releaseRecap');
           break;
         case 'localDataClientReady': {
           // Empty and recovery shells have no active provider tab.
@@ -2834,9 +2839,45 @@ export class UsageWebviewProvider {
     this.syncAnnualReview();
   }
 
+  private annualAchievementHighlights(): import('./annualReview/types').AnnualAchievementBadge[] {
+    if (!this.setting<boolean>('enableAchievements', true) || this.achievementGrants.size === 0) return [];
+    const earned = new Set(this.achievementGrants);
+    for (const ids of Object.values(ACHIEVEMENT_SERIES)) {
+      const highest = [...ids].reverse().find((id) => earned.has(id));
+      for (const id of ids) if (id !== highest) earned.delete(id);
+    }
+    const copy = achievementCopyFor(I18n.getLocale());
+    const pinSet = new Set(this.achievementRecordState?.pins ?? []);
+    const seriesList = Object.entries(ACHIEVEMENT_SERIES);
+    const orderedIds = ACHIEVEMENT_DEFINITIONS.map((def) => def.id).filter((id) => earned.has(id));
+    const ranked = orderedIds.map((id, order) => {
+      const seriesEntry = seriesList.find(([, ids]) => ids.includes(id));
+      const tierIndex = seriesEntry ? seriesEntry[1].indexOf(id) : 2;
+      const rank = seriesEntry ? copy.levels[tierIndex] : copy.milestone;
+      const pinned = pinSet.has(id) || (seriesEntry ? pinSet.has(seriesEntry[0]) : false);
+      const title = achievementTitleWithoutRank(copy.titles[id] ?? id, rank);
+      return {
+        id,
+        title,
+        rank,
+        tierIndex,
+        isMoney: isAchievementMoneyId(id),
+        pinned,
+        order,
+      };
+    });
+    ranked.sort((a, b) =>
+      Number(b.pinned) - Number(a.pinned) ||
+      b.tierIndex - a.tierIndex ||
+      a.order - b.order,
+    );
+    return ranked.slice(0, 12).map(({ order: _order, ...badge }) => badge);
+  }
+
   private annualContext(): AnnualContext {
     const themeKind = vscode.window.activeColorTheme?.kind;
     const isLight = themeKind === vscode.ColorThemeKind.Light || themeKind === vscode.ColorThemeKind.HighContrastLight;
+    const achievements = this.annualAchievementHighlights();
     return {
       documentId: this.dashboardDocumentId, revision: this.apiHeatmapRevision,
       sources: {
@@ -2851,11 +2892,20 @@ export class UsageWebviewProvider {
         },
         codex: this.revokedAnnualSources.has('codex') ? null : this.codexView,
         codexLoading: this.codexLoading || !!this.refreshStates.codex?.failed,
+        codexProgress: this.codexProgress ? {
+          scannedFiles: this.codexProgress.scannedFiles,
+          totalFiles: this.codexProgress.totalFiles,
+        } : null,
         antigravity: this.annualAntigravityPending || this.revokedAnnualSources.has('antigravity')
           ? null : this.antigravityView,
         antigravityLoading: this.antigravityLoading || !!this.refreshStates.antigravity?.failed,
+        antigravityProgress: this.antigravityProgress ? {
+          indexedFiles: this.antigravityProgress.processedFiles,
+          totalFiles: this.antigravityProgress.totalFiles,
+        } : null,
         currencyCode: I18n.getCurrencyDisplay().code,
         milestonesCount: this.achievementGrants.size,
+        ...(achievements.length ? { achievements } : {}),
         defaultTheme: isLight ? 'editorial' : 'telemetry',
       },
     };
@@ -2934,6 +2984,9 @@ export class UsageWebviewProvider {
       }
     } else if (message.command === 'annualReviewOpenRate') {
       this.openExtensionRatePage();
+    } else if (message.command === 'annualReviewRefresh') {
+      void vscode.commands.executeCommand('claudeCodeUsage.refresh');
+      this.syncAnnualReview();
     } else if (message.command === 'annualReviewSave') {
       const result = await session.output.save<vscode.Uri>(message, current, {
         choose: (filename, format) => vscode.window.showSaveDialog({
@@ -3005,9 +3058,9 @@ export class UsageWebviewProvider {
   private codexSharingSignature(view: CodexUsageView | null): string {
     if (!view) return 'none';
     const hash = createHash('sha256');
-    hash.update(`${view.periodCoverage.timeZone}|${view.coverage.indexedFiles}/${view.coverage.totalFiles}|${view.allTime.total.processed}`);
-    for (const row of view.daily) {
-      hash.update(`;${row.day}:${row.total.processed}:${row.apiEquivalent.equivalentUsd}:${row.apiEquivalent.pricedTokens}`);
+    hash.update(`${view.periodCoverage?.timeZone ?? ''}|${view.coverage?.indexedFiles ?? 0}/${view.coverage?.totalFiles ?? 0}|${view.allTime?.total?.processed ?? 0}`);
+    for (const row of view.daily ?? []) {
+      hash.update(`;${row.day}:${row.total?.processed ?? 0}:${row.apiEquivalent?.equivalentUsd ?? 0}:${row.apiEquivalent?.pricedTokens ?? 0}`);
     }
     return hash.digest('hex');
   }
@@ -3015,9 +3068,9 @@ export class UsageWebviewProvider {
   private antigravitySharingSignature(view: AntigravityUsageView | null): string {
     if (!view) return 'none';
     const hash = createHash('sha256');
-    hash.update(`${view.timeZone}|${view.coverage.indexedFiles}/${view.coverage.totalFiles}|${view.allTime.totals.processed}`);
-    for (const row of view.dailyForHeatmap) {
-      hash.update(`;${row.day}:${row.totals.processed}:${row.apiEquivalent.equivalentUsd}:${row.apiEquivalent.pricedTokens}`);
+    hash.update(`${view.timeZone ?? ''}|${view.coverage?.indexedFiles ?? 0}/${view.coverage?.totalFiles ?? 0}|${view.allTime?.totals?.processed ?? 0}`);
+    for (const row of view.dailyForHeatmap ?? []) {
+      hash.update(`;${row.day}:${row.totals?.processed ?? 0}:${row.apiEquivalent?.equivalentUsd ?? 0}:${row.apiEquivalent?.pricedTokens ?? 0}`);
     }
     return hash.digest('hex');
   }

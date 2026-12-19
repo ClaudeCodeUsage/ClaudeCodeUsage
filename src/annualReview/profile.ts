@@ -9,6 +9,7 @@ import { dayKeyInZone } from '../dateKeys';
 import type { AnnualReviewCopy } from '../i18n';
 import type { UsageProvider } from '../providers/providerTypes';
 import type {
+  AnnualAchievementBadge,
   AnnualArchetypeKey,
   AnnualCardLayout,
   AnnualCardOptions,
@@ -27,6 +28,8 @@ import type {
 
 export const ANNUAL_CARD_THEMES: readonly AnnualCardTheme[] = ['telemetry', 'editorial', 'aurora'];
 export const ANNUAL_CARD_LAYOUTS: readonly AnnualCardLayout[] = ['portrait', 'engineering', 'github', 'anonymous'];
+export const MAX_ANNUAL_ACHIEVEMENT_BADGES = 4;
+export const DEFAULT_ANNUAL_ACHIEVEMENT_BADGES = 3;
 
 export function defaultAnnualCardOptions(theme: AnnualCardTheme = 'telemetry'): AnnualCardOptions {
   return {
@@ -39,8 +42,33 @@ export function defaultAnnualCardOptions(theme: AnnualCardTheme = 'telemetry'): 
     showWorkflowDepth: true,
     showPeakMonths: true,
     showMilestones: true,
+    showAchievements: true,
     showAttribution: true,
   };
+}
+
+export function sanitizeAnnualCustomTitle(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, 32);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function selectAnnualAchievements(
+  profile: Pick<AnnualProfile, 'achievements'>,
+  options: Pick<AnnualCardOptions, 'layout' | 'showAchievements' | 'selectedAchievementIds'>,
+): AnnualAchievementBadge[] {
+  if (options.layout === 'anonymous' || !options.showAchievements || !profile.achievements.length) {
+    return [];
+  }
+  const eligible = options.layout === 'engineering'
+    ? profile.achievements.filter(b => !b.isMoney)
+    : profile.achievements;
+  if (!eligible.length) return [];
+  if (Array.isArray(options.selectedAchievementIds)) {
+    const picked = new Set(options.selectedAchievementIds);
+    return eligible.filter(b => picked.has(b.id)).slice(0, MAX_ANNUAL_ACHIEVEMENT_BADGES);
+  }
+  return eligible.slice(0, DEFAULT_ANNUAL_ACHIEVEMENT_BADGES);
 }
 
 export function annualCardFileStem(
@@ -366,10 +394,17 @@ export function buildAnnualProfile(
     const specificTotals = new Map<string, number>();
     let allModelTokens = 0;
     for (const row of rows) {
-      const freshIn = safeNonNegativeInt(row.data.totalInputTokens);
-      const cacheWrite = safeNonNegativeInt(row.data.totalCacheCreationTokens);
-      const cacheRead = safeNonNegativeInt(row.data.totalCacheReadTokens);
-      const output = safeNonNegativeInt(row.data.totalOutputTokens);
+      const rawFresh = strictNonNegativeInt(row.data.totalInputTokens);
+      const rawCacheWrite = strictNonNegativeInt(row.data.totalCacheCreationTokens);
+      const rawCacheRead = strictNonNegativeInt(row.data.totalCacheReadTokens);
+      const rawOutput = strictNonNegativeInt(row.data.totalOutputTokens);
+      if (rawFresh === null || rawCacheWrite === null || rawCacheRead === null || rawOutput === null) {
+        continue;
+      }
+      const freshIn = rawFresh;
+      const cacheWrite = rawCacheWrite;
+      const cacheRead = rawCacheRead;
+      const output = rawOutput;
       const inputAll = addSafe(addSafe(freshIn, cacheWrite), cacheRead);
       const total = addSafe(inputAll, output);
       const messages = safeNonNegativeInt(row.data.messageCount);
@@ -794,6 +829,7 @@ export function buildAnnualProfile(
     workspaceCount,
     branchCount,
     milestonesCount,
+    achievements: input.achievements ? [...input.achievements] : [],
     archetype,
   };
 }
@@ -885,7 +921,8 @@ export function buildAnnualMarkdown(
       `*${notes.join(' · ')}*`,
     ].join('\n') + '\n';
   }
-  const alt = `${profile.year} ${copy.title}`;
+  const customTitle = sanitizeAnnualCustomTitle(options.customTitle);
+  const alt = customTitle ? `${profile.year} ${copy.title} · ${customTitle}` : `${profile.year} ${copy.title}`;
   const lines: string[] = [];
   if (options.showAttribution) {
     lines.push(`[![${alt}](./${filename})](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage)`);
@@ -915,6 +952,10 @@ export function buildAnnualMarkdown(
     summaryParts.push(
       `${formatAnnualCurrency(profile.totalEstimateUSD, profile.currencyCode, locale)} (${copy.estimateNotBilled})`,
     );
+  }
+  const pickedBadges = selectAnnualAchievements(profile, options);
+  if (pickedBadges.length > 0) {
+    summaryParts.push(pickedBadges.map(b => `${b.title} (${b.rank})`).join(' · '));
   }
   lines.push('');
   lines.push(summaryParts.join(' · '));

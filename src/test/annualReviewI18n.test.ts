@@ -37,6 +37,8 @@ const fields: (keyof AnnualReviewCopy)[] = [
   'providerScorecard', 'sessionsLabel', 'dailyAvg', 'peakDay', 'weekdayPattern', 'weekdayShort', 'weekendShort',
   'toolCallsLabel', 'tasksLabel', 'turnsLabel', 'checkpointsLabel', 'reposLabel', 'branchesLabel', 'estShort', 'daysShort',
   'savePng', 'copyPng', 'copyMarkdown', 'copied', 'copyFailed', 'partialRetentionHint', 'ratePrompt', 'rateLink',
+  'showAchievements', 'chooseAchievements', 'providersLabel', 'customTitleLabel', 'customTitlePlaceholder',
+  'zoomFit', 'zoomActual', 'tokensShort', 'refreshNow',
 ];
 
 test('annual review loads only the selected locale and keeps complete, plain-text copy', () => {

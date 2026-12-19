@@ -52,3 +52,20 @@ export async function copyPngBlobToClipboard(blob: Blob): Promise<boolean> {
     return false;
   }
 }
+
+export async function copyPngPromiseToClipboard(blobPromise: Promise<Blob>): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+      return false;
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+    return true;
+  } catch {
+    try {
+      const blob = await blobPromise;
+      return await copyPngBlobToClipboard(blob);
+    } catch {
+      return false;
+    }
+  }
+}
