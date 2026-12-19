@@ -605,6 +605,9 @@ function savePersistedDetails() {
       var key = d.getAttribute('data-persist');
       if (!key) { return; }
       mounted.add(key);
+      (d.getAttribute('data-persist-aliases') || '').split(' ').forEach(function(alias) {
+        if (alias) { mounted.add(alias); }
+      });
       if (d.open) { mountedOpen.push(key); }
     });
     var next = prev.filter(function(key) { return !mounted.has(key); }).concat(mountedOpen);
