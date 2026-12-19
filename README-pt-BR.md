@@ -70,12 +70,12 @@ imagens e detalhes na [página principal completa em inglês](README.md).
 
 ## Novidades da v2.6
 
-- **Orçamentos e exportação** — defina orçamentos diários ou mensais, ative alertas se quiser, exporte o uso em CSV ou JSON e salve as preferências do painel. A exportação inclui todas as sessões indexadas no período selecionado. A comparação mostra os custos estimados de cada provedor separadamente. As estimativas do Codex incluem o GPT-6.3 Astra.
-- **Índice do Claude e análise** — o processamento em segundo plano salva o índice local de uso para reutilização na próxima inicialização. Quando os registros incluem esses dados, é possível ver tokens de raciocínio, duração do cache, esforço e atividade de subagentes. A análise do Codex e do Antigravity segue o layout do Claude e usa apenas métricas dos registros locais de cada provedor.
-- **Conquistas e cotas** — há novas conquistas do Antigravity, de uso entre provedores e de formas de trabalhar com o Claude. A recalibração também inclui o histórico local do Antigravity. Com dados suficientes, `{5h.eta}` mostra na barra de status do Claude a estimativa de tempo até esgotar a cota de cinco horas. Expanda a previsão de cota do Claude abaixo do resumo de uso. A estimativa semanal do valor equivalente em API traz rótulos curtos para o período e a cobertura de preços.
-- **Barra de status e barra lateral** — ative ações ao passar o ponteiro na barra de status, um resumo de provedores ou a barra lateral de uso para consultar sessões, uso e cotas. Mostre dois ou todos os três provedores ativos na barra de status, como Codex + Antigravity. Escolha o percentual usado da cota semanal ou de cinco horas, ou a métrica de uso de cada provedor. A opção padrão continua sendo Automático.
-- **Período e compartilhamento** — selecione o período em comum acima dos dados. A comparação aparece antes das opções de compartilhamento. Se faltarem preços, o mapa de calor compartilhado mostra o subtotal dos itens com preço conhecido. As bordas tracejadas foram removidas.
-- **Sessões e configurações** — abra sessões relacionadas a uma data, modelo, projeto ou branch e leia conversas do Claude em um painel lateral. Busque configurações, visualize formatos da barra de status e edite preços de modelos em uma tabela. O Antigravity marca o projeto como inferido quando as operações com arquivos correspondem a uma única pasta cadastrada.
+- **Orçamentos e exportação** — defina orçamentos diários/mensais, alertas opcionais, backup de configurações e exportação CSV/JSON com todas as sessões indexadas no período para Claude, Codex e Antigravity (mantendo aliases qualificados do Codex). A comparação separa estimativas por provedor. Codex suporta GPT-6.3 Astra e `customModelPricing` qualificado; Antigravity suporta Gemini Helium em estimativas e conquistas, preservando referências anteriores.
+- **Índice do Claude e análise** — processamento em segundo plano com índice incremental comprimido, menor uso de memória/E/S e encerramento de workers ociosos. Exibe tokens de raciocínio, cache, esforço e subagentes quando presentes. Codex e Antigravity seguem o layout do Claude com métricas locais.
+- **Conquistas e cotas** — conquistas para Antigravity, múltiplos provedores e fluxo no Claude, com histórico local do Antigravity na recalibração. `{5h.eta}` estima o tempo até esgotar a cota de 5 horas, com previsão expansível e rótulos curtos de período/cobertura semanal.
+- **Barra de status e barra lateral** — ative ações ao passar o ponteiro, resumo de provedores ou a barra lateral de uso. Mostre dois ou três provedores ativos na barra de status (como Codex + Antigravity) por cota semanal/5h ou métrica própria; Automático continua padrão.
+- **Período e compartilhamento** — escolha o período comum acima dos dados. Comparação antes das ferramentas de compartilhamento com exportação local SVG/PNG. Mapas de calor indicam o subtotal precificado quando faltam tarifas, sem bordas tracejadas.
+- **Sessões e configurações** — abra sessões a partir de data, modelo, projeto ou branch e leia conversas do Claude no painel lateral. Busque ajustes, visualize formatos da barra, edite preços (incluindo aliases do Codex) e copie um resumo limpo. Antigravity marca projetos inferidos de pasta única.
 
 Consulte o [histórico de alterações](CHANGELOG.md) e [dados locais e privacidade](LOCAL-DATA.md).
 
@@ -105,9 +105,13 @@ para ver os dias ativos e quantas ferramentas foram registradas em cada dia.
 Cada dia conta uma vez. Os registros diários não indicam se as ferramentas
 rodaram ao mesmo tempo.
 
-Na prévia do cartão anônimo, você pode incluir os nomes dos meses com mais
-dias ativos. A escolha vale só para essa prévia. Salve o SVG localmente se
-quiser. A extensão nunca publica o cartão.
+Alterne entre **3 temas visuais** (*Obsidian Telemetry*, *Editorial Paper*, *Aurora Bento*)
+e **4 layouts** — **Perfil completo** (padrão; pode incluir métricas de uso, rótulos de modelos
+permitidos, datas de pico e estimativas rotuladas de valor equivalente de API), **Engenharia**
+(oculta gastos), **Banner GitHub** (16:9 com mapa de calor de 52 semanas) e modo **Anônimo**
+estrito (apenas contagens, com opção para incluir os nomes dos meses com mais dias ativos) — e
+salve ou copie PNG 2× local, salve SVG ou copie Markdown para README correspondente ao layout.
+Tudo é gerado localmente e nunca enviado.
 [Dados incluídos no cartão](LOCAL-DATA.md#annual-review)
 
 ### Resumo da versão e créditos finais
@@ -149,7 +153,7 @@ para os limites de datas, exportação, armazenamento e cotas.
 
 - **Indexação local somente leitura** — lê incrementalmente `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` e `~/.gemini/antigravity-cli/...` (ou `antigravity.dataDirectory`), sem tocar nos arquivos SQLite do Antigravity.
 - **Consulta opcional oficial via `agy`** — desativada por padrão (`antigravity.quota.enabled`); quando ativada, executa localmente `agy -p /usage --output-format json` em modo somente leitura para cotas por pool e Valor Equivalente Semanal.
-- **Substituição `customModelPricing`** — JSON opcional para precificar modelos sem tarifa; modelos sem preço permanecem como Unpriced (`—`).
+- **Preços integrados e personalizados** — inclui tarifas padrão do Google para Gemini Helium (`gemini-helium`, incluindo `low`/`medium`/`high`/`xhigh`) e a referência de conquistas Google de dezembro de 2026 (mantendo prêmios anteriores); use `customModelPricing` em JSON para modelos adicionais, enquanto modelos sem preço permanecem como Unpriced (`—`).
 - **Comparação e mapa de calor de 3 provedores** — adiciona abas `Antigravity (Beta)` e `Compare` e exportação combinada (`claude`, `codex`, `antigravity`, `both`, `all`). Veja [dados locais e privacidade](LOCAL-DATA.md).
 
 ## Como interpretar os números

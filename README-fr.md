@@ -57,11 +57,11 @@ et les variables de thème de VS Code.
 
 ## Nouveautés de la v2.6
 
-- **Budgets et export.** Définissez des budgets quotidiens et mensuels, activez les notifications si vous le souhaitez et enregistrez l’utilisation en CSV ou en JSON. Le rapport de session couvre toutes les sessions indexées de la plage choisie. Sauvegardez vos préférences du tableau de bord dans un fichier JSON local. GPT-6.3 Astra rejoint les estimations Codex.
-- **Plage de dates, analyses et partage.** Choisissez la plage de dates commune au-dessus des données. La comparaison s’affiche avant les outils de partage. Les analyses de Codex et d’Antigravity suivent la disposition de Claude et ne montrent que des mesures vérifiables dans les journaux locaux de chaque fournisseur. Si certains prix manquent, la heatmap partagée affiche le sous-total de l’utilisation tarifée. Les bordures en pointillés ont disparu.
-- **Détail des sessions.** Ouvrez les sessions depuis un jour, un modèle, un projet ou une branche. Lisez les conversations Claude sans quitter le tableau de bord. Antigravity marque un projet comme déduit lorsque les opérations sur les fichiers correspondent à un seul dossier enregistré.
-- **Index Claude et quota.** Réutilisez l’index d’utilisation local après un redémarrage. Les succès tiennent aussi compte de l’historique local d’Antigravity. Avec assez de données, `{5h.eta}` affiche le temps estimé avant l’épuisement du quota de cinq heures, et le rythme du quota Claude peut s’afficher sous le résumé d’utilisation. L’estimation hebdomadaire équivalente API indique la période et la couverture tarifaire par de courtes étiquettes.
-- **Barre d’état et barre latérale.** Activez les actions rapides de la barre d’état ou la vue d’utilisation de la barre latérale. Affichez deux ou trois fournisseurs actifs à la fois, par exemple Codex + Antigravity, avec le pourcentage de quota hebdomadaire ou de 5 heures, ou les mesures propres à chaque fournisseur. Le choix par défaut reste Auto.
+- **Budgets et export.** Définissez des budgets quotidiens/mensuels, des alertes facultatives, sauvegardez vos réglages JSON ou copiez un résumé nettoyé, et exportez en CSV/JSON toutes les sessions indexées de la plage pour Claude, Codex et Antigravity (en gardant les alias Codex qualifiés). Codex prend en charge GPT-6.3 Astra et `customModelPricing` ; Antigravity prend en charge Gemini Helium pour les estimations et succès, en gardant les tarifs des badges existants.
+- **Plage de dates, analyses et partage.** Choisissez la plage commune au-dessus des données. La comparaison précède le partage avec export local SVG/PNG. Codex et Antigravity suivent l’analyse de Claude avec des mesures locales. Si des prix manquent, la heatmap indique le sous-total tarifé sans bordures en pointillés.
+- **Détail des sessions.** Ouvrez les sessions depuis un jour, un modèle, un projet ou une branche et lisez Claude dans le panneau. Antigravity indique un projet déduit lorsqu’un seul dossier enregistré correspond.
+- **Index Claude et quota.** L’index local compressé et incrémental réduit mémoire et E/S disque avec arrêt des workers inactifs. Les succès intègrent l’historique local d’Antigravity. `{5h.eta}` estime l’épuisement du quota 5 h, avec prévision dépliable et étiquettes courtes de période et couverture tarifaire.
+- **Barre d’état et barre latérale.** Activez les actions rapides ou la barre latérale. Affichez deux ou trois fournisseurs actifs (ex. Codex + Antigravity) par quota hebdomadaire/5 h ou mesure propre ; Auto reste par défaut.
 
 Pour les détails, consultez les [notes de version](CHANGELOG.md) et le [document sur les données locales](LOCAL-DATA.md).
 
@@ -85,7 +85,14 @@ Lancez **Bilan annuel** depuis la palette de commandes. Si le partage est activ�
 
 Choisissez une année et parcourez les temps forts de votre activité. L’année en cours s’arrête à aujourd’hui dans le fuseau horaire choisi. Sélectionnez un mois pour voir les jours actifs et le nombre d’outils utilisés chaque jour. Chaque jour compte une seule fois. Les relevés ne précisent pas si les outils ont fonctionné en parallèle.
 
-Vérifiez l’aperçu anonyme avant d’enregistrer le SVG localement. Vous pouvez y ajouter les noms des mois comptant le plus de jours actifs. Ce choix ne vaut que pour cet aperçu. [Contenu de la carte](LOCAL-DATA.md#annual-review)
+Alternez entre **3 thèmes visuels** (*Obsidian Telemetry*, *Editorial Paper*, *Aurora Bento*)
+et **4 dispositions** — **Profil complet** (par défaut ; peut inclure les mesures d’utilisation,
+les libellés de modèles autorisés, les dates de pic et l’estimation équivalente API étiquetée),
+**Ingénierie** (masque les montants), **Bannière GitHub** (16:9 avec mini-heatmap sur 52 semaines)
+et mode **Anonyme** strict (uniquement les compteurs, avec option pour les noms des mois les plus
+actifs) — puis enregistrez ou copiez un PNG 2× local, enregistrez le SVG ou copiez un Markdown
+README adapté à la disposition. Tout reste généré localement et n’est jamais envoyé.
+[Contenu de la carte](LOCAL-DATA.md#annual-review)
 
 ### Bilan de la version et générique
 
@@ -118,9 +125,7 @@ Pour les détails, consultez les [notes de version](CHANGELOG.md) et le [documen
   quota avec la commande locale `agy -p /usage --output-format json`.
   Il est désactivé par défaut. Pour un pool saturé, le dépassement d’AI Credits
   n’entre pas dans l’estimation hebdomadaire équivalente API.
-- Si le prix publié d’un modèle est introuvable, vous pouvez définir votre
-  propre prix de référence avec `customModelPricing`. Les vues de comparaison
-  et de heatmap prennent en charge les trois fournisseurs.
+- Les tarifs Google Standard pour Gemini Helium (`gemini-helium`, y compris `low`/`medium`/`high`/`xhigh`) et le référentiel de succès Google de décembre 2026 (conservant les badges déjà acquis) sont intégrés. Si le prix publié d’un autre modèle est introuvable, vous pouvez définir votre propre prix de référence avec `customModelPricing`. Les vues de comparaison et de heatmap prennent en charge les trois fournisseurs.
 
 ## Nouveautés de la v2.4
 

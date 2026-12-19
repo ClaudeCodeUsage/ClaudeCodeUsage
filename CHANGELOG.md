@@ -8,20 +8,32 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ### Added
 
-- **Multi-theme 2026 Annual Review & local PNG export** — switch between 3 themes (Obsidian Telemetry, Editorial Paper, Aurora Bento) and 4 layouts (Full Profile default, Engineering no-spend view, 16:9 GitHub Banner with a 52-week mini heatmap, and strict Anonymous mode). Includes processed tokens, cache efficiency, API-equivalent estimates in your chosen display currency, multi-tool split, model evolution across Claude/Codex/Antigravity, Codex reasoning effort and subagent collaboration signals, unlocked milestones, one-click local 2× PNG save/copy, README Markdown copy, and an optional footer credit toggle.
-  中文：升级 2026 年度报告，支持精密仪器、纸墨画报、星夜极光 3 套主题与完整画像（默认）、工程深潜（去金额）、16:9 GitHub 宽版横幅（含 52 周微缩热力图）、极简匿名 4 种样式一键切换；新增本地 2 倍高清 PNG 导出与复制、GitHub README Markdown 复制、可关闭底部署名及部分历史保留提示。
-- **PNG export for Sharing workspace & teammate setup sharing** — export high-resolution PNG images locally from the Combined Heatmap sharing workspace, copy a sanitized setup snippet + store links from Settings, and open Annual Review directly from the 2.6.2 upgrade notice.
-  中文：分享工作区新增本地 PNG 导出；设置页新增「分享配置给同事」（复制脱敏配置与商店链接）；2.6.2 升级通知支持一键直达年度报告。
+- **Multi-theme Annual Review & local PNG/SVG/Markdown export (#162, #163)** — switch between 3 refined visual themes (Obsidian Telemetry, Editorial Paper, Aurora Bento) and 4 layouts (**Full Profile** default, **Engineering** hiding monetary spend, **GitHub Banner** 16:9 with a 52-week mini heatmap, and strict **Anonymous** mode). Rich non-anonymous layouts can include processed tokens, cache efficiency, API-equivalent estimates in your chosen display currency (hidden in Engineering), multi-tool split, allowlisted model labels, peak dates and cadence metrics, Codex reasoning effort and subagent signals, and unlocked milestone count; strict Anonymous mode keeps only the minimal anonymous allowlist. Supports one-click local 2× PNG save/copy, SVG save, layout-matched README Markdown copy, and an optional footer credit toggle.
+  中文：升级年度报告与视觉样式（#162、#163），支持精密仪器、纸墨画报、星夜极光 3 套主题与完整画像（默认）、工程深潜（隐藏金额）、16:9 GitHub 横幅（含 52 周微缩热力图）、极简匿名 4 种样式一键切换；非匿名样式可按开关呈现处理 Token、缓存复用率、所选币种的 API 等效估值（工程深潜隐藏金额）、多工具占比、白名单模型标签、峰值日期与节律、Codex 推理力度与子代理信号及里程碑数量，极简匿名模式严格遵循匿名白名单；支持本地 2 倍高清 PNG 保存/复制、SVG 保存、按当前样式与开关生成的 README Markdown 复制，以及可关闭底部署名。
+- **Gemini Helium pricing & December 2026 Google achievement reference** — adds `gemini-helium` (including `low`, `medium`, `high`, and `xhigh` reasoning-effort variants) to Antigravity API-equivalent estimates using Google Standard rates verified 2026-12-18 (`$1.50` / `$7.50` / `$0.075` per 1M fresh input / output / cache-read tokens; [Google AI Studio pricing](https://aistudio.google.com/docs/pricing#gemini-helium)), and adds the December 2026 Google achievement reference (`api-reference-2026-12-google-v1`) while retaining earlier earned awards under their original reference book.
+  中文：Antigravity API 等效估算新增支持 `gemini-helium`（含 `low`、`medium`、`high`、`xhigh` 推理档位变体），采用 2026-12-18 核验的 Google Standard 费率（每百万非缓存输入 / 输出 / 缓存读取分别为 $1.50 / $7.50 / $0.075；[Google AI Studio 定价](https://aistudio.google.com/docs/pricing#gemini-helium)），并新增 2026 年 12 月 Google 成就参考价表（`api-reference-2026-12-google-v1`），已获得的旧徽章保留原参考价版本。
+- **Sharing workspace PNG export & local sanitized settings sharing** — export high-resolution PNG images locally from the Combined Heatmap sharing workspace, copy a sanitized setup snippet (portable preferences JSON plus Marketplace, Open VSX, and GitHub links, excluding credentials, paths, custom pricing text, and usage data) from Settings, and open Annual Review from the upgrade notice.
+  中文：综合热力图分享工作区新增本地高清 PNG 导出；设置页新增本地脱敏配置分享（复制可迁移偏好 JSON 与商店/仓库链接，排除凭据、路径、自定义单价文本与用量数据）；升级通知支持直接打开年度报告。
 
 ### Changed
 
+- **Startup, refresh, and dashboard UI performance (#164)** — parallelizes provider startup loading, caches `Intl` formatters, model-pricing lookups, and Git roots, stabilizes unchanged Antigravity snapshots and caches achievement evidence to cut idle refresh churn, eliminates O(N²) webview patch scans and redundant client reflows/listeners, and caps in-memory Antigravity dashboard session rows at 1,000 while keeping exports uncapped.
+  中文：优化启动、后台刷新与仪表盘交互性能（#164）：并行化多端启动加载，缓存 `Intl` 格式化器、单价解析与 Git 根目录查询，稳定未变更的 Antigravity 快照并缓存成就证据以减少空闲刷新开销，消除 Webview 的 O(N²) 补丁扫描与重复监听/回流抖动，并将 Antigravity 仪表盘内存展示会话数限制在 1,000 条（报表导出仍保留全量）。
 - **Marketplace & Open VSX metadata** — added the official `AI` Marketplace category, dark gallery banner, expanded discovery keywords (including Cursor, Windsurf, Bedrock, rate-limit, and Annual Review), and refreshed README previews and environment notes.
-  中文：补齐 VS Code Marketplace `AI` 分类、顶部横幅与多 IDE/网关检索关键词，并更新 README 年度报告实景展示与适用环境说明。
+  中文：补齐 VS Code Marketplace `AI` 分类、顶部横幅与多 IDE/网关检索关键词，并更新 README 年度报告展示与适用环境说明。
 
 ### Fixed
 
-- Codex preserves qualified model aliases such as `gateway/team:model` and uses custom model pricing in dashboard cost estimates. Older indexes rebuild automatically to recover model attribution.
-  中文：Codex 保留 `gateway/team:model` 等带命名空间的模型别名，并在仪表盘费用估算中应用自定义模型单价。旧索引会自动重建，恢复令牌的模型归属。
+- **Codex custom model IDs & dashboard pricing (#161)** — preserves bounded qualified model aliases such as `gateway/team:model` and applies `customModelPricing` overrides in Codex dashboard API-equivalent cost estimates without expanding frozen achievement pricebooks. Older parser checkpoints trigger a one-time resumable reindex from local logs to recover model attribution.
+  中文：Codex 保留 `gateway/team:model` 等受限命名空间模型别名，并在仪表盘 API 等效费用估算中应用 `customModelPricing` 自定义单价（不改变冻结成就参考价表）；旧解析器检查点会自动触发一次可续跑的本地重扫以恢复模型归属（#161）。
+- **Historical pricing cache** — cached model-price lookups no longer bypass dated historical reference periods (such as when runtime pricing overrides are active), keeping dated estimates aligned with each record's timestamp.
+  中文：修复模型单价缓存可能绕过按日期生效的历史参考费率区间（例如启用运行时单价覆盖时）的问题，使按时间估算保持与记录时间戳一致。
+- **Complete Antigravity session export** — CSV and JSON session exports for Antigravity now include all indexed sessions in the selected date range instead of stopping at the dashboard display limit.
+  中文：修复 Antigravity 会话报表（CSV/JSON）受仪表盘展示行数限制截断的问题，现导出所选日期范围内的全部已索引会话。
+- **Qualified Codex model aliases in reports** — CSV and JSON session reports now retain bounded colon-qualified Codex model aliases (such as `gateway/team:model`) while continuing to reject paths, URLs, and arbitrary free text.
+  中文：修复 CSV/JSON 会话报表丢弃含冒号命名空间的 Codex 模型别名（如 `gateway/team:model`）的问题，同时继续拦截路径、URL 与任意自由文本。
+- **Codex annual thread count** — Annual Review now counts distinct Codex threads across the year instead of summing per-day thread counts across multiple active days.
+  中文：修复年度报告中 Codex 线程数按活跃日重复累加的问题，改为按年度去重统计独立线程数。
 
 ## [2.6.1] - 2026-12-14
 

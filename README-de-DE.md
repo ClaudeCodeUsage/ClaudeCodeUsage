@@ -73,12 +73,12 @@ Abbildungen und Details stehen in der [ausführlichen englischen Hauptseite](REA
 
 ## Neu in v2.6
 
-- **Budgets und Export** – Lege Tages- oder Monatsbudgets fest, aktiviere bei Bedarf Benachrichtigungen, exportiere Nutzungsdaten als CSV oder JSON und sichere die Dashboard-Einstellungen. Der Sitzungsexport umfasst alle indizierten Sitzungen im gewählten Zeitraum. Der Vergleich zeigt geschätzte Kosten je Anbieter. Die Codex-Schätzung berücksichtigt GPT-6.3 Astra.
-- **Claude-Index und Analyse** — ein Hintergrundprozess speichert den lokalen Nutzungsindex für den nächsten Start. Sind die Daten vorhanden, zeigt das Dashboard Denk-Tokens, Cache-Laufzeiten, Aufwand und Subagenten an. Die Analyse für Codex und Antigravity folgt dem Aufbau von Claude und nutzt nur lokal belegte Kennzahlen des jeweiligen Anbieters.
-- **Erfolge und Quoten** — entdecke Auszeichnungen für Antigravity, für mehrere Anbieter und für die Arbeitsweise mit Claude. Beim erneuten Abgleich wird auch der lokale Antigravity-Verlauf berücksichtigt. Mit `{5h.eta}` zeigt die Statusleiste bei ausreichender Datenlage die geschätzte Zeit bis zur Ausschöpfung der Claude-Fünf-Stunden-Quote. Die Claude-Prognose lässt sich unter der Nutzungsübersicht aufklappen. Beim wöchentlichen API-Gegenwert zeigen kurze Angaben Zeitraum und Preisabdeckung.
-- **Statusleiste und Seitenleiste** — aktiviere Schnellaktionen beim Überfahren der Statusleiste, eine Anbieterübersicht oder die Seitenleiste „Usage Companion“ für Nutzung, Quoten und Sitzungen. Zeige in der Statusleiste zwei beliebige oder alle drei aktivierten Anbieter nebeneinander an, etwa Codex + Antigravity. Wähle den verbrauchten Anteil der Wochen- oder Fünf-Stunden-Quote oder die jeweilige Nutzungskennzahl. „Automatisch“ bleibt voreingestellt.
-- **Zeitraum und Teilen** — wähle den gemeinsamen Zeitraum direkt über den Daten. Der Vergleich steht vor den Freigabeoptionen. Fehlen Preise, zeigen geteilte Heatmaps die Zwischensumme der bepreisten Nutzung. Die gestrichelten Rahmen entfallen.
-- **Sitzungen und Einstellungen** — springe von Datum, Modell, Projekt oder Branch zu passenden Sitzungen und öffne Claude-Transkripte in einem Einschub. Durchsuche Einstellungen, prüfe Statusleistenformate in der Vorschau und bearbeite Modellpreise in einer Tabelle. Wenn Dateizugriffe zu genau einem registrierten Ordner passen, kennzeichnet Antigravity die Projektzuordnung als abgeleitet.
+- **Budgets und Export** — setze Tages- oder Monatsbudgets, aktiviere optionale Hinweise, sichere Einstellungen und exportiere CSV/JSON aller indizierten Sitzungen im Zeitraum für Claude, Codex und Antigravity (inkl. qualifizierter Codex-Aliase). Der Vergleich trennt Anbieterschätzungen. Codex unterstützt GPT-6.3 Astra und qualifiziertes `customModelPricing`; Antigravity unterstützt Gemini Helium bei Schätzungen und Erfolgen, ältere Abzeichen behalten ihr Preisbuch.
+- **Claude-Index und Analyse** — ein Hintergrundprozess pflegt einen komprimierten, inkrementellen Index mit geringerem Speicher-/I/O-Bedarf und automatischer Worker-Freigabe. Zeigt Denk-Tokens, Cache-Laufzeiten, Aufwand und Subagenten, sofern protokolliert. Codex und Antigravity nutzen das Claude-Analyselayout mit rein lokalen Kennzahlen.
+- **Erfolge und Quoten** — neue Erfolge für Antigravity, mehrere Anbieter und Claude-Arbeitsweisen; Abgleich umfasst lokalen Antigravity-Verlauf. `{5h.eta}` schätzt die Restzeit der Claude-5h-Quote, die Prognose ist aufklappbar, und wöchentliche Schätzungen zeigen kurze Zeitraum- und Preislabels.
+- **Statusleiste und Seitenleiste** — optionale Hover-Aktionen, Anbieterübersicht und Usage-Companion-Seitenleiste. Zeige zwei oder alle drei aktiven Anbieter (z. B. Codex + Antigravity) nach Wochen-/5h-Quote oder Nutzungskennzahl; „Automatisch“ bleibt Standard.
+- **Zeitraum und Teilen** — wähle den gemeinsamen Zeitraum direkt über den Daten. Vergleich vor den Freigaben mit lokalem SVG- und PNG-Export. Bei fehlenden Preisen nennen Heatmaps die bepreiste Zwischensumme ohne gestrichelte Rahmen.
+- **Sitzungen und Einstellungen** — springe von Datum, Modell, Projekt oder Branch zu Sitzungen und lies Claude-Transkripte im Einschub. Durchsuche Einstellungen, prüfe Statusformate, pflege Modellpreise (inkl. Codex-Aliase) und kopiere eine bereinigte Setup-Übersicht. Antigravity kennzeichnet eindeutig abgeleitete Projekte.
 
 Weitere Informationen stehen im [Changelog](CHANGELOG.md) und unter [lokale Daten und Datenschutz](LOCAL-DATA.md).
 
@@ -108,9 +108,12 @@ Modellfamilien durchblättern oder überspringen. Öffne einen Monat, um die
 aktiven Tage und die Zahl der erfassten Tools je Tag zu sehen. Jeder Tag
 zählt einmal. Ob die Tools gleichzeitig liefen, lässt sich daraus nicht ablesen.
 
-In der anonymen Vorschau kannst du die Namen der Monate mit den meisten
-aktiven Tagen einblenden. Das gilt nur für diese Vorschau. Du kannst die
-Karte lokal als SVG speichern. Die Erweiterung veröffentlicht sie nie.
+Wechsle zwischen **3 visuellen Themes** (*Obsidian Telemetry*, *Editorial Paper*, *Aurora Bento*)
+und **4 Layouts** — **Vollprofil** (Standard; kann Kennzahlen, freigegebene Modellbezeichnungen,
+Spitzendaten und gekennzeichnete API-Schätzwerte enthalten), **Engineering** (blendet Beträge aus),
+**GitHub-Banner** (16:9 mit 52-Wochen-Heatmap) und strengem **Anonym**-Modus (nur Zählwerte, optional
+Namen der aktivsten Monate) — und speichere oder kopiere lokal 2×-PNG, speichere SVG oder kopiere
+zum Layout passendes README-Markdown. Die Erweiterung lädt nichts hoch.
 [Inhalt der Karte](LOCAL-DATA.md#annual-review)
 
 ### Versionsrückblick und Abspann
@@ -155,7 +158,7 @@ Details zu Datumsabdeckung, Export, Speicherung und Quoten stehen im
 
 - **Schreibgeschützte lokale Transkript-Indizierung** — liest optional `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` und `~/.gemini/antigravity-cli/...` (oder `antigravity.dataDirectory`) inkrementell über Byte-Offsets, ohne Antigravity-SQLite-Dateien anzufassen.
 - **Optionale offizielle `agy`-Quotenabfrage** — standardmäßig aus (`antigravity.quota.enabled`); startet bei Aktivierung schreibgeschützt `agy -p /usage --output-format json` für Modellpool-Quoten und den wöchentlichen Gegenwert.
-- **Optionale `customModelPricing`-Preise** — eigene JSON-Preise für unbepreiste Modelle; ohne Eintrag bleibt „Unpriced“ (`—`).
+- **Integrierte & eigene Modellpreise** — enthält Google-Standardpreise für Gemini Helium (`gemini-helium`, inkl. `low`/`medium`/`high`/`xhigh`) und das Google-Erfolgsreferenzbuch vom Dezember 2026 (bisherige Auszeichnungen bleiben erhalten); über optionales `customModelPricing`-JSON lassen sich weitere Modelle bepreisen, ohne Eintrag bleibt „Unpriced“ (`—`).
 - **Drei-Anbieter-Ansicht & Vergleich** — ergänzt `Antigravity (Beta)`- und `Compare`-Tabs sowie 3-Anbieter-Heatmaps (`claude`, `codex`, `antigravity`, `both`, `all`). Siehe [lokale Daten und Datenschutz](LOCAL-DATA.md).
 
 ## Daten richtig lesen

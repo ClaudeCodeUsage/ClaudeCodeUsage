@@ -7,7 +7,7 @@
 > The bilingual
 > [`v2.3.1 local data contract`](docs/superpowers/specs/2026-09-02-v2.3.1-local-data-contract.md)
 > is the historical field-level baseline. [`LOCAL-DATA.md`](LOCAL-DATA.md) is
-> the current 2.6.1 inventory and versioned supplement for later fields,
+> the current 2.6.2 inventory and versioned supplement for later fields,
 > retention, migration, clearing and exports. Its explicitly later sections
 > supersede only those subjects; unchanged baseline privacy rules still apply.
 
@@ -83,12 +83,12 @@ usage section independently of the Sharing Workspace.
 | `achievementMoney.ts`, `achievementMoneyScopes.ts`, `achievementMoneyCatalog.ts` | Fixed USD reference-price evidence for six provider-specific themes; weekly Codex subsets require census-bound date proof and fully dated billable/model vectors. Pricing coverage is separate from date coverage and floating dashboard estimates. |
 | `achievementMoneyOrigin.ts` | Runtime-only frozen-book increment validation, fixed-field copying/economic bounds and necessary-and-sufficient cumulative crossings; independent of Token origin and never persisted as index proof. |
 | `achievementModels.ts` | Non-monetary model-label recognition for collaboration/rainbow and Claude families, independent of fixed-price aliases; recognition does not establish a remote model's identity or pricing. |
-| `achievementReferenceBooks.ts` | Three explicitly published v1 reference-book labels for reading saved money records, separate from current-book selection and new-write authorization. |
+| `achievementReferenceBooks.ts` | Explicitly published historical v1 reference-book labels for reading saved money records (including `2026-11`/`2026-12` Google and Codex books), separate from current-book selection and new-write authorization. |
 | `achievementTitles.ts` | Shared public title helper removing a matching localized rank or its legacy alias only after a catalog middle-dot separator; IDs and pins are unchanged. |
 | `achievementUnit.ts` | Pure localized unit selection shared by the gallery and canonical SVG; numeric targets stay in the existing catalog and eligibility does not change. |
 | `achievementDetailPresentation.ts`, `achievementHistoryDates.ts`, `achievementCalibration.ts` | Exact shared-condition display, runtime-only per-level log-date reduction and guarded local incremental recalibration; no new persistent store or source parser. |
 | `achievementEffortStatistics.ts`, `achievementCollaboration.ts` | Complete-current-census Codex root × effort statistics and existing joint tier criteria; optional `CodexAchievementSignals.effortStatistics` is cached by proof revision and rendered only inside the existing effort-breadth disclosure. |
-| `annualReview/` | On-demand calendar-year aggregation, model-family comparisons, story selection, anonymous card projection and local SVG export. |
+| `annualReview/` | On-demand calendar-year aggregation, model-family comparisons, story selection, 3-theme / 4-layout card and Markdown projection (`profile.ts`, `showcaseCard.ts`, `card.ts`), and local SVG/PNG export (`export.ts`). |
 | `apiHeatmapDaily.ts`, `pricing.ts#getCurrentEstimatePricing` | Read-only ≤366-date projection with per-projection memoized, in-memory selected-model/component rate admission; preserves current cost scalars, excludes generic unknown-model fallback coverage and adds no network/corpus reads. |
 | `apiHeatmap.ts`, `apiHeatmapCopy.ts` | Whitelisted provider/metric configuration and canonical local SVG/Markdown artifact; Token default, explicit amounts, separate provider monetary panels and eight-locale artifact copy. |
 | `quotaPace.ts`, `quotaPaceAdapters.ts`, `quotaPaceSource.ts` | Pure cycle-average calculation, ≤16-window numeric adapters and runtime account/window continuity owner using original successful quota observations; no I/O, timers or persisted history. |
@@ -146,6 +146,8 @@ already been extracted or require an unrelated large refactor.
 checks the complete difference against the explicit dashboard-only list, so
 both an omitted ID and an obsolete exception fail. A dashboard promotion
 can change the dated estimate independently of a frozen achievement rate.
+Resolved pricing caches in `pricing.ts` preserve dated historical rate periods
+so cached lookups and runtime overrides do not bypass timestamped reference rates.
 When changing a reference, review the sorted rate and alias diff before
 recording its new version and test fingerprint. Previously issued versions
 retain their original fingerprints.
@@ -277,16 +279,25 @@ is no scheduled work, additional log scan or new dependency.
   verified daily attribution and different, unique leaders in January–June
   and July–December to date. Codex lacks the daily model breakdown. The
   limited project history cannot reliably support an annual highlight.
-- Users can skip to the [anonymous preview](LOCAL-DATA.md#annual-review).
-  Without a verified active day there are no stories or export. Neither
-  token volume nor late-night use earns a distinction.
-- Month names require explicit consent for one preview, a complete index and
-  at least two active months. Include all months tied for the most active days,
-  without dates or per-month counts. Leaving the preview, changing years,
-  refreshing or resetting revokes consent.
-- `annualReview/export.ts` keeps one SVG in host memory. Saving checks that
-  the document, view, year and opaque preview ID still match. It accepts
-  only a local `.svg` file and verifies the saved bytes by reading them back.
+- `annualReview/profile.ts` and `annualReview/showcaseCard.ts` project verified
+  civil-year data into 3 themes (`telemetry`, `editorial`, `aurora`) and 4 layouts:
+  `portrait` (default rich summary), `engineering` (hides monetary spend),
+  `github` (16:9 with a 52-week mini heatmap), and `anonymous` (delegates to the
+  strict allowlist in `card.ts`). Codex thread totals count distinct threads across
+  the year rather than summing daily counts. Model labels use strict allowlist
+  formatters, and Markdown export (`buildAnnualMarkdown`) follows the active
+  layout and toggles. See [annual review privacy boundaries](LOCAL-DATA.md#annual-review).
+- Without a verified active day there are no stories or export. Neither token
+  volume nor late-night use earns a distinction.
+- In `anonymous` mode, month names require explicit consent for one preview, a
+  complete index, and at least two active months, including all tied months
+  without dates or per-month counts; leaving the preview, changing years,
+  refreshing, or resetting revokes consent.
+- `annualReview/export.ts` keeps one host-owned preview. Saving checks that
+  the document, view, year, and opaque preview ID still match. It accepts a
+  local `.svg` file (host-owned bytes) or a locally rasterized `.png` file
+  (validated PNG magic header and ≤16 MiB cap via `decodeValidatedPngBase64`)
+  and verifies the saved bytes by reading them back.
 
 ## Build and dashboard lifecycle (2.6.0)
 
@@ -321,10 +332,13 @@ use `customModelPricing.ts` for validation and synchronize the visual editor
 with its JSON field.
 
 Explicit detail exports request uncapped groups from in-memory Claude records or the
-Codex range reader. Dashboard projections retain their display limits.
-`comparisonTotals.ts` shares non-monetary totals between Compare and `usageExport.ts`.
+Codex and Antigravity range readers. Dashboard projections retain their display limits.
+`comparisonTotals.ts` shares non-monetary totals between Compare and `usageExport.ts`,
+and `usageExport.ts` preserves bounded colon-qualified Codex model aliases (`gateway/team:model`)
+while rejecting paths, URLs, and arbitrary free text.
 `budgetAlerts.ts` uses dated rows through the current civil day. Notification checks
-run independently of dashboard delivery. `settingsPortability.ts` filters backups and
+run independently of dashboard delivery. `settingsPortability.ts` filters backups,
+powers local clipboard setup sharing (`shareSettingsSetup`), and
 validates imports before `SettingsStore` applies confirmed changes and handles rollback.
 
 `CompanionViewProvider` (`companionView.ts`) registers the opt-in Usage Companion
@@ -2039,5 +2053,5 @@ acceptance of the migration.
   - `antigravityParser.ts` / `antigravitySchema.ts`: bounded line-by-line JSONL parser treating `input_tokens` as uncached fresh input (`inputTotal = input_tokens + cache_read_tokens`), deduplicating by `(conversation, step_index)`, flagging `CHECKPOINT` rows without `model` and `ERROR` token rows, and detecting `root` vs `subagent` role.
   - `antigravityIndex.ts` / `antigravityIndexStorage.ts`: per-file aggregate index with warm 0-body-read no-op, append-tail incremental reads (with safe single-file rescan fallback on `step_index` revision), and atomic storage.
   - `antigravityIndexWorker.ts` / `antigravityIndexClient.ts`: dedicated `worker_threads` background/foreground indexing with cancellation and progress reporting. The worker yields between file or byte batches and continues on the same manifest before saving the result. Read failures still prevent complete coverage. Achievement recalibration refreshes the local index without querying `agy` or replacing the last quota observation.
-  - `antigravityUsage.ts` / `antigravityProvider.ts`: timezone-aware projections (`today`, `last30Days`, `allTime`, `Month -> Day` in-memory slice, `sessions`, inferred and unattributed projects grouped by file identity) honoring strict pricing (`getStrictModelPricing`) and optional `customModelPricing` overrides.
+  - `antigravityUsage.ts` / `antigravityProvider.ts`: timezone-aware projections (`today`, `last30Days`, `allTime`, `Month -> Day` in-memory slice, `sessions`, inferred and unattributed projects grouped by file identity) honoring strict pricing (`getStrictModelPricing`, including `gemini-helium` with `low`/`medium`/`high`/`xhigh` effort variants at Google Standard 2026-12-18 rates alongside `api-reference-2026-12-google-v1`) and optional `customModelPricing` overrides.
 - `src/antigravityStatus.ts`: compact status-bar formatter for Antigravity usage and opt-in `agy` quota windows.
