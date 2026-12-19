@@ -3523,6 +3523,7 @@ export class UsageWebviewProvider {
     } else if (activeProvider === 'antigravity') {
       const projected = this.getAntigravityRange(
         dataset === 'sessions' ? 'sessions' : dataset === 'projects' ? 'workspaces' : 'overview',
+        'export',
       );
       payload = buildUsageExport({
         dataset,
@@ -3845,8 +3846,10 @@ export class UsageWebviewProvider {
     return this.codexView ? projectCodexRange(this.codexView, this.getTimeRangeBounds(), section, purpose) : undefined;
   }
 
-  getAntigravityRange(section: RangeSection) {
-    return this.antigravityView ? projectAntigravityRange(this.antigravityView, this.getTimeRangeBounds(), section) : undefined;
+  getAntigravityRange(section: RangeSection, purpose: 'dashboard' | 'export' = 'dashboard') {
+    return this.antigravityView
+      ? projectAntigravityRange(this.antigravityView, this.getTimeRangeBounds(), section, purpose)
+      : undefined;
   }
 
   renderSelectedRangeOverview(provider: SettingProvider): string {

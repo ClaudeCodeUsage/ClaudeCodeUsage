@@ -133,7 +133,10 @@ type AntigravityRangeReader = (
   acceptsDay: (day: string) => boolean,
   singleDay: string | null,
   section: 'overview' | 'sessions' | 'workspaces' | 'insights',
+  sessionExport?: 'all' | 'range',
 ) => AntigravityUsageRange;
+
+const MAX_ANTIGRAVITY_RECENT_SESSIONS = 1000;
 
 export interface AntigravityUsageView {
   provider: 'antigravity';
@@ -471,6 +474,62 @@ function buildHourlyRows(
   return rows;
 }
 
+function compareAntigravitySessions(
+  left: AntigravitySessionView,
+  right: AntigravitySessionView,
+): number {
+  return right.lastTimestamp - left.lastTimestamp || left.sessionKey.localeCompare(right.sessionKey);
+}
+
+function buildAntigravitySessionView(
+  file: AntigravityFileAggregate,
+  label: { key: string; name: string } | undefined,
+  dayMembership: string[],
+  scoped?: {
+    totals: AntigravityMetricTotals;
+    models: Record<string, ProviderTokenCounts>;
+  },
+): AntigravitySessionView {
+  let totals: AntigravityMetricTotals;
+  let modelUsage: Record<string, ProviderTokenCounts>;
+  if (scoped) {
+    totals = scoped.totals;
+    modelUsage = scoped.models;
+  } else {
+    totals = emptyAntigravityTotals();
+    addTotals(totals, file.total, file.turns, file.checkpoints);
+    modelUsage = file.models;
+  }
+  const session: AntigravitySessionView = {
+    ...(label ? { projectKey: label.key, projectName: label.name } : {}),
+    // The IDE and CLI can use the same conversation ID in distinct roots.
+    // Use the root-qualified pseudonym for the view and its drawer.
+    sessionKey: file.fileKey,
+    shortId: file.shortId,
+    role: file.role,
+    firstTimestamp: file.firstTimestamp,
+    lastTimestamp: file.lastTimestamp,
+    durationMs:
+      file.firstTimestamp > 0 && file.lastTimestamp >= file.firstTimestamp
+        ? file.lastTimestamp - file.firstTimestamp
+        : 0,
+    turns: totals.turns,
+    checkpoints: totals.checkpoints,
+    subagentCalls: file.subagentCalls,
+    models: Object.keys(modelUsage).sort(),
+    efforts: Object.keys(file.efforts).sort(),
+    totals,
+    cacheHitRate: cacheHitRate(totals),
+    apiEquivalent: summarizeEquivalentMap(modelUsage),
+    qualityFlags: Object.keys(file.qualityFlags).sort(),
+  };
+  Object.defineProperties(session, {
+    dayMembership: { value: dayMembership },
+    modelUsage: { value: modelUsage },
+  });
+  return session;
+}
+
 /**
  * Project an Antigravity provider snapshot into the full dashboard view in
  * `timeZone`, enforcing `today <= last30Days <= allTime` monotonicity and
@@ -495,7 +554,6 @@ export function buildAntigravityUsageView(
   const qualityFlags: Record<string, number> = Object.create(null);
   const sessions: AntigravitySessionView[] = [];
   const groups = new Map<string, ProjectAccumulator>();
-  const sessionsByFile = new Map<string, AntigravitySessionView>();
   let allRootSessions = 0;
   let allSubagentSessions = 0;
 
@@ -504,43 +562,15 @@ export function buildAntigravityUsageView(
       qualityFlags[flag] = (qualityFlags[flag] ?? 0) + count;
     }
 
-    const sessionTotals = emptyAntigravityTotals();
-    addTotals(sessionTotals, file.total, file.turns, file.checkpoints);
     if (file.role === 'root') allRootSessions += 1;
     else if (file.role === 'subagent') allSubagentSessions += 1;
 
     const slots = extractFileZoneSlots(file, timeZone);
     const label = snapshot.projectLabels?.get(file.fileKey);
     addProjectSession(groups, label, slots);
-    const session: AntigravitySessionView = {
-      ...(label ? { projectKey: label.key, projectName: label.name } : {}),
-      // The IDE and CLI can use the same conversation ID in distinct roots.
-      // Use the root-qualified pseudonym for the view and its drawer.
-      sessionKey: file.fileKey,
-      shortId: file.shortId,
-      role: file.role,
-      firstTimestamp: file.firstTimestamp,
-      lastTimestamp: file.lastTimestamp,
-      durationMs:
-        file.firstTimestamp > 0 && file.lastTimestamp >= file.firstTimestamp
-          ? file.lastTimestamp - file.firstTimestamp
-          : 0,
-      turns: file.turns,
-      checkpoints: file.checkpoints,
-      subagentCalls: file.subagentCalls,
-      models: Object.keys(file.models).sort(),
-      efforts: Object.keys(file.efforts).sort(),
-      totals: sessionTotals,
-      cacheHitRate: cacheHitRate(sessionTotals),
-      apiEquivalent: summarizeEquivalentMap(file.models),
-      qualityFlags: Object.keys(file.qualityFlags).sort(),
-    };
-    Object.defineProperties(session, {
-      dayMembership: { value: [...new Set(slots.map(({ day }) => day))] },
-      modelUsage: { value: file.models },
-    });
-    sessions.push(session);
-    sessionsByFile.set(file.fileKey, session);
+    sessions.push(
+      buildAntigravitySessionView(file, label, [...new Set(slots.map(({ day }) => day))]),
+    );
     for (const slot of slots) {
       addTotals(allTotals, slot.bucket.tokens, slot.bucket.turns, slot.bucket.checkpoints);
       mergeModelsInto(allModels, slot.bucket.models);
@@ -572,11 +602,7 @@ export function buildAntigravityUsageView(
     }
   }
 
-const MAX_ANTIGRAVITY_RECENT_SESSIONS = 1000;
-
-  sessions.sort(
-    (left, right) => right.lastTimestamp - left.lastTimestamp || left.sessionKey.localeCompare(right.sessionKey),
-  );
+  sessions.sort(compareAntigravitySessions);
 
   // Today scope
   const todayAcc = dayMap.get(snapshotDay);
@@ -688,7 +714,10 @@ const MAX_ANTIGRAVITY_RECENT_SESSIONS = 1000;
       monthly,
       partial,
     },
-    sessions: sessions.slice(0, MAX_ANTIGRAVITY_RECENT_SESSIONS),
+    sessions:
+      sessions.length > MAX_ANTIGRAVITY_RECENT_SESSIONS
+        ? sessions.slice(0, MAX_ANTIGRAVITY_RECENT_SESSIONS)
+        : sessions,
     projects: projectRows(groups),
     dailyForHeatmap,
     coverage: snapshot.index.coverage,
@@ -697,7 +726,7 @@ const MAX_ANTIGRAVITY_RECENT_SESSIONS = 1000;
     limit: snapshot.limit,
   };
   Object.defineProperty(view, 'readUsageRange', {
-    value: buildAntigravityRangeReader(snapshot, view, sessionsByFile), enumerable: false, configurable: true,
+    value: buildAntigravityRangeReader(snapshot, view), enumerable: false, configurable: true,
   });
   return view;
 }
@@ -705,9 +734,30 @@ const MAX_ANTIGRAVITY_RECENT_SESSIONS = 1000;
 function buildAntigravityRangeReader(
   snapshot: AntigravityProviderSnapshot,
   view: AntigravityUsageView,
-  sessionsByFile: ReadonlyMap<string, AntigravitySessionView>,
 ): AntigravityRangeReader {
-  return (acceptsDay, singleDay, section) => {
+  return (acceptsDay, singleDay, section, sessionExport) => {
+    if (sessionExport === 'all') {
+      // Rebuild uncapped all-time session rows on demand instead of duplicating
+      // session arrays in steady-state memory.
+      const files = Object.values(snapshot.index.files);
+      const allSessions = view.sessions.length === files.length
+        ? view.sessions
+        : files
+            .map((file) => buildAntigravitySessionView(
+              file,
+              snapshot.projectLabels?.get(file.fileKey),
+              [...new Set(extractFileZoneSlots(file, view.timeZone).map(({ day }) => day))],
+            ))
+            .sort(compareAntigravitySessions);
+      return {
+        scope: view.allTime,
+        daily: view.dailyForHeatmap,
+        hourly: [],
+        projects: [],
+        sessions: allSessions,
+        partial: view.allTime.partial,
+      };
+    }
     let partial = !view.coverage.complete;
     const days = new Map<string, DayAccumulator>();
     const totals = emptyAntigravityTotals();
@@ -743,22 +793,15 @@ function buildAntigravityRangeReader(
         }
       }
       if (section === 'workspaces') addProjectSession(groups, snapshot.projectLabels?.get(file.fileKey), slots);
-      const session = sessionsByFile.get(file.fileKey);
-      if (section === 'sessions' && session) {
-        const scoped: AntigravitySessionView = {
-          ...session,
-          turns: sessionTotals.turns,
-          checkpoints: sessionTotals.checkpoints,
-          totals: sessionTotals,
-          models: Object.keys(sessionModels).sort(),
-          apiEquivalent: summarizeEquivalentMap(sessionModels),
-          cacheHitRate: cacheHitRate(sessionTotals),
-        };
-        Object.defineProperties(scoped, {
-          dayMembership: { value: [...new Set(slots.map(({ day }) => day))] },
-          modelUsage: { value: sessionModels },
-        });
-        sessions.push(scoped);
+      if (section === 'sessions') {
+        sessions.push(
+          buildAntigravitySessionView(
+            file,
+            snapshot.projectLabels?.get(file.fileKey),
+            [...new Set(slots.map(({ day }) => day))],
+            { totals: sessionTotals, models: sessionModels },
+          ),
+        );
       }
     }
     const apiEquivalent = summarizeEquivalentMap(models);
@@ -768,12 +811,11 @@ function buildAntigravityRangeReader(
     const scope: AntigravityScopeView = {
       ...counts, totals, models: buildModelRows(models), apiEquivalent, cacheHitRate: cacheHitRate(totals), partial,
     };
+    sessions.sort(compareAntigravitySessions);
     return {
       scope, daily, hourly: singleDay ? buildHourlyRows(days.get(singleDay)?.hours ?? new Map()) : [],
       projects: projectRows(groups),
-      sessions: sessions
-        .sort((a, b) => b.lastTimestamp - a.lastTimestamp || a.sessionKey.localeCompare(b.sessionKey))
-        .slice(0, 1000),
+      sessions: sessionExport === 'range' ? sessions : sessions.slice(0, MAX_ANTIGRAVITY_RECENT_SESSIONS),
       partial,
     };
   };

@@ -152,3 +152,88 @@ test('buildUsageExport compare dataset includes aggregated total row', () => {
   }
   assert.equal(total[headers.indexOf('partial')], 'true');
 });
+
+test('buildUsageExport preserves approved Codex colon and plus model aliases only for Codex while blocking paths, URLs, UUIDs, and free text', () => {
+  const mixedModels = [
+    'gateway/team:model',
+    'gpt-5.4+codex',
+    'provider/team:gpt-5.4+2026',
+    '/srv/private/model',
+    'C:/Users/test/model',
+    'C:model',
+    'https://example.com/model',
+    'https:model',
+    'file:secret/path',
+    'ssh:host/model',
+    'vscode-remote:ssh/host',
+    '550e8400-e29b-41d4-a716-446655440000',
+    'gateway/550e8400-e29b-41d4-a716-446655440000',
+    'a'.repeat(64),
+    'gateway/' + 'b'.repeat(64),
+    'My free text (not a model)',
+    'gateway/../secret',
+    'toString',
+  ];
+
+  for (const format of ['csv', 'json'] as const) {
+    const codexExport = buildUsageExport({
+      dataset: 'sessions',
+      format,
+      provider: 'codex',
+      range: '7d',
+      timeZone: 'UTC',
+      now: Date.UTC(2026, 6, 20, 12),
+      sessionRows: [
+        {
+          provider: 'codex',
+          projectName: 'atlas',
+          models: mixedModels,
+          lastActiveIso: '2026-07-20T10:00:00.000Z',
+          durationMs: 60_000,
+          estimatedUsd: 1.5,
+          totalTokens: 10_000,
+          cacheHitRatePct: 50,
+        },
+      ],
+    });
+    const expected = 'gateway/team:model; gpt-5.4+codex; provider/team:gpt-5.4+2026';
+    if (format === 'json') {
+      const parsed = JSON.parse(codexExport.content) as { rows: Array<{ models: string }> };
+      assert.equal(parsed.rows[0].models, expected);
+    } else {
+      const lines = codexExport.content.trimEnd().split('\n');
+      const headers = lines[0].split(',');
+      const cells = lines[1].split(',');
+      assert.equal(cells[headers.indexOf('models')], expected);
+    }
+    assert.doesNotMatch(
+      codexExport.content,
+      /\/srv\/private|C:\/Users|C:model|https:|file:|ssh:|vscode-remote:|550e8400|free text|\.\.|toString/,
+    );
+  }
+
+  for (const otherProvider of ['claude', 'antigravity'] as const) {
+    const exported = buildUsageExport({
+      dataset: 'sessions',
+      format: 'json',
+      provider: otherProvider,
+      range: '7d',
+      timeZone: 'UTC',
+      now: Date.UTC(2026, 6, 20, 12),
+      sessionRows: [
+        {
+          provider: otherProvider,
+          projectName: 'atlas',
+          models: ['vendor/safe-model', 'gateway/team:model', 'gpt-5.4+codex'],
+          lastActiveIso: '2026-07-20T10:00:00.000Z',
+          durationMs: 60_000,
+          estimatedUsd: 1.5,
+          totalTokens: 10_000,
+          cacheHitRatePct: 50,
+        },
+      ],
+    });
+    const parsed = JSON.parse(exported.content) as { rows: Array<{ models: string }> };
+    assert.equal(parsed.rows[0].models, 'vendor/safe-model', otherProvider);
+  }
+});

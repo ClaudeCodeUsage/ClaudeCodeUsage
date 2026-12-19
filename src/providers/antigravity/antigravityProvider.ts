@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { isAntigravityAvailable, resolveAntigravityRoots } from './antigravityDiscovery';
 import {
+  AntigravityFileAggregate,
   AntigravityIndexProgress,
   AntigravityIndexV1,
+  AntigravityTimeBucket,
   createEmptyAntigravityIndex,
 } from './antigravityIndex';
 import {
@@ -17,7 +19,7 @@ import {
 import { safeAntigravityIndexErrorCode } from './antigravityWorkerProtocol';
 import { readAntigravityProjects, resolveAntigravityProjects } from './antigravityProjects';
 import type { AntigravityProjectCatalog } from './antigravityProjectMatch';
-import { ProviderLimitSnapshot } from '../providerTypes';
+import { ProviderLimitSnapshot, ProviderTokenCounts } from '../providerTypes';
 
 export interface AntigravityProviderOptions {
   enabled: boolean;
@@ -88,32 +90,122 @@ interface AntigravityRefreshOptions {
   quotaSharing?: AntigravityQuotaSharingHooks;
 }
 
+function sameProviderTokens(a: ProviderTokenCounts, b: ProviderTokenCounts): boolean {
+  return (
+    a.inputTotal === b.inputTotal &&
+    (a.cachedInput ?? 0) === (b.cachedInput ?? 0) &&
+    a.outputTotal === b.outputTotal &&
+    (a.reasoningOutput ?? 0) === (b.reasoningOutput ?? 0) &&
+    a.sourceTotal === b.sourceTotal
+  );
+}
+
+function sameTokenMap(
+  a: Record<string, ProviderTokenCounts>,
+  b: Record<string, ProviderTokenCounts>,
+): boolean {
+  if (a === b) return true;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !sameProviderTokens(a[key], b[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameTimeBucket(a: AntigravityTimeBucket, b: AntigravityTimeBucket): boolean {
+  if (a === b) return true;
+  return (
+    a.turns === b.turns &&
+    a.checkpoints === b.checkpoints &&
+    sameProviderTokens(a.tokens, b.tokens) &&
+    sameTokenMap(a.models, b.models)
+  );
+}
+
+function sameBucketMap(
+  a: Record<string, AntigravityTimeBucket> | undefined,
+  b: Record<string, AntigravityTimeBucket> | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !sameTimeBucket(a[key], b[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameNumberMap(a: Record<string, number>, b: Record<string, number>): boolean {
+  if (a === b) return true;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || a[key] !== b[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameAntigravityFileAggregate(
+  a: AntigravityFileAggregate,
+  b: AntigravityFileAggregate,
+): boolean {
+  if (a === b) return true;
+  return (
+    a.fileKey === b.fileKey &&
+    a.sessionKey === b.sessionKey &&
+    a.shortId === b.shortId &&
+    a.role === b.role &&
+    a.size === b.size &&
+    a.mtimeMs === b.mtimeMs &&
+    a.ino === b.ino &&
+    a.byteOffset === b.byteOffset &&
+    a.maxStepIndex === b.maxStepIndex &&
+    a.seenStepCount === b.seenStepCount &&
+    a.hadTruncation === b.hadTruncation &&
+    a.firstTimestamp === b.firstTimestamp &&
+    a.lastTimestamp === b.lastTimestamp &&
+    a.turns === b.turns &&
+    a.checkpoints === b.checkpoints &&
+    a.subagentCalls === b.subagentCalls &&
+    a.projectKey === b.projectKey &&
+    a.projectCatalogRevision === b.projectCatalogRevision &&
+    sameProviderTokens(a.total, b.total) &&
+    sameTokenMap(a.models, b.models) &&
+    sameTokenMap(a.efforts, b.efforts) &&
+    sameBucketMap(a.utcHours, b.utcHours) &&
+    sameBucketMap(a.utcDays, b.utcDays) &&
+    sameNumberMap(a.qualityFlags, b.qualityFlags)
+  );
+}
+
 function sameAntigravityIndex(a: AntigravityIndexV1, b: AntigravityIndexV1): boolean {
   if (a === b) return true;
   if (
+    a.schemaVersion !== b.schemaVersion ||
     a.salt !== b.salt ||
     a.coverage.totalFiles !== b.coverage.totalFiles ||
     a.coverage.complete !== b.coverage.complete ||
     a.coverage.failedFiles !== b.coverage.failedFiles ||
-    a.coverage.indexedFiles !== b.coverage.indexedFiles
+    a.coverage.indexedFiles !== b.coverage.indexedFiles ||
+    a.coverage.totalBytes !== b.coverage.totalBytes ||
+    a.coverage.indexedBytes !== b.coverage.indexedBytes
   ) {
     return false;
   }
   const aKeys = Object.keys(a.files);
-  const bKeys = Object.keys(b.files);
-  if (aKeys.length !== bKeys.length) return false;
+  if (aKeys.length !== Object.keys(b.files).length) return false;
   for (const key of aKeys) {
-    const af = a.files[key];
-    const bf = b.files[key];
     if (
-      !bf ||
-      af.size !== bf.size ||
-      af.mtimeMs !== bf.mtimeMs ||
-      af.total.inputTotal !== bf.total.inputTotal ||
-      af.total.outputTotal !== bf.total.outputTotal ||
-      af.total.cachedInput !== bf.total.cachedInput ||
-      af.projectKey !== bf.projectKey ||
-      af.projectCatalogRevision !== bf.projectCatalogRevision
+      !Object.prototype.hasOwnProperty.call(b.files, key) ||
+      !sameAntigravityFileAggregate(a.files[key], b.files[key])
     ) {
       return false;
     }
@@ -162,6 +254,7 @@ export class AntigravityProvider {
     const loaded = await loadAntigravityIndex(this.options.indexPath);
     if (!loaded || loaded.salt !== this.options.salt) return null;
     const catalog = await this.projectCatalog();
+    this.lastProjectCatalogRevision = catalog?.revision;
     const snapshot: AntigravityProviderSnapshot = {
       provider: 'antigravity',
       index: loaded,
@@ -178,7 +271,7 @@ export class AntigravityProvider {
     if (options.localOnly) return;
     const quotaEnabled = options.quotaEnabled ?? this.options.quotaEnabled ?? false;
     if (!quotaEnabled) {
-      this.lastLimits = [];
+      if (this.lastLimits.length > 0) this.lastLimits = [];
       this.lastPrimaryLimit = null;
       this.lastQuotaErrorCode = undefined;
       return;
@@ -192,8 +285,12 @@ export class AntigravityProvider {
     const applyResult = (quotaResult: AntigravitySharedQuotaResult | null): void => {
       if (!quotaResult) return;
       if (quotaResult.limits.length > 0) {
-        this.lastLimits = quotaResult.limits;
-        this.lastPrimaryLimit = quotaResult.primary;
+        if (!isDeepStrictEqual(this.lastLimits, quotaResult.limits)) {
+          this.lastLimits = quotaResult.limits;
+        }
+        if (!isDeepStrictEqual(this.lastPrimaryLimit, quotaResult.primary)) {
+          this.lastPrimaryLimit = quotaResult.primary;
+        }
         this.lastQuotaErrorCode = quotaResult.errorCode;
       } else if (quotaResult.errorCode) {
         this.lastQuotaErrorCode = quotaResult.errorCode;
@@ -250,17 +347,25 @@ export class AntigravityProvider {
     if (!loaded || loaded.salt !== this.options.salt || !loaded.coverage.complete) return null;
     // JSON storage drops undefined fields and the Worker clone can change
     // dictionary prototypes. Compare one persisted contribution at a time.
-    if (expectedIndex && (!isDeepStrictEqual(loaded.coverage, expectedIndex.coverage) ||
-      Object.keys(loaded.files).length !== Object.keys(expectedIndex.files).length ||
-      Object.keys(loaded.files).some(key =>
-        JSON.stringify(loaded.files[key]) !== JSON.stringify(expectedIndex.files[key])))) return null;
+    if (expectedIndex && !sameAntigravityIndex(loaded, expectedIndex)) return null;
     const catalog = await this.projectCatalog();
     if (Object.values(loaded.files).some(file => file.projectCatalogRevision !== catalog?.revision)) return null;
     await this.resolveQuota(options);
+    const catalogRevision = catalog?.revision;
+    const canReuseSnapshot = Boolean(
+      this.lastSnapshot &&
+      sameAntigravityIndex(this.lastSnapshot.index, loaded),
+    );
+    const stableIndex = expectedIndex ?? (canReuseSnapshot ? this.lastSnapshot!.index : loaded);
+    const projectLabels =
+      canReuseSnapshot && catalogRevision === this.lastProjectCatalogRevision
+        ? this.lastSnapshot!.projectLabels
+        : resolveAntigravityProjects(stableIndex, catalog);
+    this.lastProjectCatalogRevision = catalogRevision;
     const snapshot: AntigravityProviderSnapshot = {
       provider: 'antigravity',
-      index: expectedIndex ?? loaded,
-      projectLabels: resolveAntigravityProjects(loaded, catalog),
+      index: stableIndex,
+      projectLabels,
       limits: this.lastLimits,
       limit: this.lastPrimaryLimit,
       ...(this.lastQuotaErrorCode ? { quotaErrorCode: this.lastQuotaErrorCode } : {}),
