@@ -340,7 +340,13 @@
 
       /* ⚙ Settings tab */
       .settings-panel { max-width: 780px; }
-      .settings-toolbar { margin: 4px 0 14px; }
+      .settings-toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        margin: 4px 0 12px;
+      }
       .settings-group { margin-bottom: 18px; }
       .settings-group h3 {
         margin: 0 0 8px;

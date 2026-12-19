@@ -402,3 +402,42 @@ test('missing Codex unique thread aggregate never falls back to summing daily th
   assert.equal(profile.providers[0].sessions, null);
   assert.equal(profile.totalSessions, null);
 });
+
+test('GitHub banner avoids duplicating longestStreak when totalSessions is unavailable', () => {
+  const input = {
+    ...richInput(),
+    claudeSupplement: { projects: 58, branches: 60 },
+  };
+  const review = buildAnnualReview(input);
+  const profile = buildAnnualProfile(input, review)!;
+  assert.equal(profile.totalSessions, null);
+  assert.equal(profile.longestStreak, 2);
+
+  const previous = I18n.getCurrentLanguage();
+  try {
+    I18n.setLanguage('en');
+    const copy = I18n.annualReview;
+
+    // With showEstimate enabled, the 2x2 grid falls back to Daily avg and keeps streak once in the workflow footer.
+    const withEst = renderAnnualShowcaseCard(
+      profile,
+      copy,
+      { ...defaultAnnualCardOptions('aurora'), layout: 'github', showEstimate: true, showRecords: true },
+      'en'
+    );
+    assert.match(withEst, /Daily avg/);
+    assert.equal((withEst.match(/2d streak/gi) ?? []).length, 1);
+
+    // Without showEstimate, the 2x2 grid shows streak once and omits the duplicate streak in the workflow footer.
+    const noEst = renderAnnualShowcaseCard(
+      profile,
+      copy,
+      { ...defaultAnnualCardOptions('aurora'), layout: 'github', showEstimate: false, showRecords: true },
+      'en'
+    );
+    assert.equal((noEst.match(/2d streak/gi) ?? []).length, 0);
+    assert.match(noEst, />2d<\/text>/);
+  } finally {
+    I18n.setLanguage(previous);
+  }
+});

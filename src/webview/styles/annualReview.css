@@ -55,6 +55,10 @@
   min-height: clamp(16rem, 43vh, 23rem);
   padding-block: 14px;
 }
+.annual-stories section[data-annual-chapter="preview"] {
+  justify-content: flex-start;
+  padding-block: 6px 10px;
+}
 #annual-review h3 { font-size: 1.18rem; line-height: 1.35; margin: 4px 0; }
 #annual-review h4 { margin: 14px 0 0; font-size: 1rem; }
 .annual-number, .annual-months { display: block; line-height: 1.15; letter-spacing: -.025em; }
@@ -263,6 +267,7 @@
     margin-bottom: calc(-1 * var(--annual-padding));
     padding-bottom: var(--annual-padding);
     background: var(--vscode-editor-background);
+    box-shadow: 0 -10px 18px -12px var(--vscode-widget-shadow);
     z-index: 1;
   }
 }

@@ -1062,13 +1062,23 @@ function renderGitHubBanner(
   const peakLabel = profile.peakDay
     ? `${formatAnnualTokens(profile.peakDay.tokens)} · ${formatPeakDayShort(profile.peakDay.day, locale)}`
     : `${profile.activeMonths}/12`;
+  const hasTotalSessions = profile.totalSessions !== null && profile.totalSessions > 0;
+  const r2LeftUsesDailyAvg = options.showRecords && !hasTotalSessions && showEst;
+  const r2LeftShowsStreak = options.showRecords && !hasTotalSessions && !showEst;
+  const r2RightShowsStreak = !options.showRecords || !profile.peakDay;
   const r2LeftVal = options.showRecords
-    ? (profile.totalSessions !== null && profile.totalSessions > 0
-      ? formatExactCount(profile.totalSessions, locale)
-      : `${profile.longestStreak}d`)
+    ? (hasTotalSessions
+      ? formatExactCount(profile.totalSessions!, locale)
+      : r2LeftUsesDailyAvg
+        ? formatAnnualTokens(profile.avgTokensPerActiveDay)
+        : `${profile.longestStreak}d`)
     : `${profile.activeMonths}/12`;
   const r2LeftLabel = options.showRecords
-    ? (profile.totalSessions !== null && profile.totalSessions > 0 ? copy.sessionsLabel : capitalizeFirst(copy.bestStreak))
+    ? (hasTotalSessions
+      ? copy.sessionsLabel
+      : r2LeftUsesDailyAvg
+        ? copy.dailyAvg
+        : capitalizeFirst(copy.bestStreak))
     : copy.activeMonths;
   const r2RightVal = options.showRecords
     ? (profile.peakDay ? peakLabel : `${profile.longestStreak}d`)
@@ -1132,7 +1142,7 @@ function renderGitHubBanner(
       if (profile.codexSubagentShare !== null) {
         subParts.push(`${copy.subagentShare} ${Math.round(profile.codexSubagentShare * 100)}%`);
       }
-      if (profile.longestStreak >= 2 && options.showRecords) {
+      if (profile.longestStreak >= 2 && options.showRecords && !r2LeftShowsStreak && !r2RightShowsStreak) {
         subParts.push(`${profile.longestStreak}d ${copy.bestStreak}`);
       }
       if (subParts.length) {
