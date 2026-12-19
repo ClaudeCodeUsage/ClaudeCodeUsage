@@ -130,6 +130,9 @@ export function renderSettingsPanel(this: WebviewHost, provider: SettingProvider
       }
       html += '</div>';
     }
+    const rateCopy = I18n.annualReview;
+    html += '<footer class="ccu-dashboard-footer ccu-settings-footer"><span>' + esc(rateCopy.ratePrompt) + '</span> ' +
+      '<button type="button" class="ccu-footer-link" data-action="openExtensionRate">' + esc(rateCopy.rateLink) + '</button></footer>';
     html += '</div>';
     return html;
   }

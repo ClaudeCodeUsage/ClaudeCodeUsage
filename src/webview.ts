@@ -1984,9 +1984,20 @@ export class UsageWebviewProvider {
         case 'snoozeAdvice':
           await this.handleAdviceSnoozeMessage(message as Record<string, unknown>);
           break;
-        case 'clearAdviceLocalData':
+        case 'clearAdviceLocalData': {
+          const confirmLabel = I18n.t.popup.adviceEffectiveness.clearLocalData;
+          const choice = await vscode.window.showWarningMessage(
+            I18n.t.popup.adviceEffectiveness.clearLocalDataConfirm,
+            { modal: true },
+            confirmLabel,
+          );
+          if (choice !== confirmLabel) {
+            this.postAdviceMessage({ command: 'adviceClearResult', ok: false, cancelled: true });
+            break;
+          }
           await this.handleClearAdviceLocalDataMessage();
           break;
+        }
         case 'annualReviewOpen':
           if (message.documentId === this.dashboardDocumentId && this.panel?.visible &&
               this.annualClientReady && !this.annualReview) {
@@ -3229,7 +3240,7 @@ export class UsageWebviewProvider {
     this.antigravityView = antigravityView;
     if (prevIndex && (!snapshot || !providerAvailability.antigravity ||
         prevIndex.salt !== snapshot.index.salt || (this.antigravitySnapshot?.projectLabels && !snapshot.projectLabels))) {
-      this.clearProjectHistory();
+      this.clearProjectChartRuntime(true, 'antigravity');
     }
     this.antigravitySnapshot = snapshot;
     this.antigravityLoading = providerAvailability.antigravityLoading ?? false;

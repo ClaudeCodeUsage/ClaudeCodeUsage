@@ -313,7 +313,7 @@ export function renderTodayData(this: WebviewHost, provider: SettingProvider = '
           this.escapeHtml(achievementCopyFor(I18n.getCurrentLanguage()).codexPaginatedNote) + ' · ' +
           I18n.formatNumber(paginatedGroups) + '</p>'
         : '';
-      const coverage = '<details class="model-item"><summary>' + this.escapeHtml(copy.coverage) +
+      const coverage = '<details class="model-item" data-persist="overview:codex:coverage"><summary>' + this.escapeHtml(copy.coverage) +
         ' · ' + this.escapeHtml(copy.quality) + '</summary><p class="model-details">' +
         this.escapeHtml(copy.indexedLogEntries) + ': ' + I18n.formatNumber(view.coverage.indexedFiles) + '/' +
         I18n.formatNumber(view.coverage.totalFiles) + ' · ' + this.escapeHtml(copy.indexedStorage) + ': ' +
@@ -1056,6 +1056,7 @@ export function renderUsageData(this: WebviewHost,
         title: string,
         rows: Array<{ key: string; totals: CodexMetricTotals }>,
         showEquivalentPrice: boolean,
+        drillKind: 'model' | 'effort' = 'model',
       ): string => {
         if (rows.length === 0) {
           return '';
@@ -1076,7 +1077,9 @@ export function renderUsageData(this: WebviewHost,
             headline = '<span class="model-metric">' + I18n.formatNumber(row.totals.fresh) + ' ' +
               this.escapeHtml(copy.fresh) + '</span>';
           }
-          return '<details class="model-item"' + (index === 0 ? ' open' : '') + '><summary class="model-header">' +
+          return '<details class="model-item"' +
+            (index === 0 ? ' open' : ' data-persist="overview:codex:' + drillKind + ':' + this.escapeHtml(row.key) + '"') +
+            '><summary class="model-header">' +
             '<span class="model-name">' + this.escapeHtml(row.key) + '</span>' + headline + '</summary>' +
             '<div class="model-details model-details-stacked">' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.processed) + '</span><strong>' +
@@ -1087,7 +1090,7 @@ export function renderUsageData(this: WebviewHost,
             I18n.formatNumber(row.totals.output) + '</strong></span>' +
             '<span><span class="model-stat-label">' + this.escapeHtml(copy.reasoning) + '</span><strong>' +
             I18n.formatNumber(row.totals.reasoning) + '</strong></span></div>' +
-            '<div class="model-actions">' + renderSessionDrilldownButton(this, 'model', row.key, row.key) + '</div></details>';
+            '<div class="model-actions">' + renderSessionDrilldownButton(this, drillKind, row.key, row.key) + '</div></details>';
         }).join('') + '</div></div>';
       };
       return '<div class="usage-summary">' +
@@ -1105,7 +1108,7 @@ export function renderUsageData(this: WebviewHost,
         metric(copy.output, scope.total.output) +
         metric(copy.reasoning, scope.total.reasoning) +
         '</div>' + compositionHtml + '</div>' +
-        dimension(copy.models, scope.models, true) + dimension(copy.efforts, scope.efforts, false);
+        dimension(copy.models, scope.models, true, 'model') + dimension(copy.efforts, scope.efforts, false, 'effort');
     }
     if (!data) {
       return '<div class="no-data"><p>' + I18n.t.popup.noDataMessage + '</p></div>';
@@ -1306,10 +1309,12 @@ export function renderUsageData(this: WebviewHost,
 
         // <details open> on index 0 only; subsequent models collapse so the
         // user only sees N model rows by default.
-        const openAttr = index === 0 ? ' open' : '';
+        const openOrPersistAttr = index === 0
+          ? ' open'
+          : ' data-persist="overview:claude:model:' + this.escapeHtml(model) + '"';
         html +=
           '<details class="model-item"' +
-          openAttr +
+          openOrPersistAttr +
           '>' +
           '<summary class="model-header">' +
           '<span class="model-name">' +
@@ -1666,10 +1671,9 @@ export function renderAllTimeData(this: WebviewHost, provider: SettingProvider =
             '<div class="loading-indicator">' + this.escapeHtml(I18n.t.statusBar.loading) + '</div>' +
             '</div></td></tr>';
           }).join('') + '</tbody></table></div></div>';
-      const showSharing = !this.providerAvailability.claude &&
+      const showSharing = !this.canShowCompare() &&
         (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested);
-      const sharingWorkspace = !showSharing ? '' : this.setting<boolean>('enableAchievements', true)
-        ? this.renderSharingWorkspace() : annualReviewButton(I18n.annualReview);
+      const sharingWorkspace = showSharing ? this.renderSharingWorkspace() : '';
       return this.renderUsageData(null, provider, view.allTime) +
         this.renderWeeklyValuePanel(provider) + breakdown + sharingWorkspace;
     }
@@ -1679,10 +1683,10 @@ export function renderAllTimeData(this: WebviewHost, provider: SettingProvider =
 
     const allTimeSummary = this.renderUsageData(this.allTimeData, provider);
 
-    // With both providers available, sharing has one home in Compare. A
-    // Claude-only installation receives the exact same workspace here.
+    // With multiple providers available, sharing has one home in Compare. A
+    // single-provider installation receives the exact same workspace here.
     const sharingWorkspace =
-      !this.providerAvailability.codexData &&
+      !this.canShowCompare() &&
       (this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested)
         ? this.renderSharingWorkspace()
         : '';
@@ -1943,7 +1947,7 @@ export function renderWeeklyValuePanel(this: WebviewHost, provider: SettingProvi
       '<td class="number-cell">' + this.formatPercent(point.pricingCoverage) + '</td></tr>',
     ).join('');
     return header + chart +
-      '<details class="weekly-value-details"><summary>' + this.escapeHtml(copy.periodDetails) +
+      '<details class="weekly-value-details" data-persist="overview:weekly-value:' + provider + '"><summary>' + this.escapeHtml(copy.periodDetails) +
       '</summary><div class="daily-table-container" tabindex="0"><table class="daily-table"><thead><tr>' +
       '<th>' + this.escapeHtml(copy.period) + '</th><th>' + this.escapeHtml(copy.usedValue) + '</th>' +
       '<th>' + this.escapeHtml(copy.utilization) + '</th><th>' + this.escapeHtml(copy.fullValue) + '</th>' +

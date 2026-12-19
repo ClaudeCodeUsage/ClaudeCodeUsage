@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -70,4 +70,17 @@ test('issue templates cover all three providers and current v2.6 surfaces', () =
   assert.match(bug, /Sidebar Companion/);
   assert.match(bug, /Custom model pricing/);
   assert.match(feature, /id: surface/);
+});
+
+test('webview client code never calls blocked browser modal dialogs (confirm/alert/prompt)', () => {
+  const clientDirUrl = new URL('src/webview/client/', root);
+  for (const name of readdirSync(fileURLToPath(clientDirUrl))) {
+    if (!/\.(js|ts)$/.test(name)) continue;
+    const text = readFileSync(fileURLToPath(new URL(name, clientDirUrl)), 'utf8');
+    assert.doesNotMatch(
+      text,
+      /\b(?:window|globalThis)\.(?:confirm|alert|prompt)\s*\(/,
+      `${name} must use native VS Code host dialogs instead of browser confirm/alert/prompt`,
+    );
+  }
 });

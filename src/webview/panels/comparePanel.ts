@@ -186,7 +186,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '<button id="combinedHeatmapCopy" class="btn-secondary btn-small" data-action="copyCombinedHeatmapMarkdown"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.copyMarkdown) + '</button>' +
       '<button class="btn-secondary btn-small" data-action="resetCombinedHeatmapPreferences">' + this.escapeHtml(copy.resetSharing) + '</button></div>' +
       '</div></div>' +
-      '<details class="combined-output-panel"><summary>' + this.escapeHtml(copy.markdownLabel) + '</summary>' +
+      '<details class="combined-output-panel" data-persist="sharing:combined:markdown"><summary>' + this.escapeHtml(copy.markdownLabel) + '</summary>' +
       '<textarea id="combinedHeatmapMarkdown" class="combined-markdown" rows="2" readonly aria-label="' + this.escapeHtml(copy.markdownLabel) + '">' + this.escapeHtml(artifact.markdown) + '</textarea>' +
       '</details></section>' : this.renderSharingPresentationPlaceholder(
         'combinedHeatmap',

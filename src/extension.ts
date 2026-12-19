@@ -40,6 +40,7 @@ import { StatusBarManager } from './statusBar';
 import { CompanionViewProvider, type CompanionSnapshot, type CompanionProviderId, type CompanionProviderSnapshot } from './companionView';
 import { enabledNativeProviders, nativeUsageSummaries } from './nativeUsageSummary';
 import { UsageWebviewProvider } from './webview';
+import { localDataUiCopy } from './webview/sharingCopy';
 import { AchievementCalibrationSingleFlight, AchievementCalibrationResult, AchievementCalibrationCommitResult, shouldFetchQuotaForRefresh } from './achievementCalibration';
 import { codexAchievementHistoryEvidence } from './achievementHistoryDates';
 import { achievementCopyFor, achievementRecordStatusCopyFor, artifactLocale, ACHIEVEMENT_RECORD_INVENTORY_COPY, I18n } from './i18n';
@@ -1279,9 +1280,30 @@ export class ClaudeCodeUsageExtension {
       vscode.commands.registerCommand('claudeCodeUsage.previewWhatsNew', () => {
         this.previewWhatsNew();
       }),
-      vscode.commands.registerCommand('claudeCodeUsage.manageLocalData', () => {
-        this.webviewProvider.show('settings');
-        queueMicrotask(() => this.webviewProvider.requestLocalDataInventoryRefresh());
+      vscode.commands.registerCommand('claudeCodeUsage.manageLocalData', async () => {
+        const copy = localDataUiCopy(I18n.getLocale());
+        const picked = await vscode.window.showQuickPick<
+          vscode.QuickPickItem & { action: LocalDataAction }
+        >([
+          { label: copy.rebuildClaudeIndex, action: 'rebuild-claude-index' },
+          { label: copy.rebuildIndex, action: 'rebuild-codex-index' },
+          { label: copy.rebuildAntigravityIndex, action: 'rebuild-antigravity-index' },
+          { label: copy.clearQuota, action: 'clear-quota-history' },
+          { label: copy.clearAdvice, action: 'clear-advice-data' },
+          { label: copy.resetUi, action: 'reset-ui-state' },
+          { label: copy.resetSharing, action: 'reset-sharing-preferences' },
+          { label: copy.clearByok, action: 'clear-byok-secret' },
+          { label: copy.clearAll, action: 'clear-all-derived-data' },
+        ], {
+          title: copy.title,
+          placeHolder: copy.intro,
+        });
+        if (!picked) return;
+        if (picked.action === 'clear-quota-history') {
+          await this.clearQuotaHistoryFromCommandPalette();
+          return;
+        }
+        await this.runLocalDataActionInteractive(picked.action);
       }),
       vscode.commands.registerCommand('claudeCodeUsage.rebuildClaudeIndex', () => {
         void this.runLocalDataActionInteractive('rebuild-claude-index');
