@@ -72,11 +72,40 @@ test('antigravityAchievementFamily strips effort/tiered suffixes cleanly', () =>
   assert.equal(antigravityAchievementFamily('gemini-4-hydrogen-tiered-high'), 'gemini-flash');
   assert.equal(antigravityAchievementFamily('gemini-2.5-flash'), 'gemini-flash');
   assert.equal(antigravityAchievementFamily('checkpoint'), null);
+
+  // Exact Helium maps to the Hydrogen (gemini-flash) family after standard prefix/suffix stripping.
+  for (const helium of [
+    'gemini-helium',
+    'google/gemini-helium',
+    'antigravity/gemini-helium',
+    'gemini-helium-low',
+    'gemini-helium-medium',
+    'gemini-helium-high',
+    'gemini-helium-xhigh',
+    'gemini-helium-max',
+    'gemini-helium-tiered',
+    'gemini-helium-tiered-high',
+    'google/gemini-helium-tiered-xhigh',
+    ' GEMINI-HELIUM ',
+  ]) {
+    assert.equal(antigravityAchievementFamily(helium), 'gemini-flash', helium);
+  }
+  for (const nonExact of [
+    'gemini-helium-custom',
+    'gemini-helium-preview',
+    'gemini-helium-2',
+    'gemini-helium_v2',
+    'gemini-4-helium',
+    'proxy/gemini-helium',
+    'google/google/gemini-helium',
+  ]) {
+    assert.equal(antigravityAchievementFamily(nonExact), null, nonExact);
+  }
 });
 
 test('Google achievement pricebook stays isolated and scopes normalize Antigravity effort suffixes', () => {
   const google = getAchievementMoneyPricebook('google');
-  assert.equal(google.version, 'api-reference-2026-11-google-v1');
+  assert.equal(google.version, 'api-reference-2026-12-google-v1');
   assert.equal(google.prices['claude-opus-5-5'], undefined);
   assert.equal(google.prices['gpt-6.1-sol'], undefined);
 
@@ -99,12 +128,40 @@ test('Google achievement pricebook stays isolated and scopes normalize Antigravi
     asOfDay: '2026-10-20',
     backend: 'google',
   });
-  assert.equal(scopes.pricebookVersion, 'api-reference-2026-11-google-v1');
+  assert.equal(scopes.pricebookVersion, 'api-reference-2026-12-google-v1');
   // f1: 10M*$3 + 1M*$15 = $45; f2: 20M*$1.5 + 2M*$7.5 = $45 => $90 cumulative, $45 week, $45 session
   assert.equal(scopes.cumulative?.microUsd, 90_000_000);
   assert.equal(scopes.maxSessionTask, 45_000_000);
   assert.equal(scopes.completedRollingSevenDayPeak, 45_000_000);
   assert.equal(scopes.coverage.cumulative.status, 'complete');
+
+  // Helium real suffixes (effort, tiered, google/ prefix) price identically while unknown variants stay unpriced.
+  const heliumIndex = agIndex([
+    agFile('h1', '2026-12-18T10', {
+      'gemini-helium-xhigh': { input: 2_000_000, cached: 1_000_000, output: 1_000_000 },
+      'gemini-helium-tiered-high': { input: 2_000_000, cached: 1_000_000, output: 1_000_000 },
+    }),
+    agFile('h2', '2026-12-19T10', {
+      'google/gemini-helium-medium': { input: 2_000_000, cached: 1_000_000, output: 1_000_000 },
+      'gemini-helium-preview-high': { input: 1_000_000, cached: 0, output: 500_000 },
+    }),
+  ]);
+  const heliumScopes = antigravityAchievementMoneyScopes({
+    index: heliumIndex,
+    complete: true,
+    timeZone: 'UTC',
+    asOfDay: '2026-12-25',
+    backend: 'google',
+  });
+  assert.equal(heliumScopes.pricebookVersion, 'api-reference-2026-12-google-v1');
+  // Each priced Helium bucket = 1M*$1.50 + 1M*$0.075 + 1M*$7.50 = $9.075
+  // h1 = $18.15, h2 = $9.075 (preview stays unpriced) => cumulative $27.225, maxSession $18.15, week $27.225
+  assert.equal(heliumScopes.cumulative?.microUsd, 27_225_000);
+  assert.equal(heliumScopes.cumulative?.pricedTokens, 9_000_000);
+  assert.equal(heliumScopes.cumulative?.unpricedTokens, 1_500_000);
+  assert.equal(heliumScopes.coverage.cumulative.status, 'partial');
+  assert.equal(heliumScopes.maxSessionTask, 18_150_000);
+  assert.equal(heliumScopes.completedRollingSevenDayPeak, 27_225_000);
 });
 
 test('calendar, dual/tri-provider days, rainbow eligibility and history dates integrate Antigravity', () => {

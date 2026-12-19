@@ -14,7 +14,7 @@ const dashboardOnly: Record<AchievementMoneyBackend, string[]> = {
     'gpt-5.3-codex', 'gpt-5.2-codex', 'gpt-5.2', 'gpt-5.1-codex',
     'gpt-5.1-codex-max', 'gpt-5.1-codex-mini', 'gpt-5.1', 'gpt-5-codex', 'codex-mini-latest',
   ],
-  // The November Antigravity reference covers a subset of Gemini text models.
+  // The December Antigravity reference covers a subset of Gemini text models.
   google: ['gemini-3.7-flash', 'gemini-3.1-flash-lite', 'gemini-2.0-flash'],
   anthropic: [],
   'aws-bedrock-in-region': [],
@@ -41,6 +41,7 @@ const fingerprints: Readonly<Record<string, string>> = {
   'api-reference-2026-11-aws-bedrock-in-region-v1': 'eb4898adeed863c3220448874f90bf23f2cf117037cbe2d270059ecbd03a4be2',
   'api-reference-2026-12-openai-v1': '41f1d7b42443dd2dc30121ef319b9de62a27227e12de1ba2a856c6bfec524da9',
   'api-reference-2026-11-google-v1': '934a34b0b1ffb66cc732385e13be3ece750138223f95f796621724d93e3f2737',
+  'api-reference-2026-12-google-v1': 'c41ecc15a36375d78b3c73decb7893632ff21e1ec581923e2eb6bcde1d45af97',
 };
 
 for (const backend of Object.keys(providers) as AchievementMoneyBackend[]) {
@@ -53,6 +54,10 @@ for (const backend of Object.keys(providers) as AchievementMoneyBackend[]) {
     const missing: string[] = [];
     for (const model of ids) {
       assert.ok(getExactModelPricing(model), model);
+      if (backend === 'google') {
+        assert.ok(getExactModelPricing(`google/${model}`), `google/${model}`);
+        assert.equal(getStrictModelPricing(`google/${model}`)?.source, 'builtin', `google/${model}`);
+      }
       // Exercise every supported component. Alias recognition alone does not
       // establish that the selected backend has a usable rate for that ID.
       const result = priceAchievementModelBucket(provider === 'claude'

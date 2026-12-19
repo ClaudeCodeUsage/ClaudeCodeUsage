@@ -63,10 +63,14 @@ test('December Codex reference prices GPT-6.3 Astra once per token and keeps oth
     assert.equal(result.canonicalModel, 'gpt-6.3-astra');
     assert.equal(result.microUsd, 48_400_000);
     assert.equal(result.pricedTokens, 3_000_000);
-    for (const other of ['anthropic', 'aws-bedrock-in-region', 'google'] as const) {
-      const previous = getAchievementMoneyPricebook(other);
-      assert.equal(previous.version, `api-reference-2026-11-${other}-v1`);
-      assert.equal(previous.aliases[id], undefined);
+    for (const [other, expectedVersion] of [
+      ['anthropic', 'api-reference-2026-11-anthropic-v1'],
+      ['aws-bedrock-in-region', 'api-reference-2026-11-aws-bedrock-in-region-v1'],
+      ['google', 'api-reference-2026-12-google-v1'],
+    ] as const) {
+      const otherBook = getAchievementMoneyPricebook(other);
+      assert.equal(otherBook.version, expectedVersion);
+      assert.equal(otherBook.aliases[id], undefined);
       assert.equal(priceAchievementModelBucket(bucket, other).microUsd, null);
     }
   }
@@ -312,4 +316,55 @@ test('Nov 2026 models (GPT-6.2 Astra/Sol, GPT-6.1 Terra, GPT-5.4 mini/nano, Fabl
     provider: 'antigravity', model: 'gemini-3.6-flash',
     tokens: { inputTotal: 1_000_000, cachedInput: 0, outputTotal: 100_000 },
   }, 'google').microUsd, 2_250_000);
+});
+
+test('December Google reference prices Gemini Helium, keeps November book readable, and isolates other books', () => {
+  const book = getAchievementMoneyPricebook('google');
+  assert.equal(book.version, 'api-reference-2026-12-google-v1');
+  assert.equal(book.referenceDate, '2026-12-18');
+  assert.equal(isPublishedAchievementReferencePricebook('antigravity', 'api-reference-2026-11-google-v1'), true);
+  assert.equal(isPublishedAchievementReferencePricebook('antigravity', 'api-reference-2026-12-google-v1'), true);
+  assert.equal(isPublishedAchievementReferencePricebook('claude', 'api-reference-2026-12-google-v1'), false);
+  assert.equal(isPublishedAchievementReferencePricebook('codex', 'api-reference-2026-12-google-v1'), false);
+  assert.deepEqual(book.prices['gemini-helium'], { input: '1.5', output: '7.5', cacheRead: '0.075' });
+  assert.ok(Object.isFrozen(book.prices['gemini-helium']));
+
+  for (const id of ['gemini-helium', 'google/gemini-helium']) {
+    const bucket: AchievementMoneyModelBucket = {
+      provider: 'antigravity',
+      model: id,
+      tokens: { inputTotal: 2_000_000, cachedInput: 1_000_000, outputTotal: 1_000_000, reasoningOutput: 500_000 },
+    };
+    const result = priceAchievementModelBucket(bucket, 'google');
+    assert.equal(result.canonicalModel, 'gemini-helium', id);
+    // 1M fresh * $1.50 + 1M cached * $0.075 + 1M output * $7.50 = $9.075
+    assert.equal(result.microUsd, 9_075_000, id);
+    assert.equal(result.pricedTokens, 3_000_000, id);
+    for (const other of ['anthropic', 'aws-bedrock-in-region', 'openai'] as const) {
+      const otherBook = getAchievementMoneyPricebook(other);
+      assert.equal(otherBook.aliases[id], undefined, `${other}:${id}`);
+      const otherResult = priceAchievementModelBucket(bucket, other);
+      assert.equal(otherResult.reason, 'unknown-model', `${other}:${id}`);
+      assert.equal(otherResult.microUsd, null, `${other}:${id}`);
+    }
+  }
+
+  for (const unverified of [
+    'gemini-helium-preview',
+    'gemini-helium-fast',
+    'gemini-helium-20261218',
+    'gemini-helium[1m]',
+    'proxy/gemini-helium',
+    'google/google/gemini-helium',
+    'google/gemini-helium\n',
+  ]) {
+    const result = priceAchievementModelBucket({
+      provider: 'antigravity',
+      model: unverified,
+      tokens: { inputTotal: 100, cachedInput: 0, outputTotal: 10 },
+    }, 'google');
+    assert.equal(result.reason, 'unknown-model', unverified);
+    assert.equal(result.microUsd, null, unverified);
+    assert.equal(result.pricedTokens, 0, unverified);
+  }
 });

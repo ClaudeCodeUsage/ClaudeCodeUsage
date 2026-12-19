@@ -15,7 +15,7 @@ export interface AchievementMoneyRates {
 }
 export interface AchievementMoneyPricebook {
   readonly version: string;
-  readonly referenceDate: '2026-11-30' | '2026-12-13';
+  readonly referenceDate: '2026-11-30' | '2026-12-13' | '2026-12-18';
   readonly backend: AchievementMoneyBackend;
   readonly rateUnit: 'usd-per-million-tokens';
   readonly rounding: 'floor-after-sum';
@@ -97,7 +97,7 @@ const decemberOpenaiPrices = Object.freeze({
 });
 const regionalOpus = native('5.5', '27.5', '0.55', '6.875', '11');
 const regionalSonnet = native('3.3', '16.5', '0.33', '4.125', '6.6');
-const googlePrices: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
+const novemberGooglePrices: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
   'gemini-4-carbon': openai('4', '20', '0.2'),
   'gemini-4-argon': openai('4', '20', '0.2'),
   'gemini-4-neon': openai('3', '15', '0.15'),
@@ -109,6 +109,14 @@ const googlePrices: Readonly<Record<string, AchievementMoneyRates>> = Object.fre
   'gemini-2.5-pro': openai('1.25', '10', '0.125'),
   'gemini-2.5-flash': openai('0.3', '2.5', '0.03'),
   'gemini-2.5-flash-lite': openai('0.1', '0.4', '0.01'),
+});
+// Only the December Google book adds Gemini Helium (released 2026-12-18).
+// Earlier Anthropic, Bedrock, and OpenAI books keep their original alias sets.
+// https://aistudio.google.com/docs/pricing#gemini-helium
+// https://antigravity.google/docs/models/
+const decemberGooglePrices: Readonly<Record<string, AchievementMoneyRates>> = Object.freeze({
+  ...novemberGooglePrices,
+  'gemini-helium': openai('1.5', '7.5', '0.075'),
 });
 const bedrock = Object.freeze({
   'claude-fable-5-2': native('8.8', '44', '0.22', '11', '17.6'),
@@ -133,7 +141,7 @@ for (const model of Object.keys(anthropic)) {
   aliasEntries[model] = model;
   aliasEntries[`anthropic/${model}`] = model;
 }
-for (const model of Object.keys(googlePrices)) {
+for (const model of Object.keys(novemberGooglePrices)) {
   aliasEntries[model] = model;
   aliasEntries[`google/${model}`] = model;
 }
@@ -150,12 +158,18 @@ Object.assign(aliasEntries, {
   'claude-haiku-4-5-20251001': 'claude-haiku-4-5',
 });
 function book(backend: AchievementMoneyBackend, prices: Readonly<Record<string, AchievementMoneyRates>>): AchievementMoneyPricebook {
-  const referenceDate = backend === 'openai' ? '2026-12-13' : '2026-11-30';
+  const referenceDate = backend === 'openai' ? '2026-12-13' : backend === 'google' ? '2026-12-18' : '2026-11-30';
   const openaiPrices = backend === 'openai' ? decemberOpenaiPrices : novemberOpenaiPrices;
   const aliases: Record<string, string> = Object.assign(Object.create(null), aliasEntries);
   for (const model of Object.keys(openaiPrices)) {
     aliases[model] = model;
     aliases[`openai/${model}`] = model;
+  }
+  if (backend === 'google') {
+    for (const model of Object.keys(prices)) {
+      aliases[model] = model;
+      aliases[`google/${model}`] = model;
+    }
   }
   return Object.freeze({
     version: `api-reference-${referenceDate.slice(0, 7)}-${backend}-v1`, referenceDate,
@@ -169,7 +183,7 @@ const books = Object.freeze({
   openai: book('openai', Object.freeze({})),
   anthropic: book('anthropic', anthropic),
   'aws-bedrock-in-region': book('aws-bedrock-in-region', bedrock),
-  google: book('google', googlePrices),
+  google: book('google', decemberGooglePrices),
 });
 
 export function getAchievementMoneyPricebook(backend: AchievementMoneyBackend): AchievementMoneyPricebook {
