@@ -30,6 +30,9 @@ function loadApiModule(): ApiModule {
 
 const {
   ClaudeApiClient,
+  MAC_KEYCHAIN_COMMAND_MAX_BYTES,
+  MAC_KEYCHAIN_REFRESH_HEADROOM_BYTES,
+  buildMacKeychainSaveCommand,
   claudeQuotaIdentitySignal,
   resolveClaudeProfile,
 } = loadApiModule();
@@ -398,10 +401,24 @@ test('issue145: malformed refresh JSON never leaks token fragments into diagnost
   assert.equal(logs.join('\n').includes('access_token'), false);
 });
 
-test('issue145: cancellation before refresh, on response, or during response decoding never saves or requests usage', async (t) => {
-  for (const phase of ['before refresh', 'on response', 'during response decoding']) {
+test('issue145: cancellation before refresh never sends a request or saves credentials', async () => {
+  const f = refreshFixture();
+  const controller = new AbortController();
+  controller.abort();
+  assert.equal(await f.client.fetchUsageLimits(controller.signal), null);
+  assert.equal(f.saves, 0);
+  assert.equal(fs.readFileSync(f.credentialsPath, 'utf8'), f.originalText);
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.client.getLastQuotaIdentitySignal(), null);
+});
+
+test('issue168: cancellation after HTTP 200 refresh still persists rotated credentials before cancelling usage fetch', async (t) => {
+  for (const phase of ['on response', 'during response decoding']) {
     await t.test(phase, async () => {
-      const f = refreshFixture();
+      const f = refreshFixture(JSON.stringify({
+        ...refreshedPayload,
+        refresh_token: 'synthetic-rotated-after-abort',
+      }));
       const controller = new AbortController();
       const request = f.client.request.bind(f.client);
       f.client.request = async (url: string, opts: MockRequestOptions) => {
@@ -416,14 +433,126 @@ test('issue145: cancellation before refresh, on response, or during response dec
         }
         return response;
       };
-      if (phase === 'before refresh') controller.abort();
       assert.equal(await f.client.fetchUsageLimits(controller.signal), null);
-      assert.equal(f.saves, 0);
-      assert.equal(fs.readFileSync(f.credentialsPath, 'utf8'), f.originalText);
-      assert.equal(f.requests.length, phase === 'before refresh' ? 0 : 1);
+      assert.equal(f.saves, 1);
+      assert.equal(f.read().claudeAiOauth.refreshToken, 'synthetic-rotated-after-abort');
+      assert.equal(f.read().claudeAiOauth.accessToken, refreshedPayload.access_token);
+      assert.equal(f.requests.length, 1);
+      assert.equal(f.requests[0].opts.method, 'POST');
       assert.equal(f.client.getLastQuotaIdentitySignal(), null);
     });
   }
+});
+
+test('issue168: macOS Keychain command helper enforces both save and refresh headroom byte limits', () => {
+  const small = {
+    claudeAiOauth: {
+      accessToken: 'synthetic-access',
+      refreshToken: 'synthetic-refresh',
+      expiresAt: Date.now() + 60_000,
+    },
+  };
+  const preflightMax = MAC_KEYCHAIN_COMMAND_MAX_BYTES - MAC_KEYCHAIN_REFRESH_HEADROOM_BYTES;
+  const cmd = buildMacKeychainSaveCommand(small, preflightMax, 'tester');
+  assert.ok(Buffer.byteLength(cmd) < preflightMax);
+
+  // Typical mcpOAuth-bloated Keychain payload (~3,175 bytes JSON -> ~6,400 command bytes).
+  const bloated = {
+    ...small,
+    mcpOAuth: { serverA: { token: 'a'.repeat(1600) }, serverB: { token: 'b'.repeat(1600) } },
+  };
+  assert.throws(() => buildMacKeychainSaveCommand(bloated, preflightMax, 'tester'), {
+    message: 'Keychain command too long',
+  });
+  assert.throws(() => buildMacKeychainSaveCommand(small, preflightMax, 'bad\nuser'), {
+    message: 'Invalid Keychain account',
+  });
+
+  // Borderline payload (~1,600 bytes JSON -> ~3,280 command bytes) fits 4096 save
+  // limit today, but exceeds the preflight headroom limit so refresh is skipped.
+  const borderline = {
+    ...small,
+    mcpOAuth: { serverA: { token: 'c'.repeat(1500) } },
+  };
+  assert.ok(Buffer.byteLength(buildMacKeychainSaveCommand(borderline, MAC_KEYCHAIN_COMMAND_MAX_BYTES, 'tester')) < MAC_KEYCHAIN_COMMAND_MAX_BYTES);
+  assert.throws(() => buildMacKeychainSaveCommand(borderline, preflightMax, 'tester'), {
+    message: 'Keychain command too long',
+  });
+});
+
+test('issue168: oversized macOS Keychain credentials skip OAuth refresh on expiry and 401 without revoking the refresh token', async () => {
+  const f = refreshFixture();
+  const bloatedExpired = {
+    ...f.original,
+    mcpOAuth: { serverA: { token: 'm'.repeat(2800) } },
+  };
+  const logs: string[] = [];
+  f.client.out = { appendLine: (line: string) => logs.push(line) };
+  f.client.platform = 'darwin';
+  f.client.loadCredentials = async () => {
+    f.client.credentials = bloatedExpired;
+    f.client.credentialsSource = 'keychain';
+    return bloatedExpired;
+  };
+
+  assert.equal(await f.client.fetchUsageLimits(), null);
+  assert.equal(f.requests.length, 0, 'must never POST /v1/oauth/token when Keychain payload exceeds safe limit');
+  assert.equal(f.saves, 0);
+  assert.equal(f.client.getCredentialStatus().lastError, 'auth-error');
+  assert.ok(logs.some((line) => line.includes('4096-byte')));
+  assert.equal(logs.join('\n').includes('synthetic-old-refresh'), false);
+
+  // Also test 401 retry path with a non-expired but server-rejected oversized Keychain item.
+  const bloatedValid = {
+    ...bloatedExpired,
+    claudeAiOauth: { ...bloatedExpired.claudeAiOauth, expiresAt: Date.now() + 3_600_000 },
+  };
+  f.client.loadCredentials = async () => {
+    f.client.credentials = bloatedValid;
+    f.client.credentialsSource = 'keychain';
+    return bloatedValid;
+  };
+  f.client.request = async (url: string, opts: MockRequestOptions) => {
+    f.requests.push({ url, opts });
+    return { status: 401, body: '{"error":"unauthorized"}' };
+  };
+  assert.equal(await f.client.fetchUsageLimits(), null);
+  assert.equal(f.requests.length, 1, 'only the initial GET /usage runs; 401 retry skips POST /oauth/token');
+  assert.equal(f.requests[0].opts.method, 'GET');
+  assert.equal(f.saves, 0);
+});
+
+test('issue168: 401 retry adopts a fresh Keychain token rotated by Claude Code without calling refresh', async () => {
+  const f = refreshFixture();
+  const bloatedStale = {
+    ...f.original,
+    claudeAiOauth: { ...f.original.claudeAiOauth, accessToken: 'stale-token', expiresAt: Date.now() + 3_600_000 },
+    mcpOAuth: { serverA: { token: 'm'.repeat(2800) } },
+  };
+  const bloatedFresh = {
+    ...bloatedStale,
+    claudeAiOauth: { ...bloatedStale.claudeAiOauth, accessToken: 'claude-code-refreshed-token' },
+  };
+  let reads = 0;
+  f.client.platform = 'darwin';
+  f.client.loadCredentials = async () => {
+    const picked = ++reads === 1 ? bloatedStale : bloatedFresh;
+    f.client.credentials = picked;
+    f.client.credentialsSource = 'keychain';
+    return picked;
+  };
+  f.client.request = async (url: string, opts: MockRequestOptions) => {
+    f.requests.push({ url, opts });
+    if (opts.headers?.Authorization === 'Bearer stale-token') {
+      return { status: 401, body: '{"error":"expired"}' };
+    }
+    return { status: 200, body: JSON.stringify(syntheticUsage) };
+  };
+  assert.deepEqual(await f.client.fetchUsageLimits(), syntheticUsage);
+  assert.equal(f.saves, 0);
+  assert.equal(f.requests.length, 2);
+  assert.ok(f.requests.every((r) => r.opts.method === 'GET'));
+  assert.equal(f.requests[1].opts.headers?.Authorization, 'Bearer claude-code-refreshed-token');
 });
 
 test('issue145: refresh pins the original file source while another read changes the cached source', async () => {
