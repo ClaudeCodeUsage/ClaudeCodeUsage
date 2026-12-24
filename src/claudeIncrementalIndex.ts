@@ -3247,14 +3247,6 @@ function buildProjectGroups(
     .slice(0, limit);
 }
 
-function recordMatchesWorkspace(record: ClaudeUsageRecord, workspacePath: string): boolean {
-  const normalizedWorkspace = ClaudeDataLoader.normalizePath(workspacePath);
-  const encoded = workspacePath.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
-  if ((record._projectDirEncoded || '').toLowerCase() === encoded) return true;
-  const projectPath = ClaudeDataLoader.normalizePath(record._projectPath || '');
-  return projectPath.startsWith(normalizedWorkspace) || projectPath === encoded;
-}
-
 function sessionMatchesWorkspace(index: ClaudeUsageIndex, sessionId: string, workspacePath: string): boolean {
   const normalizedWorkspace = ClaudeDataLoader.normalizePath(workspacePath);
   const encoded = workspacePath.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
@@ -3433,8 +3425,10 @@ export function claudeUsageDashboardSnapshot(
     const todayRecords = recordsForKeys(
       index,
       index.visibleKeysByLocalDay.get(dayKeyInZone(now, index.timeZone)),
-    ).filter((record) => recordMatchesWorkspace(record, options.workspacePath!));
-    workspaceToday = ClaudeDataLoader.calculateUsageData(todayRecords);
+    );
+    workspaceToday = ClaudeDataLoader.calculateUsageData(
+      ClaudeDataLoader.filterByWorkspace(todayRecords, options.workspacePath),
+    );
   }
 
   let contexts = [...index.latestContextBySession.entries()];
@@ -3444,18 +3438,11 @@ export function claudeUsageDashboardSnapshot(
     );
     if (scoped.length > 0) contexts = scoped;
   }
-  const mainContexts = contexts.filter(([, record]) => !record._agentId && !record._workflowId);
-  if (mainContexts.length > 0) contexts = mainContexts;
-  const latestContext = contexts
-    .map(([, record]) => record)
-    .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))[0];
-  const context = latestContext
-    ? ClaudeDataLoader.getCurrentContextInfo(
-        [latestContext],
-        undefined,
-        options.contextWindowOverride ?? 0,
-      )
-    : null;
+  const context = ClaudeDataLoader.getCurrentContextInfo(
+    contexts.map(([, record]) => record),
+    undefined,
+    options.contextWindowOverride,
+  );
 
   const costliestMessages = [...index.costliestBySession.values()]
     .flat()

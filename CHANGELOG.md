@@ -13,6 +13,8 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- **Dashboard, indexing & preview runtime performance** — reuses a single filtered Annual Review profile across SVG and Markdown preview builds, defers session-row metadata JSON parsing until search/drilldown/subagent filters require it and skips unnecessary table-sort scans, replaces Claude context sorting with single-pass linear selection, caps Codex thread-row materialization to displayed dashboard previews while keeping exports uncapped, reuses Compare render fragments across patch baselines, and skips redundant session-timestamp scans for already-counted sessions.
+  中文：进一步优化宿主聚合与 Webview 运行时性能：年度报告预览在 SVG 与 Markdown 之间复用单次筛选聚合结果；未启用检索/钻取/子代理筛选时延迟解析会话行元数据 JSON 并跳过无保存排序的表扫描；Claude 上下文选择改为线性单遍扫描；Codex 仅物化仪表盘展示所需的会话预览行（报表导出保持全量）；对比面板复用渲染片段避免重复构建；统计会话数时对已计入会话跳过重复时间戳解析。
 - **Restrained Rate / Star prompt placement** — removed the review/star prompt from the shared daily dashboard footer so Overview, Sessions, Workspaces, Insights, Achievements, and Compare stay focused on data; kept the prompt only in low-frequency surfaces (the bottom of Settings and the scrollable bottom of Annual Review).
   中文：收紧「觉得插件好用吗？去评分 / 点 Star」出现频次，从各日常数据页签底部移除，仅保留在设置页底部与年度报告可滚动底部等低频位置。
 - **Updated issue templates & contributor quality guardrails** — refreshed GitHub Issue forms to cover Claude Code, Codex, and Antigravity (Beta) along with v2.6+ surfaces (Annual Review, Release Recap, Budgets, Exports, Sharing Workspace), and codified product restraint and full-surface visual/interactive/performance verification rules in `AGENTS.md` / `AGENTS.zh-CN.md`.

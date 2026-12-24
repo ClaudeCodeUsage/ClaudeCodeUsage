@@ -543,15 +543,10 @@ function showSharingWorkspace(host: WebviewHost): boolean {
   return host.setting<boolean>('enableShareCard', true) || host.sharingWorkspaceRequested;
 }
 
-export function renderCodexCompare(this: WebviewHost): string {
-  const summary = renderCompareUsage.call(this);
+export function renderCodexCompare(this: WebviewHost, summary: string, weeklyPanels: string): string {
   const sharingWorkspace = showSharingWorkspace(this)
     ? this.renderSharingWorkspace()
     : '';
-  const weeklyPanels =
-    (this.providerAvailability.claude || this.allTimeData ? this.renderWeeklyValuePanel('claude') : '') +
-    (this.providerAvailability.codexData || this.codexView ? this.renderWeeklyValuePanel('codex') : '') +
-    (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
   return summary + sharingWorkspace + weeklyPanels;
 }
 

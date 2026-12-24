@@ -6,6 +6,7 @@ import { I18n } from '../i18n';
 import { buildCodexUsageView } from '../providers/codex/codexUsage';
 import { CODEX_WEBVIEW_NOW, codexWebviewFixture } from './codexWebviewFixtures';
 import type { UsageData } from '../types';
+import * as ranges from '../timeRangeProjection';
 
 const fixtureDay = '2026-07-20';
 
@@ -114,6 +115,24 @@ test('Compare sharing renders a script-free live panel with a stable data-patch 
     provider.currentTab = 'today';
     assert.equal(provider.dashboardLivePatchFor(provider.getWebviewContent()).tab, 'all',
       'Compare has one aggregate panel even when navigation retains a provider tab');
+  });
+});
+
+test('Compare renders usage and each weekly panel once per full update', async (t) => {
+  await withCompareProvider(async (provider) => {
+    const { messages } = attachWebview(provider);
+    const comparison = t.mock.method(ranges, 'projectComparison');
+    const weekly = t.mock.method(provider, 'renderWeeklyValuePanel');
+    provider.updateWebview();
+    assert.equal(comparison.mock.callCount(), 1);
+    assert.equal(weekly.mock.callCount(), 2);
+    provider.webviewClientReady = true;
+    provider.sharingTemplate = 'claudeHeatmap';
+    provider.updateWebview();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(messages.find(m => m.command === 'dashboardDataPatch')?.mode, 'full');
+    assert.equal(comparison.mock.callCount(), 2);
+    assert.equal(weekly.mock.callCount(), 4);
   });
 });
 

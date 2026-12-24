@@ -3075,11 +3075,16 @@ export class UsageWebviewProvider {
     return hash.digest('hex');
   }
 
-  private compareMetaSignature(adviceSnapshotIds: ReturnType<UsageWebviewProvider['activeAdviceSnapshotIds']>): string {
-    const weeklyPanels =
-      (this.providerAvailability.claude || this.allTimeData ? this.renderWeeklyValuePanel('claude') : '') +
+  private renderCompareWeeklyPanels(): string {
+    return (this.providerAvailability.claude || this.allTimeData ? this.renderWeeklyValuePanel('claude') : '') +
       (this.providerAvailability.codexData || this.codexView ? this.renderWeeklyValuePanel('codex') : '') +
       (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
+  }
+
+  private compareMetaSignature(
+    adviceSnapshotIds: ReturnType<UsageWebviewProvider['activeAdviceSnapshotIds']>,
+    weeklyPanels: string,
+  ): string {
     return createHash('sha256').update(JSON.stringify([
       this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested,
       this.sharingTemplate,
@@ -4140,8 +4145,8 @@ export class UsageWebviewProvider {
     ) {
       if (this.currentProvider === 'compare') {
         const adviceSnapshotIds = this.activeAdviceSnapshotIds();
+        const usageHtml = this.renderCompareUsage();
         if (options?.rangeOnly && this.scheduledDashboardLivePatch?.mode !== 'full') {
-          const usageHtml = this.renderCompareUsage();
           this.lastCompareUsageHtml = usageHtml;
           this.scheduleDashboardLivePatch({
             mode: 'compare-range', provider: 'compare', tab: 'all',
@@ -4151,14 +4156,14 @@ export class UsageWebviewProvider {
           });
           return;
         }
-        const compareMetaKey = this.compareMetaSignature(adviceSnapshotIds);
+        const weeklyPanels = this.renderCompareWeeklyPanels();
+        const compareMetaKey = this.compareMetaSignature(adviceSnapshotIds, weeklyPanels);
         if (
           !options?.forceHydrateTab &&
           this.scheduledDashboardLivePatch?.mode !== 'full' &&
           this.lastCompareMetaKey !== undefined &&
           compareMetaKey === this.lastCompareMetaKey
         ) {
-          const usageHtml = this.renderCompareUsage();
           if (usageHtml === this.lastCompareUsageHtml) {
             return;
           }
@@ -4176,15 +4181,12 @@ export class UsageWebviewProvider {
           });
           return;
         }
-        const panelHtml = this.renderCodexCompare();
+        const panelHtml = comparePanel.renderCodexCompare.call(this.host(), usageHtml, weeklyPanels);
         const patchKey = `compare|all|${panelHtml}|${JSON.stringify(adviceSnapshotIds)}`;
-        if (!options?.forceHydrateTab && patchKey === this.lastComparePatchKey) {
-          this.lastCompareMetaKey = compareMetaKey;
-          return;
-        }
-        this.lastComparePatchKey = patchKey;
         this.lastCompareMetaKey = compareMetaKey;
-        this.lastCompareUsageHtml = this.renderCompareUsage();
+        if (!options?.forceHydrateTab && patchKey === this.lastComparePatchKey) return;
+        this.lastComparePatchKey = patchKey;
+        this.lastCompareUsageHtml = usageHtml;
         this.lastHtml = '';
         const pending: PendingDashboardLivePatch = {
           mode: 'full',
@@ -4255,8 +4257,10 @@ export class UsageWebviewProvider {
     this.lastShellStructureKey = nextShellKey;
     const adviceSnapshotIds = this.activeAdviceSnapshotIds();
     this.lastComparePatchKey = undefined;
-    this.lastCompareUsageHtml = undefined;
-    this.lastCompareMetaKey = undefined;
+    if (nextShellKey === undefined || this.currentProvider !== 'compare') {
+      this.lastCompareUsageHtml = undefined;
+      this.lastCompareMetaKey = undefined;
+    }
     this.deliveredPanelPatchKeys.clear();
     if (nextShellKey === undefined) {
       this.hydratedTabs.clear();
@@ -4266,8 +4270,6 @@ export class UsageWebviewProvider {
       this.lastComparePatchKey = patch
         ? `compare|all|${patch.panelHtml}|${JSON.stringify(adviceSnapshotIds)}`
         : undefined;
-      this.lastCompareMetaKey = this.compareMetaSignature(adviceSnapshotIds);
-      this.lastCompareUsageHtml = this.renderCompareUsage();
     } else {
       const provider: SettingProvider = this.currentProvider;
       const activeTab = this.currentTab;
@@ -4474,7 +4476,13 @@ export class UsageWebviewProvider {
   }
 
   private renderCodexCompare(): string {
-    return comparePanel.renderCodexCompare.call(this.host());
+    const usageHtml = this.renderCompareUsage();
+    const weeklyPanels = this.renderCompareWeeklyPanels();
+    const html = comparePanel.renderCodexCompare.call(this.host(), usageHtml, weeklyPanels);
+    // Use the exact fragments sent in the full panel as the next patch baseline.
+    this.lastCompareUsageHtml = usageHtml;
+    this.lastCompareMetaKey = this.compareMetaSignature(this.activeAdviceSnapshotIds(), weeklyPanels);
+    return html;
   }
 
   getAlternateProviderContent(): string {

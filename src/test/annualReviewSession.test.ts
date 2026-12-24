@@ -2,7 +2,8 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { I18n } from '../i18n';
 import { AnnualSession, type AnnualContext } from '../annualReview/session';
-import { claude } from './annualReviewFixtures';
+import * as profile from '../annualReview/profile';
+import { claude, codex } from './annualReviewFixtures';
 
 function fixture() {
   I18n.setLanguage('en');
@@ -185,16 +186,33 @@ test('AnnualSession identity stays stable across idle ticks, revision bumps, and
   assert.equal(session.current(changed2024), false);
 });
 
-test('historical year stays complete when another complete provider had zero activity that year', () => {
-  const { ctx } = fixture();
+function addCodexDay(ctx: AnnualContext, day: string) {
   ctx.sources.availability.codex = true;
   ctx.sources.codex = {
     currentManifestVerified: true,
-    allTimeDaily: [{ day: '2026-06-02', total: { processed: 100, input: 80, cachedInput: 40, fresh: 40, output: 20, reasoning: 0 }, threads: 1, apiEquivalent: { equivalentUsd: 1, pricedTokens: 100, totalTokens: 100 } }] as any,
+    allTimeDaily: [codex(day)],
     periodCoverage: { timeZone: 'UTC', asOfDay: '2026-06-06', allTime: { complete: true } } as any,
     coverage: { complete: true, identity: { complete: true }, indexedFiles: 1, totalFiles: 1 } as any,
     projectUsageMatrix: { coverage: 'complete' } as any,
   };
+}
+
+test('a filtered card and Markdown share one annual profile without changing the full preview', (t) => {
+  const { ctx, session, chosen } = fixture();
+  const claudeOnly = session.accept(chosen)!;
+  addCodexDay(ctx, '2024-02-29');
+  const frame = session.present(ctx);
+  const build = t.mock.method(profile, 'buildAnnualProfile');
+  const filtered = session.accept({ ...frame, includedProviders: ['claude'] })!;
+  assert.equal(build.mock.callCount(), 1);
+  assert.equal(filtered.svg, claudeOnly.svg);
+  assert.equal(filtered.markdown, claudeOnly.markdown);
+  assert.notEqual(session.accept(frame)!.markdown, filtered.markdown);
+});
+
+test('historical year stays complete when another complete provider had zero activity that year', () => {
+  const { ctx } = fixture();
+  addCodexDay(ctx, '2026-06-02');
   const session = new AnnualSession();
   const first = session.present(ctx);
   assert.equal(session.select({ ...first, year: 2024 }), true);

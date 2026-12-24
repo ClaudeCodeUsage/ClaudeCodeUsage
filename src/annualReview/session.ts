@@ -118,12 +118,8 @@ export class AnnualSession {
   private refs?: unknown[];
   private years: number[] = [];
   private readonly offeredYears = new Set<number>();
-  private svg?: string;
   private defaultOptions: AnnualCardOptions = defaultAnnualCardOptions();
-  private baseInput?: AnnualInput;
-  private activeProviders: UsageProvider[] = [];
-  private renderCard?: (options: AnnualCardOptions) => string | undefined;
-  private buildMarkdown?: (options: AnnualCardOptions) => string;
+  private renderPreview?: (options: AnnualCardOptions) => { svg: string; markdown: string } | undefined;
   private selectedYear?: number;
   private readonly observed = new Set<UsageProvider>();
   readonly output = new AnnualExport();
@@ -131,11 +127,7 @@ export class AnnualSession {
   retire(): void {
     this.frame = undefined;
     this.refs = undefined;
-    this.svg = undefined;
-    this.baseInput = undefined;
-    this.activeProviders = [];
-    this.renderCard = undefined;
-    this.buildMarkdown = undefined;
+    this.renderPreview = undefined;
     this.output.clear();
   }
 
@@ -176,35 +168,25 @@ export class AnnualSession {
       if (!this.years.includes(year)) this.years = [...this.years, year].sort((a, b) => b - a);
       const input = annualInput(sources, year);
       const rendered = annualSurface(input, this.years, copy, locale, this.observed);
-      for (const provider of rendered.activeProviders) this.observed.add(provider);
-      this.svg = rendered.svg;
-      this.baseInput = input;
-      this.activeProviders = [...rendered.activeProviders];
+      const { activeProviders, renderCard, markdown } = rendered;
+      for (const provider of activeProviders) this.observed.add(provider);
       this.defaultOptions = rendered.defaultOptions ?? defaultAnnualCardOptions(sources.defaultTheme);
-      this.renderCard = (options: AnnualCardOptions) => {
-        const subset = options.layout !== 'anonymous' && options.includedProviders?.length
-          ? options.includedProviders.filter(p => this.activeProviders.includes(p))
-          : [];
-        if (subset.length > 0 && subset.length < this.activeProviders.length && this.baseInput) {
-          const filtered = filterAnnualInputByProviders(this.baseInput, subset);
-          const filteredReview = buildAnnualReview(filtered);
-          const filteredProfile = buildAnnualProfile(filtered, filteredReview);
-          if (filteredProfile) return renderAnnualShowcaseCard(filteredProfile, copy, options, locale);
-        }
-        return rendered.renderCard?.(options);
-      };
-      this.buildMarkdown = (options: AnnualCardOptions) => {
-        const subset = options.layout !== 'anonymous' && options.includedProviders?.length
-          ? options.includedProviders.filter(p => this.activeProviders.includes(p))
-          : [];
-        if (subset.length > 0 && subset.length < this.activeProviders.length && this.baseInput) {
-          const filtered = filterAnnualInputByProviders(this.baseInput, subset);
-          const filteredReview = buildAnnualReview(filtered);
-          const filteredProfile = buildAnnualProfile(filtered, filteredReview);
-          if (filteredProfile) return buildAnnualMarkdown(filteredProfile, copy, options, locale);
-        }
-        return rendered.markdown?.(options) ?? '';
-      };
+      if (rendered.svg && renderCard) {
+        this.renderPreview = (options) => {
+          const subset = options.layout === 'anonymous' ? [] :
+            options.includedProviders?.filter(p => activeProviders.includes(p)) ?? [];
+          if (subset.length > 0 && subset.length < activeProviders.length) {
+            const filtered = filterAnnualInputByProviders(input, subset);
+            const profile = buildAnnualProfile(filtered, buildAnnualReview(filtered));
+            if (profile) return {
+              svg: renderAnnualShowcaseCard(profile, copy, options, locale),
+              markdown: buildAnnualMarkdown(profile, copy, options, locale),
+            };
+          }
+          const svg = renderCard(options);
+          return svg ? { svg, markdown: markdown(options) } : undefined;
+        };
+      }
       html = rendered.html;
     } catch {
       html = annualError(year, this.years, copy);
@@ -263,12 +245,12 @@ export class AnnualSession {
   }
 
   accept(message: Record<string, unknown>) {
-    if (!this.frame || !this.matches(message) || message.year !== this.frame.year || !this.svg || !this.renderCard) return;
+    if (!this.frame || !this.matches(message) || message.year !== this.frame.year || !this.renderPreview) return;
     const options = this.resolveOptions(message);
-    const svg = this.renderCard(options);
-    if (!svg) return;
+    const preview = this.renderPreview(options);
+    if (!preview) return;
+    const { svg, markdown } = preview;
     const stem = annualCardFileStem(this.frame.year, options);
-    const markdown = this.buildMarkdown?.(options) ?? '';
     const { previewId } = this.output.preview(this.frame, svg, stem, markdown);
     return {
       command: 'annualReviewAccepted',

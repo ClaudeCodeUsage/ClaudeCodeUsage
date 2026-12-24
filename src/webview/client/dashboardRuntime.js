@@ -2770,6 +2770,7 @@ function applySessionFilters() {
   }
   const hasSubagents = document.querySelector('[data-session-subagents]')?.checked === true;
   const st = ccuSessState();
+  const needsMetadata = hasSubagents || !!__ccuSessionQuery || Object.keys(filters).length > 0;
   const otherFiltersActive = hasSubagents || !!__ccuSessionQuery || Object.values(st).some(value => value !== 'all');
   ccuRenderSessionPills(filters, rows, otherFiltersActive);
   let count = 0;
@@ -2779,9 +2780,11 @@ function applySessionFilters() {
     var okSignal = !st.signal || st.signal === 'all' ||
       (st.signal === 'compact' && tr.getAttribute('data-has-compact') === '1');
     var okModel = st.model === 'all' || (tr.getAttribute('data-models') || '').split('|').indexOf(st.model) !== -1;
-    const meta = ccuSessionRowMetadata(tr);
-    var visible = okProject && okRole && okSignal && okModel &&
-      (!meta || matchesSessionDrilldown(meta, filters, __ccuSessionQuery, hasSubagents));
+    let visible = okProject && okRole && okSignal && okModel;
+    if (visible && needsMetadata) {
+      const meta = ccuSessionRowMetadata(tr);
+      visible = !meta || matchesSessionDrilldown(meta, filters, __ccuSessionQuery, hasSubagents);
+    }
     if (visible) count++;
     tr.style.display = visible ? '' : 'none';
     var detail = tr.nextElementSibling;
@@ -3009,7 +3012,8 @@ function restoreTableSorts(root) {
   var scope = root || document;
   initializeSortableHeaders(scope);
   var sorts = ccuReadUiState().tableSorts || {};
-  scope.querySelectorAll('table').forEach(function(table) {
+  if (!Object.keys(sorts).length) return;
+  scope.querySelectorAll('table.sortable-table').forEach(function(table) {
     var saved = sorts[ccuElementStateKey(table, 'table')];
     if (!saved) { return; }
     var th = table.querySelector('th.sortable[data-sortkey="' + saved.key + '"]');
