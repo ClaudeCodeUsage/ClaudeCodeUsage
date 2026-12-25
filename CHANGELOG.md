@@ -6,6 +6,8 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [2.6.3] - 2026-12-26
+
 ### Added
 
 - **Selectable high-value achievements & personalization in Annual Review** — high-value unlocked achievements can now be surfaced on Annual Review cards with both a standalone toggle and an interactive badge picker (up to 4 badges; pinned awards prioritized by default; monetary badges automatically excluded in **Engineering** mode; all badges and custom labels omitted in strict **Anonymous** mode). Also adds multi-provider filter chips, an optional custom subtitle/handle, local preference persistence (cleared when resetting sharing defaults), a clickable chapter stepper, keyboard (`←`/`→`) and backdrop navigation, Fit/100% preview zoom, an in-place indexing status banner with manual refresh, and a prominent entry banner inside the Sharing Workspace alongside Release Recap.

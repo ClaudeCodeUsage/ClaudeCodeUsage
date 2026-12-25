@@ -512,4 +512,33 @@ test('selectable high-value achievements respect toggle, user picks, engineering
   }, 'en');
   assert.match(githubFallback, /Workflow depth/);
   assert.match(githubFallback, /Cache|Fresh|Output/);
+
+  // Selecting all 4 longer English badges renders all 4 in both Portrait (wrapped) and GitHub Banner (2-line footer).
+  const fourLongInput = {
+    ...richInput(),
+    achievements: [
+      { id: 'b1', title: 'Five-Figure Compute', rank: 'Mythic', tierIndex: 5, isMoney: true, pinned: true },
+      { id: 'b2', title: '90-Day Iron Streak', rank: 'Gold', tierIndex: 3, isMoney: false, pinned: true },
+      { id: 'b3', title: 'Cache Architect', rank: 'Platinum', tierIndex: 4, isMoney: false, pinned: false },
+      { id: 'b4', title: 'Multi-Agent Polyglot', rank: 'Gold', tierIndex: 3, isMoney: false, pinned: false },
+    ],
+  };
+  const fourProfile = buildAnnualProfile(fourLongInput, buildAnnualReview(fourLongInput))!;
+  const fourIds = ['b1', 'b2', 'b3', 'b4'];
+  const portrait4 = renderAnnualShowcaseCard(fourProfile, copy, {
+    ...defaultAnnualCardOptions('telemetry'),
+    layout: 'portrait',
+    showAchievements: true,
+    selectedAchievementIds: fourIds,
+  }, 'en');
+  const github4 = renderAnnualShowcaseCard(fourProfile, copy, {
+    ...defaultAnnualCardOptions('aurora'),
+    layout: 'github',
+    showAchievements: true,
+    selectedAchievementIds: fourIds,
+  }, 'en');
+  for (const label of ['Five-Figure Compute', '90-Day Iron Streak', 'Cache Architect', 'Multi-Agent Polyglot']) {
+    assert.ok(portrait4.includes(label), `Portrait 4/4 missing ${label}`);
+    assert.ok(github4.includes(label), `GitHub Banner 4/4 missing ${label}`);
+  }
 });
