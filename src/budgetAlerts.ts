@@ -71,8 +71,12 @@ function finiteNonNegative(value: number): number {
 export function summarizeBudgetSpend(timeZone: string, sources: {
   claude?: readonly { date: string; data: { totalCost: number } }[];
   claudeTimeZone?: string;
-  codex?: Pick<CodexUsageView, 'allTimeDaily' | 'last30DaysDaily' | 'periodCoverage'> | null;
-  antigravity?: Pick<AntigravityUsageView, 'dailyForHeatmap' | 'timeZone'> | null;
+  codex?: Pick<CodexUsageView, 'allTimeDaily' | 'last30DaysDaily' | 'periodCoverage'> & {
+    coverage?: Pick<CodexUsageView['coverage'], 'complete'>;
+  } | null;
+  antigravity?: Pick<AntigravityUsageView, 'dailyForHeatmap' | 'timeZone'> & {
+    coverage?: Pick<AntigravityUsageView['coverage'], 'complete'>;
+  } | null;
 }, now = Date.now()) {
   const zone = resolveTimeZone(timeZone);
   const dayKey = dayKeyInZone(new Date(now), zone);
@@ -82,6 +86,14 @@ export function summarizeBudgetSpend(timeZone: string, sources: {
   const antigravity = inZone(sources.antigravity?.timeZone) ? sources.antigravity : null;
   const daily = { spent: 0, missing: false, priced: false };
   const monthly = { ...daily };
+  const codexIncomplete = Boolean(
+    codex && (codex.coverage?.complete === false || codex.periodCoverage?.last30Days?.complete === false),
+  );
+  const antigravityIncomplete = Boolean(antigravity && antigravity.coverage?.complete === false);
+  if (codexIncomplete || antigravityIncomplete) {
+    daily.missing = true;
+    monthly.missing = true;
+  }
   function add(day: string, usd: number, priced: boolean, missing = false): void {
     if (day > dayKey || !day.startsWith(monthKey)) return;
     if (priced) monthly.spent += finiteNonNegative(usd);

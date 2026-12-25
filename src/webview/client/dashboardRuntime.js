@@ -597,12 +597,22 @@ function restoreAdviceEffectivenessState() {
 // resets to the default (see clearPersistedDetails in showTab).
 function savePersistedDetails() {
   try {
-    var open = [];
-    document.querySelectorAll('details[data-persist]').forEach(function(d){
-      if (d.open) { open.push(d.getAttribute('data-persist')); }
-    });
     var st = ccuReadUiState();
-    st.openDetails = open;
+    var prev = Array.isArray(st.openDetails) ? st.openDetails : [];
+    var mounted = new Set();
+    var mountedOpen = [];
+    document.querySelectorAll('details[data-persist]').forEach(function(d){
+      var key = d.getAttribute('data-persist');
+      if (!key) { return; }
+      mounted.add(key);
+      (d.getAttribute('data-persist-aliases') || '').split(' ').forEach(function(alias) {
+        if (alias) { mounted.add(alias); }
+      });
+      if (d.open) { mountedOpen.push(key); }
+    });
+    var next = prev.filter(function(key) { return !mounted.has(key); }).concat(mountedOpen);
+    if (next.length === prev.length && next.every(function(k, i) { return k === prev[i]; })) { return; }
+    st.openDetails = next;
     ccuSaveUiState(st);
   } catch (e) {}
 }
@@ -988,6 +998,13 @@ function selectSharingTemplate(template, save) {
   if (save) {
     try { localStorage.setItem('ccu.sharing.template', template); } catch (e) {}
     vscode.postMessage({ command: 'sharingTemplateChanged', template: template });
+  }
+  if (template === 'achievements') {
+    var achPreview = document.getElementById('achievementSharePreview');
+    if (achPreview && !achPreview.dataset.previewId && achPreview.getAttribute('aria-busy') !== 'true') {
+      var achIds = selectedAchievementShareIds();
+      if (achIds.length > 0) { requestAchievementShare('restoreAchievementShare', achIds); }
+    }
   }
 }
 function selectedAchievementShareIds(changed) {
@@ -1414,7 +1431,15 @@ function restoreAchievementShareSelection() {
     var raw = localStorage.getItem('ccu.sharing.achievementBadges');
     if (raw !== null) { stored = JSON.parse(raw); }
   } catch (e) {}
-  if (!Array.isArray(stored)) { selectedAchievementShareIds(); return; }
+  if (!Array.isArray(stored)) {
+    var defaultIds = selectedAchievementShareIds();
+    var achSection = document.querySelector('[data-sharing-presentation="achievements"]');
+    var achPreview = document.getElementById('achievementSharePreview');
+    if (achSection && !achSection.hidden && achPreview && !achPreview.dataset.previewId && defaultIds.length > 0) {
+      requestAchievementShare('restoreAchievementShare', defaultIds);
+    }
+    return;
+  }
   choices.forEach(function(input) { input.checked = stored.indexOf(input.value) >= 0; });
   var ids = selectedAchievementShareIds();
   __achievementSelectionChanged = stored.some(function(id) { return ids.indexOf(id) < 0; });
@@ -1859,6 +1884,7 @@ function ccuSetRefreshButtonBusy(busy) {
   var button = document.getElementById('refreshNowBtn');
   if (button) {
     button.classList.toggle('is-refreshing', !!busy);
+    button.disabled = !!busy;
     button.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
   if (busy) {
@@ -1960,6 +1986,7 @@ var __ccuSharingPreferenceKeys = [
   'ccu.sharing.template',
   'ccu.sharing.achievementBadges',
   'ccu.sharing.shareCardDraft',
+  'ccu.annualReview.prefs',
   'ccu.combinedHeatmap.title',
   'ccu.combinedHeatmap.range',
   'ccu.combinedHeatmap.intensityMode',
@@ -2318,10 +2345,9 @@ function copyOptPrompt(btn) {
     }, 1500);
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done, done);
+    navigator.clipboard.writeText(text).then(done, function() {});
   } else {
     promptEl.focus();
-    done();
   }
 }
 
@@ -2484,7 +2510,7 @@ function restoreSessionDetails() {
   });
 }
 const __ccuSessionProviders = ['claude', 'codex', 'antigravity'];
-const __ccuSessionKinds = ['date', 'model', 'project', 'branch'];
+const __ccuSessionKinds = ['date', 'model', 'project', 'branch', 'effort'];
 const __ccuSessionRowMeta = new WeakMap();
 const __ccuSessionFilterLabels = new Map();
 let __ccuSessionQuery = '';
@@ -2553,8 +2579,10 @@ function ccuClearSessionFilters(kind) {
   } else {
     delete filters[provider];
     __ccuSessionQuery = '';
-    document.querySelector('[data-session-search]').value = '';
-    document.querySelector('[data-session-subagents]').checked = false;
+    const searchInput = document.querySelector('[data-session-search]');
+    if (searchInput) searchInput.value = '';
+    const subagentsInput = document.querySelector('[data-session-subagents]');
+    if (subagentsInput) subagentsInput.checked = false;
     // Only reset controls present for this provider. Keep sort, columns and the dashboard range.
     const session = { ...state.sessionFilters, ...ccuSubagentFilterChange(false) };
     const keys = [];
@@ -2595,7 +2623,8 @@ function ccuRenderSessionPills(filters, rows, otherFiltersActive) {
     }
     return [kind, label ? copy[kind] + ': ' + label : copy[kind]];
   });
-  document.querySelector('[data-session-clear]').hidden = pills.length === 0 && !otherFiltersActive;
+  const clearBtn = document.querySelector('[data-session-clear]');
+  if (clearBtn) clearBtn.hidden = pills.length === 0 && !otherFiltersActive;
   const signature = JSON.stringify(pills);
   if (target.dataset.pillSignature === signature) return;
   target.dataset.pillSignature = signature;
@@ -2741,6 +2770,7 @@ function applySessionFilters() {
   }
   const hasSubagents = document.querySelector('[data-session-subagents]')?.checked === true;
   const st = ccuSessState();
+  const needsMetadata = hasSubagents || !!__ccuSessionQuery || Object.keys(filters).length > 0;
   const otherFiltersActive = hasSubagents || !!__ccuSessionQuery || Object.values(st).some(value => value !== 'all');
   ccuRenderSessionPills(filters, rows, otherFiltersActive);
   let count = 0;
@@ -2750,9 +2780,11 @@ function applySessionFilters() {
     var okSignal = !st.signal || st.signal === 'all' ||
       (st.signal === 'compact' && tr.getAttribute('data-has-compact') === '1');
     var okModel = st.model === 'all' || (tr.getAttribute('data-models') || '').split('|').indexOf(st.model) !== -1;
-    const meta = ccuSessionRowMetadata(tr);
-    var visible = okProject && okRole && okSignal && okModel &&
-      (!meta || matchesSessionDrilldown(meta, filters, __ccuSessionQuery, hasSubagents));
+    let visible = okProject && okRole && okSignal && okModel;
+    if (visible && needsMetadata) {
+      const meta = ccuSessionRowMetadata(tr);
+      visible = !meta || matchesSessionDrilldown(meta, filters, __ccuSessionQuery, hasSubagents);
+    }
     if (visible) count++;
     tr.style.display = visible ? '' : 'none';
     var detail = tr.nextElementSibling;
@@ -2895,8 +2927,8 @@ function toggleProjectGroup(groupId) {
     r.style.display = expanded ? 'none' : 'table-row';
   });
   if (toggle) {
-    toggle.classList.toggle('expanded');
-    toggle.textContent = expanded ? '▶' : '▼';
+    toggle.classList.toggle('expanded', !expanded);
+    toggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
   }
 }
 
@@ -2953,9 +2985,16 @@ function sortTable(table, key, th, restoring) {
 
   if (!restoring) {
     if (table.closest('#sessionList')) {
-      ccuUpdateSessionFilterState({ sort: undefined });
       const sort = document.querySelector('[data-session-sort]');
-      if (sort) sort.value = '';
+      var candidate = key === 'time' && !ascending ? 'recent'
+        : key === 'cost' ? (ascending ? 'cost-low' : 'cost-high')
+        : (key === 'processed' || key === 'tokens') ? (ascending ? 'tokens-low' : 'tokens-high')
+        : undefined;
+      var mappedSort = candidate && sort && Array.from(sort.options).some(function(o) { return o.value === candidate; })
+        ? candidate
+        : undefined;
+      ccuUpdateSessionFilterState({ sort: mappedSort });
+      if (sort) sort.value = mappedSort || '';
     }
     var sorts = ccuReadUiState().tableSorts || {};
     sorts[ccuElementStateKey(table, 'table')] = { key: key, direction: ascending ? 'asc' : 'desc' };
@@ -2973,7 +3012,8 @@ function restoreTableSorts(root) {
   var scope = root || document;
   initializeSortableHeaders(scope);
   var sorts = ccuReadUiState().tableSorts || {};
-  scope.querySelectorAll('table').forEach(function(table) {
+  if (!Object.keys(sorts).length) return;
+  scope.querySelectorAll('table.sortable-table').forEach(function(table) {
     var saved = sorts[ccuElementStateKey(table, 'table')];
     if (!saved) { return; }
     var th = table.querySelector('th.sortable[data-sortkey="' + saved.key + '"]');
@@ -3421,9 +3461,12 @@ function toggleMonthlyDetail(monthDate, restoring) {
         persistClaudeDrilldown(detailRow, 'monthly', monthDate);
 
         // Request monthly data if not loaded
-        if (!container.dataset.loaded) {
+        if (container.dataset.loaded !== 'true' && container.dataset.loaded !== 'pending') {
+          container.dataset.loaded = 'pending';
           vscode.postMessage({ command: 'getDailyData', month: monthDate, provider: ccuProviderName() });
-          container.dataset.loaded = 'true';
+          setTimeout(function() {
+            if (container.dataset.loaded === 'pending') { delete container.dataset.loaded; }
+          }, 12000);
         }
 
         // Scroll the newly-revealed detail into view (see toggleHourlyDetail).
@@ -3644,7 +3687,6 @@ document.addEventListener('click', function(event) {
   }
   if (action.getAttribute('data-advice-action') === 'clear') {
     event.preventDefault();
-    if (!window.confirm(__adviceCopy.clearLocalDataConfirm)) { return; }
     action.disabled = true;
     adviceInvalidateAllPreviews();
     vscode.postMessage({ command: 'clearAdviceLocalData' });
@@ -3774,6 +3816,7 @@ window.addEventListener('message', async function(event) {
   }
 
   if (message.command === 'dashboardDataPatch') {
+    ccuSetRefreshButtonBusy(false);
     ccuQueueDashboardDataPatch(message);
     return;
   }
@@ -4204,7 +4247,7 @@ window.addEventListener('message', async function(event) {
   }
 
   if (message.command === 'combinedHeatmapPreviewRetired' && message.documentId === __ccuDocumentId) {
-    combinedHeatmapRetire(false, true);
+    combinedHeatmapRetire(false, false);
     var retiredStatus = document.getElementById('combinedHeatmapStatus');
     if (retiredStatus) { retiredStatus.textContent = __apiHeatmapCopy.stale; }
   }
@@ -4274,6 +4317,7 @@ window.addEventListener('message', async function(event) {
         : 'claude';
     if (container && responseProvider === ccuProviderName() &&
         (Array.isArray(message.data) || typeof message.html === 'string')) {
+      container.dataset.loaded = 'true';
       container.innerHTML = responseProvider === 'codex' || responseProvider === 'antigravity'
         ? message.html
         : renderDailyData(message.data, message.month);
@@ -5145,6 +5189,9 @@ function shareSettingsSetup() {
 function openExtensionRate() {
   vscode.postMessage({ command: 'openExtensionRate' });
 }
+function openReleaseRecap() {
+  vscode.postMessage({ command: 'openReleaseRecap' });
+}
 
 attachDashboardDelegation({
   dismissQuotaWarn,
@@ -5155,6 +5202,7 @@ attachDashboardDelegation({
   importSettingsJson,
   shareSettingsSetup,
   openExtensionRate,
+  openReleaseRecap,
   focusSharingTemplate,
   openAnnualReview: () => vscode.postMessage({ command: 'annualReviewOpen', documentId: __boot.documentId }),
   focusComparison,

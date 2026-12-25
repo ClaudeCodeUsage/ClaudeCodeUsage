@@ -1832,20 +1832,20 @@ export class ClaudeDataLoader {
     const base = mainThread.length > 0 ? mainThread : pool;
     // Only real assistant requests carry context information — synthetic
     // user-prompt markers and API-error records have zero usage.
-    const withCtx = base.filter((r) => this.recordContextTokens(r) > 0);
-    if (withCtx.length === 0) {
-      return null;
-    }
-
-    let latest = withCtx[0];
-    for (const r of withCtx) {
-      if (new Date(r.timestamp).getTime() > new Date(latest.timestamp).getTime()) {
-        latest = r;
+    let latest: ClaudeUsageRecord | undefined;
+    let latestTime = 0;
+    for (const record of base) {
+      if (this.recordContextTokens(record) <= 0) continue;
+      const time = Date.parse(record.timestamp);
+      if (!latest || time > latestTime) {
+        latest = record;
+        latestTime = time;
       }
     }
+    if (!latest) return null;
     // Show the most-recent session's context on startup too (opening a window
     // in the morning shouldn't blank it). Hide only once it is genuinely stale.
-    if (Date.now() - new Date(latest.timestamp).getTime() > 24 * 60 * 60 * 1000) {
+    if (Date.now() - latestTime > 24 * 60 * 60 * 1000) {
       return null;
     }
 

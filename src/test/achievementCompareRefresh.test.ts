@@ -6,6 +6,7 @@ import { I18n } from '../i18n';
 import { buildCodexUsageView } from '../providers/codex/codexUsage';
 import { CODEX_WEBVIEW_NOW, codexWebviewFixture } from './codexWebviewFixtures';
 import type { UsageData } from '../types';
+import * as ranges from '../timeRangeProjection';
 
 const fixtureDay = '2026-07-20';
 
@@ -117,6 +118,24 @@ test('Compare sharing renders a script-free live panel with a stable data-patch 
   });
 });
 
+test('Compare renders usage and each weekly panel once per full update', async (t) => {
+  await withCompareProvider(async (provider) => {
+    const { messages } = attachWebview(provider);
+    const comparison = t.mock.method(ranges, 'projectComparison');
+    const weekly = t.mock.method(provider, 'renderWeeklyValuePanel');
+    provider.updateWebview();
+    assert.equal(comparison.mock.callCount(), 1);
+    assert.equal(weekly.mock.callCount(), 2);
+    provider.webviewClientReady = true;
+    provider.sharingTemplate = 'claudeHeatmap';
+    provider.updateWebview();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(messages.find(m => m.command === 'dashboardDataPatch')?.mode, 'full');
+    assert.equal(comparison.mock.callCount(), 2);
+    assert.equal(weekly.mock.callCount(), 4);
+  });
+});
+
 test('a ready Compare client receives an aggregate patch without a full document reload or share action', async () => {
   await withCompareProvider(async (provider) => {
     const { documents, messages } = attachWebview(provider);
@@ -134,6 +153,8 @@ test('a ready Compare client receives an aggregate patch without a full document
       'ordinary Compare data refresh must not assign webview.html again');
     const patches = messages.filter((message) => message.command === 'dashboardDataPatch');
     assert.equal(patches.length, 1);
+    assert.equal(patches[0].mode, 'compare-range',
+      'ordinary Compare aggregate updates should replace #compare-usage in place without wiping Sharing Workspace');
     assert.equal(patches[0].provider, 'compare');
     assert.equal(patches[0].tab, 'all');
     assert.match(patches[0].html,

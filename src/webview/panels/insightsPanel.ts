@@ -335,7 +335,7 @@ export function renderAdviceEffectivenessBody(this: WebviewHost, provider: Advic
             recommendationId: recommendation.id,
             nowEpochMs: Date.now(),
           });
-          return '<details class="advice-recommendation-snoozed" data-advice-recommendation="' +
+          return '<details class="advice-recommendation-snoozed" data-persist="insights:snoozed:' + provider + ':' + html(recommendation.id) + '" data-advice-recommendation="' +
             html(recommendation.id) + '"><summary>' + html(t.snoozedUntil.replace(
               '{date}',
               until ? this.formatAdviceSnoozeDate(until) : '',
@@ -349,7 +349,7 @@ export function renderAdviceEffectivenessBody(this: WebviewHost, provider: Advic
               recommendationId: recommendation.id,
               nowEpochMs: Date.now(),
             });
-            return '<details class="advice-recommendation-snoozed" data-advice-recommendation="' +
+            return '<details class="advice-recommendation-snoozed" data-persist="insights:snoozed:' + provider + ':' + html(recommendation.id) + '" data-advice-recommendation="' +
               html(recommendation.id) + '"><summary>' + html(t.snoozedUntil.replace(
                 '{date}',
                 until ? this.formatAdviceSnoozeDate(until) : '',

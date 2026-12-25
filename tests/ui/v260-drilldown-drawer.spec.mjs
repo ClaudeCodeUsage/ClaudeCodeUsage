@@ -52,7 +52,18 @@ test('heatmap, model, project and branch drilldowns compose as opaque filters', 
 test('Sessions searches metadata and sorts grouped rows without leaving the dashboard', async ({ page }) => {
   await openClaude(page, { fixture });
   await openOverviewRange(page, 'all');
+  await page.evaluate(() => {
+    const parse = JSON.parse;
+    window.sessionMetaParses = 0;
+    JSON.parse = function (text, ...args) {
+      const value = parse(text, ...args);
+      if (value?.dateKeys && value?.searchText !== undefined) window.sessionMetaParses++;
+      return value;
+    };
+  });
   await page.locator('#tab-sessions').click();
+  await expect(count(page)).toHaveText('3 of 3 sessions');
+  expect(await page.evaluate(() => window.sessionMetaParses)).toBe(0);
   const path = page.locator('#sessionList .project-path[title="/fixture/Atlas"]').first();
   await expect(path.locator('.project-path-text')).toHaveCSS('word-break', 'normal');
   await expect(path.locator('..')).toHaveCSS('min-width', '140px');
@@ -66,6 +77,8 @@ test('Sessions searches metadata and sorts grouped rows without leaving the dash
   await expect(count(page)).toHaveText('1 of 3 sessions');
   await expect(sortedRows(page).first()).toContainText('Atlas release review');
   await page.locator('[data-session-search]').fill('');
+  await expect(count(page)).toHaveText('3 of 3 sessions');
+  expect(await page.evaluate(() => window.sessionMetaParses)).toBe(3);
   for (const [sort, first] of [
     ['cost-high', 'Atlas release review'], ['cost-low', 'Atlas planning notes'],
     ['tokens-high', 'Atlas release review'], ['tokens-low', 'Atlas planning notes'],

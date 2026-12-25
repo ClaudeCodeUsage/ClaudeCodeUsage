@@ -314,6 +314,10 @@ test('project previews use their complete project file set beyond the global rec
     },
   }));
   snapshot.files = [...busyFiles, ...oldFiles];
+  let hiddenRowReads = 0;
+  Object.defineProperty(busyFiles[1000].session, 'agentNickname', {
+    get() { hiddenRowReads++; return 'Hidden agent'; },
+  });
 
   const view = buildCodexUsageView(snapshot, NOW);
   const project = view.projects.find((item) => item.name === 'OldProject')!;
@@ -321,6 +325,10 @@ test('project previews use their complete project file set beyond the global rec
   assert.equal(view.recentThreads.some((row) => row.projectViewKey === project.viewKey), false);
   assert.equal(project.recentThreads.length, 20);
   assert.equal(project.threadCount, 27);
+  assert.equal(hiddenRowReads, 0, 'rows outside both previews stay unmaterialized');
+  const exported = view.readUsageRange!(() => true, null, 'sessions', 'all').sessions;
+  assert.equal(exported.length, snapshot.files.length);
+  assert.equal(exported[1000].agentNickname, 'Hidden agent');
   assert.deepEqual(
     project.recentThreads.map((row) => row.title),
     Array.from({ length: 20 }, (_, index) => `Old ${index}`),

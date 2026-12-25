@@ -1,6 +1,6 @@
 import { normalizeGlobalTimeRange } from './globalTimeRange';
 
-export type SessionDrilldownKind = 'date' | 'model' | 'project' | 'branch';
+export type SessionDrilldownKind = 'date' | 'model' | 'project' | 'branch' | 'effort';
 export type SessionDrilldown = Partial<Record<SessionDrilldownKind, string>>;
 
 export interface SessionRowMetadata {
@@ -8,6 +8,7 @@ export interface SessionRowMetadata {
   modelLabels: Record<string, string>;
   projectLabels: Record<string, string>;
   branchLabels: Record<string, string>;
+  effortLabels?: Record<string, string>;
   searchText: string;
   hasSubagents: boolean;
   cost: number | null;
@@ -25,10 +26,10 @@ export function sanitizeSessionDrilldown(value: unknown): SessionDrilldown {
   if (normalizeGlobalTimeRange({ kind: 'custom', startDate: input.date, endDate: input.date })) {
     filters.date = input.date as string;
   }
-  const prefixes = { model: 'm', project: 'p', branch: 'b' } as const;
-  for (const kind of ['model', 'project', 'branch'] as const) {
+  const prefixes = { model: 'm', project: 'p', branch: 'b', effort: 'e' } as const;
+  for (const kind of ['model', 'project', 'branch', 'effort'] as const) {
     const key = input[kind];
-    if (typeof key === 'string' && /^[mpb]-[0-9a-f]{24}$/.test(key) && key[0] === prefixes[kind]) {
+    if (typeof key === 'string' && /^[mpbe]-[0-9a-f]{24}$/.test(key) && key[0] === prefixes[kind]) {
       filters[kind] = key;
     }
   }
@@ -48,6 +49,7 @@ export function matchesSessionDrilldown(
     (!filters.model || Object.prototype.hasOwnProperty.call(row.modelLabels, filters.model)) &&
     (!filters.project || Object.prototype.hasOwnProperty.call(row.projectLabels, filters.project)) &&
     (!filters.branch || Object.prototype.hasOwnProperty.call(row.branchLabels, filters.branch)) &&
+    (!filters.effort || Object.prototype.hasOwnProperty.call(row.effortLabels ?? {}, filters.effort)) &&
     (!hasSubagents || row.hasSubagents) &&
     terms.every((term) => searchable.includes(term));
 }

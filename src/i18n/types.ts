@@ -336,6 +336,15 @@ export interface AnnualReviewCopy {
   readonly partialRetentionHint: string;
   readonly ratePrompt: string;
   readonly rateLink: string;
+  readonly showAchievements: string;
+  readonly chooseAchievements: string;
+  readonly providersLabel: string;
+  readonly customTitleLabel: string;
+  readonly customTitlePlaceholder: string;
+  readonly zoomFit: string;
+  readonly zoomActual: string;
+  readonly tokensShort: string;
+  readonly refreshNow: string;
 }
 
 export interface SharingWorkspaceTranslations {

@@ -977,7 +977,7 @@ function dayMembership(
 function recentThreadRows(
   files: CodexFileAggregate[],
   periodContext: CodexThreadPeriodContext,
-  maxRows = MAX_RECENT_THREAD_ROWS,
+  maxRows: number | 'dashboard',
   periodRows?: ReadonlyMap<CodexFileAggregate, readonly [string, CodexDailySlice][]>,
 ): CodexThreadUsageView[] {
   const sourceBySessionKey = new Map(
@@ -1027,13 +1027,27 @@ function recentThreadRows(
   const lastActiveAt = (file: CodexFileAggregate): number =>
     periodRows?.get(file)?.reduce((last, [, slice]) => Math.max(last, slice.lastObservedAt ?? 0), 0)
       || observedAt(file);
-  return (periodRows ? [...periodRows.keys()] : [...files])
+  let selected = (periodRows ? [...periodRows.keys()] : [...files])
     .sort(
       (left, right) =>
         lastActiveAt(right) - lastActiveAt(left) ||
         sessionIdentityKey(left).localeCompare(sessionIdentityKey(right)),
-    )
-    .slice(0, maxRows)
+    );
+  if (maxRows !== 'dashboard') {
+    if (selected.length > maxRows) selected.length = maxRows;
+  } else if (selected.length > MAX_RECENT_THREAD_ROWS) {
+    // Keep the global preview and each project's newest threads. Lineage
+    // still resolves against every file, including parents outside both caps.
+    const counts = new Map<string, number>();
+    selected = selected.filter((file, index) => {
+      const key = projectIdentityKey(file);
+      const count = counts.get(key) ?? 0;
+      if (count >= MAX_PROJECT_RECENT_THREADS) return index < MAX_RECENT_THREAD_ROWS;
+      counts.set(key, count + 1);
+      return true;
+    });
+  }
+  return selected
     .map((file) => {
       const resolved = lineage(file);
       const period = periodRows?.get(file);
@@ -1094,12 +1108,11 @@ function recentThreadRows(
 }
 
 function recentTaskFiles(files: CodexFileAggregate[]): CodexFileAggregate[] {
-  const latest = [...files].sort((left, right) => observedAt(right) - observedAt(left))[0];
-  if (!latest) {
-    return [];
-  }
+  if (!files.length) return [];
+  let latest = files[0];
   const connections = new Map<string, Set<string>>();
   for (const file of files) {
+    if (observedAt(file) > observedAt(latest)) latest = file;
     const key = file.session.sessionKey;
     const peers = connections.get(key) ?? new Set<string>();
     connections.set(key, peers);
@@ -1274,13 +1287,9 @@ export function buildCodexUsageView(
     last30DayKeys: new Set(last30DayKeys),
     timeZone: periodCoverage.timeZone,
   };
-  const allThreadRows = recentThreadRows(
-    snapshot.files,
-    periodContext,
-    Number.POSITIVE_INFINITY,
-  );
+  const previewRows = recentThreadRows(snapshot.files, periodContext, 'dashboard');
   const recentThreadsByProject = new Map<string, CodexThreadUsageView[]>();
-  for (const thread of allThreadRows) {
+  for (const thread of previewRows) {
     const rows = recentThreadsByProject.get(thread.projectKey) ?? [];
     if (rows.length < MAX_PROJECT_RECENT_THREADS) {
       rows.push(thread);
@@ -1458,7 +1467,7 @@ export function buildCodexUsageView(
     last7DaysDaily: rollingDailyRows(daily, last7DayKeys),
     last30DaysDaily: rollingDailyRows(daily, last30DayKeys),
     monthly: monthlyRows(snapshot.files, periodCoverage.timeZone),
-    recentThreads: allThreadRows.slice(0, MAX_RECENT_THREAD_ROWS),
+    recentThreads: previewRows.slice(0, MAX_RECENT_THREAD_ROWS),
     sessionPeriodAvailability: {
       recent: recent.length > 0,
       '7d': periodCoverage.last7Days.complete,

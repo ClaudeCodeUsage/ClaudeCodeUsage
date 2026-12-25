@@ -263,12 +263,14 @@ function claudeSessionCount(source: ClaudeRangeSource, bounds: CivilDayRange, ti
   }
   const ids = new Set<string>();
   for (const record of source.records) {
+    const id = record._sessionId;
+    if (!id || ids.has(id)) continue;
     const usage = record.message.usage;
-    if (!record._sessionId || !usage || !record.message.model || record.message.model === '<synthetic>' ||
+    if (!usage || !record.message.model || record.message.model === '<synthetic>' ||
         record.isApiErrorMessage || usage.input_tokens + usage.output_tokens +
           (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) <= 0) continue;
     const day = dayKeyInZone(new Date(record.timestamp), timeZone);
-    if (dayKeyInRange(day, bounds)) ids.add(record._sessionId);
+    if (dayKeyInRange(day, bounds)) ids.add(id);
   }
   return ids.size;
 }

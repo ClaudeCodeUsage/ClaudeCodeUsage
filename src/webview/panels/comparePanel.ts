@@ -186,7 +186,7 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       '<button id="combinedHeatmapCopy" class="btn-secondary btn-small" data-action="copyCombinedHeatmapMarkdown"' + (accepted ? '' : ' disabled') + '>' + this.escapeHtml(copy.copyMarkdown) + '</button>' +
       '<button class="btn-secondary btn-small" data-action="resetCombinedHeatmapPreferences">' + this.escapeHtml(copy.resetSharing) + '</button></div>' +
       '</div></div>' +
-      '<details class="combined-output-panel"><summary>' + this.escapeHtml(copy.markdownLabel) + '</summary>' +
+      '<details class="combined-output-panel" data-persist="sharing:combined:markdown"><summary>' + this.escapeHtml(copy.markdownLabel) + '</summary>' +
       '<textarea id="combinedHeatmapMarkdown" class="combined-markdown" rows="2" readonly aria-label="' + this.escapeHtml(copy.markdownLabel) + '">' + this.escapeHtml(artifact.markdown) + '</textarea>' +
       '</details></section>' : this.renderSharingPresentationPlaceholder(
         'combinedHeatmap',
@@ -198,6 +198,17 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       selectedOption('combinedHeatmap') + (combinedAvailable ? '' : ' disabled') + '>' +
       this.escapeHtml(workspaceCopy.combinedPresentation +
         (combinedAvailable ? '' : ' — ' + workspaceCopy.combinedUnavailable)) + '</option>';
+
+    const annualCopy = I18n.annualReview;
+    const recapCopy = I18n.releaseRecap();
+    const featuredAnnualBanner =
+      '<div class="sharing-featured-banner" role="region" aria-label="' + this.escapeHtml(annualCopy.title) + '">' +
+      '<div class="sharing-featured-copy"><strong>' + this.escapeHtml(annualCopy.title) + '</strong>' +
+      '<span>' + this.escapeHtml(annualCopy.tagline) + '</span></div>' +
+      '<div class="sharing-featured-actions">' +
+      '<button type="button" class="btn-primary btn-small" data-action="openAnnualReview">' + this.escapeHtml(annualCopy.title) + '</button>' +
+      '<button type="button" class="btn-secondary btn-small" data-action="openReleaseRecap">' + this.escapeHtml(recapCopy.recap) + '</button>' +
+      '</div></div>';
 
     return '<section class="heatmap-panel combined-heatmap-panel sharing-workspace" aria-labelledby="sharingWorkspaceHeading">' +
       '<header class="combined-share-header">' +
@@ -213,11 +224,10 @@ export function renderSharingWorkspace(this: WebviewHost): string {
       (achievementsAvailable ? '<option value="achievements"' + selectedOption('achievements') + '>' +
         this.escapeHtml(achievementCopyFor(I18n.getLocale()).shareTitle) + '</option>' : '') +
       '</select></label>' +
-      annualReviewButton(I18n.annualReview) +
       (this.currentProvider === 'compare'
         ? '<button type="button" class="btn-secondary btn-small" data-action="focusComparison">↑ ' +
           this.escapeHtml(I18n.t.providers.codex.compareTitle) + '</button>' : '') +
-      '</header><div class="sharing-preview-stage">' + combinedPresentation +
+      '</header>' + featuredAnnualBanner + '<div class="sharing-preview-stage">' + combinedPresentation +
       (selected === 'claudeShareCard'
         ? this.renderShareCardPanel(selected)
         : this.renderSharingPresentationPlaceholder(
@@ -533,15 +543,10 @@ function showSharingWorkspace(host: WebviewHost): boolean {
   return host.setting<boolean>('enableShareCard', true) || host.sharingWorkspaceRequested;
 }
 
-export function renderCodexCompare(this: WebviewHost): string {
-  const summary = renderCompareUsage.call(this);
+export function renderCodexCompare(this: WebviewHost, summary: string, weeklyPanels: string): string {
   const sharingWorkspace = showSharingWorkspace(this)
     ? this.renderSharingWorkspace()
     : '';
-  const weeklyPanels =
-    (this.providerAvailability.claude || this.allTimeData ? this.renderWeeklyValuePanel('claude') : '') +
-    (this.providerAvailability.codexData || this.codexView ? this.renderWeeklyValuePanel('codex') : '') +
-    (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
   return summary + sharingWorkspace + weeklyPanels;
 }
 

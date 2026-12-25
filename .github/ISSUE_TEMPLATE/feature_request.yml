@@ -26,8 +26,21 @@ body:
         - Claude Code
         - Codex
         - Antigravity (Beta)
-        - Both / shared feature
+        - Multiple providers / shared feature
         - Not sure / general
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Feature area (optional)
+      options:
+        - Overview / Sessions / Workspaces / Insights
+        - Compare / Sharing Workspace / Annual Review / Release Recap
+        - Project History / Timeline
+        - Achievements
+        - Status bar / Quota / Sidebar Companion
+        - Budgets / Alerts / Custom model pricing
+        - Settings / Local Data & Privacy / Localization
+        - Other / general
   - type: textarea
     id: problem
     attributes:

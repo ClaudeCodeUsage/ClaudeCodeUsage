@@ -40,6 +40,7 @@ import { StatusBarManager } from './statusBar';
 import { CompanionViewProvider, type CompanionSnapshot, type CompanionProviderId, type CompanionProviderSnapshot } from './companionView';
 import { enabledNativeProviders, nativeUsageSummaries } from './nativeUsageSummary';
 import { UsageWebviewProvider } from './webview';
+import { localDataUiCopy } from './webview/sharingCopy';
 import { AchievementCalibrationSingleFlight, AchievementCalibrationResult, AchievementCalibrationCommitResult, shouldFetchQuotaForRefresh } from './achievementCalibration';
 import { codexAchievementHistoryEvidence } from './achievementHistoryDates';
 import { achievementCopyFor, achievementRecordStatusCopyFor, artifactLocale, ACHIEVEMENT_RECORD_INVENTORY_COPY, I18n } from './i18n';
@@ -605,6 +606,7 @@ export class ClaudeCodeUsageExtension {
   private credsWatcherLease: ResourceLease | undefined;
   private credsDebounceTimer: NodeJS.Timeout | undefined;
   private credsDebounceTimerLease: ResourceLease | undefined;
+  private lastCredentialsStatSignature: string | undefined;
   private cache: {
     records: any[];
     contentAnalysis: ContentAnalysis | null;
@@ -1278,9 +1280,30 @@ export class ClaudeCodeUsageExtension {
       vscode.commands.registerCommand('claudeCodeUsage.previewWhatsNew', () => {
         this.previewWhatsNew();
       }),
-      vscode.commands.registerCommand('claudeCodeUsage.manageLocalData', () => {
-        this.webviewProvider.show('settings');
-        queueMicrotask(() => this.webviewProvider.requestLocalDataInventoryRefresh());
+      vscode.commands.registerCommand('claudeCodeUsage.manageLocalData', async () => {
+        const copy = localDataUiCopy(I18n.getLocale());
+        const picked = await vscode.window.showQuickPick<
+          vscode.QuickPickItem & { action: LocalDataAction }
+        >([
+          { label: copy.rebuildClaudeIndex, action: 'rebuild-claude-index' },
+          { label: copy.rebuildIndex, action: 'rebuild-codex-index' },
+          { label: copy.rebuildAntigravityIndex, action: 'rebuild-antigravity-index' },
+          { label: copy.clearQuota, action: 'clear-quota-history' },
+          { label: copy.clearAdvice, action: 'clear-advice-data' },
+          { label: copy.resetUi, action: 'reset-ui-state' },
+          { label: copy.resetSharing, action: 'reset-sharing-preferences' },
+          { label: copy.clearByok, action: 'clear-byok-secret' },
+          { label: copy.clearAll, action: 'clear-all-derived-data' },
+        ], {
+          title: copy.title,
+          placeHolder: copy.intro,
+        });
+        if (!picked) return;
+        if (picked.action === 'clear-quota-history') {
+          await this.clearQuotaHistoryFromCommandPalette();
+          return;
+        }
+        await this.runLocalDataActionInteractive(picked.action);
       }),
       vscode.commands.registerCommand('claudeCodeUsage.rebuildClaudeIndex', () => {
         void this.runLocalDataActionInteractive('rebuild-claude-index');
@@ -3697,6 +3720,7 @@ export class ClaudeCodeUsageExtension {
     const deliverDashboard = !options?.skipDashboard && (initialHydration || this.shouldDeliverDashboard(trigger));
     this.syncNativeUsageViews(config, deliverDashboard);
     if (!deliverDashboard) return;
+    const hasAntigravityUpdate = typeof this.webviewProvider.updateAntigravityData === 'function';
     this.webviewProvider.updateProviderData(this.codexView, this.codexInsights, {
       claude: claudeHasData,
       codex: this.codexAvailable,
@@ -3704,7 +3728,8 @@ export class ClaudeCodeUsageExtension {
       codexLoading: this.codexRefreshing,
       codexProgress: this.codexDashboardProgress(),
     }, this.codexView ? this.codexAchievementSignals : undefined,
-    !this.providerRefreshStates.codex.failed);
+    !this.providerRefreshStates.codex.failed,
+    hasAntigravityUpdate ? { deferRender: true } : undefined);
     if (codexReady) {
       this.codexDashboardHydrated = true;
       this.codexStartupPending = false;
@@ -3713,7 +3738,7 @@ export class ClaudeCodeUsageExtension {
       this.antigravityDashboardHydrated = true;
       this.antigravityStartupPending = false;
     }
-    if (typeof this.webviewProvider.updateAntigravityData === 'function') this.publishAntigravityData();
+    if (hasAntigravityUpdate) this.publishAntigravityData();
     if (trigger === 'settings' || trigger === 'pricing') {
       this.publishRefreshState('claude', trigger);
       this.publishRefreshState('codex', trigger);
@@ -4727,20 +4752,22 @@ export class ClaudeCodeUsageExtension {
         }
       }
     } finally {
-      if (ownsProducedResult()) {
-        this.codexRefreshing = false;
-        this.codexProgress = null;
-        this.codexProgressLastRenderedAt = 0;
-        this.syncProviderUiSafely(trigger);
-      }
-      if (
+      const willContinueHistorical =
         ownsCurrentSource() &&
         !calibration &&
         continueHistoricalWork &&
         provider === this.codexProvider &&
         this.getConfiguration().codexEnabled &&
-        this.windowActivity.focused
-      ) {
+        this.windowActivity.focused;
+      if (ownsProducedResult()) {
+        if (!willContinueHistorical) {
+          this.codexRefreshing = false;
+          this.codexProgress = null;
+          this.codexProgressLastRenderedAt = 0;
+        }
+        this.syncProviderUiSafely(trigger);
+      }
+      if (willContinueHistorical) {
         // Continuing a successful user pass is automatic work, not another
         // explicit permission to deliver panels on a paused dashboard.
         const continuationTrigger = trigger === 'manual' || trigger === 'settings' || trigger === 'pricing'
@@ -4853,21 +4880,27 @@ export class ClaudeCodeUsageExtension {
     });
   }
 
-  /** Adopt the first atomic checkpoint during a brand-new cold index. */
+  /** Adopt atomic checkpoints during a cold index or schema rescan. */
   private scheduleCodexCheckpointHydration(trigger: RefreshTrigger = 'poll'): void {
+    const viewRebuilding = Boolean(
+      this.codexView &&
+      !this.codexView.coverage.complete &&
+      this.codexView.coverage.indexedFiles < this.codexView.coverage.totalFiles,
+    );
     if (
       this.disposed ||
       this.codexSkipPersistedHydration ||
-      this.codexView ||
+      (this.codexView && !viewRebuilding) ||
       !this.codexRefreshing ||
       this.codexCheckpointHydration
     ) {
       return;
     }
     const now = Date.now();
+    const minIntervalMs = this.codexView ? 2_000 : 1_000;
     if (
       this.codexCheckpointHydrationLastAttemptAt > 0 &&
-      now - this.codexCheckpointHydrationLastAttemptAt < 1_000
+      now - this.codexCheckpointHydrationLastAttemptAt < minIntervalMs
     ) {
       return;
     }
@@ -4882,10 +4915,16 @@ export class ClaudeCodeUsageExtension {
           generation !== this.configurationGeneration ||
           this.codexSkipPersistedHydration ||
           provider !== this.codexProvider ||
-          !this.codexRefreshing ||
-          this.codexView
+          !this.codexRefreshing
         ) {
           return;
+        }
+        if (this.codexView) {
+          const advancesRebuild =
+            !this.codexView.coverage.complete &&
+            (snapshot.coverage.indexedFiles > this.codexView.coverage.indexedFiles ||
+              snapshot.files.length > this.codexView.allTime.threads);
+          if (!advancesRebuild) return;
         }
         this.applyCodexSnapshot(snapshot);
         this.syncProviderUiSafely(trigger);
@@ -6097,6 +6136,15 @@ export class ClaudeCodeUsageExtension {
       }
       return;
     }
+    const readCredsStatSignature = (): string => {
+      try {
+        const st = fs.statSync(credsPath);
+        return `${st.mtimeMs}:${st.size}`;
+      } catch {
+        return 'missing';
+      }
+    };
+    this.lastCredentialsStatSignature = readCredsStatSignature();
     try {
       const activeGeneration = this.credentialsWatcherGeneration;
       const watcher = fs.watch(dir, (_event, filename) => {
@@ -6104,9 +6152,15 @@ export class ClaudeCodeUsageExtension {
         this.markWatcherHealthy('credentials');
         if (!filename) {
           this.credentialsWatcherMissingFilenameEventsSinceRefresh += 1;
-        }
-        if (filename && String(filename) !== name) {
+          const nextSig = readCredsStatSignature();
+          if (nextSig === this.lastCredentialsStatSignature) {
+            return;
+          }
+          this.lastCredentialsStatSignature = nextSig;
+        } else if (String(filename) !== name) {
           return;
+        } else {
+          this.lastCredentialsStatSignature = readCredsStatSignature();
         }
         if (this.credsDebounceTimer) {
           const timer = this.credsDebounceTimer;

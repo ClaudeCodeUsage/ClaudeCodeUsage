@@ -39,14 +39,17 @@ test('session drill-down intersects all sources with keyword and subagent filter
   assert.equal(project, sessionDrilldownKey('project', 'c:/repo/demo'));
   const branch = sessionDrilldownKey('branch', 'feature/修复');
   assert.notEqual(branch, sessionDrilldownKey('branch', 'Feature/修复'));
+  const effort = sessionDrilldownKey('effort', 'High');
+  assert.equal(effort, sessionDrilldownKey('effort', 'high'));
   const date = '2026-07-20';
-  const filters = sanitizeSessionDrilldown({ date, model, project, branch });
+  const filters = sanitizeSessionDrilldown({ date, model, project, branch, effort });
   const row: SessionRowMetadata = {
     dateKeys: [date], hasSubagents: true,
     modelLabels: sessionDrilldownLabels('model', [['claude-sonnet-4-5', 'Sonnet']]),
     projectLabels: sessionDrilldownLabels('project', [['c:/repo/demo', 'Demo']]),
     branchLabels: sessionDrilldownLabels('branch', [['feature/修复', 'feature/修复']]),
-    searchText: 'Checkout regression Demo feat/修复 sonnet 7a2dfb',
+    effortLabels: sessionDrilldownLabels('effort', [['high', 'high']]),
+    searchText: 'Checkout regression Demo feat/修复 sonnet 7a2dfb high',
     cost: 0.56, tokens: 2200, cacheMisses: 1450, observedAt: 2000,
   };
   assert.ok(matchesSessionDrilldown(row, filters, 'DEMO 7a2dfb', true));
@@ -54,6 +57,7 @@ test('session drill-down intersects all sources with keyword and subagent filter
   assert.equal(matchesSessionDrilldown(row, { ...filters, model: sessionDrilldownKey('model', 'haiku') }), false);
   assert.equal(matchesSessionDrilldown(row, { ...filters, project: sessionDrilldownKey('project', '/unrelated') }), false);
   assert.equal(matchesSessionDrilldown(row, { ...filters, branch: sessionDrilldownKey('branch', 'main') }), false);
+  assert.equal(matchesSessionDrilldown(row, { ...filters, effort: sessionDrilldownKey('effort', 'low') }), false);
   assert.equal(matchesSessionDrilldown(row, filters, 'missing keyword'), false);
   assert.equal(matchesSessionDrilldown({ ...row, hasSubagents: false }, filters, '', true), false);
 });

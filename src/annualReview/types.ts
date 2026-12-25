@@ -24,6 +24,15 @@ export type AnnualArchetypeKey =
   | 'sprintFinisher'
   | 'firstStep';
 
+export interface AnnualAchievementBadge {
+  readonly id: string;
+  readonly title: string;
+  readonly rank: string;
+  readonly tierIndex: number;
+  readonly isMoney: boolean;
+  readonly pinned: boolean;
+}
+
 export interface AnnualCardOptions {
   theme: AnnualCardTheme;
   layout: AnnualCardLayout;
@@ -34,7 +43,11 @@ export interface AnnualCardOptions {
   showWorkflowDepth: boolean;
   showPeakMonths: boolean;
   showMilestones: boolean;
+  showAchievements: boolean;
   showAttribution: boolean;
+  selectedAchievementIds?: readonly string[];
+  includedProviders?: readonly UsageProvider[];
+  customTitle?: string;
 }
 
 export interface AnnualClaudeSupplement {
@@ -78,6 +91,10 @@ export interface AnnualInput {
   antigravitySupplement?: AnnualAntigravitySupplement;
   /** Optional count of locally earned achievement milestones. */
   milestonesCount?: number;
+  /** Optional ranked unlocked high-value achievements (titles pre-localized by host). */
+  achievements?: readonly AnnualAchievementBadge[];
+  /** Optional provider rebuild status for display in modal header. */
+  rebuildStatus?: readonly { readonly provider: UsageProvider; readonly scanned?: number; readonly total?: number }[];
   /** Optional initial theme preference derived from active IDE theme. */
   defaultTheme?: AnnualCardTheme;
 }
@@ -173,6 +190,7 @@ export interface AnnualProfile {
   readonly workspaceCount: number;
   readonly branchCount: number;
   readonly milestonesCount: number;
+  readonly achievements: readonly AnnualAchievementBadge[];
   readonly archetype: AnnualArchetypeKey;
 }
 

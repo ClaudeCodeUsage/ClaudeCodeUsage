@@ -2,7 +2,8 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { I18n } from '../i18n';
 import { AnnualSession, type AnnualContext } from '../annualReview/session';
-import { claude } from './annualReviewFixtures';
+import * as profile from '../annualReview/profile';
+import { claude, codex } from './annualReviewFixtures';
 
 function fixture() {
   I18n.setLanguage('en');
@@ -158,4 +159,63 @@ test('strict anonymous accept aligns SVG, PNG filename stem, and Markdown withou
     write: async () => undefined,
   });
   assert.deepEqual(chosenNames, ['annual-review-2024.svg', 'annual-review-2024.png']);
+});
+
+test('AnnualSession identity stays stable across idle ticks, revision bumps, and other-year updates', () => {
+  const { ctx, days, session } = fixture();
+  assert.equal(session.current(ctx), true);
+  // Fresh claudeDays array reference with identical 2024 content + bumped revision + extra 2026 day
+  const idleTick: AnnualContext = {
+    ...ctx,
+    revision: ctx.revision + 5,
+    sources: {
+      ...ctx.sources,
+      claudeDays: [claude('2026-06-03'), claude('2026-06-02'), claude('2024-02-29')],
+    },
+  };
+  assert.equal(session.current(idleTick), true, 'unrelated 2026 activity and revision bumps must not churn 2024 review');
+
+  // Modifying 2024 data itself must invalidate immediately.
+  const changed2024: AnnualContext = {
+    ...ctx,
+    sources: {
+      ...ctx.sources,
+      claudeDays: [days[0], claude('2024-02-29', 'claude-opus-4', 9999)],
+    },
+  };
+  assert.equal(session.current(changed2024), false);
+});
+
+function addCodexDay(ctx: AnnualContext, day: string) {
+  ctx.sources.availability.codex = true;
+  ctx.sources.codex = {
+    currentManifestVerified: true,
+    allTimeDaily: [codex(day)],
+    periodCoverage: { timeZone: 'UTC', asOfDay: '2026-06-06', allTime: { complete: true } } as any,
+    coverage: { complete: true, identity: { complete: true }, indexedFiles: 1, totalFiles: 1 } as any,
+    projectUsageMatrix: { coverage: 'complete' } as any,
+  };
+}
+
+test('a filtered card and Markdown share one annual profile without changing the full preview', (t) => {
+  const { ctx, session, chosen } = fixture();
+  const claudeOnly = session.accept(chosen)!;
+  addCodexDay(ctx, '2024-02-29');
+  const frame = session.present(ctx);
+  const build = t.mock.method(profile, 'buildAnnualProfile');
+  const filtered = session.accept({ ...frame, includedProviders: ['claude'] })!;
+  assert.equal(build.mock.callCount(), 1);
+  assert.equal(filtered.svg, claudeOnly.svg);
+  assert.equal(filtered.markdown, claudeOnly.markdown);
+  assert.notEqual(session.accept(frame)!.markdown, filtered.markdown);
+});
+
+test('historical year stays complete when another complete provider had zero activity that year', () => {
+  const { ctx } = fixture();
+  addCodexDay(ctx, '2026-06-02');
+  const session = new AnnualSession();
+  const first = session.present(ctx);
+  assert.equal(session.select({ ...first, year: 2024 }), true);
+  const frame2024 = session.present(ctx);
+  assert.equal(frame2024.html.includes(I18n.annualReview.partial), false);
 });

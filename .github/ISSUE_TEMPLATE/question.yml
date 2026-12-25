@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Ask about Claude Code, Codex or shared features here. The README's Configuration and Troubleshooting sections cover setup, token meanings, API-equivalent estimates, quota observations and local history.
+        Ask about Claude Code, Codex, Antigravity, or shared features here. The README's Configuration and Troubleshooting sections cover setup, token meanings, API-equivalent estimates, quota observations, Annual Review, custom pricing, and local history.
 
         Do not post conversation logs, credentials, account details, session IDs or personal paths. If diagnostics help, use only relevant, redacted lines from **Show Diagnostic Logs**; a diagnostic dump is not required.
   - type: checkboxes
@@ -24,7 +24,7 @@ body:
         - Claude Code
         - Codex
         - Antigravity (Beta)
-        - Both / shared feature
+        - Multiple providers / shared feature
         - Not sure / general
   - type: textarea
     id: question
@@ -42,4 +42,4 @@ body:
     id: context
     attributes:
       label: Context
-      description: Installed Claude Code Usage and provider-client versions, VS Code version, OS or remote setup, and the relevant view—only what helps explain the question. No secrets or raw logs.
+      description: Installed Claude Code Usage and provider-client versions, editor version (VS Code / Cursor / Windsurf / VSCodium), OS or remote setup, and the relevant view—only what helps explain the question. No secrets or raw logs.

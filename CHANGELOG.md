@@ -6,6 +6,31 @@ upstream release: 1.0.8). Format follows [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [2.6.3] - 2026-12-26
+
+### Added
+
+- **Selectable high-value achievements & personalization in Annual Review** — high-value unlocked achievements can now be surfaced on Annual Review cards with both a standalone toggle and an interactive badge picker (up to 4 badges; pinned awards prioritized by default; monetary badges automatically excluded in **Engineering** mode; all badges and custom labels omitted in strict **Anonymous** mode). Also adds multi-provider filter chips, an optional custom subtitle/handle, local preference persistence (cleared when resetting sharing defaults), a clickable chapter stepper, keyboard (`←`/`→`) and backdrop navigation, Fit/100% preview zoom, an in-place indexing status banner with manual refresh, and a prominent entry banner inside the Sharing Workspace alongside Release Recap.
+  中文：年度报告新增高价值成就展示，支持独立开关与成就自选（最多 4 枚，默认优先置顶与高阶徽章；「工程深潜」模式自动剔除金额类徽章，「极简匿名」模式严格隐藏所有徽章与自定义副标题）；同步新增多端数据源筛选、自定义副标题/署名、本地偏好记忆（重置分享默认时清除）、可点击章节进度条、键盘左右键与背景遮罩关闭、适应/100% 缩放切换、重建索引状态条与手动刷新，以及位于分享工作台显眼位置的年度报告与版本回顾入口。
+
+### Changed
+
+- **Dashboard, indexing & preview runtime performance** — reuses a single filtered Annual Review profile across SVG and Markdown preview builds, defers session-row metadata JSON parsing until search/drilldown/subagent filters require it and skips unnecessary table-sort scans, replaces Claude context sorting with single-pass linear selection, caps Codex thread-row materialization to displayed dashboard previews while keeping exports uncapped, reuses Compare render fragments across patch baselines, and skips redundant session-timestamp scans for already-counted sessions.
+  中文：进一步优化宿主聚合与 Webview 运行时性能：年度报告预览在 SVG 与 Markdown 之间复用单次筛选聚合结果；未启用检索/钻取/子代理筛选时延迟解析会话行元数据 JSON 并跳过无保存排序的表扫描；Claude 上下文选择改为线性单遍扫描；Codex 仅物化仪表盘展示所需的会话预览行（报表导出保持全量）；对比面板复用渲染片段避免重复构建；统计会话数时对已计入会话跳过重复时间戳解析。
+- **Restrained Rate / Star prompt placement** — removed the review/star prompt from the shared daily dashboard footer so Overview, Sessions, Workspaces, Insights, Achievements, and Compare stay focused on data; kept the prompt only in low-frequency surfaces (the bottom of Settings and the scrollable bottom of Annual Review).
+  中文：收紧「觉得插件好用吗？去评分 / 点 Star」出现频次，从各日常数据页签底部移除，仅保留在设置页底部与年度报告可滚动底部等低频位置。
+- **Updated issue templates & contributor quality guardrails** — refreshed GitHub Issue forms to cover Claude Code, Codex, and Antigravity (Beta) along with v2.6+ surfaces (Annual Review, Release Recap, Budgets, Exports, Sharing Workspace), and codified product restraint and full-surface visual/interactive/performance verification rules in `AGENTS.md` / `AGENTS.zh-CN.md`.
+  中文：更新 GitHub Issue 模板以覆盖 Claude Code、Codex 与 Antigravity (Beta) 三端及 2.6+ 功能面，并在 `AGENTS.md` / `AGENTS.zh-CN.md` 中固化产品克制品味规范与全表面视觉/交互/性能自动验收规则。
+
+### Fixed
+
+- **Prevent Claude Code logout on macOS when Keychain credentials exceed 4096 bytes ([#168](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/168))** — preflights the macOS Keychain `security -i` 4096-byte command limit (reserving headroom for rotated tokens/scopes) before calling the OAuth refresh endpoint so large Keychain items (for example with multiple `mcpOAuth` entries) skip refresh rather than revoking Claude Code's active refresh token; reloads fresher credentials from the store on `401` before refreshing; and persists already-rotated HTTP `200` tokens even if cancellation (such as window blur) arrives mid-response.
+  中文：修复 macOS 上因 Keychain 凭证项（含多条 `mcpOAuth` 记录等）超过 `security -i` 4096 字节限制导致刷新 OAuth Token 后无法写回并使 Claude Code 退出登录的问题（[#168](https://github.com/ClaudeCodeUsage/ClaudeCodeUsage/issues/168)）：刷新前按相同序列化逻辑预检字节上限并预留增长余量，超限时跳过刷新交由 Claude Code 自行续期；收到 `401` 时先重读存储中可能已更新的凭证再决定是否刷新；收到服务端 HTTP `200` 轮换响应后即使中途触发取消（如切换窗口失焦）也会先安全落盘再取消后续额度请求。
+- **Background refresh churn & Codex reindex accuracy** — stops idle refresh ticks from wiping active Sharing Workspace previews, resetting Compare panels, or flickering Achievements/Annual Review state; stabilizes Annual Review sessions against unchanged selected-year values and historical-year completeness; hydrates partial Codex progress from resumable checkpoints during schema rescans instead of staying at `0`; reduces unnecessary credential file-watcher triggers; and surfaces rebuilding/partial status consistently across the Status Bar, Companion Sidebar, and Budget progress.
+  中文：修复后台刷新频繁打断界面与重建索引期间数据失真问题：空闲刷新不再清空分享工作台预览、重置对比面板或引发成就/年度报告闪烁；年度报告按所选年份数据值稳定会话并修正历史年份完整性判断；Codex 索引结构升级重扫期间从检查点持续回填已扫描进度而非长期显示为 `0`；减少凭据监听误触发；并在状态栏、侧边栏与预算进度中一致提示重建/部分统计状态。
+- **Cross-tab interactive controls, Codex effort drilldown & SVG/PNG export polish** — replaces webview-blocked `window.confirm` with a native VS Code modal confirmation for clearing local advice data; wires the `manageLocalData` command to an interactive QuickPick; fixes Workflows sub-agent column alignment, Codex reasoning-effort session drilldown, Achievement Share first-visit auto-preview, Release Recap default save filename, Refresh button busy state, monthly drilldown retry, Settings Clear Search (`Only modified` reset), live session drawer reconciliation, and GitHub Banner contrast/overflow/Clipboard PNG copy reliability.
+  中文：修复多个跨页签交互与导出问题：清除本地建议数据改用原生 VS Code 模态确认（避免 Webview 拦截 `window.confirm`）；`manageLocalData` 命令接入交互式 QuickPick 菜单；修复工作流子代理表头列错位、Codex 推理力度钻取会话、成就分享首次打开自动预览、版本回顾默认导出文件名、刷新按钮禁用态、月度钻取重试、设置清除搜索同步重置「仅已修改」、会话抽屉实时同步，以及 GitHub 横幅文字对比度/防溢出与剪贴板 PNG 复制稳定性。
+
 ## [2.6.2] - 2026-12-19
 
 ### Added

@@ -2060,6 +2060,25 @@ test('an earlier-file append displaces the exact global 5000th Skill and preambl
   }
 });
 
+test('current context reads timestamps once and keeps the first tied main session in the workspace', () => {
+  const index = createClaudeUsageIndex();
+  const now = Date.now();
+  let reads = 0;
+  for (const [id, age, tokens] of [
+    ['first', 2, 10], ['older', 3, 20], ['tie', 2, 30], ['agent', 1, 40], ['outside', 0, 50],
+  ] as const) {
+    index.latestContextBySession.set(id, {
+      get timestamp() { reads++; return new Date(now - age).toISOString(); },
+      _agentId: id === 'agent' ? 'child' : undefined,
+      message: { usage: { input_tokens: tokens, output_tokens: 1 } },
+    });
+    if (id !== 'outside') index.sessionWorkspaceKeys.set(id, new Set(['path:/fixture']));
+  }
+  const { context } = claudeUsageDashboardSnapshot(index, { workspacePath: '/fixture' });
+  assert.equal(context?.contextTokens, 10);
+  assert.equal(reads, 3);
+});
+
 test('materialized dashboard rows match every legacy full-record aggregation', async () => {
   const { root } = await fixture();
   const loaded = await updateClaudeUsageIndex(createClaudeUsageIndex(), root, {

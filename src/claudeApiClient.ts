@@ -9,6 +9,27 @@ import { ClaudeApiUsageResponse, ClaudeCredentials } from './types';
 
 // Public native-client identifier, not a credential or client secret.
 const CLAUDE_CODE_OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
+// `security -i` caps interactive stdin lines at 4096 bytes.
+export const MAC_KEYCHAIN_COMMAND_MAX_BYTES = 4096;
+// Reserve headroom for rotated OAuth tokens/scopes (+512 JSON bytes -> +1024 hex bytes)
+// before calling the refresh endpoint, which revokes the previous refresh token.
+export const MAC_KEYCHAIN_REFRESH_HEADROOM_BYTES = 1024;
+
+export function buildMacKeychainSaveCommand(
+  credentials: ClaudeCredentials,
+  maxBytes: number = MAC_KEYCHAIN_COMMAND_MAX_BYTES,
+  account: string = os.userInfo().username,
+): string {
+  if (/[\r\n\0]/.test(account)) throw new Error('Invalid Keychain account');
+  const quotedAccount = account.replace(/["\\]/g, '\\$&');
+  const payload = Buffer.from(JSON.stringify(credentials), 'utf8').toString('hex');
+  const command = 'add-generic-password -a "' + quotedAccount +
+    '" -s "Claude Code-credentials" -X ' + payload + ' -U\n';
+  // shortcut: security -i bounds input lines to 4096 bytes. Use a native
+  // Keychain API if credential payloads ever outgrow the CLI.
+  if (Buffer.byteLength(command) >= maxBytes) throw new Error('Keychain command too long');
+  return command;
+}
 
 function runKeychainCommand(args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -122,6 +143,7 @@ export class ClaudeApiClient {
   // paying the cost of a doomed fetch attempt on every refresh.
   private preferCurl: boolean = false;
   private lastQuotaIdentitySignal: string | null = null;
+  private readonly platform: NodeJS.Platform = process.platform;
 
   constructor(
     out: vscode.OutputChannel | null = null,
@@ -204,7 +226,7 @@ export class ClaudeApiClient {
   }
 
   private async loadCredentialsFromKeychain(): Promise<ClaudeCredentials | null> {
-    if (process.platform !== 'darwin') {
+    if (this.platform !== 'darwin') {
       return null;
     }
     try {
@@ -233,17 +255,9 @@ export class ClaudeApiClient {
     credentials: ClaudeCredentials,
     source: 'file' | 'keychain' | null = this.credentialsSource,
   ): Promise<void> {
-    if (source === 'keychain' && process.platform === 'darwin') {
+    if (source === 'keychain' && this.platform === 'darwin') {
       try {
-        const account = os.userInfo().username;
-        if (/[\r\n\0]/.test(account)) throw new Error('Invalid Keychain account');
-        const quotedAccount = account.replace(/["\\]/g, '\\$&');
-        const payload = Buffer.from(JSON.stringify(credentials), 'utf8').toString('hex');
-        const command = 'add-generic-password -a "' + quotedAccount +
-          '" -s "Claude Code-credentials" -X ' + payload + ' -U\n';
-        // shortcut: security -i bounds input lines to 4096 bytes. Use a native
-        // Keychain API if credential payloads ever outgrow the CLI.
-        if (Buffer.byteLength(command) >= 4096) throw new Error('Keychain command too long');
+        const command = buildMacKeychainSaveCommand(credentials, MAC_KEYCHAIN_COMMAND_MAX_BYTES);
         await runKeychainCommand(['-i'], command);
         this.credentials = credentials;
         this.credentialsSource = 'keychain';
@@ -269,6 +283,20 @@ export class ClaudeApiClient {
   ): Promise<ClaudeCredentials> {
     if (signal?.aborted) throw new Error('Request cancelled');
     const source = this.credentialsSource;
+    if (source === 'keychain' && this.platform === 'darwin') {
+      // Preflight before calling the OAuth endpoint: once refreshed, the old
+      // refresh token is revoked and a failed Keychain write logs Claude Code out (#168).
+      try {
+        buildMacKeychainSaveCommand(
+          credentials,
+          MAC_KEYCHAIN_COMMAND_MAX_BYTES - MAC_KEYCHAIN_REFRESH_HEADROOM_BYTES,
+        );
+      } catch {
+        throw new Error(
+          'Skipping token refresh: macOS Keychain credentials exceed safe 4096-byte update limit; waiting for Claude Code to refresh',
+        );
+      }
+    }
     const r = await this.request('https://platform.claude.com/v1/oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -279,7 +307,6 @@ export class ClaudeApiClient {
       }),
       signal,
     });
-    if (signal?.aborted) throw new Error('Request cancelled');
     if (r.status !== 200) {
       throw new Error(`Token refresh failed: ${r.status}`);
     }
@@ -318,8 +345,11 @@ export class ClaudeApiClient {
         expiresAt,
       }
     };
-    if (signal?.aborted) throw new Error('Request cancelled');
+    // Once the server returns HTTP 200, the previous refresh token may already
+    // be revoked. Persist the rotated credentials even if the caller aborted
+    // (e.g. window blur) before honoring cancellation (#168).
     await this.saveCredentials(updated, source);
+    if (signal?.aborted) throw new Error('Request cancelled');
     return updated;
   }
 
@@ -452,20 +482,36 @@ export class ClaudeApiClient {
         return null;
       }
 
-      // One retry after a forced token refresh on 401.
+      // One retry after reloading fresher credentials or forcing a token refresh on 401.
       if (response.status === 401) {
-        this.log('401: forcing token refresh and retrying once');
-        try {
-          const refreshed = await this.refreshAccessToken(credentials, signal);
-          credentials = refreshed;
+        if (signal?.aborted) return null;
+        const fresh = this.credentialsSource ? await this.loadCredentials() : null;
+        if (signal?.aborted) return null;
+        if (
+          fresh &&
+          !this.isTokenExpired(fresh) &&
+          fresh.claudeAiOauth.accessToken !== credentials.claudeAiOauth.accessToken
+        ) {
+          this.log('401: reloaded fresher credentials from store and retrying once');
+          credentials = fresh;
           response = await this.callUsageApi(
-            refreshed.claudeAiOauth.accessToken,
+            fresh.claudeAiOauth.accessToken,
             signal,
           );
-        } catch (e) {
-          this.lastError = 'auth-error';
-          this.log(`401 retry: refresh failed: ${(e as Error).message}`);
-          return null;
+        } else {
+          this.log('401: forcing token refresh and retrying once');
+          try {
+            const refreshed = await this.refreshAccessToken(fresh || credentials, signal);
+            credentials = refreshed;
+            response = await this.callUsageApi(
+              refreshed.claudeAiOauth.accessToken,
+              signal,
+            );
+          } catch (e) {
+            this.lastError = 'auth-error';
+            this.log(`401 retry: refresh failed: ${(e as Error).message}`);
+            return null;
+          }
         }
       }
 

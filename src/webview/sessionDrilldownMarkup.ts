@@ -13,7 +13,7 @@ export function sessionDrilldownKey(kind: SessionDrilldownKind, value: string): 
   if (cached !== undefined) return cached;
   const key = kind === 'project'
     ? value.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-    : kind === 'model' ? value.trim().toLowerCase() : value.trim();
+    : (kind === 'model' || kind === 'effort') ? value.trim().toLowerCase() : value.trim();
   const hashed = kind[0] + '-' + createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 24);
   if (DRILLDOWN_KEY_CACHE.size >= MAX_DRILLDOWN_KEY_CACHE) DRILLDOWN_KEY_CACHE.clear();
   DRILLDOWN_KEY_CACHE.set(cacheKey, hashed);

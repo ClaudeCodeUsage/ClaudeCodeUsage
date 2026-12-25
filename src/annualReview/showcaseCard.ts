@@ -8,6 +8,8 @@ import {
   formatAnnualTokens,
   formatPeakDayShort,
   providerDisplayName,
+  sanitizeAnnualCustomTitle,
+  selectAnnualAchievements,
 } from './profile';
 import type {
   AnnualArchetypeKey,
@@ -62,8 +64,8 @@ const PALETTES: Record<AnnualCardTheme, ThemePalette> = {
     divider: '#26262A',
     strongDivider: '#35353B',
     textPrimary: '#EDEDED',
-    textSecondary: '#A1A1A6',
-    textMuted: '#7E7E85',
+    textSecondary: '#A8A8AE',
+    textMuted: '#909098',
     accent: '#5B9BD5',
     accentBg: '#1C242D',
     accentStroke: '#304358',
@@ -91,8 +93,8 @@ const PALETTES: Record<AnnualCardTheme, ThemePalette> = {
     divider: '#DBD4C7',
     strongDivider: '#1F1B16',
     textPrimary: '#1F1B16',
-    textSecondary: '#5E554A',
-    textMuted: '#7B7266',
+    textSecondary: '#554D43',
+    textMuted: '#645B50',
     accent: '#C85535',
     accentBg: '#F1E3DC',
     accentStroke: '#D8A897',
@@ -120,8 +122,8 @@ const PALETTES: Record<AnnualCardTheme, ThemePalette> = {
     divider: '#1D2230',
     strongDivider: '#2D3448',
     textPrimary: '#EEF0F5',
-    textSecondary: '#9EA6B8',
-    textMuted: '#767E94',
+    textSecondary: '#A6AEBF',
+    textMuted: '#8C94AC',
     accent: '#2FB5A3',
     accentBg: '#122628',
     accentStroke: '#224C49',
@@ -426,11 +428,13 @@ function renderPortraitOrEngineering(
   };
 
   // 1. Header
-  const scopeText = isEngineering
+  const customTitle = sanitizeAnnualCustomTitle(options.customTitle);
+  const scopeBase = isEngineering
     ? copy.noSpendBadge
     : profile.yearToDate
       ? `${copy.localBadge} · ${copy.yearToDate}`
       : copy.localBadge;
+  const scopeText = customTitle ? `${customTitle} · ${scopeBase}` : scopeBase;
   const headerTitle = isEngineering ? copy.engineeringTitle : copy.title;
   let y = 112;
 
@@ -515,8 +519,8 @@ function renderPortraitOrEngineering(
 
   const lx = p.kind === 'editorial' ? left : left + 16;
   const rx = p.kind === 'editorial' ? left + colW + colGap : left + colW + colGap + 16;
-  const leftValSize = approxWidth(leftHeroVal) > 7 ? 36 : 44;
-  const rightValSize = approxWidth(rightHeroVal) > 9 ? 32 : approxWidth(rightHeroVal) > 7 ? 36 : 44;
+  const leftValSize = approxWidth(leftHeroVal) > 6.5 ? 32 : approxWidth(leftHeroVal) > 5.2 ? 36 : 44;
+  const rightValSize = approxWidth(rightHeroVal) > 6.5 ? 30 : approxWidth(rightHeroVal) > 5.5 ? 34 : approxWidth(rightHeroVal) > 4.6 ? 38 : 44;
 
   parts.push(
     `<text x="${lx}" y="${kpiTop + 56}" font-family="${p.displayFont}" font-size="${leftValSize}" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${p.textPrimary}">${xml(fitText(leftHeroVal, 11))}</text>`,
@@ -619,9 +623,6 @@ function renderPortraitOrEngineering(
   const rhythmTitleBits: string[] = options.showRecords
     ? [copy.rhythm]
     : [`${profile.activeDays} ${copy.activeDays}`, `${profile.activeMonths} ${copy.activeMonths}`];
-  if (!options.showRecords && profile.longestStreak >= 2) {
-    rhythmTitleBits.push(`${profile.longestStreak}d ${copy.bestStreak}`);
-  }
   const availTitlePx = showPeaks ? Math.max(72, monthAreaW - peakTextW - 8) : monthAreaW;
   const maxRhythmTitleChars = Math.max(10, Math.floor(availTitlePx / 10.5));
   parts.push(
@@ -711,7 +712,7 @@ function renderPortraitOrEngineering(
 
     parts.push(
       `<text x="${sLeft}" y="${scoreTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.providerScorecard, 24))}</text>`,
-      `<text x="${colTokX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">Tokens</text>`,
+      `<text x="${colTokX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(copy.tokensShort, 10))}</text>`,
       `<text x="${colDaysX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.daysShort), 8))}</text>`,
       `<text x="${colCacheX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.cacheShort), 8))}</text>`,
       `<text x="${colLastX}" y="${scoreTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(showLastEst ? copy.estShort : copy.sessionsLabel), 12))}</text>`,
@@ -914,9 +915,51 @@ function renderPortraitOrEngineering(
     drawEditorialRule(y - 8);
   }
 
-  // 7. Pattern Archetype + Milestones Banner
+  // 7. Pattern Archetype + Milestones & High-Value Achievements Banner
+  const selectedBadges = selectAnnualAchievements(profile, options);
   const badgeTop = y;
-  const badgeH = 72;
+  const pillGap = 8;
+  const pillRowStep = 28;
+  const maxPillsW = contentW - 32;
+  const perPillMaxChars = selectedBadges.length <= 2 ? 26 : 20;
+  const laidOutPills: { svg: string; row: number }[] = [];
+  if (selectedBadges.length > 0) {
+    let px = left + 16;
+    let row = 0;
+    for (const badge of selectedBadges) {
+      const label = fitText(`★ ${badge.title}`, perPillMaxChars);
+      let pill = renderTag(
+        px,
+        badgeTop + 78 + row * pillRowStep,
+        label,
+        p.accentBg,
+        p.accentStroke,
+        p.accentText,
+        p.bodyFont,
+        10.5,
+        22,
+      );
+      if (px > left + 16 && px + pill.width > left + 16 + maxPillsW) {
+        row += 1;
+        px = left + 16;
+        pill = renderTag(
+          px,
+          badgeTop + 78 + row * pillRowStep,
+          label,
+          p.accentBg,
+          p.accentStroke,
+          p.accentText,
+          p.bodyFont,
+          10.5,
+          22,
+        );
+      }
+      laidOutPills.push({ svg: pill.svg, row });
+      px += pill.width + pillGap;
+    }
+  }
+  const pillRows = laidOutPills.length > 0 ? laidOutPills[laidOutPills.length - 1].row + 1 : 0;
+  const badgeH = pillRows === 0 ? 72 : 84 + pillRows * pillRowStep;
   if (p.kind === 'editorial') {
     parts.push(
       `<rect x="${left}" y="${badgeTop + 4}" width="${contentW}" height="${badgeH - 8}" rx="${p.panelRadius}" fill="none" stroke="${p.cardStroke}" stroke-width="1.2"/>`,
@@ -955,6 +998,12 @@ function renderPortraitOrEngineering(
         11,
         22,
       ).svg,
+    );
+  }
+  if (laidOutPills.length > 0) {
+    parts.push(
+      `<line x1="${left + 16}" y1="${badgeTop + 68}" x2="${right - 16}" y2="${badgeTop + 68}" stroke="${p.divider}" stroke-width="1"/>`,
+      ...laidOutPills.map(item => item.svg),
     );
   }
 
@@ -1003,10 +1052,12 @@ function renderGitHubBanner(
   const parts: string[] = [];
 
   // Header strip
+  const customTitle = sanitizeAnnualCustomTitle(options.customTitle);
   const patternName = archetypeTitle(profile.archetype, copy);
   const patternTagText = fitText(patternName, 26);
   const patternTagW = Math.max(88, Math.ceil(approxWidth(patternTagText) * 11 + 18));
-  const scopeText = profile.yearToDate ? `${copy.localBadge} · ${copy.yearToDate}` : copy.localBadge;
+  const scopeBase = profile.yearToDate ? `${copy.localBadge} · ${copy.yearToDate}` : copy.localBadge;
+  const scopeText = customTitle ? `${customTitle} · ${scopeBase}` : scopeBase;
 
   parts.push(
     `<text x="${left}" y="66" font-family="${p.displayFont}" font-size="28" font-weight="600"${isCjk ? '' : ' letter-spacing="-0.02em"'} fill="${p.accent}">${profile.year}</text>`,
@@ -1082,10 +1133,10 @@ function renderGitHubBanner(
     : copy.activeMonths;
   const r2RightVal = options.showRecords
     ? (profile.peakDay ? peakLabel : `${profile.longestStreak}d`)
-    : `${profile.longestStreak}d`;
+    : formatAnnualTokens(profile.avgTokensPerActiveDay);
   const r2RightLabel = options.showRecords
     ? (profile.peakDay ? copy.peakDay : capitalizeFirst(copy.bestStreak))
-    : capitalizeFirst(copy.bestStreak);
+    : copy.dailyAvg;
 
   parts.push(
     `<text x="${left + 20}" y="${colTop + 144}" font-family="${p.displayFont}" font-size="20" font-weight="600" fill="${showEst ? p.estimateColor : p.accent}">${xml(fitText(r1LeftVal, 14))}</text>`,
@@ -1114,21 +1165,25 @@ function renderGitHubBanner(
     parts.push(
       `<text x="${left + 20}" y="${bottomRowTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.topModels, 28))}</text>`,
     );
-    let my = bottomRowTop + 54;
+    let my = bottomRowTop + 52;
+    const allowTwoLineShift = modelRows.length <= 2;
     for (const row of modelRows) {
       const rosterEntry = profile.modelRoster.find(r => r.provider === row.provider);
       const primaryPct = rosterEntry?.models[0]?.sharePercent;
-      const valueText = row.isShift
-        ? `${row.primary} · ${row.sub}`
-        : primaryPct
-          ? `${row.primary} (${primaryPct}%)`
-          : row.primary;
+      const singleLineText = primaryPct ? `${row.primary} (${primaryPct}%)` : row.primary;
       parts.push(
         `<circle cx="${left + 24.5}" cy="${my - 4}" r="3.8" fill="${p.providerColors[row.provider]}"/>`,
         `<text x="${left + 35}" y="${my}" font-family="${p.bodyFont}" font-size="12.5" font-weight="500" fill="${p.textSecondary}">${xml(providerDisplayName(row.provider))}</text>`,
-        `<text x="${left + leftW - 20}" y="${my}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(fitText(valueText, 24))}</text>`,
+        `<text x="${left + leftW - 20}" y="${my}" font-family="${p.monoFont}" font-size="12" font-weight="600" text-anchor="end" fill="${p.textPrimary}">${xml(fitText(row.isShift && allowTwoLineShift ? row.primary : singleLineText, 15))}</text>`,
       );
-      my += 30;
+      if (row.isShift && allowTwoLineShift) {
+        parts.push(
+          `<text x="${left + leftW - 20}" y="${my + 16}" font-family="${p.monoFont}" font-size="10.5" text-anchor="end" fill="${p.accentText}">${xml(fitText(row.sub, 22))}</text>`,
+        );
+        my += 44;
+      } else {
+        my += 30;
+      }
     }
     if (options.showWorkflowDepth) {
       parts.push(`<line x1="${left + 20}" y1="${bottomRowTop + 144}" x2="${left + leftW - 20}" y2="${bottomRowTop + 144}" stroke="${p.divider}" stroke-width="1"/>`);
@@ -1167,6 +1222,25 @@ function renderGitHubBanner(
           `<text x="${left + leftW - 20}" y="${ey}" font-family="${p.monoFont}" font-size="11" text-anchor="end" fill="${p.textSecondary}">${eff.sharePercent}%</text>`,
         );
         ey += 24;
+      }
+    } else {
+      const comp = [
+        { label: capitalizeFirst(copy.cacheShort), val: profile.totalCachedTokens, color: p.accent },
+        { label: copy.freshInput, val: profile.totalFreshTokens, color: p.providerColors.claude },
+        { label: copy.outputTokens, val: profile.totalOutputTokens, color: p.providerColors.antigravity },
+      ].filter(item => item.val > 0);
+      const compSum = comp.reduce((a, b) => a + b.val, 0) || 1;
+      parts.push(
+        renderSegmentedBar(left + 20, bottomRowTop + 42, leftW - 40, 8, comp.map(c => ({ color: c.color, share: (c.val / compSum) * 100 }))),
+      );
+      let cy = bottomRowTop + 74;
+      for (const item of comp) {
+        parts.push(
+          `<circle cx="${left + 24}" cy="${cy - 4}" r="3.5" fill="${item.color}"/>`,
+          `<text x="${left + 34}" y="${cy}" font-family="${p.bodyFont}" font-size="12" fill="${p.textSecondary}">${xml(fitText(item.label, 16))}</text>`,
+          `<text x="${left + leftW - 20}" y="${cy}" font-family="${p.monoFont}" font-size="12" font-weight="500" text-anchor="end" fill="${p.textPrimary}">${formatAnnualTokens(item.val)} (${Math.round((item.val / compSum) * 100)}%)</text>`,
+        );
+        cy += 24;
       }
     }
     const agentLines = buildWorkflowAgentLines(profile, copy, locale);
@@ -1260,7 +1334,7 @@ function renderGitHubBanner(
 
     parts.push(
       `<text x="${rcLeft}" y="${bottomRowTop + 26}" font-family="${p.bodyFont}" font-size="12" font-weight="${headingWeight}" fill="${p.textSecondary}">${xml(fitText(copy.providerScorecard, 26))}</text>`,
-      `<text x="${colTokX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">Tokens</text>`,
+      `<text x="${colTokX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(copy.tokensShort, 10))}</text>`,
       `<text x="${colDaysX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.daysShort), 8))}</text>`,
       `<text x="${colCacheX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(copy.cacheShort), 8))}</text>`,
       `<text x="${colLastX}" y="${bottomRowTop + 26}" font-family="${p.monoFont}" font-size="10.5" font-weight="500" text-anchor="end" fill="${p.textMuted}">${xml(fitText(capitalizeFirst(showEst ? copy.estShort : copy.sessionsLabel), 12))}</text>`,
@@ -1303,31 +1377,70 @@ function renderGitHubBanner(
         { color: p.providerColors.claude, share: (profile.totalFreshTokens / total) * 100 },
         { color: p.providerColors.antigravity, share: (profile.totalOutputTokens / total) * 100 },
       ]),
-      `<text x="${rcLeft}" y="${bottomRowTop + 82}" font-family="${p.monoFont}" font-size="12.5" fill="${p.textPrimary}">${xml(`${copy.cachedInput} ${formatAnnualTokens(profile.totalCachedTokens)} · ${copy.freshInput} ${formatAnnualTokens(profile.totalFreshTokens)} · ${copy.outputTokens} ${formatAnnualTokens(profile.totalOutputTokens)}`)}</text>`,
+      `<text x="${rcLeft}" y="${bottomRowTop + 82}" font-family="${p.monoFont}" font-size="12.5" fill="${p.textPrimary}">${xml(fitText(`${copy.cachedInput} ${formatAnnualTokens(profile.totalCachedTokens)} · ${copy.freshInput} ${formatAnnualTokens(profile.totalFreshTokens)} · ${copy.outputTokens} ${formatAnnualTokens(profile.totalOutputTokens)}`, 64))}</text>`,
     );
   }
 
   // Bottom badges inside Right Card 2
+  const githubBadges = selectAnnualAchievements(profile, options);
   const metaChips: string[] = [];
-  if (profile.multiToolDays !== null && profile.multiToolDays > 0) {
-    metaChips.push(`${profile.multiToolDays} ${copy.sameDayShort}`);
-  }
-  if (options.showWorkflowDepth) {
-    if (profile.codexToolCalls > 0) {
-      metaChips.push(`${formatAnnualCount(profile.codexToolCalls, locale)} ${copy.toolCallsLabel}`);
+  if (githubBadges.length > 0) {
+    for (const badge of githubBadges.slice(0, 4)) {
+      metaChips.push(fitText(`★ ${badge.title}`, 22));
     }
-    if (profile.antigravityTurns > 0) {
-      metaChips.push(`${formatAnnualCount(profile.antigravityTurns, locale)} ${copy.turnsLabel}`);
+  } else {
+    if (profile.multiToolDays !== null && profile.multiToolDays > 0) {
+      metaChips.push(`${profile.multiToolDays} ${copy.sameDayShort}`);
+    }
+    if (options.showWorkflowDepth) {
+      if (profile.codexToolCalls > 0) {
+        metaChips.push(`${formatAnnualCount(profile.codexToolCalls, locale)} ${copy.toolCallsLabel}`);
+      }
+      if (profile.antigravityTurns > 0) {
+        metaChips.push(`${formatAnnualCount(profile.antigravityTurns, locale)} ${copy.turnsLabel}`);
+      }
     }
   }
-  if (options.showMilestones && profile.milestonesCount > 0) {
-    metaChips.push(`${profile.milestonesCount} ${copy.milestones}`);
-  }
-  if (metaChips.length) {
+  const milestoneMeta = options.showMilestones && profile.milestonesCount > 0
+    ? fitText(`${profile.milestonesCount} ${copy.milestones}`, 18)
+    : '';
+  if (metaChips.length || milestoneMeta) {
+    const dividerY = bottomRowTop + 148;
+    const sep = '  ·  ';
+    // Right Card 2 inner width is 548px; at 10.5px bodyFont (~11px per approxWidth unit),
+    // 45 approxWidth units leaves generous right margin and never overflows rcRight.
+    const maxLineUnits = 45;
+    const allItems = milestoneMeta ? [...metaChips, milestoneMeta] : metaChips;
+    const singleLine = allItems.join(sep);
     parts.push(
-      `<line x1="${rcLeft}" y1="${bottomRowTop + 150}" x2="${rcRight}" y2="${bottomRowTop + 150}" stroke="${p.divider}" stroke-width="1"/>`,
-      `<text x="${rcLeft}" y="${bottomRowTop + 174}" font-family="${p.monoFont}" font-size="11.5" fill="${p.textSecondary}">${xml(fitText(metaChips.join('  ·  '), 68))}</text>`,
+      `<line x1="${rcLeft}" y1="${dividerY}" x2="${rcRight}" y2="${dividerY}" stroke="${p.divider}" stroke-width="1"/>`,
     );
+    if (approxWidth(singleLine) <= maxLineUnits) {
+      parts.push(
+        `<text x="${rcLeft}" y="${bottomRowTop + 174}" font-family="${p.bodyFont}" font-size="11" fill="${p.textSecondary}">${xml(singleLine)}</text>`,
+      );
+    } else {
+      const splitAt = Math.max(1, Math.ceil(metaChips.length / 2));
+      const line1 = fitText(metaChips.slice(0, splitAt).join(sep), maxLineUnits);
+      const line2Items = metaChips.slice(splitAt);
+      const line2Max = milestoneMeta
+        ? Math.max(16, maxLineUnits - Math.ceil(approxWidth(milestoneMeta)) - 2)
+        : maxLineUnits;
+      const line2 = fitText(line2Items.join(sep), line2Max);
+      parts.push(
+        `<text x="${rcLeft}" y="${bottomRowTop + 167}" font-family="${p.bodyFont}" font-size="10.5" fill="${p.textSecondary}">${xml(line1)}</text>`,
+      );
+      if (line2) {
+        parts.push(
+          `<text x="${rcLeft}" y="${bottomRowTop + 184}" font-family="${p.bodyFont}" font-size="10.5" fill="${p.textSecondary}">${xml(line2)}</text>`,
+        );
+      }
+      if (milestoneMeta) {
+        parts.push(
+          `<text x="${rcRight}" y="${bottomRowTop + 184}" font-family="${p.monoFont}" font-size="10.5" text-anchor="end" fill="${p.textMuted}">${xml(milestoneMeta)}</text>`,
+        );
+      }
+    }
   }
 
   // Footer

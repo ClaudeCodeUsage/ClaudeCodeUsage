@@ -197,7 +197,12 @@ export class StatusBarManager {
       item.backgroundColor = undefined;
       if (metric === 'usage') {
         item.text = this.combinedUsageText(provider, now) ?? prefix + ' —';
-        item.tooltip = this.withHoverConsole(name + ' · ' + item.text);
+        const partialNote = provider === 'codex' && this.lastCodex?.scope.indexedSubtotal
+          ? ' · ' + I18n.t.providers.codex.indexedSubtotal
+          : provider === 'antigravity' && this.lastAntigravity?.view?.coverage?.complete === false
+            ? ' · ' + I18n.t.providers.antigravity.partial
+            : '';
+        item.tooltip = this.withHoverConsole(name + ' · ' + item.text + partialNote);
       } else {
         const quota = multiProviderQuota(provider === 'claude'
           ? {provider, usage: this.lastClaudeQuota}

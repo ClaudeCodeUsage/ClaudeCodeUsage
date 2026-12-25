@@ -66,6 +66,7 @@ import {
 import { DEFAULT_SECTIONS, ShareSections, buildShareCardData, shareCardFilename } from './shareCard';
 import { renderShareCardSvg, ShareCardTheme } from './shareCardSvg';
 import { AchievementSharePreview, highestEarnedAchievements, renderAchievementShareSvg, selectShareAchievements } from './achievementShare';
+import { achievementTitleWithoutRank } from './achievementTitles';
 import { ACHIEVEMENT_IMAGE_FILES } from './achievementIcons';
 import { ACHIEVEMENT_GALLERY, achievementGalleryKey, achievementStatisticsDestination } from './achievementGallery';
 import { AchievementOverviewSelection, AchievementUnreadBatch, selectUnreadAchievementBatch } from './achievementOverview';
@@ -279,6 +280,11 @@ export class UsageWebviewProvider {
   private dashboardLivePatchSendScheduled = false;
   private lastShellStructureKey: string | undefined;
   private lastComparePatchKey: string | undefined;
+  private lastCompareUsageHtml: string | undefined;
+  private lastCompareMetaKey: string | undefined;
+  private lastClaudeSharingSignature: string | undefined;
+  private lastCodexSharingSignature: string | undefined;
+  private lastAntigravitySharingSignature: string | undefined;
   private readonly deliveredPanelPatchKeys = new Map<string, string>();
   private hydratedTabs = new Set<string>();
   private pendingUpdateWhileHidden = false;
@@ -1906,6 +1912,8 @@ export class UsageWebviewProvider {
       this.scheduledDashboardLivePatch = undefined;
       this.lastShellStructureKey = undefined;
       this.lastComparePatchKey = undefined;
+      this.lastCompareUsageHtml = undefined;
+      this.lastCompareMetaKey = undefined;
       this.deliveredPanelPatchKeys.clear();
       this.hydratedTabs.clear();
       this.pendingUpdateWhileHidden = false;
@@ -1977,9 +1985,20 @@ export class UsageWebviewProvider {
         case 'snoozeAdvice':
           await this.handleAdviceSnoozeMessage(message as Record<string, unknown>);
           break;
-        case 'clearAdviceLocalData':
+        case 'clearAdviceLocalData': {
+          const confirmLabel = I18n.t.popup.adviceEffectiveness.clearLocalData;
+          const choice = await vscode.window.showWarningMessage(
+            I18n.t.popup.adviceEffectiveness.clearLocalDataConfirm,
+            { modal: true },
+            confirmLabel,
+          );
+          if (choice !== confirmLabel) {
+            this.postAdviceMessage({ command: 'adviceClearResult', ok: false, cancelled: true });
+            break;
+          }
           await this.handleClearAdviceLocalDataMessage();
           break;
+        }
         case 'annualReviewOpen':
           if (message.documentId === this.dashboardDocumentId && this.panel?.visible &&
               this.annualClientReady && !this.annualReview) {
@@ -1994,7 +2013,11 @@ export class UsageWebviewProvider {
         case 'annualReviewSave':
         case 'annualReviewCopyMarkdown':
         case 'annualReviewOpenRate':
+        case 'annualReviewRefresh':
           await this.handleAnnualReview(message);
+          break;
+        case 'openReleaseRecap':
+          void vscode.commands.executeCommand('claudeCodeUsage.releaseRecap');
           break;
         case 'localDataClientReady': {
           // Empty and recovery shells have no active provider tab.
@@ -2816,9 +2839,45 @@ export class UsageWebviewProvider {
     this.syncAnnualReview();
   }
 
+  private annualAchievementHighlights(): import('./annualReview/types').AnnualAchievementBadge[] {
+    if (!this.setting<boolean>('enableAchievements', true) || this.achievementGrants.size === 0) return [];
+    const earned = new Set(this.achievementGrants);
+    for (const ids of Object.values(ACHIEVEMENT_SERIES)) {
+      const highest = [...ids].reverse().find((id) => earned.has(id));
+      for (const id of ids) if (id !== highest) earned.delete(id);
+    }
+    const copy = achievementCopyFor(I18n.getLocale());
+    const pinSet = new Set(this.achievementRecordState?.pins ?? []);
+    const seriesList = Object.entries(ACHIEVEMENT_SERIES);
+    const orderedIds = ACHIEVEMENT_DEFINITIONS.map((def) => def.id).filter((id) => earned.has(id));
+    const ranked = orderedIds.map((id, order) => {
+      const seriesEntry = seriesList.find(([, ids]) => ids.includes(id));
+      const tierIndex = seriesEntry ? seriesEntry[1].indexOf(id) : 2;
+      const rank = seriesEntry ? copy.levels[tierIndex] : copy.milestone;
+      const pinned = pinSet.has(id) || (seriesEntry ? pinSet.has(seriesEntry[0]) : false);
+      const title = achievementTitleWithoutRank(copy.titles[id] ?? id, rank);
+      return {
+        id,
+        title,
+        rank,
+        tierIndex,
+        isMoney: isAchievementMoneyId(id),
+        pinned,
+        order,
+      };
+    });
+    ranked.sort((a, b) =>
+      Number(b.pinned) - Number(a.pinned) ||
+      b.tierIndex - a.tierIndex ||
+      a.order - b.order,
+    );
+    return ranked.slice(0, 12).map(({ order: _order, ...badge }) => badge);
+  }
+
   private annualContext(): AnnualContext {
     const themeKind = vscode.window.activeColorTheme?.kind;
     const isLight = themeKind === vscode.ColorThemeKind.Light || themeKind === vscode.ColorThemeKind.HighContrastLight;
+    const achievements = this.annualAchievementHighlights();
     return {
       documentId: this.dashboardDocumentId, revision: this.apiHeatmapRevision,
       sources: {
@@ -2833,11 +2892,20 @@ export class UsageWebviewProvider {
         },
         codex: this.revokedAnnualSources.has('codex') ? null : this.codexView,
         codexLoading: this.codexLoading || !!this.refreshStates.codex?.failed,
+        codexProgress: this.codexProgress ? {
+          scannedFiles: this.codexProgress.scannedFiles,
+          totalFiles: this.codexProgress.totalFiles,
+        } : null,
         antigravity: this.annualAntigravityPending || this.revokedAnnualSources.has('antigravity')
           ? null : this.antigravityView,
         antigravityLoading: this.antigravityLoading || !!this.refreshStates.antigravity?.failed,
+        antigravityProgress: this.antigravityProgress ? {
+          indexedFiles: this.antigravityProgress.processedFiles,
+          totalFiles: this.antigravityProgress.totalFiles,
+        } : null,
         currencyCode: I18n.getCurrencyDisplay().code,
         milestonesCount: this.achievementGrants.size,
+        ...(achievements.length ? { achievements } : {}),
         defaultTheme: isLight ? 'editorial' : 'telemetry',
       },
     };
@@ -2916,6 +2984,9 @@ export class UsageWebviewProvider {
       }
     } else if (message.command === 'annualReviewOpenRate') {
       this.openExtensionRatePage();
+    } else if (message.command === 'annualReviewRefresh') {
+      void vscode.commands.executeCommand('claudeCodeUsage.refresh');
+      this.syncAnnualReview();
     } else if (message.command === 'annualReviewSave') {
       const result = await session.output.save<vscode.Uri>(message, current, {
         choose: (filename, format) => vscode.window.showSaveDialog({
@@ -2967,8 +3038,72 @@ export class UsageWebviewProvider {
     this.show();
   }
 
+  private claudeSharingSignature(
+    dailyRows: { date: string; data: UsageData }[],
+    allTime: UsageData | null,
+    recordCount: number,
+  ): string {
+    const hash = createHash('sha256');
+    hash.update(String(recordCount));
+    if (allTime) {
+      hash.update(`|${allTime.totalCost}|${allTime.totalInputTokens}|${allTime.totalOutputTokens}|${allTime.totalCacheReadTokens}|${allTime.totalCacheCreationTokens}`);
+    }
+    for (const row of dailyRows) {
+      const d = row.data;
+      hash.update(`;${row.date}:${d.totalCost}:${d.totalInputTokens}:${d.totalOutputTokens}:${d.totalCacheReadTokens}:${d.totalCacheCreationTokens}`);
+    }
+    return hash.digest('hex');
+  }
+
+  private codexSharingSignature(view: CodexUsageView | null): string {
+    if (!view) return 'none';
+    const hash = createHash('sha256');
+    hash.update(`${view.periodCoverage?.timeZone ?? ''}|${view.coverage?.indexedFiles ?? 0}/${view.coverage?.totalFiles ?? 0}|${view.allTime?.total?.processed ?? 0}`);
+    for (const row of view.daily ?? []) {
+      hash.update(`;${row.day}:${row.total?.processed ?? 0}:${row.apiEquivalent?.equivalentUsd ?? 0}:${row.apiEquivalent?.pricedTokens ?? 0}`);
+    }
+    return hash.digest('hex');
+  }
+
+  private antigravitySharingSignature(view: AntigravityUsageView | null): string {
+    if (!view) return 'none';
+    const hash = createHash('sha256');
+    hash.update(`${view.timeZone ?? ''}|${view.coverage?.indexedFiles ?? 0}/${view.coverage?.totalFiles ?? 0}|${view.allTime?.totals?.processed ?? 0}`);
+    for (const row of view.dailyForHeatmap ?? []) {
+      hash.update(`;${row.day}:${row.totals?.processed ?? 0}:${row.apiEquivalent?.equivalentUsd ?? 0}:${row.apiEquivalent?.pricedTokens ?? 0}`);
+    }
+    return hash.digest('hex');
+  }
+
+  private renderCompareWeeklyPanels(): string {
+    return (this.providerAvailability.claude || this.allTimeData ? this.renderWeeklyValuePanel('claude') : '') +
+      (this.providerAvailability.codexData || this.codexView ? this.renderWeeklyValuePanel('codex') : '') +
+      (this.providerAvailability.antigravityData || this.antigravityView ? this.renderWeeklyValuePanel('antigravity') : '');
+  }
+
+  private compareMetaSignature(
+    adviceSnapshotIds: ReturnType<UsageWebviewProvider['activeAdviceSnapshotIds']>,
+    weeklyPanels: string,
+  ): string {
+    return createHash('sha256').update(JSON.stringify([
+      this.setting<boolean>('enableShareCard', true) || this.sharingWorkspaceRequested,
+      this.sharingTemplate,
+      this.sharingWorkspaceRequested,
+      this.providerAvailability,
+      this.setting<boolean>('enableAchievements', true),
+      I18n.getLocale(),
+      I18n.getTimezone(),
+      I18n.getCurrencyDisplay(),
+      getPricingBackend(),
+      getPricingRevision(),
+      adviceSnapshotIds,
+      weeklyPanels,
+    ]), 'utf8').digest('hex');
+  }
+
   /** Drop every source-owned artifact before a replacement source is verified. */
   clearClaudeSource(): void {
+    this.lastClaudeSharingSignature = undefined;
     this.invalidateAnnualSource('claude');
     this.clearProjectChartRuntime(true, 'claude');
     this.invalidateAchievementEvidence('claude');
@@ -3020,7 +3155,14 @@ export class UsageWebviewProvider {
     this.allTimeData = allTimeData;
     this.dailyDataForRolling30Days = dailyDataForRolling30Days;
     this.dailyDataForAllTime = dailyDataForAllTime;
-    if (this.dailyDataForEveryDay !== dailyDataForEveryDay) {
+    const nextClaudeSharingSig = this.claudeSharingSignature(
+      dailyDataForEveryDay,
+      allTimeData,
+      allRecords ? allRecords.length : this.allRecords.length,
+    );
+    const claudeSharingChanged = nextClaudeSharingSig !== this.lastClaudeSharingSignature;
+    this.lastClaudeSharingSignature = nextClaudeSharingSig;
+    if (this.dailyDataForEveryDay !== dailyDataForEveryDay && claudeSharingChanged) {
       this.invalidateSharingCaches();
     }
     if (!error && achievementTimeZone) this.revokedAnnualSources.delete('claude');
@@ -3037,7 +3179,7 @@ export class UsageWebviewProvider {
       if (this.allRecords !== allRecords) {
         this.analysisCache = undefined;
         this.weeklyUsageCache = undefined;
-        this.invalidateSharingCaches();
+        if (claudeSharingChanged) this.invalidateSharingCaches();
       }
       this.allRecords = allRecords;
     }
@@ -3088,6 +3230,7 @@ export class UsageWebviewProvider {
     },
     codexAchievementSignals?: CodexAchievementSignals,
     awardEvidenceCurrent = true,
+    options?: { deferRender?: boolean },
   ): void {
     if (this.codexView && (!codexView || !providerAvailability.codex ||
         (this.codexView.currentManifestVerified === true && !awardEvidenceCurrent) ||
@@ -3101,7 +3244,11 @@ export class UsageWebviewProvider {
     else if (codexView?.currentManifestVerified === true && this.revokedAchievementEvidence.delete('codex')) {
       this.achievementHourCache = undefined;
     }
-    if (this.codexView?.daily !== codexView?.daily) this.invalidateSharingCaches();
+    const nextCodexSharingSig = this.codexSharingSignature(codexView);
+    if (this.codexView?.daily !== codexView?.daily && nextCodexSharingSig !== this.lastCodexSharingSignature) {
+      this.invalidateSharingCaches();
+    }
+    this.lastCodexSharingSignature = nextCodexSharingSig;
     if (codexView?.currentManifestVerified && codexView !== this.codexView) this.revokedAnnualSources.delete('codex');
     this.codexView = codexView;
     this.codexAchievementSignals = codexAchievementSignals ?? {
@@ -3119,7 +3266,7 @@ export class UsageWebviewProvider {
     };
     this.scheduleAdviceComparisonProduction();
     this.normalizeCurrentProvider();
-    if (this.panel) {
+    if (this.panel && !options?.deferRender) {
       this.updateWebview();
     }
   }
@@ -3136,9 +3283,12 @@ export class UsageWebviewProvider {
     evidenceTrusted = true,
   ): void {
     const prevIndex = this.antigravitySnapshot?.index;
-    if (this.antigravityView?.dailyForHeatmap !== antigravityView?.dailyForHeatmap) {
+    const nextAgSharingSig = this.antigravitySharingSignature(antigravityView);
+    if (this.antigravityView?.dailyForHeatmap !== antigravityView?.dailyForHeatmap &&
+        nextAgSharingSig !== this.lastAntigravitySharingSignature) {
       this.invalidateSharingCaches();
     }
+    this.lastAntigravitySharingSignature = nextAgSharingSig;
     // The dashboard may show a restored checkpoint before its first verification.
     // A later refresh can still use the last verified days from the same index.
     if (snapshot?.index !== prevIndex || this.annualAntigravityPending) {
@@ -3148,7 +3298,7 @@ export class UsageWebviewProvider {
     this.antigravityView = antigravityView;
     if (prevIndex && (!snapshot || !providerAvailability.antigravity ||
         prevIndex.salt !== snapshot.index.salt || (this.antigravitySnapshot?.projectLabels && !snapshot.projectLabels))) {
-      this.clearProjectHistory();
+      this.clearProjectChartRuntime(true, 'antigravity');
     }
     this.antigravitySnapshot = snapshot;
     this.antigravityLoading = providerAvailability.antigravityLoading ?? false;
@@ -3994,22 +4144,49 @@ export class UsageWebviewProvider {
       shellKey === this.lastShellStructureKey
     ) {
       if (this.currentProvider === 'compare') {
+        const adviceSnapshotIds = this.activeAdviceSnapshotIds();
+        const usageHtml = this.renderCompareUsage();
         if (options?.rangeOnly && this.scheduledDashboardLivePatch?.mode !== 'full') {
+          this.lastCompareUsageHtml = usageHtml;
           this.scheduleDashboardLivePatch({
             mode: 'compare-range', provider: 'compare', tab: 'all',
-            panelHtml: this.renderCompareUsage(),
+            panelHtml: usageHtml,
             structureKey: shellKey, claudeLast30HoursByDay: {}, adviceSnapshotIds: {},
             revision: ++this.dashboardLivePatchRevision,
           });
           return;
         }
-        const panelHtml = this.renderCodexCompare();
-        const adviceSnapshotIds = this.activeAdviceSnapshotIds();
-        const patchKey = `compare|all|${panelHtml}|${JSON.stringify(adviceSnapshotIds)}`;
-        if (!options?.forceHydrateTab && patchKey === this.lastComparePatchKey) {
+        const weeklyPanels = this.renderCompareWeeklyPanels();
+        const compareMetaKey = this.compareMetaSignature(adviceSnapshotIds, weeklyPanels);
+        if (
+          !options?.forceHydrateTab &&
+          this.scheduledDashboardLivePatch?.mode !== 'full' &&
+          this.lastCompareMetaKey !== undefined &&
+          compareMetaKey === this.lastCompareMetaKey
+        ) {
+          if (usageHtml === this.lastCompareUsageHtml) {
+            return;
+          }
+          this.lastCompareUsageHtml = usageHtml;
+          this.lastHtml = '';
+          this.scheduleDashboardLivePatch({
+            mode: 'compare-range',
+            provider: 'compare',
+            tab: 'all',
+            panelHtml: usageHtml,
+            structureKey: shellKey,
+            claudeLast30HoursByDay: {},
+            adviceSnapshotIds,
+            revision: ++this.dashboardLivePatchRevision,
+          });
           return;
         }
+        const panelHtml = comparePanel.renderCodexCompare.call(this.host(), usageHtml, weeklyPanels);
+        const patchKey = `compare|all|${panelHtml}|${JSON.stringify(adviceSnapshotIds)}`;
+        this.lastCompareMetaKey = compareMetaKey;
+        if (!options?.forceHydrateTab && patchKey === this.lastComparePatchKey) return;
         this.lastComparePatchKey = patchKey;
+        this.lastCompareUsageHtml = usageHtml;
         this.lastHtml = '';
         const pending: PendingDashboardLivePatch = {
           mode: 'full',
@@ -4080,6 +4257,10 @@ export class UsageWebviewProvider {
     this.lastShellStructureKey = nextShellKey;
     const adviceSnapshotIds = this.activeAdviceSnapshotIds();
     this.lastComparePatchKey = undefined;
+    if (nextShellKey === undefined || this.currentProvider !== 'compare') {
+      this.lastCompareUsageHtml = undefined;
+      this.lastCompareMetaKey = undefined;
+    }
     this.deliveredPanelPatchKeys.clear();
     if (nextShellKey === undefined) {
       this.hydratedTabs.clear();
@@ -4295,7 +4476,13 @@ export class UsageWebviewProvider {
   }
 
   private renderCodexCompare(): string {
-    return comparePanel.renderCodexCompare.call(this.host());
+    const usageHtml = this.renderCompareUsage();
+    const weeklyPanels = this.renderCompareWeeklyPanels();
+    const html = comparePanel.renderCodexCompare.call(this.host(), usageHtml, weeklyPanels);
+    // Use the exact fragments sent in the full panel as the next patch baseline.
+    this.lastCompareUsageHtml = usageHtml;
+    this.lastCompareMetaKey = this.compareMetaSignature(this.activeAdviceSnapshotIds(), weeklyPanels);
+    return html;
   }
 
   getAlternateProviderContent(): string {
@@ -4356,6 +4543,17 @@ export class UsageWebviewProvider {
         getPricingLastFetched(),
         getPricingRevision(),
       ];
+      const claudeNeedsLoad = this.isLoading && !this.allTimeData;
+      const codexNeedsLoad = this.codexLoading && !(
+        this.codexView?.currentManifestVerified === true &&
+        this.codexView.coverage.complete &&
+        this.codexView.periodCoverage.allTime.complete
+      );
+      const antigravityNeedsLoad = this.antigravityLoading && !(
+        this.antigravityView?.coverage.complete &&
+        this.antigravitySnapshot &&
+        !this.revokedAchievementEvidence.has('antigravity')
+      );
       const displayKey = JSON.stringify([
         'achievements',
         provider,
@@ -4369,7 +4567,7 @@ export class UsageWebviewProvider {
         dayKeyInZone(now, I18n.getTimezone()),
         Math.floor(now.getTime() / 3_600_000),
         this.providerAvailability,
-        this.isLoading, this.codexLoading, this.antigravityLoading,
+        claudeNeedsLoad, codexNeedsLoad, antigravityNeedsLoad,
         this.settings?.snapshot?.().map((s) => [s.key, s.value]),
         [...this.achievementGrants].sort(),
         this.achievementLegacyRuleGrants,
@@ -4432,6 +4630,11 @@ export class UsageWebviewProvider {
       refs.push(this.optimizerState, this.adviceEffectivenessStates.claude,
         this.adviceEffectivenessStates.codex, this.adviceLocalState, this.adviceLocalStateStatus);
     }
+    const claudeActiveResets = normalizeQuotaWindows(this.usageLimits).map((w) => Date.parse(w.resetsAt) > now.getTime());
+    const codexActiveResets = this.codexView?.limits.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime()));
+    const agActiveResets = this.antigravityView?.limits.flatMap((limit) =>
+      limit.windows.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime())),
+    );
     const displayKey = JSON.stringify([
       this.globalTimeRange, this.workspaceTab,
       I18n.getLocale(), I18n.getTimezone(), I18n.getCurrencyDisplay(),
@@ -4442,12 +4645,14 @@ export class UsageWebviewProvider {
       // an ordinary minute tick re-render unrelated hidden history panels.
       Math.floor(now.getTime() / (name === 'today' ? 60_000 : 3_600_000)),
       // Quota reset expiry must not wait for an ordinary data mutation.
-      normalizeQuotaWindows(this.usageLimits).map((w) => Date.parse(w.resetsAt) > now.getTime()),
-      this.codexView?.limits.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime())),
-      this.antigravityView?.limits.flatMap((limit) =>
-        limit.windows.map((w) => Boolean(w.resetsAt && w.resetsAt > now.getTime())),
-      ),
-      provider === 'codex' ? this.codexProgress : provider === 'antigravity' ? this.antigravityProgress : null,
+      claudeActiveResets,
+      codexActiveResets,
+      agActiveResets,
+      provider === 'codex'
+        ? (this.codexProgress ? [this.codexProgress.phase ?? null, this.codexProgress.workState?.status ?? null] : null)
+        : provider === 'antigravity'
+          ? Boolean(this.antigravityProgress)
+          : null,
       this.settings?.snapshot?.().map((s) => [s.key, s.value]),
       this.providerAvailability, this.sharingTemplate, this.sharingWorkspaceRequested,
       this.lastShareCardConfig,

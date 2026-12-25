@@ -384,7 +384,7 @@ export function renderProjectData(this: WebviewHost, provider: SettingProvider =
           '<tr class="sort-row project-group-row" data-group="' + groupId + '"' + sortAttrs + '>' +
           '<td class="project-cell">' +
           '<div class="project-name">' +
-          '<span class="project-name-text"><span class="group-toggle" data-action="toggleProjectGroup" data-action-arg="' + groupId + '">▶</span> ' +
+          '<span class="project-name-text"><button type="button" class="group-toggle" aria-expanded="false" data-action="toggleProjectGroup" data-action-arg="' + groupId + '">▶</button> ' +
           (group.isGitRepo ? '<span class="git-badge">git</span> ' : '') +
           this.escapeHtml(group.groupName) +
           ' <span class="group-count">(' + group.projectCount + ')</span></span>' +
@@ -654,7 +654,7 @@ export function renderWorkflowData(this: WebviewHost, now: Date = new Date()): s
         '>' +
         '<td class="date-cell">' + this.escapeHtml(this.formatDateTime(w.startTime)) + '</td>' +
         '<td class="name-cell" title="' + this.escapeHtml(w.workflowId) + '">' +
-        '<span class="group-toggle" data-action="toggleProjectGroup" data-action-arg="' + groupId + '">▶</span> ' +
+        '<button type="button" class="group-toggle" aria-expanded="false" data-action="toggleProjectGroup" data-action-arg="' + groupId + '">▶</button> ' +
         this.escapeHtml(w.name) + badge +
         '</td>' +
         '<td>' + this.escapeHtml(w.projectName) + '</td>' +
@@ -750,6 +750,7 @@ export function renderWorkflowData(this: WebviewHost, now: Date = new Date()): s
           '</td>' +
           '<td></td>' +
           '<td title="' + this.escapeHtml(agentModels.full) + '">' + this.escapeHtml(agentModels.short) + '</td>' +
+          '<td></td>' +
           '<td class="cost-cell">' + I18n.formatCurrency(ad.totalCost) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(ad.totalInputTokens) + '</td>' +
           '<td class="number-cell">' + I18n.formatNumber(ad.totalOutputTokens) + '</td>' +

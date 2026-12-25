@@ -142,7 +142,7 @@ export function buildAnnualReview(input: AnnualInput): AnnualReview {
     summaries[provider] = summary;
     if (days.length) observedSources++;
     if (summary.activeDays) activeSources++;
-    if (coverage !== 'complete' || !days.length) complete = false;
+    if (coverage !== 'complete') complete = false;
   }
 
   const modelChanges: AnnualReview['modelChanges'] = [];

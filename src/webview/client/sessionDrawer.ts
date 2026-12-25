@@ -327,9 +327,25 @@ export function attachSessionDrawer(options: DrawerOptions): { close(): void; re
     if (!current?.history || current.opener.isConnected) return;
     const replacement = Array.from(document.querySelectorAll<HTMLElement>('[data-drawer-history]'))
       .find(node => node.dataset.drawerKey === current.key);
-    if (!replacement || replacement.dataset.drawerSummary !== current.opener.dataset.drawerSummary) {
+    if (!replacement) {
       closeDrawer();
-    } else current.opener = replacement;
+      return;
+    }
+    current.opener = replacement;
+    if (drawer?.dialog.open && replacement.dataset.drawerSummary) {
+      try {
+        const summary = JSON.parse(replacement.dataset.drawerSummary) as unknown;
+        if (Array.isArray(summary)) {
+          drawer.summary.replaceChildren(...summary
+            .filter((item): item is [string, string] => Array.isArray(item) && typeof item[0] === 'string' && typeof item[1] === 'string')
+            .map(([label, value]) => {
+              const row = element('div', 'session-drawer-stat');
+              row.append(element('dt', '', label), element('dd', '', value));
+              return row;
+            }));
+        }
+      } catch { /* Keep existing summary if replacement JSON is unreadable. */ }
+    }
   }
 
   return { close: closeDrawer, reconcileHistory };

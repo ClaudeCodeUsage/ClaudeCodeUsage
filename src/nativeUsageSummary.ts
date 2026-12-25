@@ -110,11 +110,15 @@ export function nativeUsageSummaries(
       case 'codex': {
         const view = sources.codex;
         const quotaWindows = config.usageLimitTracking ? localWindows(view?.limit ?? null) : [];
+        const partial = Boolean(view && (view.today.indexedSubtotal || !view.coverage.complete));
+        const suffix = partial ? '*' : '';
+        const todayCostRaw = codexCost(view?.today);
         return {
           id,
           costLabel: providers.codex.apiEquivalentCost,
-          todayCost: codexCost(view?.today),
-          coreTokens: view ? I18n.formatTokensCompact(view.today.total.fresh) : undefined,
+          todayCost: todayCostRaw ? todayCostRaw + suffix : undefined,
+          coreTokens: view ? I18n.formatTokensCompact(view.today.total.fresh) + suffix : undefined,
+          partialNote: partial ? providers.codex.indexedSubtotal : undefined,
           quotaWindows,
           quotaStatus: quotaWindows.length ? providers.codex.localLogNotLive : undefined,
           session: { cost: codexCost(view?.lastTask) },
@@ -124,11 +128,13 @@ export function nativeUsageSummaries(
         const view = sources.antigravity;
         const limit = view?.limit ?? null;
         const quotaWindows = config.antigravityQuotaEnabled ? localWindows(limit) : [];
+        const partial = Boolean(view && !view.coverage.complete);
         return {
           id,
           costLabel: providers.antigravity.apiEquivalentCost,
           todayCost: formatEquivalentCost(view?.today.apiEquivalent),
           coreTokens: view ? I18n.formatTokensCompact(view.today.totals.fresh) : undefined,
+          partialNote: partial ? providers.antigravity.partial : undefined,
           quotaWindows,
           quotaStatus: config.antigravityQuotaEnabled
             ? quotaWindows.length ? [limit?.limitName, providers.antigravity.localCliNotLive].filter(Boolean).join(' · ') : undefined
